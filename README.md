@@ -2,8 +2,8 @@
 
 A small challenger–incumbent search for a harness that helps a weaker model solve
 TCS problems. One entry point, `run.py`; ordinary Python functions, no agent or
-workflow framework. Python 3.11+ and PyYAML are required. The external
-`harness-eval` **judge only** supplies proof evaluation.
+workflow framework. Python 3.11+ is required. Proof evaluation is bundled as the
+separate `judge/` component; no other repository is needed.
 The student defaults to Claude Code; the proposer and judge remain Codex.
 
 ## Layout
@@ -16,6 +16,13 @@ run.py                          CLI and sample → propose → evaluate → sele
 runtime.py                      subprocesses, model calls, summaries, harness worker
 storage.py                      memory IDs, safe problem paths, source integrity
 research.py                     optional paper snapshots and source bookkeeping
+judge/
+  run.py                        standalone launcher for the bundled proof judge
+  src/harness_eval/             CLI, proof/repair controller, backends, and artifacts
+  configs/judge.example.yaml    portable protocol settings; workflow args override models
+  prompts/                      correctness and repair-scope instructions
+  tests/                        judge's own offline tests and opt-in live test
+  UPSTREAM.md                   source repository and imported revision
 prompts/
   proposer.md                   harness-design instructions
   target.md                     fixed target tool/privacy instructions
@@ -52,7 +59,7 @@ memory/
           target-workspace/     scratch files for this episode only
           call-001/             prompt, response, events, usage, summaries
         judge-001/
-          artifacts/            complete external judge output
+          artifacts/            complete bundled judge output
       evaluation_harness2_incumbent/  another evaluation, never an overwrite
   harness2/
     src/
@@ -116,7 +123,7 @@ reordering workflow steps requires changing `run.py`, not inventing YAML operato
    freezes the complete source bundle before evaluating it.
 3. **Evaluate:** run the challenger and incumbent on the same batch, with fresh
    Python workers and target scratch workspaces. The harness returns a proof;
-   the external judge scores direct pass = 1, repaired pass = 0.5, rejection = 0.
+   the bundled judge scores direct pass = 1, repaired pass = 0.5, rejection = 0.
 4. **Select:** the first valid evaluated proposal initializes the incumbent.
    Subsequently, a strictly higher batch mean wins; ties keep the incumbent,
    regardless of call count. Export the incumbent's code and prompts together.
@@ -274,7 +281,7 @@ Prompts you can edit:
 - `prompts/research.md`: appended only when research is enabled.
 - `prompts/target.md`: prepended to every generated-harness target prompt.
 - `memory/harnessN/src/`: generated Python and problem-solving prompt templates.
-- External judge prompts remain in `../harness-eval/judge/prompts/`, notably
+- Judge prompts are included in `judge/prompts/`, notably
   `node_judge_v1.txt` and `repair_scope_auditor_v1.txt`.
 
 Every model invocation saves the actual `prompt.txt`, `request.json`, final
@@ -315,14 +322,17 @@ Claude must be installed, on PATH, and authenticated with access to that model.
 No live Claude experiment was run as part of this backend change.
 
 Both workflow files are portable templates. Copy the one you want to
-`workflows/workflow.local.yaml` (git-ignored), then fill in `benchmark.path` and
-`judge.config`. Set `judge.python` to the Python executable with `harness_eval`
-installed, or leave it blank to use the runner's Python. Paths may be absolute
+`workflows/workflow.local.yaml` (git-ignored), then fill in `benchmark.path`.
+`judge.config` already points to the included judge YAML. Leave `judge.python`
+blank to use the runner's Python, or set another Python executable with the same
+dependencies installed. The runner always launches this repository's
+`judge/run.py`, not another installed copy of the judge. Paths may be absolute
 or relative to the YAML file; single-quote Windows paths. Preflight rejects missing
 benchmark/judge-config paths. The repo-relative runs, memory, answers, and papers
 paths need no machine-specific edits.
 
-Install the only new dependency in the Python environment you will use:
+From the repository root, install dependencies (including the local judge package)
+in the Python environment you will use:
 
 ```powershell
 py -3 -m pip install -r requirements.txt
@@ -331,16 +341,17 @@ py -3 run.py search --config workflows/workflow.local.yaml
 ```
 
 You can use your own virtual environment's Python instead of `py -3`.
-The external `harness-eval` judge must be installed separately in the configured
-judge environment. `check` validates configuration and imports the
-judge CLI; it does not call models, test authentication/tools, or convert PDFs.
+No separate `harness-eval` checkout is needed. You still supply the benchmark,
+install/authenticate Codex and Claude Code, and provide access to the configured
+models. `check` validates configuration and imports the bundled judge CLI; it
+does not call models, test authentication/tools, or convert PDFs.
 For a WSL command prefix it checks the launcher, not the Linux CLI or sandbox dependencies.
 `search` starts the paid experiment. The smoke export is
 `runs/tcs-memory-smoke/best/harness.py`, with its prompt files beside it.
 
 For normal use, start from `workflows/workflow.yaml` and also choose batch size,
 iterations, and an unused run directory. Without `--config`, the CLI reads
-`workflows/workflow.yaml`, which requires you to fill in the blank paths first.
+`workflows/workflow.yaml`, which requires you to fill in the benchmark path first.
 
 ```powershell
 py -3 run.py search --config workflows/workflow.local.yaml
@@ -350,10 +361,44 @@ py -3 -m unittest discover -s tests -v
 ```
 
 Resume requires unchanged config, benchmark, answers, input papers, judge YAML,
-runner/prompts, and frozen bundles. It reuses batches, proposals, completed
+bundled judge source/prompts, runner/prompts, and frozen bundles. It reuses batches, proposals, completed
 evaluations, and saved proofs. Failed target episodes get new attempts; a failed
 judge retries the existing proof. The `solve` command runs a harness without judging.
-Tests use fake model processes and judges only, never network/model calls.
+The baseline tests use fake model processes and scripted judge responses; they
+also exercise the bundled judge's CLI without model calls.
+
+## Bundled judge
+
+`judge/` preserves the proof judge from `harness-eval`, including its prompts,
+repair-scope checks, provider adapters, artifact storage, and tests. It does not
+include that repository's campaign runner or data. See
+[`judge/README.md`](judge/README.md) for the protocol and
+[`judge/UPSTREAM.md`](judge/UPSTREAM.md) for provenance.
+
+The workflow files override the example judge YAML's model, reasoning effort,
+timeout, and repair budget. Both keep Codex GPT-5.6 Sol at `xhigh` and at most two
+repair rounds. Normal judge-call timeouts are unlimited; smoke judge calls retain
+600 seconds. The example remains explicitly uncalibrated; bundling it does not
+establish mathematical reliability.
+
+The judge can also run independently, from the repository root:
+
+```powershell
+py -3 judge/run.py judge --problem problem.md --proof proof.md --config judge/configs/judge.example.yaml --backend codex --model gpt-5.6-sol --reasoning-effort xhigh --timeout-seconds none --max-repair-rounds 2 --run-dir runs/judge-example
+```
+
+This command calls models. To run the judge's tests without spending model credits,
+install pytest and run its suite separately from the baseline suite:
+
+```powershell
+py -3 -m pip install pytest
+Push-Location judge
+py -3 -m pytest -q --ignore=tests/test_live_smoke.py
+Pop-Location
+```
+
+After this source/configuration change, use a new run directory rather than
+resuming an older run. Existing persistent memory remains available.
 
 Migration: TOML examples and root prompt files have been replaced by YAML in
 `workflows/` and prompts in `prompts/`. Existing old-layout `runs/` artifacts are untouched; they are not

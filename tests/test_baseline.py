@@ -1,4 +1,4 @@
-"""Offline tests: fake subprocesses and a fake judge; no model or web requests."""
+"""Offline tests: fake model processes and local judge checks; no model/web requests."""
 
 import contextlib
 import copy
@@ -106,7 +106,10 @@ class BaselineTests(unittest.TestCase):
                 self.assertEqual(Path(config["storage"]["memory_dir"]), runtime.ROOT / "memory")
                 self.assertEqual(Path(config["storage"]["answers_dir"]), runtime.ROOT / "answers")
                 self.assertEqual(config["benchmark"]["path"], "")
-                self.assertEqual(config["judge"]["config"], "")
+                self.assertEqual(
+                    Path(config["judge"]["config"]),
+                    runtime.ROOT / "judge" / "configs" / "judge.example.yaml",
+                )
                 self.assertEqual(config["judge"]["python"], sys.executable)
         self.assertEqual(Path(config["proposer"]["papers_dir"]), runtime.ROOT / "papers")
 
@@ -115,7 +118,7 @@ class BaselineTests(unittest.TestCase):
         text = (
             text.replace("path: ''", "path: ../data/problems.csv")
             .replace("python: ''", "python: ../env/python")
-            .replace("config: ''", "config: ../judge/config.yaml")
+            .replace("config: ../judge/configs/judge.example.yaml", "config: ../judge/config.yaml")
         )
         config = run.load_config(self.file("workflows/workflow.local.yaml", text))
         self.assertEqual(Path(config["benchmark"]["path"]), self.root / "data" / "problems.csv")
@@ -638,6 +641,39 @@ class BaselineTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run.search(config, resume=True)
 
+    def test_resume_rejects_changed_bundled_judge(self):
+        config = self.config()
+        with (
+            patch.object(run, "judge_proof", return_value={"score": 1, "category": "PASS"}),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            run.search(config)
+        hashes = runtime.read_json(self.root / "run" / "run.json")["identity"]["judge_sha256"]
+        self.assertIn("judge/controller.py", hashes["source"])
+        self.assertIn("node_judge_v1.txt", hashes["prompts"])
+        for path in (
+            runtime.ROOT / "judge" / "run.py",
+            runtime.ROOT / "judge" / "src" / "harness_eval" / "judge" / "controller.py",
+            runtime.ROOT / "judge" / "prompts" / "node_judge_v1.txt",
+        ):
+
+            def changed_digest(file, changed_path=path):
+                return "changed" if file == changed_path else research.digest(file)
+
+            def changed_bundle(directory, changed_path=path):
+                hashes = runtime.bundle_hashes(directory)
+                if changed_path.is_relative_to(directory):
+                    hashes[changed_path.relative_to(directory).as_posix()] = "changed"
+                return hashes
+
+            with (
+                self.subTest(file=path),
+                patch.object(run, "digest", side_effect=changed_digest),
+                patch.object(run, "bundle_hashes", side_effect=changed_bundle),
+                self.assertRaisesRegex(ValueError, "Resume requires unchanged"),
+            ):
+                run.search(config, resume=True)
+
     def test_missing_new_proposal_does_not_reuse_old_harness(self):
         config = self.config()
         config["proposer"]["command"] = model("missing_second")["command"]
@@ -914,6 +950,39 @@ class BaselineTests(unittest.TestCase):
             run.evaluate_problem(source, problem, config, directory)
         self.assertTrue((directory / "solver-002" / "proof.md").exists())
 
+    def test_bundled_judge_launcher_from_unrelated_directory(self):
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", str(runtime.ROOT / "judge" / "run.py"), "judge", "--help"],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--max-repair-rounds", result.stdout)
+
+    def test_bundled_judge_adapter_without_model_calls(self):
+        # Empty proofs are rejected locally. A nonexistent Codex executable makes
+        # accidental model use fail instead of invoking the user's real CLI.
+        for workflow, timeout in (("workflow.yaml", None), ("workflow.smoke.yaml", 600)):
+            with self.subTest(workflow=workflow):
+                config = run.load_config(runtime.ROOT / "workflows" / workflow)["judge"]
+                config["args"] += ["--codex-executable", "not-a-real-codex-executable"]
+                problem = self.file("problem.md", "Prove that 1 + 1 = 2.")
+                proof = self.file("empty-proof.md", "")
+                result = run.judge_proof(config, problem, proof, self.root / workflow)
+                self.assertEqual(result["score"], 0)
+                artifacts = Path(result["judge_dir"])
+                manifest = runtime.read_json(artifacts / "manifest.json")
+                settings = manifest["configuration"]
+                for role in ("correctness", "scope"):
+                    self.assertEqual(settings[role]["model"], "gpt-5.6-sol")
+                    self.assertEqual(settings[role]["reasoning_effort"], "xhigh")
+                    self.assertEqual(settings[role]["timeout_seconds"], timeout)
+                self.assertEqual(settings["max_repair_rounds"], 2)
+                self.assertEqual(list(artifacts.glob("rounds/**/request.json")), [])
+
     def test_judge_adapter_command_and_invalid_score(self):
         config = self.config()["judge"]
         statement, proof = self.file("p.md", "P"), self.file("proof.md", "proof")
@@ -923,7 +992,7 @@ class BaselineTests(unittest.TestCase):
                 attempt / "artifacts" / "result.json",
                 {"outcome_kind": "SCORED", "score": 0.5, "category": "REPAIRED"},
             )
-            self.assertEqual(command[1:4], ["-m", "harness_eval", "judge"])
+            self.assertEqual(command[1:3], [str(runtime.ROOT / "judge" / "run.py"), "judge"])
             self.assertEqual(kwargs["timeout"], 0)
 
         with patch.object(run, "execute", side_effect=judge):

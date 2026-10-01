@@ -1,0 +1,2 @@
+# Protocol prompts are byte-stable inputs; never rewrite their line endings.
+prompts/*.txt -text

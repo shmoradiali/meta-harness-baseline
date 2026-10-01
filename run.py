@@ -276,7 +276,7 @@ def preflight(config, *, judge=True):
         if not Path(config["judge"]["config"]).is_file():
             raise ValueError("Judge configuration not found")
         result = subprocess.run(
-            [config["judge"]["python"], "-m", "harness_eval", "judge", "--help"],
+            [config["judge"]["python"], str(ROOT / "judge" / "run.py"), "judge", "--help"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -324,8 +324,7 @@ def judge_proof(config, problem, proof, directory, *, cancel_event=None):
     artifacts = attempt / "artifacts"
     command = [
         config["python"],
-        "-m",
-        "harness_eval",
+        str(ROOT / "judge" / "run.py"),
         "judge",
         "--problem",
         str(problem),
@@ -588,6 +587,11 @@ def search(config, *, resume=False):
         "config": config,
         "benchmark_sha256": digest(Path(config["benchmark"]["path"])),
         "judge_config_sha256": digest(Path(config["judge"]["config"])),
+        "judge_sha256": {
+            "runner": digest(ROOT / "judge" / "run.py"),
+            "source": bundle_hashes(ROOT / "judge" / "src" / "harness_eval"),
+            "prompts": bundle_hashes(ROOT / "judge" / "prompts"),
+        },
         "paper_sha256": papers,
         "answers_sha256": storage.reference_hashes(answers),
         "source_sha256": {
@@ -609,7 +613,8 @@ def search(config, *, resume=False):
             or read_json(run_dir / "run.json").get("identity") != identity
         ):
             raise ValueError(
-                "Resume requires unchanged configuration, benchmark, answers, papers, judge YAML, and runner/prompts"
+                "Resume requires unchanged configuration, benchmark, answers, papers, "
+                "judge source/config/prompts, and runner/prompts"
             )
     else:
         if run_dir.exists() and any(run_dir.iterdir()):

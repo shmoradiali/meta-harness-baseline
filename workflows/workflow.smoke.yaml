@@ -45,8 +45,8 @@ limits:
   problem_timeout_seconds: 0
 
 judge:
-  python: '' # Set your Python executable with harness_eval installed; blank uses the runner's Python.
-  config: '' # REQUIRED: set the path to your harness-eval judge YAML configuration.
+  python: '' # Blank uses the runner's Python; install requirements.txt in this environment.
+  config: ../judge/configs/judge.example.yaml # Bundled judge; args below override model settings.
   backend: codex
   timeout_seconds: 4200
   args:
