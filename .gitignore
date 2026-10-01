@@ -1,0 +1,14 @@
+__pycache__/
+.ruff_cache/
+.venv/
+runs/
+config.toml
+workflows/workflow.local.yaml
+.env
+.env.*
+memory/*
+!memory/.gitkeep
+answers/*
+!answers/.gitkeep
+papers/*
+!papers/.gitkeep

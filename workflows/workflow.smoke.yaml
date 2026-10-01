@@ -1,0 +1,60 @@
+# Smoke limits retained; Claude Opus 5.5 at high effort on native Windows.
+# Copy to workflow.local.yaml for your own paths (git-ignored).
+# Paths may be absolute or relative to this YAML file. Use single quotes for Windows paths.
+workflow: [sample, propose, evaluate, select]
+
+benchmark:
+  path: '' # REQUIRED: set the path to your small smoke-test benchmark CSV or JSONL file.
+  id_column: id
+  problem_column: problem_statement
+  batch_size: 1
+  seed: 42
+
+search:
+  iterations: 2
+  run_dir: ../runs/tcs-memory-smoke
+  evaluation_workers: 1
+
+storage:
+  memory_dir: ../memory
+  answers_dir: ../answers
+
+proposer:
+  command: [codex]
+  model: gpt-5.6-sol
+  effort: xhigh
+  reasoning_summary: 'auto'
+  timeout_seconds: 1800
+  windows_sandbox: unelevated
+  papers_dir: ../papers
+  web_search: live
+
+target:
+  backend: claude
+  command: [claude]
+  model: claude-opus-5-5
+  effort: high
+  reasoning_summary: 'auto'
+  timeout_seconds: 0
+  tools: true
+  shell: false # Native Windows: file tools and hosted search, no shell/Python tool.
+  web_search: live
+
+limits:
+  max_calls: 0
+  problem_timeout_seconds: 0
+
+judge:
+  python: '' # Set your Python executable with harness_eval installed; blank uses the runner's Python.
+  config: '' # REQUIRED: set the path to your harness-eval judge YAML configuration.
+  backend: codex
+  timeout_seconds: 4200
+  args:
+    - --model
+    - gpt-5.6-sol
+    - --reasoning-effort
+    - xhigh
+    - --timeout-seconds
+    - '600'
+    - --max-repair-rounds
+    - '2'
