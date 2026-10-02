@@ -9,6 +9,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -30,19 +31,32 @@ def write_json(path, value):
     temporary.replace(path)
 
 
-def bundle_hashes(directory):
+def bundle_hashes(directory, *, exclude=()):
     """Hash every regular file; reject links instead of following them outside a bundle."""
     if directory.is_symlink() or (hasattr(directory, "is_junction") and directory.is_junction()):
         raise ValueError(f"Links are not supported in source/reference directories: {directory}")
     hashes = {}
-    for path in sorted(directory.rglob("*")):
-        if path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction()):
-            raise ValueError(f"Links are not supported in source/reference directories: {path}")
-        if path.is_file() and path.name != ".gitkeep" and "__pycache__" not in path.parts:
-            hashes[path.relative_to(directory).as_posix()] = hashlib.sha256(
-                path.read_bytes()
-            ).hexdigest()
-    return hashes
+    for folder, directories, files in os.walk(directory):
+        parent = Path(folder)
+        if parent == directory:
+            directories[:] = [name for name in directories if name not in exclude]
+            files = [name for name in files if name not in exclude]
+        for name in directories + files:
+            path = parent / name
+            if path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction()):
+                raise ValueError(f"Links are not supported in source/reference directories: {path}")
+        for name in files:
+            path = parent / name
+            if path.is_file() and name != ".gitkeep" and "__pycache__" not in path.parts:
+                hashes[path.relative_to(directory).as_posix()] = hashlib.sha256(
+                    path.read_bytes()
+                ).hexdigest()
+    return dict(sorted(hashes.items()))
+
+
+def source_hashes(directory):
+    """Runtime scratch is retained separately from the frozen harness code/prompts."""
+    return bundle_hashes(directory, exclude=(".work",))
 
 
 def execute(command, directory, *, cwd, timeout=0, stdin="", cancel_event=None):
@@ -357,10 +371,6 @@ def claude_call(model, prompt, directory, workspace):
         "--effort",
         model["effort"],
     ]
-    prompt = (ROOT / "prompts" / "target.md").read_text(encoding="utf-8") + (
-        f"\nStudent backend: Claude Code. Local file tools: {local_tools}. "
-        f"Sandboxed shell: {shell}. Hosted web search: {web}.\n\n" + prompt
-    )
     (directory / "prompt.txt").write_text(prompt, encoding="utf-8")
     write_json(
         directory / "request.json",
@@ -506,10 +516,6 @@ def codex_call(model, prompt, directory, workspace, *, proposer=False):
     for key, value in overrides.items():
         command += ["-c", f"{key}={json.dumps(value)}"]
     command.append("-")
-    if not proposer:
-        prompt = (ROOT / "prompts" / "target.md").read_text(encoding="utf-8") + (
-            f"\nLocal tools enabled: {local_tools}. Hosted web search: {web}.\n\n" + prompt
-        )
     (directory / "prompt.txt").write_text(prompt, encoding="utf-8")
     write_json(
         directory / "request.json",
@@ -586,15 +592,26 @@ def run_harness(source, problem, target, limits, directory, *, cancel_event=None
     directory = directory.resolve()
     payload = {
         "source": str(source.resolve()),
+        "directory": str(directory),
         "problem": problem,
         "target": target,
         "max_calls": limits["max_calls"],
     }
     try:
+        # Each evaluation owns a fresh writable directory inside its source bundle.
+        # The controller's logs remain outside it; parallel problems share no scratch.
+        work_root = source.resolve().parent / ".work"
+        if work_root.is_symlink() or (
+            hasattr(work_root, "is_junction") and work_root.is_junction()
+        ):
+            raise ValueError(f"Scratch directory must not be a link: {work_root}")
+        work_root.mkdir(exist_ok=True)
+        workspace = Path(tempfile.mkdtemp(prefix="episode-", dir=work_root))
+        write_json(directory / "workspace.json", {"path": str(workspace)})
         execute(
             [sys.executable, "-B", str(ROOT / "runtime.py"), "--worker"],
             directory,
-            cwd=directory,
+            cwd=workspace,
             timeout=limits["problem_timeout_seconds"],
             stdin=json.dumps(payload),
             cancel_event=cancel_event,
@@ -623,9 +640,8 @@ def run_harness(source, problem, target, limits, directory, *, cancel_event=None
 
 def worker():
     task = json.load(sys.stdin)
-    directory = Path.cwd()
-    workspace = directory / "target-workspace"
-    workspace.mkdir()
+    directory = Path(task["directory"])
+    workspace = Path.cwd()
     calls, failed_call = 0, None
 
     def llm(prompt):

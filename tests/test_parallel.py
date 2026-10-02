@@ -165,17 +165,24 @@ class ParallelTests(unittest.TestCase):
             memory = Path(config["storage"]["memory_dir"])
             proofs = list(memory.glob("harness*/problem_*/evaluation_*/solver-001/proof.md"))
             self.assertEqual(len(proofs), 6)
+            workspaces = []
             for proof in proofs:
                 episode = proof.parent
                 is_new_challenger = episode.parent.name == "evaluation_harness2_challenger"
                 expected = "2" if is_new_challenger else "1"
                 self.assertEqual(proof.read_text(), f"fake proof {expected}")
-                self.assertEqual(
-                    (episode / "target-workspace" / "counter.txt").read_text(), expected
-                )
+                workspace = Path(runtime.read_json(episode / "workspace.json")["path"])
+                workspaces.append(workspace)
+                harness = episode.parents[2]
+                self.assertEqual(workspace.parent, harness / "src" / ".work")
+                self.assertEqual((workspace / "counter.txt").read_text(), expected)
+                for launch in [episode / "launch.json", *episode.glob("call-*/launch.json")]:
+                    self.assertEqual(Path(runtime.read_json(launch)["cwd"]), workspace)
                 self.assertTrue(
                     runtime.read_json(episode / "call-001" / "reasoning.json")["summaries"]
                 )
+            self.assertEqual(len(set(workspaces)), 6)
+            self.assertFalse((best.parent / ".work").exists())
             self.assertTrue((memory / "harness2" / "result.json").exists())
         self.assertEqual(rounds[0], rounds[1])
 

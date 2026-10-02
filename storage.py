@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from urllib.parse import quote
 
-from runtime import ROOT, bundle_hashes, read_json, write_json
+from runtime import ROOT, bundle_hashes, read_json, source_hashes, write_json
 
 
 def validate_paths(config):
@@ -72,7 +72,7 @@ def allocate(config, iteration, run_id):
 
 def verify_source(directory):
     expected = read_json(directory / "source.json")["files"]
-    if bundle_hashes(directory / "src") != expected:
+    if source_hashes(directory / "src") != expected:
         raise ValueError(f"Candidate source or prompts changed since frozen: {directory}")
 
 

@@ -90,6 +90,11 @@ class MemoryTests(unittest.TestCase):
                 self.assertIn("Continue without missing", prompt)
                 self.assertIn("def solve(problem: str, llm) -> str:", prompt)
                 self.assertIn("Student settings:", prompt)
+                self.assertIn("runner adds no student prompt", prompt)
+                self.assertIn("whether and how", prompt)
+                self.assertIn("provided working directory or its children", prompt)
+                self.assertIn("memory/harness4/src/.work/episode-", prompt)
+                self.assertNotIn("Never send private statements", prompt)
                 self.assertIn('"model": "fake"', prompt)
                 self.assertIn('"max_calls": 0', prompt)
                 self.assertNotIn('"command":', prompt)
@@ -144,6 +149,58 @@ class MemoryTests(unittest.TestCase):
         (self.candidate(2) / "src" / "prompts" / "solve-2.md").write_text("changed")
         with self.assertRaisesRegex(ValueError, "changed"):
             self.search(config, resume=True)
+
+    def test_harness_and_student_share_only_their_evaluation_workspace(self):
+        for harness in ("harness1", "harness2"):
+            source = self.file(
+                f"memory/{harness}/src/harness.py",
+                "from pathlib import Path\n"
+                "def solve(p, llm):\n"
+                "    assert Path.cwd().parent == Path(__file__).parent / '.work'\n"
+                "    assert not Path('harness-note.txt').exists()\n"
+                "    Path('harness-note.txt').write_text(p)\n"
+                "    result = llm(p)\n"
+                "    assert Path('counter.txt').read_text() == '1'\n"
+                "    return result\n",
+            )
+            before = runtime.source_hashes(source.parent)
+            for name in ("first", "retry"):
+                episode = self.root / "memory" / harness / name
+                result = runtime.run_harness(
+                    source, name, model(), self.config()["limits"], episode
+                )
+                self.assertEqual(result["status"], "ok")
+                workspace = Path(runtime.read_json(episode / "workspace.json")["path"])
+                self.assertEqual((workspace / "harness-note.txt").read_text(), name)
+                self.assertFalse((episode / "harness-note.txt").exists())
+                self.assertEqual(runtime.source_hashes(source.parent), before)
+                run.validate_candidate(source, bundle=True)
+            self.assertEqual(len(list((source.parent / ".work").iterdir())), 2)
+        self.assertFalse((self.root / "counter.txt").exists())
+
+    def test_proposer_cannot_supply_runtime_scratch(self):
+        config = self.config()
+        proposer = run.codex_call
+
+        def write_scratch(model_config, prompt, directory, workspace, **kwargs):
+            response = proposer(model_config, prompt, directory, workspace, **kwargs)
+            (workspace / "src" / ".work").mkdir()
+            return response
+
+        with (
+            patch.object(run, "codex_call", side_effect=write_scratch),
+            self.assertRaisesRegex(runtime.InfrastructureError, "reserved for runtime scratch"),
+        ):
+            self.search(config)
+        self.assertFalse((self.candidate(1) / "src").exists())
+
+    def test_source_hashes_ignore_only_top_level_runtime_scratch(self):
+        source = self.file("src/harness.py", "def solve(p, llm): return 'proof'\n")
+        self.file("src/.work/episode/note.txt", "Scratch")
+        self.file("src/prompts/.work/template.txt", "A real bundled prompt")
+        hashes = runtime.source_hashes(source.parent)
+        self.assertEqual(set(hashes), {"harness.py", "prompts/.work/template.txt"})
+        self.assertIn(".work/episode/note.txt", runtime.bundle_hashes(source.parent))
 
     def test_single_python_file_is_enforced(self):
         source = self.file("src/harness.py", "def solve(p, llm): return 'proof'\n")

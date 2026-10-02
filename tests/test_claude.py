@@ -137,6 +137,28 @@ class ClaudeTests(unittest.TestCase):
         self.assertIn("--strict-mcp-config", launch["command"])
         self.assertNotIn("--bare", launch["command"])
 
+    def test_student_prompt_is_verbatim_and_web_search_is_available(self):
+        prompt = "  Explore this graph.\nChoose your own approach: α → β.\n"
+        for backend, target in (
+            ("claude", model("tools")),
+            ("codex", test_baseline.model("tools")),
+        ):
+            with self.subTest(backend=backend):
+                target["command"].append("--fake-echo-prompt")
+                workspace = self.root / backend / "scratch"
+                workspace.mkdir(parents=True)
+                directory = self.root / backend / "call"
+                self.assertEqual(runtime.target_call(target, prompt, directory, workspace), prompt)
+                self.assertEqual((directory / "prompt.txt").read_text(encoding="utf-8"), prompt)
+                request = runtime.read_json(directory / "request.json")
+                if backend == "claude":
+                    self.assertIn("WebSearch", request["tools"])
+                else:
+                    self.assertEqual(request["requested_overrides"]["web_search"], "live")
+        for workflow in ("workflow.yaml", "workflow.smoke.yaml"):
+            config = run.load_config(runtime.ROOT / "workflows" / workflow)
+            self.assertEqual(config["target"]["web_search"], "live")
+
     def test_tool_and_shell_policy(self):
         # Build a shell-enabled request with an intercepted invocation; run no actual shell tools.
         workspace = self.root / "scratch"

@@ -88,6 +88,9 @@ else:
     scratch.write_text(str(count))
     response = f"fake proof {count}"
 
+if "--fake-echo-prompt" in arguments:
+    response = prompt
+
 if mode == "mcp":
     print(json.dumps({"type": "item.completed", "item": {"type": "mcp_tool_call"}}))
 if mode == "tools":

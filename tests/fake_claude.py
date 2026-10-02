@@ -82,7 +82,13 @@ emit(
         "type": "result",
         "subtype": "success" if mode != "failed" else "error_max_turns",
         "is_error": mode == "failed",
-        "result": "" if mode == "empty" else f"fake Claude proof {count}",
+        "result": (
+            ""
+            if mode == "empty"
+            else prompt
+            if "--fake-echo-prompt" in arguments
+            else f"fake Claude proof {count}"
+        ),
         "permission_denials": [{"tool_name": "Read"}] if mode == "denied" else [],
         "usage": {"input_tokens": 1, "output_tokens": 2},
         "modelUsage": {"fake-claude": {"inputTokens": 1}},

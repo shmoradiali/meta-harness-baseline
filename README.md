@@ -64,7 +64,7 @@ Use a new run directory after changing them.
 | `storage.py` | Persistent memory, problem paths, and source integrity |
 | `research.py` | Optional papers and research-source bookkeeping |
 | `workflows/` | Normal, smoke, and local YAML settings |
-| `prompts/` | Proposer, student, and research instructions |
+| `prompts/` | Proposer and optional research instructions |
 | `judge/` | Standalone proof judge, prompts, configuration, and tests |
 | `memory/harnessN/` | Harness `src/`, proposals, and per-problem evaluations |
 | `answers/problem_<ID>/` | Optional stronger-model outputs supplied by you |
@@ -85,8 +85,16 @@ PDF extraction requires `pdftotext`. Memory, answers, papers, runs, and
 
 Each harness has one Python file defining `solve(problem: str, llm) -> str`,
 plus optional `.md`/`.txt` prompt files. Read prompts relative to `__file__`.
-Each `llm(prompt)` call starts a fresh student context and returns final text;
-the harness controls its prompts, call count, and stopping rule.
+Each `llm(prompt)` call passes the harness's text unchanged to the student CLI
+and returns final text. No fixed student prompt is prepended. The proposer
+controls the student's instructions, use of available web search, and stopping rule.
+
+Each evaluation runs the harness and student in its own
+`memory/harnessN/src/.work/episode-.../` directory. The proposer is instructed
+to confine runtime writes there; frozen code and prompts remain unchanged.
+Scratch files persist across calls within that evaluation and are retained in
+memory, but excluded from source hashes and exports. Each solver attempt's
+`workspace.json` records the path. These are instructions, not OS-level confinement.
 
 Generated Python runs as your user, not in a hardened sandbox. The proposer sees
 evaluation problems, so scores are development results, not held-out results.

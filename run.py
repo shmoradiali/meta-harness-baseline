@@ -31,6 +31,7 @@ from runtime import (
     execute,
     read_json,
     run_harness,
+    source_hashes,
     write_json,
 )
 
@@ -299,7 +300,7 @@ def fresh_attempt(parent, prefix):
 
 def validate_candidate(source, *, bundle=False):
     if bundle:
-        for name in bundle_hashes(source.parent):
+        for name in source_hashes(source.parent):
             if name != "harness.py" and Path(name).suffix.lower() not in {".md", ".txt"}:
                 raise ValueError("src must contain only harness.py and UTF-8 .md/.txt prompt files")
             (source.parent / name).read_text(encoding="utf-8")
@@ -405,7 +406,7 @@ def evaluate_round(sources, batch, config, directory):
         role: read_json(source.parent.parent / "source.json")["files"]
         for role, source in sources.items()
     }
-    if any(bundle_hashes(source.parent) != expected[role] for role, source in sources.items()):
+    if any(source_hashes(source.parent) != expected[role] for role, source in sources.items()):
         raise ValueError("Candidate source changed since it was frozen")
     results = {role: [None] * len(batch) for role in sources}
     jobs = [(role, index, problem) for role in sources for index, problem in enumerate(batch)]
@@ -464,7 +465,7 @@ def evaluate_round(sources, batch, config, directory):
             raise
         finally:
             pool.shutdown(wait=True, cancel_futures=True)
-    if any(bundle_hashes(source.parent) != expected[role] for role, source in sources.items()):
+    if any(source_hashes(source.parent) != expected[role] for role, source in sources.items()):
         raise ValueError("Candidate source changed during evaluation")
     return {
         role: {
@@ -491,7 +492,7 @@ def export_incumbent(run_dir, config):
     candidate = storage.candidate(config, winner)
     source = candidate / "src" / "harness.py"
     source_hash = read_json(candidate / "source.json")["files"]
-    if bundle_hashes(source.parent) != source_hash:
+    if source_hashes(source.parent) != source_hash:
         raise ValueError("Selected candidate changed since evaluation")
     destination = run_dir / "best"
     manifest = destination / "manifest.json"
@@ -499,7 +500,7 @@ def export_incumbent(run_dir, config):
         manifest.exists()
         and read_json(manifest).get("selected_after_round") == rounds[-1]["iteration"]
     ):
-        actual = bundle_hashes(destination)
+        actual = source_hashes(destination)
         actual.pop("manifest.json", None)
         if actual != source_hash:
             raise ValueError("Exported harness or prompts changed")
@@ -508,7 +509,11 @@ def export_incumbent(run_dir, config):
     if destination.exists():
         archive = fresh_attempt(run_dir / "exports", "previous")
         destination.rename(archive / "best")
-    shutil.copytree(source.parent, destination)
+    shutil.copytree(
+        source.parent,
+        destination,
+        ignore=lambda directory, names: [".work"] if Path(directory) == source.parent else [],
+    )
     write_json(
         destination / "manifest.json",
         {
@@ -559,6 +564,10 @@ def propose(config, candidate, workspace, instructions):
         if (workspace / "rationale.md").is_file():
             shutil.copyfile(workspace / "rationale.md", candidate / "rationale.md")
         # Commit last: an interrupted copy must not become an evaluated candidate.
+        if (workspace / "src" / ".work").exists() or (workspace / "src" / ".work").is_symlink():
+            raise ValueError(
+                "src/.work is reserved for runtime scratch; do not include it in proposals"
+            )
         bundle_hashes(workspace / "src")  # Reject links before copying.
         temporary = attempt / "frozen-src"
         shutil.copytree(workspace / "src", temporary, ignore=shutil.ignore_patterns("__pycache__"))
@@ -602,7 +611,6 @@ def search(config, *, resume=False):
                 "research.py",
                 "storage.py",
                 "prompts/proposer.md",
-                "prompts/target.md",
                 "prompts/research.md",
             )
         },
@@ -672,7 +680,7 @@ def search(config, *, resume=False):
                     shutil.copytree(run_dir / "papers", workspace / "papers", dirs_exist_ok=True)
                 propose(config, candidate, workspace, instructions)
             # The proposer has seen the batch; freeze its candidate before evaluation.
-            write_json(candidate / "source.json", {"files": bundle_hashes(source.parent)})
+            write_json(candidate / "source.json", {"files": source_hashes(source.parent)})
             try:
                 validate_candidate(source, bundle=True)
             except (OSError, ValueError, SyntaxError) as error:
