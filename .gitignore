@@ -17,3 +17,6 @@ answers/*
 !answers/.gitkeep
 papers/*
 !papers/.gitkeep
+jobs/*
+!jobs/README.md
+!jobs/.gitkeep

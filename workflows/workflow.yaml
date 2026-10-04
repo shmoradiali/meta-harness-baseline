@@ -1,64 +1,94 @@
 # Fixed workflow, repeated search.iterations times. This is not a general DAG engine.
-# Copy to workflow.local.yaml for your own paths (git-ignored).
+# Copy to workflow.local.yaml for your own settings (git-ignored) and pass --config.
 # Paths may be absolute or relative to this YAML file. Use single quotes for Windows paths.
+# Native Windows cannot run the Claude proposer below (its shell cannot be sandboxed there): set
+# proposer.backend: codex (with a Codex command and model, no ultracode) or command: [wsl, claude].
 workflow:
-  - sample    # Draw a fresh uniform batch, visible to the proposer.
-  - propose   # Inspect memory + answers; write one Python file and optional prompts.
-  - evaluate  # Evaluate challenger and incumbent on the same batch; retain trajectories.
-  - select    # Strictly higher mean wins; ties keep incumbent. Repeat.
+  - sample    # The round's problems: the whole set (batch_size 0) or a fresh random sample.
+  - propose   # The proposer studies memory, answers and papers; writes harness.py + prompts.
+  - evaluate  # Run the harness on every problem; the judge reviews each returned proof.
+  - select    # More solved wins; then lower cost on solved problems; then lower time.
 
 benchmark:
-  path: '' # REQUIRED: set the path to your benchmark CSV or JSONL file.
-  id_column: id
-  problem_column: problem_statement
-  batch_size: 1 # Example only; choose problems per round.
-  seed: 42
+  path: ../jobs              # folder with one file per problem, or a CSV/JSONL file
+  id_column: id              # CSV/JSONL only
+  problem_column: problem_statement  # CSV/JSONL only
+  batch_size: 0              # 0 = every problem, every round; N > 0 = a fresh random sample of N
+  seed: 42                   # sampling seed (only used when batch_size > 0)
 
 search:
-  iterations: 2 # Example only; choose proposer rounds.
-  run_dir: ../runs/tcs
-  evaluation_workers: 1 # Shared concurrency limit; 1 means sequential.
+  iterations: 4              # rounds; round 1 evaluates the seed harness when seed_harness is set
+  run_dir: ../runs/tcs       # use a new folder for each new run
+  evaluation_workers: 1      # evaluations (harness + judge) run at once; 1 = one at a time
+  seed_harness: ../seeds/tcs_prover   # '' = the proposer writes round 1 too
+  reevaluate_incumbent: false # false: reuse the incumbent's scored evaluations of these problems
+  cost_scope: solved         # cost/time summed over the problems each harness solved; or 'all'
+  cost_margin: 0.1           # relative cost difference treated as a tie (then time decides)
+  time_margin: 0.1           # relative time difference treated as a tie (then the incumbent stays)
+  sandbox: true              # OS sandboxes (Codex permission profiles) for harness and roles
 
 storage:
-  memory_dir: ../memory # Persists across runs; never cleared automatically.
-  answers_dir: ../answers # User-supplied strong-model trajectories; proposer reference only.
+  memory_dir: ../memory      # every harness, trajectory and verdict; kept across runs
+  answers_dir: ../answers    # your reference answers; only the proposer reads them
 
 proposer:
-  command: [codex]
-  model: gpt-5.6-sol
-  effort: xhigh
-  reasoning_summary: 'auto'
-  timeout_seconds: 0 # 0 means unlimited.
-  windows_sandbox: unelevated
-  papers_dir: '' # Set to ../papers to enable the local library.
-  web_search: disabled # Set to live for hosted research.
+  backend: claude            # claude (Claude Code) or codex; the stand-in for tests is codex
+  command: [claude]
+  model: claude-opus-5-5
+  effort: max
+  ultracode: true            # Claude only: the `ultracode` keyword lets it orchestrate sub-agents
+                             # with the Workflow and Agent tools. Untested against the real CLI;
+                             # it can multiply the cost of a proposal. false = one agent.
+  reasoning_summary: auto
+  timeout_seconds: 0         # 0 = unlimited
+  # windows_sandbox: unelevated   # Codex backend only
+  papers_dir: ../papers      # the proposer's research library; it reads and adds papers ('' = off)
+  web_search: live
+  network: true              # shell network (and WebFetch), to download papers and clone repos
 
-target:
-  backend: claude # Use codex to retain the previous student runner.
+target:                      # the default student: llm(prompt)
+  backend: codex
+  command: [codex]
+  model: gpt-6.1-sol
+  effort: max                # default per call; a harness may pass llm(prompt, effort=...)
+  reasoning_summary: auto
+  timeout_seconds: 0         # per call; 0 = unlimited
+  windows_sandbox: unelevated
+  tools: true                # shell and file tools inside the episode's working folder
+  web_search: live
+  compact_tokens: 150000     # Codex only: auto-compaction threshold as tcs-prover (0 = default)
+  # placeholder: set the real prices for gpt-6.1-sol (they decide the cost criterion)
+  price_input: 10.0          # USD per million tokens, for the cost criterion
+  price_cached_input: 1.0
+  price_cache_write: 12.5
+  price_output: 50.0
+
+# Optional second student: llm(prompt, model="claude-opus-5-5"). model: '' turns it off.
+target2:
+  backend: claude
   command: [claude]
   model: claude-opus-5-5
   effort: high
-  reasoning_summary: 'auto'
+  reasoning_summary: auto
   timeout_seconds: 0
-  tools: true
-  shell: false # Native Windows: file tools and hosted search, no shell/Python tool.
+  tools: true                # file tools inside the working folder
+  shell: false               # Claude only: no Bash tool, so this student cannot run code
   web_search: live
+  # placeholder: set the real prices for claude-opus-5-5
+  price_input: 10.0          # used only when Claude Code reports no total_cost_usd
+  price_cached_input: 0.25
+  price_cache_write: 12.5
+  price_output: 50.0
 
 limits:
-  max_calls: 0 # No cap; the harness chooses its call count.
-  problem_timeout_seconds: 0
+  max_calls: 0               # llm() calls per problem, both models together; 0 = unlimited
+  problem_timeout_seconds: 0 # whole harness run on one problem; 0 = unlimited
+  max_parallel_calls: 2      # llm() calls one harness may have in flight at once
 
-judge:
-  python: '' # Blank uses the runner's Python; install requirements.txt in this environment.
-  config: ../judge/configs/judge.example.yaml # Bundled judge; args below override model settings.
-  backend: codex
-  timeout_seconds: 0
-  args:
-    - --model
-    - gpt-5.6-sol
-    - --reasoning-effort
-    - xhigh
-    - --timeout-seconds
-    - none
-    - --max-repair-rounds
-    - '2'
+judge:                       # the critic (judge/): 1 for a pass, with or without fixes, else 0
+  command: [codex]
+  model: gpt-6.1-sol
+  effort: max
+  reasoning_summary: auto
+  timeout_seconds: 3600      # per attempt (two attempts on malformed output); 0 = unlimited
+  web_search: live           # only to confirm the exact statement of a result the proof cites

@@ -1,92 +1,25 @@
 """Claude student adapter, isolation policy, trajectories, and backend routing. Offline only."""
 
-import contextlib
-import io
 import json
-import sys
+import threading
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
-import test_baseline
+from test_runtime import CLAUDE_COST, Folder, claude_student, codex_student, gone
 
-import run
 import runtime
-
-FAKE = Path(__file__).with_name("fake_claude.py").resolve()
 
 
 def model(mode="ok"):
-    return {
-        "backend": "claude",
-        "command": [sys.executable, "-B", str(FAKE), f"--fake-mode={mode}"],
-        "model": "fake-claude",
-        "effort": "high",
-        "timeout_seconds": 10,
-        "tools": True,
-        "shell": False,
-        "web_search": "live",
-        "reasoning_summary": "auto",
-    }
+    return {**claude_student(mode), "effort": "high", "timeout_seconds": 10}
 
 
-class ClaudeTests(unittest.TestCase):
-    setUp = test_baseline.BaselineTests.setUp
-    file = test_baseline.BaselineTests.file
-    config = test_baseline.BaselineTests.config
-
-    def call(self, config=None, name="call"):
+class ClaudeTests(Folder):
+    def call(self, config=None, name="call", **options):
         workspace = self.root / "scratch"
         workspace.mkdir(exist_ok=True)
         return runtime.target_call(
-            config or model(), "Prove a fake claim", self.root / name, workspace
-        )
-
-    def test_default_student_changes_but_proposer_and_judge_do_not(self):
-        for name in ("workflow.yaml", "workflow.smoke.yaml"):
-            config = run.load_config(runtime.ROOT / "workflows" / name)
-            self.assertEqual(config["target"]["backend"], "claude")
-            self.assertEqual(config["target"]["command"], ["claude"])
-            self.assertEqual(config["target"]["model"], "claude-opus-5-5")
-            self.assertEqual(config["target"]["effort"], "high")
-            self.assertFalse(config["target"]["shell"])
-            self.assertTrue(config["target"]["tools"])
-            self.assertEqual(config["target"]["web_search"], "live")
-            runtime.check_claude_target(config["target"])
-            self.assertEqual(config["proposer"]["command"], ["codex"])
-            self.assertEqual(config["proposer"]["model"], "gpt-5.6-sol")
-            self.assertEqual(config["proposer"]["effort"], "xhigh")
-            self.assertEqual(config["judge"]["backend"], "codex")
-            self.assertIn("gpt-5.6-sol", config["judge"]["args"])
-
-    def test_configuration_defaults_and_validation(self):
-        import yaml
-
-        base = yaml.safe_load((runtime.ROOT / "workflows" / "workflow.yaml").read_text())
-        base["target"] = {}
-        path = self.file("workflow.yaml", yaml.safe_dump(base))
-        config = run.load_config(path)["target"]
-        self.assertEqual(config["backend"], "claude")
-        self.assertEqual(config["command"], ["claude"])
-        self.assertEqual(config["model"], "claude-opus-5-5")
-        self.assertEqual(config["effort"], "high")
-        self.assertFalse(config["shell"])
-        for key, value in (
-            ("backend", "unknown"),
-            ("model", ""),
-            ("effort", ""),
-            ("effort", "ultra"),
-            ("shell", "true"),
-            ("windows_sandbox", "unelevated"),
-            ("reasoning_summary", "detailed"),
-        ):
-            with self.subTest(key=key), self.assertRaises((ValueError, TypeError)):
-                invalid = {**base, "target": {**base["target"], key: value}}
-                run.load_config(self.file("bad.yaml", yaml.safe_dump(invalid)))
-        base["target"] = {"backend": "codex", "model": "gpt-5.6-luna", "effort": "xhigh"}
-        self.assertEqual(
-            run.load_config(self.file("codex.yaml", yaml.safe_dump(base)))["target"]["command"],
-            ["codex"],
+            config or model(), "Prove a fake claim", self.root / name, workspace, **options
         )
 
     def test_explicit_model_required_and_windows_shell_fails_closed(self):
@@ -94,7 +27,7 @@ class ClaudeTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, f"target.{key}"):
                 runtime.check_claude_target({**model(), key: ""})
         with self.assertRaisesRegex(ValueError, "requires a Claude model"):
-            runtime.check_claude_target({**model(), "model": "gpt-5.6-luna"})
+            runtime.check_claude_target({**model(), "model": "gpt-6-astra"})
         with patch.object(runtime.sys, "platform", "win32"):
             with self.assertRaisesRegex(ValueError, "native Windows"):
                 runtime.check_claude_target({**model(), "command": ["claude"], "shell": True})
@@ -127,22 +60,22 @@ class ClaudeTests(unittest.TestCase):
         self.assertEqual((directory / "response.txt").read_text(), "fake Claude proof 1")
         self.assertNotIn("DO_NOT_DECODE", (directory / "reasoning.md").read_text())
         self.assertIn("Intermediate draft", (directory / "stdout.jsonl").read_text())
-        self.assertEqual(
-            runtime.read_json(directory / "usage.json")[0]["usage"]["output_tokens"], 2
-        )
+        usage = runtime.read_json(directory / "usage.json")[0]
+        self.assertEqual(usage["usage"]["output_tokens"], 400)
+        self.assertEqual(usage["total_cost_usd"], CLAUDE_COST)
         launch = runtime.read_json(directory / "launch.json")
         settings = json.loads(launch["command"][launch["command"].index("--settings") + 1])
         self.assertEqual(settings["permissions"]["defaultMode"], "dontAsk")
         self.assertFalse(settings["sandbox"]["enabled"])
         self.assertIn("--strict-mcp-config", launch["command"])
         self.assertNotIn("--bare", launch["command"])
+        request = runtime.read_json(directory / "request.json")
+        self.assertEqual([request["role"], request["backend"]], ["student", "claude"])
+        self.assertFalse(request["proposer"])
 
     def test_student_prompt_is_verbatim_and_web_search_is_available(self):
         prompt = "  Explore this graph.\nChoose your own approach: α → β.\n"
-        for backend, target in (
-            ("claude", model("tools")),
-            ("codex", test_baseline.model("tools")),
-        ):
+        for backend, target in (("claude", model("tools")), ("codex", codex_student("tools"))):
             with self.subTest(backend=backend):
                 target["command"].append("--fake-echo-prompt")
                 workspace = self.root / backend / "scratch"
@@ -151,21 +84,25 @@ class ClaudeTests(unittest.TestCase):
                 self.assertEqual(runtime.target_call(target, prompt, directory, workspace), prompt)
                 self.assertEqual((directory / "prompt.txt").read_text(encoding="utf-8"), prompt)
                 request = runtime.read_json(directory / "request.json")
+                self.assertEqual(request["role"], "student")
                 if backend == "claude":
                     self.assertIn("WebSearch", request["tools"])
                 else:
                     self.assertEqual(request["requested_overrides"]["web_search"], "live")
-        for workflow in ("workflow.yaml", "workflow.smoke.yaml"):
-            config = run.load_config(runtime.ROOT / "workflows" / workflow)
-            self.assertEqual(config["target"]["web_search"], "live")
 
     def test_tool_and_shell_policy(self):
         # Build a shell-enabled request with an intercepted invocation; run no actual shell tools.
-        workspace = self.root / "scratch"
-        workspace.mkdir()
+        workspace = self.root / "episode" / "work"
+        workspace.mkdir(parents=True)
+        for name in ("bundle", "boot.py", "memory", "other-episode"):
+            (self.root / "episode" / name).mkdir()
+        hidden = self.root / "answers"
+        hidden.mkdir()
+        captured = {}
 
         def execute(command, directory, **kwargs):
-            settings = json.loads(command[command.index("--settings") + 1])
+            captured["settings"] = json.loads(command[command.index("--settings") + 1])
+            settings = captured["settings"]
             self.assertTrue(settings["sandbox"]["enabled"])
             self.assertTrue(settings["sandbox"]["failIfUnavailable"])
             self.assertFalse(settings["sandbox"]["allowUnsandboxedCommands"])
@@ -174,6 +111,7 @@ class ClaudeTests(unittest.TestCase):
             self.assertIn("Bash", command[command.index("--tools") + 1])
             self.assertNotIn("--max-turns", command)
             self.assertNotIn("--max-budget-usd", command)
+            self.assertIsNotNone(kwargs["cancel_event"])
             self.file(
                 "shell/stdout.jsonl",
                 json.dumps(
@@ -188,12 +126,65 @@ class ClaudeTests(unittest.TestCase):
         ):
             self.assertEqual(
                 runtime.claude_call(
-                    {**model(), "shell": True}, "P", self.root / "shell", workspace
+                    {**model(), "shell": True},
+                    "P",
+                    self.root / "shell",
+                    workspace,
+                    deny_read=(self.root, hidden),
+                    cancel_event=threading.Event(),
                 ),
                 "proof",
             )
+        deny = captured["settings"]["permissions"]["deny"]
+        for path in (hidden, self.root / "episode" / "bundle", self.root / "shell"):
+            self.assertIn(f"Read(/{path}/**)", deny)
+            self.assertIn(f"Read(/{path})", deny)
+        self.assertIn(f"Read(/{self.root / 'episode' / 'other-episode'}/**)", deny)
+        # The workspace and the folders above it stay readable: only their siblings are hidden.
+        for path in (workspace, self.root / "episode", self.root):
+            self.assertNotIn(f"Read(/{path}/**)", deny)
+        self.assertIn("WebFetch", deny)
+        request = runtime.read_json(self.root / "shell" / "request.json")
+        self.assertEqual(request["deny_read"], [str(self.root), str(hidden)])
         self.call({**model(), "tools": False, "web_search": "disabled"}, "tool-free")
-        self.assertEqual(runtime.read_json(self.root / "tool-free" / "request.json")["tools"], [])
+        request = runtime.read_json(self.root / "tool-free" / "request.json")
+        self.assertEqual(request["tools"], [])
+        self.assertEqual(request["deny_read"], [])
+
+    def test_hidden_paths_replace_ancestors_by_their_other_entries(self):
+        workspace = self.root / "run" / "sandbox" / "episode" / "work"
+        workspace.mkdir(parents=True)
+        (self.root / "run" / "judge").mkdir()
+        (self.root / "run" / "sandbox" / "episode" / "bundle").mkdir()
+        (self.root / "memory").mkdir()
+        hidden = runtime.hidden_paths([self.root / "run", self.root / "memory"], workspace)
+        self.assertEqual(
+            hidden,
+            sorted(
+                [
+                    self.root / "memory",
+                    self.root / "run" / "judge",
+                    self.root / "run" / "sandbox" / "episode" / "bundle",
+                ]
+            ),
+        )
+        self.assertEqual(runtime.hidden_paths([workspace], workspace), [])
+
+    def test_builtin_plugins_are_accepted_and_others_are_not(self):
+        # Claude Code 2.1.289 reports its own plugins in the init event; they are not ours to
+        # refuse, but any other plugin or MCP server is.
+        self.assertEqual(self.call(model("builtin_plugins"), "builtin"), "fake Claude proof 1")
+        builtin = {"name": "a", "path": "builtin", "source": "a@builtin"}
+        self.assertEqual(runtime.foreign_plugins([builtin, builtin]), [])
+        self.assertEqual(runtime.foreign_plugins(None), [])
+        for odd in (
+            {"name": "a", "path": "/x", "source": "a@builtin"},
+            {"name": "a", "path": "builtin", "source": "a@market"},
+            {"name": "a"},
+            "a",
+        ):
+            self.assertEqual(runtime.foreign_plugins([builtin, odd]), [odd])
+        self.assertEqual(runtime.foreign_plugins("not a list"), ["not a list"])
 
     def test_failures_denials_and_malformed_streams_are_unscored(self):
         for mode in (
@@ -205,6 +196,7 @@ class ClaudeTests(unittest.TestCase):
             "denied",
             "denied_event",
             "mcp",
+            "foreign_plugin",
             "unexpected_tool",
         ):
             with self.subTest(mode=mode), self.assertRaises(runtime.InfrastructureError):
@@ -220,19 +212,28 @@ class ClaudeTests(unittest.TestCase):
         self.assertEqual(summary["event"], "stream_event")
         self.assertIn("partial item", (self.root / "call" / "reasoning.md").read_text())
 
+    def test_cancel_event_kills_the_claude_process_group(self):
+        cancel = threading.Event()
+        self.when_started(1, cancel.set)
+        record = f"--fake-record={self.records}"
+        with self.assertRaisesRegex(runtime.InfrastructureError, "cancelled"):
+            self.call({**claude_student("hang", record), "timeout_seconds": 0}, cancel_event=cancel)
+        (process,) = self.recorded()
+        self.assertTrue(gone([process["pid"], process["child"]]))
+
     def test_outer_timeout_recovers_claude_reasoning(self):
-        source = self.file("harness.py", "def solve(p, llm):\n    return llm(p)\n")
-        result = runtime.run_harness(
-            source,
-            "P",
-            {**model("slow"), "timeout_seconds": 0},
-            {"max_calls": 0, "problem_timeout_seconds": 2},
-            self.root / "episode",
+        result = self.harness(
+            "def solve(p, llm):\n    return llm(p)\n",
+            [{**model("slow"), "timeout_seconds": 0}],
+            problem_timeout_seconds=3,
         )
         self.assertEqual(result["status"], "timeout")
-        reasoning = runtime.read_json(self.root / "episode" / "call-001" / "reasoning.json")
+        reasoning = runtime.read_json(self.solver("call-001", "reasoning.json"))
         self.assertEqual(reasoning["backend"], "claude")
         self.assertEqual(reasoning["summaries"][0]["text"], "Checking the argument.")
+        usage = result["usage"]["fake-claude"]
+        self.assertTrue(usage["partial"])
+        self.assertEqual(usage["input"], 2400)
 
     def test_malformed_reasoning_does_not_hide_valid_records(self):
         events = [
@@ -260,46 +261,41 @@ class ClaudeTests(unittest.TestCase):
         self.assertEqual(runtime.read_json(self.root / "call" / "reasoning.json")["summaries"], [])
         self.assertIn("thinking_delta", (self.root / "call" / "stdout.jsonl").read_text())
 
-    def test_worker_routes_claude_and_shares_scratch_only_within_problem(self):
-        source = self.file(
-            "harness.py",
-            "def solve(p, llm):\n    assert llm(p) == 'fake Claude proof 1'\n    return llm('revise')\n",
+    def test_episode_routes_claude_and_shares_scratch_only_within_problem(self):
+        source = (
+            "def solve(p, llm):\n"
+            "    assert llm(p) == 'fake Claude proof 1'\n"
+            "    return llm('revise')\n"
         )
         for name in ("one", "two"):
-            result = runtime.run_harness(
-                source,
-                "P",
-                model(),
-                {"max_calls": 0, "problem_timeout_seconds": 0},
-                self.root / name,
-            )
-            self.assertEqual(result["status"], "ok")
+            result = self.harness(source, [model()], name=name)
+            self.assertEqual(result["status"], "ok", result)
             self.assertEqual(result["calls"], 2)
-            self.assertEqual((self.root / name / "proof.md").read_text(), "fake Claude proof 2")
+            self.assertEqual(self.solver("proof.md", name=name).read_text(), "fake Claude proof 2")
+            self.assertAlmostEqual(result["cost_usd"], 2 * CLAUDE_COST)
+            request = runtime.read_json(self.solver("call-001", "request.json", name=name))
+            self.assertEqual(request["backend"], "claude")
 
-    def test_search_keeps_codex_proposer_and_claude_student_with_resume(self):
-        config = self.config()
-        config["target"] = model()
-        config["search"]["evaluation_workers"] = 2
-        with (
-            patch.object(run, "judge_proof", return_value={"score": 1, "category": "PASS"}),
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            best = run.search(config)
-            with patch.object(
-                run, "codex_call", side_effect=AssertionError("proposal must be reused")
-            ):
-                self.assertEqual(run.search(config, resume=True), best)
-        self.assertEqual(
-            runtime.read_json(best.parent / "manifest.json")["target"]["backend"], "claude"
-        )
+    def test_episode_hides_the_repository_and_other_episodes_from_a_claude_shell(self):
         memory = self.root / "memory"
-        proposer = runtime.read_json(memory / "harness1" / "proposal-001" / "request.json")
-        self.assertTrue(proposer["proposer"])
-        request = next(
-            memory.glob("harness1/problem_*/evaluation_*/solver-001/call-001/request.json")
+        memory.mkdir()
+        result = self.harness(
+            "def solve(p, llm):\n    return llm(p)\n",
+            [{**model(), "shell": True}],
+            deny_read=(memory,),
         )
-        self.assertEqual(runtime.read_json(request)["backend"], "claude")
+        self.assertEqual(result["status"], "ok", result)
+        launch = runtime.read_json(self.solver("call-001", "launch.json"))
+        deny = json.loads(launch["command"][launch["command"].index("--settings") + 1])
+        deny = deny["permissions"]["deny"]
+        work = launch["cwd"]
+        self.assertIn(f"Read(/{memory}/**)", deny)
+        self.assertIn(f"Read(/{runtime.ROOT}/**)", deny)
+        self.assertIn(f"Read(/{runtime.Path(work).parent / 'bundle'}/**)", deny)
+        self.assertIn(f"Read(/{runtime.Path(work).parent / 'boot.py'}/**)", deny)
+        self.assertNotIn(f"Read(/{work}/**)", deny)
+        request = runtime.read_json(self.solver("call-001", "request.json"))
+        self.assertIn(str(runtime.ROOT), request["deny_read"])
 
 
 if __name__ == "__main__":

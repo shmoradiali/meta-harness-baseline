@@ -1,0 +1,1269 @@
+"""Everything the UI knows about adjustable settings: the workflow YAML, the editable prompt files
+and the UI's own small preferences file.
+
+The help strings below are the single source for the explanations shown in the browser. They
+describe what run.py and the judge (judge/critic.py) do with each value; authoritative validation
+is always delegated to run.py itself (see bridge.py).
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import math
+import os
+import re
+import secrets
+import time
+import unicodedata
+from pathlib import Path
+
+import yaml
+
+UI_DIR = Path(__file__).resolve().parent
+ROOT = UI_DIR.parent
+# MH_UI_STATE moves the UI's own state (token, jobs, exports) elsewhere, e.g. for tests or a second instance.
+STATE_DIR = Path(os.environ.get("MH_UI_STATE") or UI_DIR / ".state")
+WORKFLOWS = ROOT / "workflows"
+TEMPLATES = ("workflow.yaml", "workflow.smoke.yaml")
+STAGES = ["sample", "propose", "evaluate", "select"]
+
+EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+SUMMARIES = ["auto", "concise", "detailed", "none"]
+CLAUDE_SUMMARIES = ["auto", "none"]
+BACKENDS = ["codex", "claude"]
+PRICES = ["price_input", "price_cached_input", "price_cache_write", "price_output"]
+STUDENTS = ("target", "target2")
+# The sections that choose a backend: the proposer picks one like the students do.
+MODELED = ("proposer", *STUDENTS)
+# What run.py fills in for a setting of these sections that the file leaves out, by backend
+# (run.DEFAULT_MODELS and run.DEFAULT_PRICES); the proposer takes only the command and model. The page
+# also offers these when the backend of a section is switched.
+STUDENT_DEFAULTS = {
+    "codex": {
+        "command": ["codex"],
+        "model": "gpt-6.1-sol",
+        "price_input": 10.0,
+        "price_cached_input": 1.0,
+        "price_cache_write": 12.5,
+        "price_output": 50.0,
+    },
+    "claude": {
+        "command": ["claude"],
+        "model": "claude-opus-5-5",
+        "price_input": 10.0,
+        "price_cached_input": 0.25,
+        "price_cache_write": 12.5,
+        "price_output": 50.0,
+    },
+}
+MODELS = ["gpt-6.1-sol", "claude-opus-5-5"]
+# Names the page suggests for a model setting (any name the CLI accepts works): the code defaults and the
+# models the shipped workflow.yaml uses.
+SUGGESTED = [*MODELS, "gpt-6.1-sol", "claude-opus-5-5"]
+INTEGER = re.compile(r"[+-]?[0-9]+")
+
+
+def _student(role):
+    """The fields of one student section. target defaults to Codex, target2 to Claude Code."""
+    backend = "claude" if role == "target2" else "codex"
+    defaults = STUDENT_DEFAULTS[backend]
+    second = role == "target2"
+    prices = {
+        "price_input": "USD per 1M uncached input tokens.",
+        "price_cached_input": "USD per 1M cached input tokens (cache reads).",
+        "price_cache_write": "USD per 1M tokens written to the prompt cache.",
+        "price_output": "USD per 1M output tokens, reasoning included.",
+    }
+    labels = {
+        "price_input": "Price: input",
+        "price_cached_input": "Price: cached input",
+        "price_cache_write": "Price: cache write",
+        "price_output": "Price: output",
+    }
+    fields = [
+        {
+            "key": "backend",
+            "label": "CLI",
+            "type": "choice",
+            "default": backend,
+            "choices": BACKENDS,
+            "help": "codex: the Codex CLI, which sends to OpenAI. claude: Claude Code, which sends to "
+            "Anthropic.",
+        },
+        {
+            "key": "command",
+            "label": "CLI command",
+            "type": "argv",
+            "by_backend": True,
+            "default": list(defaults["command"]),
+            "help": "The program that starts this student's CLI, one argument per line; by default "
+            "the backend's name. A first argument with a slash is a path, resolved against the "
+            "folder of this file; a bare name is looked up on PATH.",
+        },
+        {
+            "key": "model",
+            "label": "Model",
+            "type": "text",
+            "required": not second,
+            "by_backend": True,
+            "default": defaults["model"],
+            "suggest": SUGGESTED,
+            "help": (
+                "The model this student runs. A harness calls it with llm(prompt, model=<this "
+                "name>), so it must differ from the default student's model. Blank turns the second "
+                "student off, as does leaving the whole section out."
+                if second
+                else "The model this student runs; a harness calls it with llm(prompt). A second "
+                "student, when on, is reached by its own model name, so the two must differ."
+            ),
+        },
+        {
+            "key": "effort",
+            "label": "Reasoning effort",
+            "type": "choice",
+            "default": "max",
+            "choices": EFFORTS,
+            "help": "The effort of a call that does not choose one; a harness may pass "
+            "llm(prompt, effort=...) per call.",
+        },
+        {
+            "key": "reasoning_summary",
+            "label": "Reasoning capture",
+            "type": "choice",
+            "default": "auto",
+            "choices": SUMMARIES,
+            "help": "Codex: auto, concise, detailed or none. Claude Code: auto (save the thinking it "
+            "exposes to reasoning.md) or none.",
+        },
+        {
+            "key": "timeout_seconds",
+            "label": "Timeout per call (s)",
+            "type": "number",
+            "min": 0,
+            "default": 0,
+            "help": "Wall-clock limit of one llm() call; 0 = unlimited. A timeout is an "
+            "infrastructure failure and is not retried: that evaluation stays unscored, the other "
+            "evaluations of the round finish, the run stops, and Resume repeats it. (Other failed "
+            "calls are tried again up to 6 times, 1 to 30 minutes apart, unless the provider refused "
+            "the request.)",
+        },
+        {
+            "key": "windows_sandbox",
+            "label": "Windows sandbox",
+            "type": "choice",
+            "default": "unelevated",
+            "choices": ["unelevated", "elevated"],
+            "when": {"backend": "codex"},
+            "help": "Codex only: the sandbox flavour on native Windows. Ignored on macOS and Linux.",
+        },
+        {
+            "key": "tools",
+            "label": "Tools",
+            "type": "bool",
+            "default": True,
+            "help": "Codex: shell and file tools inside the episode's working folder, without "
+            "network. Claude Code: file tools there (Read, Write, Edit, Glob, Grep). Off = text only.",
+        },
+        {
+            "key": "shell",
+            "label": "Shell (Bash tool)",
+            "type": "bool",
+            "default": False,
+            "when": {"backend": "claude"},
+            "help": "Claude Code only: also allow the Bash tool, so this student can run code. Off "
+            "by default. Needs Tools.",
+        },
+        {
+            "key": "web_search",
+            "label": "Hosted web search",
+            "type": "choice",
+            "default": "live",
+            "choices": ["disabled", "live"],
+            "help": "live lets this student use the provider's hosted web search. Search queries "
+            "leave your machine.",
+        },
+        {
+            "key": "compact_tokens",
+            "label": "Compact after (tokens)",
+            "type": "int",
+            "min": 0,
+            "default": 150000,
+            "when": {"backend": "codex"},
+            "help": "Codex only: the session's context is compacted automatically once it holds "
+            "this many tokens, as tcs-prover does. 0 = Codex's own default.",
+        },
+    ]
+    for key in PRICES:
+        fields.append(
+            {
+                "key": key,
+                "label": labels[key],
+                "type": "number",
+                "min": 0,
+                "by_backend": True,
+                "default": defaults[key],
+                "help": prices[key]
+                + " Used for each call's cost_usd, which the selection rule compares."
+                + (
+                    " Claude Code's own reported total_cost_usd wins when it reports one."
+                    if backend == "claude"
+                    else ""
+                ),
+            }
+        )
+    return fields
+
+
+SCHEMA = [
+    {
+        "section": "benchmark",
+        "title": "Problem set",
+        "summary": "The problems every round is scored on: by default the folder jobs/, one file per "
+        "problem.",
+        "fields": [
+            {
+                "key": "path",
+                "label": "Problem folder or file",
+                "type": "path",
+                "pick": "either",
+                "needed": True,
+                "default": "",
+                "placeholder": "../jobs",
+                "help": "A folder with one file per problem: <id>.md, .txt, .tex, or a file without "
+                "an extension (<id>). The file name without its extension is the problem's ID; README "
+                "files, names starting with ., _ or #, names ending in ~, other extensions and "
+                "subfolders are skipped. Or a CSV or JSONL file with one problem per row. Relative "
+                "paths are resolved against the folder of this file. The problems are part of a run's "
+                "identity: adding, changing or removing one blocks Continue (Resume) of a run that "
+                "has already started.",
+            },
+            {
+                "key": "id_column",
+                "label": "ID column (CSV/JSONL)",
+                "type": "text",
+                "default": "id",
+                "help": "Only for a CSV or JSONL file: the column or field that holds each problem's "
+                "unique ID. IDs become folder names (memory/harnessN/problem_<ID>/), so they must stay "
+                "unique when letter case is ignored.",
+            },
+            {
+                "key": "problem_column",
+                "label": "Statement column (CSV/JSONL)",
+                "type": "text",
+                "default": "problem_statement",
+                "help": "Only for a CSV or JSONL file: the column or field that holds the full "
+                "statement. In a folder, a file's text is the statement. This exact text is given to "
+                "the harness and to the judge.",
+            },
+            {
+                "key": "batch_size",
+                "label": "Problems per round",
+                "type": "int",
+                "min": 0,
+                "default": 0,
+                "help": "0 = the whole set every round, in ID order. N > 0 = a fresh random sample of "
+                "N problems each round (at most the number of problems). The challenger runs on each "
+                "of them and the judge reviews every proof it returns.",
+            },
+            {
+                "key": "seed",
+                "label": "Sampling seed",
+                "type": "int",
+                "min": 0,
+                "default": 42,
+                "help": "Used only when Problems per round is above 0: round i draws its sample with "
+                'random.Random(f"{seed}:{i}"), so the same seed gives the same samples in every run. '
+                "Samples of different rounds may overlap.",
+            },
+        ],
+    },
+    {
+        "section": "search",
+        "title": "Search",
+        "summary": "How many rounds, where the run keeps its checkpoints, what round 1 starts from and "
+        "how a round picks its winner.",
+        "fields": [
+            {
+                "key": "iterations",
+                "label": "Rounds",
+                "type": "int",
+                "min": 1,
+                "required": True,
+                "default": 4,
+                "help": "Number of rounds. With a seed harness, round 1 evaluates the seed and makes "
+                "no proposer call; every other round makes one proposer call and evaluates the "
+                "challenger it writes. It may change between rounds: raise it, and Continue runs the "
+                "extra rounds of the same run (also after the last one).",
+            },
+            {
+                "key": "run_dir",
+                "label": "Run folder",
+                "type": "path",
+                "pick": "dir",
+                "required": True,
+                "default": "../runs/tcs",
+                "help": "This run's checkpoints and records: run.json, rounds.json, the proposer's "
+                "workspace, the judge's records (judge/) and the exported best/ harness. A new search "
+                "needs a new or empty folder; reuse one only with Resume. It must be separate from "
+                "(not inside or around) the memory, answers, papers and problem-set paths.",
+            },
+            {
+                "key": "evaluation_workers",
+                "label": "Parallel evaluations",
+                "type": "int",
+                "min": 1,
+                "default": 1,
+                "help": "How many (harness, problem) evaluations run at once. Each one is a harness "
+                "run on one problem followed by one judge call. 1 = one at a time. It may change "
+                "between rounds of a run.",
+            },
+            {
+                "key": "seed_harness",
+                "label": "Seed harness (round 1)",
+                "type": "path",
+                "pick": "dir",
+                "default": "",
+                "placeholder": "../seeds/tcs_prover",
+                "help": "Round 1 runs this harness without a proposer call: its harness.py and its .md "
+                "and .txt files are copied into the first candidate (with seed.json and the rationale "
+                "'Seeded from ...'), evaluated, and it becomes the first incumbent, so every later "
+                "proposal has to beat it. A folder that holds harness.py, or the harness.py file "
+                "itself: the shipped seed is ../seeds/tcs_prover, and the best/ folder of an earlier "
+                "run works too. Blank = the proposer writes round 1 as well. The seed's files are part "
+                "of a run's identity.",
+            },
+            {
+                "key": "reevaluate_incumbent",
+                "label": "Re-evaluate the incumbent",
+                "type": "bool",
+                "default": False,
+                "help": "Off: the incumbent's earlier scored evaluation of each problem is reused, so "
+                "a round runs and judges only the challenger. On: the incumbent is run and judged "
+                "again on every problem of the round, which costs about twice as much but measures "
+                "both harnesses under the same conditions.",
+            },
+            {
+                "key": "cost_scope",
+                "label": "Cost and time counted on",
+                "type": "choice",
+                "default": "solved",
+                "choices": ["solved", "all"],
+                "help": "The selection rule: the harness that solves more problems wins. With equally "
+                "many solved (more than zero), the challenger wins if its cost is lower by more than "
+                "the cost margin, or, with costs within that margin, if its time is lower by more than "
+                "the time margin; otherwise the incumbent stays. solved: each harness's cost and time "
+                "are summed over the problems it solved. all: over every problem of the round.",
+            },
+            {
+                "key": "cost_margin",
+                "label": "Cost margin",
+                "type": "number",
+                "min": 0,
+                "below": 1,
+                "default": 0.1,
+                "help": "Relative cost difference that counts as a tie: 0.1 means a harness must cost "
+                "more than 10% less to win on cost; within the margin, time decides. Cost is what the "
+                "students' tokens cost at the prices below, in USD.",
+            },
+            {
+                "key": "time_margin",
+                "label": "Time margin",
+                "type": "number",
+                "min": 0,
+                "below": 1,
+                "default": 0.1,
+                "help": "Relative time difference that counts as a tie when the costs are within their "
+                "margin: 0.1 means more than 10% faster wins; within the margin the incumbent stays. "
+                "Time is the wall clock of each harness run.",
+            },
+            {
+                "key": "sandbox",
+                "label": "OS sandboxes",
+                "type": "bool",
+                "default": True,
+                "help": "On: the proposer, the students, the judge and the harness code run in OS "
+                "sandboxes (Codex permission profiles and codex sandbox; needs the codex command on "
+                "PATH, tested on macOS, not available on native Windows). The proposer reads memory, "
+                "answers and the problem set and writes only its workspace and the papers folder; a "
+                "harness and its students see only their own episode folder; the judge sees nothing "
+                "but an empty scratch folder. Off: only Codex's own sandbox modes and the prompts' "
+                "rules apply. A Claude Code proposer or student keeps its own sandbox and permission "
+                "settings (judge files denied, network by the proposer's Shell network) either way.",
+            },
+        ],
+    },
+    {
+        "section": "storage",
+        "title": "Storage",
+        "summary": "Long-lived folders, kept across runs.",
+        "fields": [
+            {
+                "key": "memory_dir",
+                "label": "Memory folder",
+                "type": "path",
+                "pick": "dir",
+                "required": True,
+                "default": "../memory",
+                "help": "Kept across runs and never cleared automatically: every harness (source, "
+                "rationale, proposals) and every evaluation (trajectory, proof, verdict.json, "
+                "judge-fixed-proof.md, cost and time). The proposer reads all of it. Let only one "
+                "search write to a memory folder at a time.",
+            },
+            {
+                "key": "answers_dir",
+                "label": "Answers folder",
+                "type": "path",
+                "pick": "dir",
+                "required": True,
+                "default": "../answers",
+                "help": "Your reference answers, all optional: answers/<id>.md, .txt, .tex (any "
+                "extension works), answers/<id> without an extension, or files under answers/<id>/. "
+                "Only the proposer reads them; harnesses, students and the judge never see them. They "
+                "may change between rounds: the proposer reads them as they are at each proposal.",
+            },
+        ],
+    },
+    {
+        "section": "proposer",
+        "title": "Proposer (writes each challenger)",
+        "summary": "The model that studies memory, answers and the research library and writes each "
+        "challenger harness, through the Codex CLI or Claude Code, in the run's workspace folder. "
+        "These settings may change between the rounds of a run (for example while it is paused).",
+        "fields": [
+            {
+                "key": "backend",
+                "label": "CLI",
+                "type": "choice",
+                "default": "codex",
+                "choices": BACKENDS,
+                "help": "codex: the Codex CLI, which sends to OpenAI. claude: Claude Code, which sends to "
+                "Anthropic; its file tools and shell run inside Claude Code's own sandbox, with the "
+                "judge's files denied. The shipped workflow.yaml uses claude; a file that leaves this "
+                "key out gets codex.",
+            },
+            {
+                "key": "command",
+                "label": "CLI command",
+                "type": "argv",
+                "by_backend": True,
+                "default": ["codex"],
+                "help": "The program that starts the proposer's CLI, one argument per line; by default "
+                "the backend's name. The runner adds the arguments itself (exec --json ... for Codex; "
+                "--print with stream-json output for Claude Code) and sends the prompt on standard "
+                "input. A first argument with a slash is a path, resolved against the folder of this "
+                "file; a bare name is looked up on PATH.",
+            },
+            {
+                "key": "model",
+                "label": "Model",
+                "type": "text",
+                "required": True,
+                "by_backend": True,
+                "default": "gpt-6.1-sol",
+                "suggest": SUGGESTED,
+                "help": "Passed to the CLI as --model. Your login for that CLI must have access to it.",
+            },
+            {
+                "key": "effort",
+                "label": "Reasoning effort",
+                "type": "choice",
+                "default": "max",
+                "choices": EFFORTS,
+                "help": "Codex's model_reasoning_effort, or Claude Code's --effort, for the proposer.",
+            },
+            {
+                "key": "ultracode",
+                "label": "Ultracode",
+                "type": "bool",
+                "default": False,
+                "when": {"backend": "claude"},
+                "help": "Claude Code only: start the prompt with the keyword ultracode, which lets the "
+                "proposer orchestrate sub-agents with the Agent and Workflow tools. Not tried against "
+                "the real CLI here: the run uses --safe-mode, which the CLI says disables workflows, "
+                "so check the proposal's warnings.json (ultracode_unavailable, ultracode_unused) "
+                "after a first cheap run. It can multiply the cost and time of every proposal. Off = "
+                "one agent.",
+            },
+            {
+                "key": "reasoning_summary",
+                "label": "Reasoning capture",
+                "type": "choice",
+                "default": "auto",
+                "choices": SUMMARIES,
+                "help": "Codex: auto, concise, detailed or none. Claude Code: auto (save the thinking it "
+                "exposes) or none. What is captured is saved with every call (reasoning.md) and later "
+                "proposers can read it. none turns it off.",
+            },
+            {
+                "key": "timeout_seconds",
+                "label": "Timeout per proposal (s)",
+                "type": "number",
+                "min": 0,
+                "default": 0,
+                "help": "Wall-clock limit of one proposer call; 0 = unlimited. A timeout stops the run "
+                "unscored, and Resume asks for the proposal again.",
+            },
+            {
+                "key": "windows_sandbox",
+                "label": "Windows sandbox",
+                "type": "choice",
+                "default": "unelevated",
+                "choices": ["unelevated", "elevated"],
+                "when": {"backend": "codex"},
+                "help": "Codex only: the sandbox flavour on native Windows. Ignored on macOS and Linux.",
+            },
+            {
+                "key": "papers_dir",
+                "label": "Research library",
+                "type": "path",
+                "pick": "dir",
+                "default": "",
+                "placeholder": "../papers",
+                "help": "The proposer's research library, shared across runs: INDEX.md (a ranked "
+                "table of sources) and notes/. The proposer reads it and adds to it; the first search "
+                "creates it with a starter INDEX.md. While it is set, or web search is live, "
+                "prompts/research.md is added to the proposer prompt. Blank = no library. It is not "
+                "part of a run's identity, so it may grow during a run.",
+            },
+            {
+                "key": "web_search",
+                "label": "Hosted web search",
+                "type": "choice",
+                "default": "live",
+                "choices": ["disabled", "live"],
+                "help": "live lets the proposer use the provider's hosted web search (Codex's, or "
+                "Claude Code's WebSearch), for papers and methods. Search queries leave your machine.",
+            },
+            {
+                "key": "network",
+                "label": "Shell network",
+                "type": "bool",
+                "default": True,
+                "help": "Network access for the proposer's shell commands, to download papers and "
+                "clone open-source repositories; with Claude Code it also allows the WebFetch tool. "
+                "Off: only hosted web search reaches the network.",
+            },
+        ],
+    },
+    {
+        "section": "target",
+        "title": "Student (default model)",
+        "summary": "The model a harness calls with llm(prompt). Each call is a fresh CLI session in "
+        "the episode's working folder.",
+        "fields": _student("target"),
+    },
+    {
+        "section": "target2",
+        "title": "Second student (optional)",
+        "summary": "A second model a harness can call with llm(prompt, model=<its model>). It is off "
+        "while its model is blank.",
+        "fields": _student("target2"),
+    },
+    {
+        "section": "limits",
+        "title": "Per-problem limits",
+        "summary": "Budgets for one harness run on one problem. The proposer is told them too.",
+        "fields": [
+            {
+                "key": "max_calls",
+                "label": "Max llm() calls per problem",
+                "type": "int",
+                "min": 0,
+                "default": 0,
+                "help": "Both students together; 0 = unlimited. The call after the limit raises an "
+                "error inside the harness; unless the harness handles it, the problem scores 0 "
+                "(HARNESS_FAILURE).",
+            },
+            {
+                "key": "problem_timeout_seconds",
+                "label": "Timeout per problem (s)",
+                "type": "number",
+                "min": 0,
+                "default": 0,
+                "help": "Wall-clock limit of one whole harness run on one problem; 0 = unlimited. A "
+                "timeout scores 0 (HARNESS_FAILURE) and the search goes on.",
+            },
+            {
+                "key": "max_parallel_calls",
+                "label": "Parallel llm() calls",
+                "type": "int",
+                "min": 1,
+                "default": 2,
+                "help": "How many llm() calls one harness run may have in flight at once, for "
+                "example from threads.",
+            },
+        ],
+    },
+    {
+        "section": "judge",
+        "title": "Judge (critic)",
+        "summary": "One Codex call per proof with tcs-prover's critic prompt (judge/prompts/): PASS "
+        "and PASS_WITH_FIX score 1, REJECT scores 0. A harness that fails scores 0 without a "
+        "judge call.",
+        "fields": [
+            {
+                "key": "command",
+                "label": "Codex command",
+                "type": "argv",
+                "default": ["codex"],
+                "help": "The program that starts the Codex CLI for the judge, one argument per line. "
+                "The judge has no tools: it sees only the statement and the proof in its prompt, in an "
+                "empty scratch folder.",
+            },
+            {
+                "key": "model",
+                "label": "Model",
+                "type": "text",
+                "required": True,
+                "default": "gpt-6.1-sol",
+                "suggest": MODELS[:1],
+                "help": "Passed to codex exec --model.",
+            },
+            {
+                "key": "effort",
+                "label": "Reasoning effort",
+                "type": "choice",
+                "default": "max",
+                "choices": EFFORTS,
+                "help": "Codex's model_reasoning_effort for the judge.",
+            },
+            {
+                "key": "reasoning_summary",
+                "label": "Reasoning summaries",
+                "type": "choice",
+                "default": "auto",
+                "choices": SUMMARIES,
+                "help": "Which reasoning summaries Codex writes for each judge attempt "
+                "(reasoning.md). none turns them off.",
+            },
+            {
+                "key": "timeout_seconds",
+                "label": "Timeout per attempt (s)",
+                "type": "number",
+                "min": 0,
+                "default": 3600,
+                "help": "Wall-clock limit of one judge attempt; 0 = unlimited. An empty, malformed or "
+                "failed answer is retried once; a second failure stops the run unscored, and Resume "
+                "judges the same proof again without running the harness again.",
+            },
+            {
+                "key": "web_search",
+                "label": "Hosted web search",
+                "type": "choice",
+                "default": "live",
+                "choices": ["disabled", "live"],
+                "help": "live lets the judge use hosted web search, meant only for confirming the "
+                "exact statement of a result the proof cites. Search queries leave your machine.",
+            },
+        ],
+    },
+]
+SECTIONS = [group["section"] for group in SCHEMA]
+# Path settings run.py leaves blank when the file leaves them out (no seed, no library, no problem set
+# yet). Their default here is blank too, so that saving such a file keeps its meaning; the value the
+# shipped workflow.yaml uses is the field's placeholder.
+BLANK_PATHS = (("benchmark", "path"), ("search", "seed_harness"), ("proposer", "papers_dir"))
+
+PROMPT_FILES = [
+    {
+        "path": "prompts/proposer.md",
+        "title": "Proposer instructions",
+        "identity": "proposer",
+        "help": "Sent at the start of every proposer call, followed by the research instructions "
+        "(when the library or web search is on), the student settings and the per-problem limits. "
+        "The main lever for what kind of harness gets designed.",
+    },
+    {
+        "path": "prompts/research.md",
+        "title": "Research instructions",
+        "identity": "proposer",
+        "help": "Added to the proposer prompt while the research library (papers folder) is set or "
+        "hosted web search is live: how to use and grow the library (INDEX.md and notes/).",
+    },
+    {
+        "path": "judge/prompts/critic.md",
+        "title": "Judge: critic instructions",
+        "identity": "judge",
+        "help": "The critic's instructions (tcs-prover's critic prompt). They are put in place of "
+        "{instructions} in the judge's input template, with outer blank lines removed.",
+    },
+    {
+        "path": "judge/prompts/critic_input.md",
+        "title": "Judge: input template",
+        "identity": "judge",
+        "placeholders": ["{instructions}", "{statement}", "{solution}"],
+        "help": "The judge's whole prompt. {instructions} becomes the critic instructions, "
+        "{statement} the problem statement and {solution} the proof, all in one pass.",
+    },
+]
+# What a change to each kind of prompt file means for a run: the proposer's prompts may change between
+# rounds (run.json keeps their hashes under "soft", for information); the judge's files are part of a
+# run's identity (judge_sha256: its .py files, schema.json and judge/prompts/).
+IDENTITY = {
+    "proposer": "what may change between the rounds of a run (run.json soft)",
+    "judge": "the judge in a run's identity (judge_sha256: judge/*.py, schema.json, judge/prompts/)",
+}
+# Whether a change to each kind of prompt file keeps a started run from being continued.
+BLOCKS_RESUME = {"proposer": False, "judge": True}
+
+
+def missing_placeholders(item, text):
+    """The placeholders of a prompt file that `text` lacks. critic.render_prompt fills each one in."""
+    return [name for name in item.get("placeholders", ()) if name not in text]
+
+
+def _backend(section, data):
+    """A section's backend as run.py reads it; the section's own default when it is not usable."""
+    default = "claude" if section == "target2" else "codex"
+    value = data.get("backend") if isinstance(data, dict) else None
+    return value if value in BACKENDS else default
+
+
+def _default(section, field, backend):
+    value = STUDENT_DEFAULTS[backend][field["key"]] if field.get("by_backend") else field["default"]
+    return copy.deepcopy(value)
+
+
+def _applies(section, field, backend):
+    """run.py rejects shell or ultracode with Codex, and windows_sandbox or compact_tokens with Claude Code."""
+    return section not in MODELED or field.get("when", {}).get("backend", backend) == backend
+
+
+def field_defaults():
+    """A complete workflow as the form starts it: the shipped values, without the blank paths' values."""
+    found = {}
+    for group in SCHEMA:
+        section = group["section"]
+        backend = _backend(section, {})
+        found[section] = {
+            field["key"]: _default(section, field, backend)
+            for field in group["fields"]
+            if _applies(section, field, backend)
+        }
+    return found
+
+
+def target2_on(form):
+    """Whether the second student is on: its section is there and its model is not blank."""
+    data = form.get("target2") if isinstance(form, dict) else None
+    return isinstance(data, dict) and data.get("model") != ""
+
+
+def to_form(values):
+    """Raw YAML mapping -> a fully explicit form (every key of every section present).
+
+    A key the file leaves out gets what run.py would use: a student's model, command and prices
+    follow its backend. A missing or empty target2 section is the second student switched off.
+    """
+    values = values if isinstance(values, dict) else {}
+    form, unknown = {}, []
+    for group in SCHEMA:
+        section = group["section"]
+        raw = values.get(section)
+        raw = raw if isinstance(raw, dict) else {}
+        backend = _backend(section, raw)
+        known = {field["key"] for field in group["fields"]}
+        form[section] = {
+            field["key"]: raw[field["key"]]
+            if field["key"] in raw
+            else _default(section, field, backend)
+            for field in group["fields"]
+        }
+        unknown += [f"{section}.{key}" for key in raw if key not in known]
+    if not isinstance(values.get("target2"), dict):
+        form["target2"]["model"] = ""  # Absent or null: run.py runs without a second student.
+    for section in values:
+        if section != "workflow" and section not in SECTIONS:
+            unknown.append(str(section))  # YAML keys can be numbers, dates or null.
+    form["_unknown"] = unknown
+    form["_workflow_ok"] = values.get("workflow") == STAGES
+    return form
+
+
+def _coerce(field, value):
+    kind = field["type"]
+    if kind == "int":
+        if isinstance(value, bool):
+            raise ValueError("expected a whole number")
+        if isinstance(value, str):
+            value = value.strip()
+            if value == "":
+                raise ValueError("required")
+        number = float(value)
+        if not math.isfinite(number) or number != int(number):
+            raise ValueError("expected a whole number")
+        return int(number)
+    if kind == "number":
+        if isinstance(value, bool):
+            raise ValueError("expected a number")
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                raise ValueError("required")
+            # As typed: 10 stays a whole number and 10.0 a decimal, the way YAML would read them.
+            value = int(value) if INTEGER.fullmatch(value) else float(value)
+        if not isinstance(value, (int, float)):
+            raise ValueError("expected a number")
+        if not math.isfinite(value):
+            raise ValueError("expected a finite number")
+        return value
+    if kind == "bool":
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str) and value.lower() in ("true", "false"):
+            return value.lower() == "true"
+        raise ValueError("expected true or false")
+    if kind == "argv":
+        if isinstance(value, str):
+            value = [line for line in value.splitlines() if line.strip()]
+        if (
+            not isinstance(value, list)
+            or not value
+            or any(not isinstance(v, str) or not v for v in value)
+        ):
+            raise ValueError("expected at least one argument, one per line")
+        return value
+    return "" if value is None else str(value)
+
+
+def _check(field, value):
+    """The checks run.py makes on one value, in the words the page shows next to the field."""
+    if field["type"] in ("int", "number"):
+        if "min" in field and value < field["min"]:
+            raise ValueError(f"must be at least {field['min']}")
+        if "below" in field and value >= field["below"]:
+            raise ValueError(f"must be below {field['below']}")
+    if field.get("required") and not str(value).strip():
+        raise ValueError("required")
+    if field["type"] == "choice" and value not in field["choices"]:
+        raise ValueError("choose one of: " + ", ".join(field["choices"]))
+
+
+def from_form(form):
+    """Form -> typed values in YAML order. Returns (values, errors); errors maps 'section.key' -> text.
+
+    Only the keys run.py accepts for each section's backend are written. The settings of a second
+    student that is off are written as they are, without field errors: run.py does not read them.
+    """
+    values, errors = {}, {}
+    form = form if isinstance(form, dict) else {}
+    for group in SCHEMA:
+        section = group["section"]
+        data = form.get(section) if isinstance(form.get(section), dict) else {}
+        backend = _backend(section, data)
+        if section in MODELED and data.get("backend") not in (None, *BACKENDS):
+            backend = str(data.get("backend"))  # Reported below as a field error.
+        out = {}
+        for field in group["fields"]:
+            key = field["key"]
+            if not _applies(section, field, backend):
+                continue
+            value = data.get(key, _default(section, field, _backend(section, data)))
+            try:
+                value = _coerce(field, value)
+                _check(field, value)
+            except (TypeError, ValueError, OverflowError) as error:
+                errors[f"{section}.{key}"] = str(error)
+            out[key] = value
+        values[section] = out
+    for section in MODELED:
+        student = values[section]
+        if (
+            student.get("backend") == "claude"
+            and student.get("reasoning_summary") not in CLAUDE_SUMMARIES
+        ):
+            errors.setdefault(
+                f"{section}.reasoning_summary", "Claude Code supports only auto or none"
+            )
+    second = values["target2"]
+    if second.get("model") == "":
+        for key in [key for key in errors if key.startswith("target2.")]:
+            del errors[key]
+    elif not str(second.get("model", "")).strip():
+        errors["target2.model"] = "blank; leave it empty to turn the second student off"
+    elif second.get("model") == values["target"].get("model"):
+        errors.setdefault(
+            "target2.model",
+            "must differ from the default student's model: a harness picks a student by its "
+            "model name",
+        )
+    return values, errors
+
+
+def _scalar(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return repr(value)
+    if isinstance(value, float):
+        text = repr(value)
+        if "e" in text and "." not in text.split("e")[0]:
+            text = text.replace("e", ".0e", 1)  # YAML 1.1 reads '1e-05' as a string.
+        return text
+    return json.dumps("" if value is None else str(value), ensure_ascii=False)
+
+
+def emit_workflow_yaml(values, *, note=""):
+    """Write an explicit, commented YAML. Strings use JSON quoting, which YAML reads unchanged."""
+    lines = [
+        "# Meta-harness workflow settings, written by the web UI (python ui/web_ui.py).",
+        "# Paths may be absolute or relative to the folder of this file.",
+    ]
+    if note:
+        lines.append("# " + note)
+    lines += [
+        "# Fixed loop, repeated search.iterations times. This is not a general DAG engine.",
+        "workflow: [sample, propose, evaluate, select]",
+    ]
+    for group in SCHEMA:
+        section = group["section"]
+        lines += ["", f"# {group['title']}: {group['summary']}", f"{section}:"]
+        data = values.get(section, {}) if isinstance(values.get(section), dict) else {}
+        for field in group["fields"]:
+            key = field["key"]
+            if key not in data:
+                continue
+            value = data[key]
+            if field["type"] == "argv":
+                # A value that failed its field check can still reach a preview: show it, do not fail.
+                items = value if isinstance(value, list) else [value]
+                rendered = "[" + ", ".join(_scalar(v) for v in items) + "]"
+            else:
+                rendered = _scalar(value)
+            if section == "target2" and key == "model" and value == "":
+                rendered += "  # blank: the second student is off"
+            lines.append(f"  {key}: {rendered}")
+    return "\n".join(lines) + "\n"
+
+
+def load_yaml(path):
+    """Returns (text, mapping, error) and never raises.
+
+    A file that cannot be opened, is not UTF-8, is not valid YAML or is not a mapping is described in
+    `error`. Text that is not UTF-8 is still returned (with the unreadable bytes replaced), together
+    with whatever settings can be read from it, so the file can be opened and repaired here.
+    """
+    try:
+        data = Path(path).read_bytes()
+    except (OSError, ValueError) as error:  # ValueError: a NUL character in the path.
+        return "", {}, f"The file could not be opened: {error}"
+    not_utf8 = ""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+            text = data.decode("utf-16", errors="replace")
+            not_utf8 = "The file is saved as UTF-16."
+        else:
+            text = data.decode("utf-8", errors="replace")
+            line = data.count(b"\n", 0, error.start) + 1
+            not_utf8 = (
+                f"The file is not UTF-8 text: line {line} holds the byte 0x{data[error.start]:02x}, "
+                "shown here as �."
+            )
+        not_utf8 += " run.py reads these files as UTF-8 and rejects this one; saving it from here writes UTF-8."
+    try:
+        loaded = yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        return text, {}, not_utf8 or f"YAML syntax error: {error}"
+    except Exception as error:  # noqa: BLE001 -- PyYAML lets ValueError (the date 2026-99-99), RecursionError and others through.
+        hint = (
+            " Put quotes around a value that looks like a date or a number but is not a valid one."
+            if isinstance(error, ValueError)
+            else ""
+        )
+        problem = f"YAML cannot read a value in this file ({type(error).__name__}: {error}).{hint}"
+        return text, {}, not_utf8 or problem
+    if not_utf8:
+        return text, loaded if isinstance(loaded, dict) else {}, not_utf8
+    if loaded is None:
+        return text, {}, "The file is empty."
+    if not isinstance(loaded, dict):
+        return text, {}, "The file must contain a YAML mapping."
+    return text, loaded, ""
+
+
+RESOLVED = (  # The settings run.load_config resolves against the folder of the workflow file.
+    ("benchmark", "path"),
+    ("search", "run_dir"),
+    ("search", "seed_harness"),
+    ("storage", "memory_dir"),
+    ("storage", "answers_dir"),
+    ("proposer", "papers_dir"),
+)
+# Context name of each resolved setting (context["paths"]).
+PLACES = {
+    ("benchmark", "path"): "benchmark",
+    ("search", "run_dir"): "run_dir",
+    ("search", "seed_harness"): "seed_harness",
+    ("storage", "memory_dir"): "memory_dir",
+    ("storage", "answers_dir"): "answers_dir",
+    ("proposer", "papers_dir"): "papers_dir",
+}
+COMMANDS = ("proposer", "target", "target2", "judge")
+
+
+def resolve_paths(values, yaml_path):
+    """Mirror run.load_config's path resolution so the UI can read artifacts without launching Python 3.11."""
+    base = Path(yaml_path).resolve().parent
+
+    def resolve(section, key):
+        value = (
+            (values.get(section) or {}).get(key) if isinstance(values.get(section), dict) else None
+        )
+        if not isinstance(value, str) or not value.strip():
+            return ""
+        try:
+            return str((base / value).resolve())
+        except (OSError, ValueError, RuntimeError):
+            return ""  # For example a NUL character: run.py cannot resolve it either, and says so.
+
+    values = values if isinstance(values, dict) else {}
+    return {place: resolve(section, key) for (section, key), place in PLACES.items()}
+
+
+def benchmark_kind(path):
+    """'folder', 'file' or 'missing' for a resolved problem-set path; '' when none is set."""
+    if not path:
+        return ""
+    try:
+        if os.path.isdir(path):
+            return "folder"
+        return "file" if os.path.isfile(path) else "missing"
+    except (OSError, ValueError):
+        return "missing"
+
+
+def _folder(base):
+    """The folder relative paths start from: `base`, or the folder holding it when it is a workflow file."""
+    base = os.path.abspath(str(base))
+    if base.lower().endswith((".yaml", ".yml")) or os.path.isfile(base):
+        base = os.path.dirname(base)
+    return os.path.realpath(base)
+
+
+def rebase_paths(values, old_base, new_base):
+    """A copy of `values` (form or typed values) for a workflow file that moves to another folder.
+
+    Every relative path run.py resolves against the workflow file's folder is rewritten so that, read
+    from `new_base`, it reaches the place it reached from `old_base`: the settings in RESOLVED, and
+    the first element of every role's command (proposer, both students, judge) when it contains a
+    slash (a bare name is looked up on PATH and stays). Absolute and blank values are left alone.
+    Each base may be the folder or the workflow file in it.
+    """
+    result = copy.deepcopy(values)
+    if not isinstance(result, dict):
+        return result
+    try:
+        old, new = _folder(old_base), _folder(new_base)
+    except (OSError, ValueError):
+        return result
+
+    def moved(value):
+        if not isinstance(value, str) or not value.strip() or "\0" in value:
+            return value  # Blank, or not a path at all (run.py rejects a NUL character too).
+        try:
+            written = os.path.join(old, value)
+            target = os.path.realpath(written)
+            if os.path.realpath(os.path.join(new, value)) == target:
+                return value  # An absolute path, or one that already means the same place.
+            # The path as written first, so the name of a linked folder is kept where that is right.
+            for candidate in (os.path.normpath(written), target):
+                relative = os.path.relpath(candidate, new)
+                if os.path.realpath(os.path.join(new, relative)) == target:
+                    if os.sep != "/" and "\\" not in value:
+                        relative = relative.replace(os.sep, "/")  # Keep the style the file used.
+                    return relative
+        except (OSError, ValueError):
+            # On Windows a folder on another drive, which only an absolute path reaches.
+            return os.path.normpath(os.path.join(old, value))
+        return target
+
+    for section, key in RESOLVED:
+        if isinstance(result.get(section), dict) and key in result[section]:
+            result[section][key] = moved(result[section][key])
+    for role in COMMANDS:
+        section = result.get(role)
+        command = section.get("command") if isinstance(section, dict) else None
+        if isinstance(command, str):  # A form may hold the command as text, one argument per line.
+            command = section["command"] = [line for line in command.splitlines() if line.strip()]
+        first = command[0] if isinstance(command, list) and command else None
+        if isinstance(first, str) and ("/" in first or "\\" in first):
+            command[0] = moved(first)
+    return result
+
+
+def short_label(path):
+    """Repository-relative when inside it; otherwise the last three path components."""
+    path = Path(path)
+    try:
+        return str(path.resolve().relative_to(ROOT.resolve()))
+    except (OSError, ValueError, RuntimeError):
+        parts = path.parts
+        return str(path) if len(parts) <= 4 else ".../" + "/".join(parts[-3:])
+
+
+def _spelling(path):
+    """A path as text for comparing names: absolute, one Unicode form, letter case ignored."""
+    return unicodedata.normalize("NFC", os.path.abspath(str(path))).casefold()
+
+
+def same_file(path, known):
+    """Whether `path` is the file `known`, decided by identity rather than by how it is spelled.
+
+    When both exist the disk decides: another letter case on the usual macOS and Windows disks, a
+    link, or another route to the same folder all reach one file. While one of them does not exist,
+    a name that differs at most in letter case counts as the same, because on those disks writing
+    it would write `known`. Never raises.
+    """
+    try:
+        return os.path.samefile(str(path), str(known))
+    except (OSError, ValueError):
+        pass  # One of them does not exist (or is not a usable path).
+    try:
+        return _spelling(path) == _spelling(known)
+    except (OSError, ValueError):
+        return False
+
+
+def _same_folder(path, known):
+    """Strictly the same existing folder. Used where a match allows a write, so spelling is not enough."""
+    try:
+        return os.path.samefile(str(path), str(known))
+    except (OSError, ValueError):
+        return False
+
+
+def is_template(path):
+    """One of the shipped workflow templates, under any spelling."""
+    return any(same_file(path, WORKFLOWS / name) for name in TEMPLATES)
+
+
+def list_configs(extra=()):
+    """Workflow files the selector offers: workflows/*.yaml, demo runs, and recently opened paths."""
+    found, seen = [], set()
+
+    def add(path, kind):
+        try:
+            path = Path(path)
+            key = str(path.resolve())
+            if key in seen or not path.is_file():
+                return
+            modified = path.stat().st_mtime
+        except (OSError, TypeError, ValueError, RuntimeError):
+            return  # Gone since it was listed, or a damaged entry in the recent list.
+        seen.add(key)
+        label = short_label(path)
+        found.append(
+            {
+                "path": key,
+                "label": label,
+                "kind": kind,
+                "template": is_template(path),
+                "modified": modified,
+            }
+        )
+
+    if WORKFLOWS.is_dir():
+        names = sorted(WORKFLOWS.glob("*.y*ml"), key=lambda p: (is_template(p), p.name))
+        for path in names:
+            add(path, "workflow")
+    demo = ROOT / "runs" / "ui-demo"
+    if demo.is_dir():
+        for path in sorted(demo.glob("*/workflow.yaml"), reverse=True):
+            add(path, "demo")
+    for path in extra:
+        add(path, "recent")
+    return found
+
+
+def writable_config(path, recent=()):
+    """Where the UI may save a workflow file, and why not otherwise."""
+    try:
+        path = Path(path).resolve()
+    except (OSError, TypeError, ValueError, RuntimeError):
+        return "That is not a usable file path."
+    if path.suffix.lower() not in (".yaml", ".yml"):
+        return "Workflow files must end in .yaml or .yml."
+    template = next((name for name in TEMPLATES if same_file(path, WORKFLOWS / name)), "")
+    if template == path.name:
+        return (
+            f"{path.name} is a shipped template and is kept read-only here. "
+            "Use 'Save as' to write your own copy (for example workflows/workflow.local.yaml, which is git-ignored)."
+        )
+    if template:
+        return (
+            f"{path.name} differs from the shipped template {template} only in letter case, or is a link to it. "
+            "On most disks that is the template itself, and templates are kept read-only here. Save under a "
+            "different name, for example workflows/workflow.local.yaml, which is git-ignored."
+        )
+    if not path.parent.is_dir():
+        return f"Folder does not exist: {path.parent}"
+    allowed = [WORKFLOWS]
+    for entry in recent:
+        try:
+            allowed.append(Path(entry).resolve().parent)
+        except (OSError, TypeError, ValueError, RuntimeError):
+            continue  # A damaged entry in the recent list allows nothing.
+    demo = ROOT / "runs" / "ui-demo"
+    if not any(_same_folder(path.parent, folder) for folder in allowed) and not any(
+        _same_folder(parent, demo) for parent in path.parents
+    ):
+        return (
+            "For safety the UI only writes workflow files inside workflows/ or next to a workflow file "
+            "you have already opened here."
+        )
+    return ""
+
+
+class Preferences:
+    """The UI's own small state: access token, chosen interpreter, recent files, optional price table."""
+
+    def __init__(self, directory=STATE_DIR):
+        self.directory = Path(directory)
+        self.path = self.directory / "preferences.json"
+        self.directory.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(self.directory, 0o700)
+        except OSError:
+            pass
+        self.data = {}
+        if self.path.is_file():
+            try:
+                loaded = json.loads(self.path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    self.data = loaded
+            except (OSError, ValueError):
+                self.data = {}
+        if not isinstance(self.data.get("token"), str) or len(self.data["token"]) < 32:
+            self.data["token"] = secrets.token_hex(24)
+            self.save()
+
+    def get(self, key, default=None):
+        return self.data.get(key, default)
+
+    def set(self, key, value):
+        self.data[key] = value
+        self.save()
+
+    def save(self):
+        temporary = self.path.with_suffix(".tmp")
+        temporary.write_text(
+            json.dumps(self.data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        try:
+            os.chmod(temporary, 0o600)
+        except OSError:
+            pass
+        temporary.replace(self.path)
+
+    def remember_config(self, path):
+        recent = [p for p in self.data.get("recent_configs", []) if p != str(path)]
+        self.data["recent_configs"] = ([str(path)] + recent)[:12]
+        self.data["last_config"] = str(path)
+        self.save()
+
+
+def stamp():
+    return time.strftime("%Y-%m-%d_%H-%M-%S")

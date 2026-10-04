@@ -1,0 +1,4 @@
+# The UI server has to start on older interpreters than run.py does (see web_ui.py),
+# so lint it against Python 3.8 while keeping the repository's other rules.
+extend = "../pyproject.toml"
+target-version = "py38"

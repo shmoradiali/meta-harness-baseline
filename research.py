@@ -1,18 +1,41 @@
-"""Optional paper snapshots and a plain source-access report. No retrieval framework."""
+"""The proposer's research library and a plain source-access report. No retrieval framework."""
 
 import hashlib
 import json
 import shutil
-import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
 from runtime import ROOT, read_json, write_json
 
+WEB_TOOLS = {
+    "WebSearch": "web_search",
+    "WebFetch": "web_fetch",
+    "web_search": "web_search",  # a hosted search, shown as a server_tool_use block
+    "web_fetch": "web_fetch",
+}
+RESULT_CLIP = 2000  # characters of a tool result kept in the report
 COVERAGE = (
     "Sources are proposer-reported, not verified. Web events are recorded separately; "
     "a search result does not prove a page was read. This is not a complete access audit."
 )
+INDEX = """# Research library
+
+Ranked sources for building proof-writing harnesses: papers and open-source designs on proof
+search, verification and critique, model diversity, and cost- and time-efficient reasoning.
+Highest confidence first. One note per source in notes/<slug>.md; read the relevant notes
+before building.
+
+Confidence rubric: the sum of five parts, from 0 to 1: strength of evidence (a controlled
+comparison with numbers 0.35; anecdote or claims only 0.1), relevance to research-level
+natural-language proofs (0.25), independence, peer review or replication (0.15), recency and
+model generation (0.1), open code or exact protocol (0.15). Bands: high at 0.60 or more, medium
+0.45-0.59, low below 0.45. Write the confidence as "0.62 high"; insert a new row at its rank and
+renumber; when a harness tests an idea, add the result to the evidence cell and rescore.
+
+| rank | confidence | title | link | topics | key idea | evidence | how to apply | note |
+|---|---|---|---|---|---|---|---|---|
+"""
 
 
 def digest(path):
@@ -23,74 +46,21 @@ def enabled(config):
     return bool(config["papers_dir"]) or config["web_search"] != "disabled"
 
 
-def paper_hashes(config, run_dir):
+def prepare_library(config):
+    """Create the papers folder with a starter INDEX.md; an existing library is left as it is.
+
+    The library grows during a run, so it is not part of the run's identity.
+    """
     if not config["papers_dir"]:
-        return {}
-    root = Path(config["papers_dir"]).resolve()
-    if root.is_relative_to(run_dir) or run_dir.is_relative_to(root):
-        raise ValueError("Paper and run directories must be separate and non-nested")
-    if not root.is_dir():
-        raise ValueError(f"Paper directory not found: {root}")
-    hashes = {}
-    for path in sorted(root.rglob("*")):
-        if path.is_file() and path.suffix.lower() in {".pdf", ".md", ".txt"}:
-            if not path.resolve().is_relative_to(root):
-                raise ValueError(f"Paper symlink escapes its directory: {path}")
-            hashes[path.relative_to(root).as_posix()] = digest(path)
-    if not hashes:
-        raise ValueError("No PDF, Markdown, or text papers found")
-    if any(name.lower().endswith(".pdf") for name in hashes) and not shutil.which("pdftotext"):
-        raise ValueError("PDF papers require pdftotext on PATH")
-    return hashes
-
-
-def prepare_papers(config, hashes, run_dir):
-    if not hashes:
-        return
-    library = run_dir / "papers"
-    index = library / "index.json"
-    if index.exists():
-        entries = read_json(index)
-        if {e["name"]: e["sha256"] for e in entries} != hashes:
-            raise ValueError("Paper snapshot index changed")
-        for entry in entries:
-            if (
-                digest(library / entry["original"]) != entry["sha256"]
-                or digest(library / entry["text"]) != entry["text_sha256"]
-            ):
-                raise ValueError(f"Paper snapshot changed: {entry['name']}")
-        return
-    entries = []
-    for name, expected in hashes.items():
-        original, text = library / "originals" / name, library / "text" / (name + ".txt")
-        original.parent.mkdir(parents=True, exist_ok=True)
-        text.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(Path(config["papers_dir"]) / name, original)
-        if digest(original) != expected:
-            raise ValueError(f"Paper changed while copying: {name}")
-        if original.suffix.lower() == ".pdf":
-            converted = subprocess.run(
-                [shutil.which("pdftotext"), "-layout", "-enc", "UTF-8", str(original), "-"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                check=True,
-            ).stdout
-        else:
-            converted = original.read_text(encoding="utf-8-sig")
-        if not converted.strip():
-            raise ValueError(f"No extractable text in {name}; supply a text version")
-        text.write_text(converted, encoding="utf-8")
-        entries.append(
-            {
-                "name": name,
-                "original": original.relative_to(library).as_posix(),
-                "text": text.relative_to(library).as_posix(),
-                "sha256": expected,
-                "text_sha256": digest(text),
-            }
-        )
-    write_json(index, entries)
+        return None
+    library = Path(config["papers_dir"])
+    if library.exists() and not library.is_dir():
+        raise ValueError(f"proposer.papers_dir is not a folder: {library}")
+    (library / "notes").mkdir(parents=True, exist_ok=True)
+    index = library / "INDEX.md"
+    if not index.exists():
+        index.write_text(INDEX, encoding="utf-8")
+    return library
 
 
 def begin(attempt, workspace, config):
@@ -107,10 +77,17 @@ def begin(attempt, workspace, config):
             "started_at": datetime.now(UTC).isoformat(),
         },
     )
+    library = (
+        f"{config['papers_dir']} (index: {Path(config['papers_dir']) / 'INDEX.md'}; "
+        "notes go in its notes/ folder)"
+        if config["papers_dir"]
+        else "disabled"
+    )
     return (
         (ROOT / "prompts" / "research.md").read_text(encoding="utf-8")
-        + f"\nLocal papers: {'papers/index.json' if config['papers_dir'] else 'disabled'}. "
+        + f"\nResearch library: {library}. "
         f"Hosted web search: {config['web_search']}. "
+        f"Shell network access: {'on' if config.get('network') else 'off'}. "
         f"This proposal's journal: {journal.relative_to(workspace).as_posix()}.\n"
     )
 
@@ -133,6 +110,58 @@ def json_lines(path, warnings):
     return values
 
 
+def web_events(entries):
+    """Web activity in a proposal's event stream: Codex web_search items, or the WebSearch and
+    WebFetch tool calls of Claude Code (sub-agents' included), each with its input and, once the
+    matching tool_result arrives, a clipped result."""
+    web, calls = {}, {}
+    for entry in entries:
+        record = entry["record"]
+        item = record.get("item", {})
+        if isinstance(item, dict) and item.get("type") in {"web_search", "web_search_call"}:
+            web[item.get("id") or str(entry["line"])] = entry
+        message = record.get("message")
+        if record.get("type") not in {"assistant", "user"} or not isinstance(message, dict):
+            continue
+        blocks = message.get("content")
+        for block in blocks if isinstance(blocks, list) else []:
+            if not isinstance(block, dict):
+                continue
+            if (
+                block.get("type") in {"tool_use", "server_tool_use"}
+                and block.get("name") in WEB_TOOLS
+            ):
+                key = block.get("id") or str(entry["line"])
+                if key in calls:
+                    # A repeated snapshot of the same call: keep the first line, take the
+                    # fuller input.
+                    if block.get("input"):
+                        calls[key]["record"]["input"] = block["input"]
+                    continue
+                web[key] = calls[key] = {
+                    "line": entry["line"],
+                    "record": {
+                        "type": WEB_TOOLS[block["name"]],
+                        "tool": block["name"],
+                        "id": block.get("id"),
+                        "input": block.get("input"),
+                        "sub_agent": bool(record.get("parent_tool_use_id")),
+                    },
+                }
+            elif (
+                block.get("type") in {"tool_result", "web_search_tool_result"}
+                and block.get("tool_use_id") in calls
+            ):
+                content = block.get("content")
+                if isinstance(content, list):
+                    content = " ".join(
+                        part.get("text", "") for part in content if isinstance(part, dict)
+                    )
+                if isinstance(content, str):
+                    calls[block["tool_use_id"]]["record"]["result"] = content[:RESULT_CLIP]
+    return web
+
+
 def finish(attempt, workspace, status):
     """Snapshot even on failure. Resume recovers sessions without a completed snapshot."""
     session = read_json(attempt / "research-session.json")
@@ -141,11 +170,7 @@ def finish(attempt, workspace, status):
     if journal.exists():
         shutil.copyfile(journal, attempt / "source-access.jsonl")
     sources = json_lines(attempt / "source-access.jsonl", warnings)
-    web = {}
-    for entry in json_lines(attempt / "stdout.jsonl", warnings):
-        item = entry["record"].get("item", {})
-        if isinstance(item, dict) and item.get("type") in {"web_search", "web_search_call"}:
-            web[item.get("id") or str(entry["line"])] = entry
+    web = web_events(json_lines(attempt / "stdout.jsonl", warnings))
     if (workspace / "research.md").exists():
         shutil.copyfile(workspace / "research.md", attempt / "research.md")
     write_json(
@@ -180,7 +205,7 @@ def report(run_dir, workspace, candidates=None):
     for entry in reports:
         lines += ["", f"{entry['attempt']} — {entry['status']}", "Proposer-reported sources:"]
         lines += [json.dumps(s["record"], ensure_ascii=False) for s in entry["reported_sources"]]
-        lines += ["Codex-recorded web activity:"]
+        lines += ["Recorded web activity (the proposer's CLI events):"]
         lines += [json.dumps(s["record"], ensure_ascii=False) for s in entry["web_events"]]
         lines += [f"Warning: {w}" for w in entry["warnings"]]
     # Plain text deliberately avoids rendering untrusted source names as active markup.

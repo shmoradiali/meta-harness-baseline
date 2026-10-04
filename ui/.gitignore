@@ -1,0 +1,3 @@
+# The UI's own files: access token, chosen interpreter, job logs, single solves, exports.
+.state/
+__pycache__/

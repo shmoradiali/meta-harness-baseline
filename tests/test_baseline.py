@@ -1,15 +1,18 @@
-"""Offline tests: fake model processes and local judge checks; no model/web requests."""
+"""Offline tests of the search loop and the call records: stand-in proposer, students and judge.
+
+No model service, network or web request is made: every command is one of the fakes in tests/.
+"""
 
 import contextlib
 import copy
 import io
-import json
-import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+from test_runtime import fast_retries
 
 import research
 import run
@@ -17,23 +20,96 @@ import runtime
 import storage
 
 FAKE = Path(__file__).with_name("fake_codex.py").resolve()
+FAKE_JUDGE = Path(__file__).with_name("fake_codex_judge.py").resolve()
+# A complete workflow; config() replaces every command with an offline stand-in.
+WORKFLOW = """\
+workflow: [sample, propose, evaluate, select]
+benchmark:
+  path: problems.csv
+search:
+  iterations: 2
+  run_dir: run
+  seed_harness: ''
+  sandbox: false
+storage:
+  memory_dir: memory
+  answers_dir: answers
+proposer:
+  papers_dir: ''
+  web_search: disabled
+  network: false
+target: {}
+judge: {}
+"""
 
 
 def model(mode="ok"):
+    """An offline Codex student (tests/fake_codex.py)."""
     return {
         "backend": "codex",
         "command": [sys.executable, "-B", str(FAKE), f"--fake-mode={mode}"],
         "model": "fake",
         "effort": "xhigh",
+        "reasoning_summary": "auto",
         "timeout_seconds": 10,
         "windows_sandbox": "unelevated",
         "tools": True,
         "web_search": "live",
+        "compact_tokens": 0,
+        "price_input": 10.0,
+        "price_cached_input": 1.0,
+        "price_cache_write": 12.5,
+        "price_output": 50.0,
     }
+
+
+def proposer(mode="ok"):
+    """An offline Codex proposer: it writes src/harness.py when it finds context.json."""
+    return {
+        "command": [sys.executable, "-B", str(FAKE), f"--fake-mode={mode}"],
+        "model": "fake-proposer",
+        "effort": "max",
+        "reasoning_summary": "auto",
+        "timeout_seconds": 10,
+        "windows_sandbox": "unelevated",
+        "papers_dir": "",
+        "web_search": "disabled",
+        "network": False,
+    }
+
+
+def judge(mode="pass"):
+    """The real critic, with an offline Codex stand-in (tests/fake_codex_judge.py)."""
+    return {
+        "command": [sys.executable, "-B", str(FAKE_JUDGE), f"--fake-judge={mode}"],
+        "model": "fake-judge",
+        "effort": "max",
+        "reasoning_summary": "auto",
+        "timeout_seconds": 10,
+        "web_search": "live",
+    }
+
+
+def review(score=1, category=None):
+    """What run.judge_proof returns, for tests that replace it."""
+    category = category or ("PASS" if score else "REJECT")
+    return {
+        "score": score,
+        "category": category,
+        "verdict": "pass" if score else "reject",
+        "edits": "applied" if category == "PASS_WITH_FIX" else "none",
+        "bugs": "" if score else "The key step is unjustified.",
+        "solution": "The repaired proof." if category == "PASS_WITH_FIX" else "",
+    }
+
+
+def reviews(*scores):
+    return [review(score) for score in scores]
 
 
 class BaselineTests(unittest.TestCase):
     def setUp(self):
+        fast_retries(self)
         self.temporary = tempfile.TemporaryDirectory(prefix="tcs-baseline-test-")
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve()
@@ -49,6 +125,10 @@ class BaselineTests(unittest.TestCase):
             / f"evaluation_harness{comparison}_{role}"
         )
 
+    def judge_folder(self, evaluation):
+        """Where the run keeps the judge's records of one evaluation folder."""
+        return self.root / "run" / "judge" / Path(*evaluation.parts[-3:])
+
     def file(self, name, text):
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -56,361 +136,613 @@ class BaselineTests(unittest.TestCase):
         return path
 
     def config(self):
-        config = run.load_config(runtime.ROOT / "workflows" / "workflow.yaml")
-        config["benchmark"]["path"] = str(
-            self.file("problems.csv", "id,problem_statement\na,Problem A\nb,Problem B\n")
-        )
-        config["search"]["run_dir"] = str(self.root / "run")
-        config["storage"] = {
-            "memory_dir": str(self.root / "memory"),
-            "answers_dir": str(self.root / "answers"),
-        }
-        config["judge"]["config"] = str(self.file("judge.yaml", "fake: true\n"))
-        config["proposer"] = {**model(), "papers_dir": "", "web_search": "disabled"}
+        self.file("problems.csv", "id,problem_statement\na,Problem A\nb,Problem B\n")
+        config = run.load_config(self.file("workflow.yaml", WORKFLOW))
+        config["proposer"] = proposer()
         config["target"] = model()
+        config["judge"] = judge()
         return config
 
+    def search(self, config, *, resume=False):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return run.search(config, resume=resume)
+
     def harness(self, source, *, target=None, limit=0, timeout=10, name="episode"):
-        candidate = self.file("harness.py", source)
+        candidate = self.file("bundle/harness.py", source)
         return runtime.run_harness(
             candidate,
             "Problem",
-            target or model(),
-            {"max_calls": limit, "problem_timeout_seconds": timeout},
+            [target or model()],
+            {"max_calls": limit, "problem_timeout_seconds": timeout, "max_parallel_calls": 2},
             self.root / name,
+            sandbox_root=self.root / "sandbox",
+            sandbox=False,
         )
 
-    def call(self, target, name="call"):
+    def call(self, target, name="call", **options):
         workspace = self.root / "scratch"
         workspace.mkdir(exist_ok=True)
-        return runtime.codex_call(target, "Fake task", self.root / name, workspace)
+        return runtime.codex_call(target, "Fake task", self.root / name, workspace, **options)
 
-    def test_defaults_have_no_deadlines_or_call_cap(self):
-        config = run.load_config(runtime.ROOT / "workflows" / "workflow.yaml")
+    def switchable_judge(self, mode):
+        """A judge command whose fake mode can change between runs without changing the config."""
+        state = self.file("judge-mode.txt", mode)
+        wrapper = self.file(
+            "fake_judge_wrapper.py",
+            "import runpy, sys\nfrom pathlib import Path\n"
+            f"mode = Path({str(state)!r}).read_text().strip()\n"
+            f"sys.argv = [{str(FAKE_JUDGE)!r}, '--fake-judge=' + mode, *sys.argv[1:]]\n"
+            f"runpy.run_path({str(FAKE_JUDGE)!r}, run_name='__main__')\n",
+        )
+        return {**judge(), "command": [sys.executable, "-B", str(wrapper)]}
+
+    # --- The search loop with every stand-in, nothing replaced -----------------------------
+
+    def test_two_rounds_offline_end_to_end(self):
+        config = self.config()
+        best = self.search(config)
+        rounds = runtime.read_json(self.root / "run" / "rounds.json")
+        self.assertEqual([r["status"] for r in rounds], ["complete", "complete"])
+        self.assertEqual(rounds[0]["decision"]["rule"], "first")
+        self.assertEqual(rounds[0]["challenger_scores"]["solved"], 2)
+        # Round 2's challenger makes two calls per problem: it solves as many at twice the cost.
+        second = rounds[1]
+        self.assertEqual(second["challenger_scores"]["solved"], 2)
+        self.assertEqual(second["incumbent_scores"]["solved"], 2)
+        self.assertEqual(second["challenger_scores"]["calls"], 4)
+        self.assertEqual(second["incumbent_scores"]["calls"], 2)
+        self.assertEqual(second["decision"]["winner"], "incumbent")
+        self.assertEqual(second["decision"]["rule"], "cost")
+        self.assertEqual(second["winner"], 1)
+        # The incumbent is not run again: its round-1 evaluations are reused.
         self.assertEqual(
-            [config[r]["timeout_seconds"] for r in ("proposer", "target", "judge")], [0, 0, 0]
+            second["incumbent_evaluations"],
+            {
+                "a": "harness1/problem_a/evaluation_harness1_challenger",
+                "b": "harness1/problem_b/evaluation_harness1_challenger",
+            },
         )
-        self.assertEqual(config["limits"], {"max_calls": 0, "problem_timeout_seconds": 0})
-        self.assertIn("none", config["judge"]["args"])
-
-    def test_workflow_directory_preserves_resolved_paths(self):
-        for filename, run_name in (
-            ("workflow.yaml", "tcs"),
-            ("workflow.smoke.yaml", "tcs-memory-smoke"),
-        ):
-            with self.subTest(config=filename):
-                config = run.load_config(runtime.ROOT / "workflows" / filename)
-                self.assertEqual(
-                    Path(config["search"]["run_dir"]), runtime.ROOT / "runs" / run_name
-                )
-                self.assertEqual(Path(config["storage"]["memory_dir"]), runtime.ROOT / "memory")
-                self.assertEqual(Path(config["storage"]["answers_dir"]), runtime.ROOT / "answers")
-                self.assertEqual(config["benchmark"]["path"], "")
-                self.assertEqual(
-                    Path(config["judge"]["config"]),
-                    runtime.ROOT / "judge" / "configs" / "judge.example.yaml",
-                )
-                self.assertEqual(config["judge"]["python"], sys.executable)
-        self.assertEqual(Path(config["proposer"]["papers_dir"]), runtime.ROOT / "papers")
-
-    def test_collaborator_paths_resolve_relative_to_local_workflow(self):
-        text = (runtime.ROOT / "workflows" / "workflow.yaml").read_text()
-        text = (
-            text.replace("path: ''", "path: ../data/problems.csv")
-            .replace("python: ''", "python: ../env/python")
-            .replace("config: ../judge/configs/judge.example.yaml", "config: ../judge/config.yaml")
+        self.assertEqual(list(self.root.glob("memory/*/problem_*/evaluation_harness2_inc*")), [])
+        manifest = runtime.read_json(best.parent / "manifest.json")
+        self.assertEqual(manifest["harness"], "harness1")
+        self.assertIn("solves more problems", manifest["selection"])
+        self.assertEqual(best.read_bytes(), (self.candidate(1) / "src/harness.py").read_bytes())
+        evaluation = self.evaluation(1, 1, "challenger")
+        result = runtime.read_json(evaluation / "result.json")
+        self.assertEqual(
+            list(result),
+            [
+                "id",
+                "score",
+                "category",
+                "calls",
+                "seconds",
+                "cost_usd",
+                "usage",
+                "solver_dir",
+                "judge_dir",
+            ],
         )
-        config = run.load_config(self.file("workflows/workflow.local.yaml", text))
-        self.assertEqual(Path(config["benchmark"]["path"]), self.root / "data" / "problems.csv")
-        self.assertEqual(Path(config["judge"]["python"]), self.root / "env" / "python")
-        self.assertEqual(Path(config["judge"]["config"]), self.root / "judge" / "config.yaml")
+        self.assertEqual((result["id"], result["score"], result["category"]), ("a", 1, "PASS"))
+        self.assertEqual(result["solver_dir"], "solver-001")
+        self.assertEqual(result["usage"]["fake"]["calls"], 1)
+        self.assertGreater(result["cost_usd"], 0)
+        self.assertEqual((evaluation / "solution.md").read_text(), "fake proof 1")
+        self.assertEqual((evaluation / "problem.md").read_text(), "Problem A")
+        self.assertEqual((evaluation / "solver-001/work/problem.md").read_text(), "Problem A")
+        self.assertEqual((evaluation / "solver-001/work/counter.txt").read_text(), "1")
+        self.assertEqual(
+            runtime.read_json(evaluation / "verdict.json"),
+            {"score": 1, "category": "PASS", "verdict": "pass", "edits": "none", "bugs": ""},
+        )
+        self.assertFalse((evaluation / "judge-fixed-proof.md").exists())
+        # The judge's records live in the run folder only.
+        judged = self.judge_folder(evaluation) / "judge-001"
+        self.assertEqual(Path(result["judge_dir"]), judged)
+        self.assertEqual(runtime.read_json(judged / "result.json")["category"], "PASS")
+        self.assertIn("fake proof 1", (judged / "attempt-1" / "prompt.txt").read_text())
+        self.assertEqual(list(self.root.glob("memory/**/judge-*")), [])
+        self.assertEqual(list(self.root.glob("memory/**/attempt-*")), [])
+        instructions = (runtime.ROOT / "judge/prompts/critic.md").read_text().strip()[:200]
+        for path in (self.root / "memory").rglob("*"):
+            if path.is_file():
+                self.assertNotIn(instructions, path.read_text(errors="replace"), path)
+        # Episodes are removed once they are copied into memory.
+        self.assertEqual(list((self.root / "run" / "sandbox").iterdir()), [])
 
-    def test_missing_template_paths_stop_preflight_before_launch(self):
-        for section, key in (("benchmark", "path"), ("judge", "config")):
-            with self.subTest(setting=f"{section}.{key}"):
+    def test_judge_fix_and_reject_reach_memory(self):
+        for mode, category, score in (("fix", "PASS_WITH_FIX", 1), ("reject", "REJECT", 0)):
+            with self.subTest(mode=mode):
+                self.setUp()
                 config = self.config()
-                config[section][key] = ""
-                with (
-                    patch.object(run.subprocess, "run") as launch,
-                    self.assertRaisesRegex(ValueError, f"Set {section}.{key}"),
-                ):
-                    run.preflight(config)
-                launch.assert_not_called()
+                config["search"]["iterations"] = 1
+                config["judge"] = judge(mode)
+                self.search(config)
+                evaluation = self.evaluation(1, 1, "challenger")
+                verdict = runtime.read_json(evaluation / "verdict.json")
+                self.assertEqual((verdict["category"], verdict["score"]), (category, score))
+                judged = runtime.read_json(self.judge_folder(evaluation) / "judge-001/result.json")
+                fixed = evaluation / "judge-fixed-proof.md"
+                if mode == "fix":
+                    self.assertEqual(verdict["edits"], "applied")
+                    self.assertEqual(fixed.read_text(), judged["solution"])
+                    self.assertIn("Fix:", fixed.read_text())
+                else:
+                    self.assertIn("unjustified", verdict["bugs"])
+                    self.assertFalse(fixed.exists())
+                self.assertNotIn("solution", verdict)
+                scores = runtime.read_json(self.candidate(1) / "result.json")["challenger_scores"]
+                self.assertEqual(scores["solved"], 2 * score)
+                self.assertEqual(scores["pass_with_fix" if score else "reject"], 2)
 
-    def test_cli_defaults_to_workflows_directory(self):
+    def test_judge_infrastructure_failure_stops_unscored_and_resume_rejudges(self):
+        config = self.config()
+        config["search"]["iterations"] = 1
+        config["judge"] = self.switchable_judge("exit")
         with (
-            patch.object(run, "load_config", wraps=run.load_config) as load,
-            patch.object(run, "preflight"),
-            patch.object(run, "load_problems", return_value=[{"id": "fake"}]),
-            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaisesRegex(runtime.InfrastructureError, "Judge failed"),
         ):
-            self.assertEqual(run.main(["check"]), 0)
-        load.assert_called_once_with(runtime.ROOT / "workflows" / "workflow.yaml")
-
-    def test_omitted_timeouts_are_unlimited(self):
-        text = (runtime.ROOT / "workflows" / "workflow.yaml").read_text()
-        text = "\n".join(
-            line
-            for line in text.splitlines()
-            if not line.lstrip().startswith(
-                ("timeout_seconds", "problem_timeout_seconds", "max_calls")
-            )
-        )
-        config = run.load_config(self.file("config.yaml", text))
-        self.assertEqual(config["target"]["timeout_seconds"], 0)
-        self.assertEqual(config["proposer"]["timeout_seconds"], 0)
-        self.assertEqual(config["limits"]["max_calls"], 0)
-
-    def test_smoke_settings_and_independent_timeouts(self):
-        config = run.load_config(runtime.ROOT / "workflows" / "workflow.smoke.yaml")
-        self.assertEqual(config["proposer"]["timeout_seconds"], 1800)
-        self.assertEqual(config["target"]["timeout_seconds"], 0)
-        self.assertEqual(config["limits"], {"max_calls": 0, "problem_timeout_seconds": 0})
-        self.assertEqual(config["judge"]["timeout_seconds"], 4200)
-        self.assertEqual(config["search"]["iterations"], 2)
-        self.assertTrue(config["target"]["tools"])
-
-    def test_reject_negative_nan_boolean_and_noninteger_limits(self):
-        for value in (-1, float("nan"), float("inf"), True, "0"):
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                run.number(value, "timeout")
-        with self.assertRaises(ValueError):
-            run.number(1.5, "calls", integer=True)
-
-    def test_unknown_configuration_key_rejected(self):
-        text = (
-            (runtime.ROOT / "workflows" / "workflow.yaml")
-            .read_text()
-            .replace("max_calls: 0", "max_call: 0")
-        )
-        with self.assertRaises(ValueError):
-            run.load_config(self.file("bad.yaml", text))
-
-    def test_fresh_sampling_is_repeatable_and_unique_within_each_batch(self):
-        config = self.config()["benchmark"]
-        config["path"] = str(
-            self.file(
-                "many.csv",
-                "id,problem_statement\n" + "".join(f"{i},Problem {i}\n" for i in range(20)),
-            )
-        )
-        config["batch_size"] = 4
-        problems = run.load_problems(config)
-        first = run.sample_batch(problems, config, 1)
-        self.assertEqual(first, run.sample_batch(problems, config, 1))
-        self.assertEqual(len({p["id"] for p in first}), 4)
-        self.assertNotEqual(first, run.sample_batch(problems, config, 2))
-        self.assertNotEqual(first, run.sample_batch(problems, {**config, "seed": 43}, 1))
-
-    def test_batch_size_validation_and_overlap_across_rounds(self):
-        config = self.config()["benchmark"]
-        config["batch_size"] = 3
-        with self.assertRaises(ValueError):
-            run.load_problems(config)
-        config["batch_size"] = 1
-        config["path"] = str(self.file("single.csv", "id,problem_statement\na,P\n"))
-        problems = run.load_problems(config)
+            self.search(config)
+        evaluation = self.evaluation(1, 1, "challenger")
+        self.assertTrue((evaluation / "solver.json").is_file())
+        self.assertTrue((evaluation / "solver-001" / "proof.md").is_file())
+        self.assertFalse((evaluation / "result.json").exists())
+        self.assertFalse((evaluation / "verdict.json").exists())
+        self.assertFalse((self.candidate(1) / "result.json").exists())
+        failed = self.judge_folder(evaluation) / "judge-001"
+        self.assertTrue((failed / "error.json").is_file())
         self.assertEqual(
-            run.sample_batch(problems, config, 1), run.sample_batch(problems, config, 2)
+            sorted(p.name for p in failed.glob("attempt-*")), ["attempt-1", "attempt-2"]
         )
-        text = (
-            (runtime.ROOT / "workflows" / "workflow.yaml")
-            .read_text()
-            .replace("batch_size: 1", "batch_size: 0")
-        )
-        with self.assertRaises(ValueError):
-            run.load_config(self.file("bad.yaml", text))
-
-    def test_jsonl_and_duplicate_ids(self):
-        config = self.config()["benchmark"]
-        config["path"] = str(self.file("p.jsonl", '{"id":7,"problem_statement":"P"}\n'))
-        self.assertEqual(run.load_problems(config)[0]["id"], "7")
-        config["path"] = str(self.file("bad.csv", "id,problem_statement\na,P\na,Q\n"))
-        with self.assertRaises(ValueError):
-            run.load_problems(config)
-
-    def test_candidate_interface(self):
-        run.validate_candidate(self.file("good.py", "def solve(p, llm): return 'proof'"))
-        for source in (
-            "x = 1",
-            "async def solve(p, llm): pass",
-            "def solve(p, llm, extra): pass",
-            "def solve(p, llm, **kw): pass",
-        ):
-            with self.subTest(source=source), self.assertRaises(ValueError):
-                run.validate_candidate(self.file("bad.py", source))
-
-    def test_codex_tools_web_and_shell_network_settings(self):
-        self.assertEqual(self.call(model("tools")), "fake proof 1")
-        request = runtime.read_json(self.root / "call" / "request.json")
-        overrides = request["requested_overrides"]
-        self.assertTrue(overrides["features.shell_tool"])
-        self.assertFalse(overrides["sandbox_workspace_write.network_access"])
-        self.assertEqual(overrides["web_search"], "live")
-        launch = runtime.read_json(self.root / "call" / "launch.json")
-        self.assertIn("workspace-write", launch["command"])
-        self.assertIn("--ignore-user-config", launch["command"])
-        if sys.platform == "win32":
-            self.assertEqual(overrides["windows.sandbox"], "unelevated")
-
-    def test_reasoning_config_defaults_and_validation(self):
-        text = (runtime.ROOT / "workflows" / "workflow.yaml").read_text()
-        text = text.replace("backend: claude", "backend: codex").replace(
-            "  shell: false", "  # shell: false"
-        )
-        text = text.replace("command: [claude]", "command: [codex]").replace(
-            "model: claude-opus-5-5", "model: fake"
-        )
-        omitted = "\n".join(
-            line for line in text.splitlines() if not line.lstrip().startswith("reasoning_summary")
-        )
-        config = run.load_config(self.file("default.yaml", omitted))
-        for role in ("proposer", "target"):
-            self.assertEqual(config[role]["reasoning_summary"], "auto")
-        for setting in ("auto", "concise", "detailed", "none"):
-            configured = text.replace(
-                "reasoning_summary: 'auto'", f"reasoning_summary: '{setting}'"
-            )
-            config = run.load_config(self.file("config.yaml", configured))
-            for role in ("proposer", "target"):
-                self.assertEqual(config[role]["reasoning_summary"], setting)
-        with self.assertRaisesRegex(ValueError, "reasoning_summary"):
-            invalid = text.replace("reasoning_summary: 'auto'", "reasoning_summary: true")
-            run.load_config(self.file("bad.yaml", invalid))
-        smoke = run.load_config(runtime.ROOT / "workflows" / "workflow.smoke.yaml")
-        for role in ("proposer", "target"):
-            self.assertEqual(smoke[role]["reasoning_summary"], "auto")
-
-    def test_reasoning_is_logged_but_not_returned_to_harness(self):
-        target = model()
-        target["command"].append("--fake-reasoning")
-        self.assertEqual(self.call(target), "fake proof 1")
-        directory = self.root / "call"
-        overrides = runtime.read_json(directory / "request.json")["requested_overrides"]
-        self.assertEqual(overrides["model_reasoning_summary"], "auto")
-        self.assertFalse(overrides["hide_agent_reasoning"])
-        records = runtime.read_json(directory / "reasoning.json")["summaries"]
-        self.assertEqual(len(records), 1)  # Not three copies from started/updated/completed.
-        self.assertEqual(records[0]["text"], "Checked the fake argument; ready to answer.")
-        self.assertEqual(records[0]["event"], "item.completed")
-        self.assertEqual(records[0]["line"], 3)
-        self.assertIn(records[0]["text"], (directory / "reasoning.md").read_text())
-        raw = (directory / "stdout.jsonl").read_text()
-        self.assertIn("Starting a fake summary.", raw)
-        self.assertIn("Checking the fake argument.", raw)
-
-    def test_reasoning_absent_or_disabled_is_not_a_failure(self):
-        for name, target in (
-            ("absent", model()),
-            ("disabled", {**model(), "reasoning_summary": "none"}),
-        ):
-            if name == "disabled":
-                target["command"].append("--fake-reasoning")
-            with self.subTest(name=name):
-                self.call(target, name)
-                directory = self.root / name
-                self.assertEqual(runtime.read_json(directory / "reasoning.json")["summaries"], [])
-                self.assertIn("No reasoning summaries", (directory / "reasoning.md").read_text())
-        overrides = runtime.read_json(self.root / "disabled" / "request.json")[
-            "requested_overrides"
-        ]
-        self.assertEqual(overrides["model_reasoning_summary"], "none")
-
-    def test_reasoning_survives_failed_or_timed_out_calls(self):
-        for mode in ("exit", "failed", "malformed", "slow"):
-            target = model(mode)
-            target["command"].append("--fake-reasoning")
-            if mode == "slow":
-                target["timeout_seconds"] = 1
-            with self.subTest(mode=mode), self.assertRaises(runtime.InfrastructureError):
-                self.call(target, mode)
-            directory = self.root / mode
-            self.assertTrue((directory / "error.json").is_file())
-            records = runtime.read_json(directory / "reasoning.json")["summaries"]
-            self.assertEqual(len(records), 1)
-            if mode == "slow":
-                self.assertEqual(records[0]["event"], "item.updated")
-                self.assertIn("partial item", (directory / "reasoning.md").read_text())
-
-    def test_reasoning_survives_keyboard_interrupt(self):
-        def interrupted(command, directory, **kwargs):
-            event = {
-                "type": "item.updated",
-                "item": {"id": "r1", "type": "reasoning", "text": "Partial summary"},
-            }
-            self.file("call/stdout.jsonl", json.dumps(event) + "\n")
-            raise KeyboardInterrupt()
-
-        with (
-            patch.object(runtime, "execute", side_effect=interrupted),
-            self.assertRaises(KeyboardInterrupt),
-        ):
-            self.call(model())
-        records = runtime.read_json(self.root / "call" / "reasoning.json")["summaries"]
-        self.assertEqual(records[0]["text"], "Partial summary")
-
-    def test_reasoning_parser_retains_order_and_marks_truncated_stream(self):
-        events = [
-            {
-                "type": "item.completed",
-                "item": {"type": "agent_message", "text": "Not reasoning"},
-            },
-            {
-                "type": "item.started",
-                "item": {"id": "r1", "type": "reasoning", "text": "Draft"},
-            },
-            {
-                "type": "item.completed",
-                "item": {"id": "r2", "type": "reasoning", "text": "Second"},
-            },
-            {
-                "type": "item.completed",
-                "item": {"id": "r1", "type": "reasoning", "text": "First"},
-            },
-            {
-                "type": "item.completed",
-                "item": {"type": "reasoning", "text": "Without ID"},
-            },
-        ]
-        raw = "\n".join(json.dumps(e) for e in events) + '\n{"type":'
-        log = self.file("call/stdout.jsonl", raw)
-        runtime.record_reasoning(log.parent)
-        report = runtime.read_json(log.parent / "reasoning.json")
+        self.file("judge-mode.txt", "pass")
+        with patch.object(run, "run_harness", wraps=run.run_harness) as solver:
+            best = self.search(config, resume=True)
+        self.assertTrue(best.is_file())
+        # Problem a keeps its proof; only b, which never ran, is solved now.
+        self.assertEqual([call.args[1] for call in solver.call_args_list], ["Problem B"])
+        result = runtime.read_json(evaluation / "result.json")
         self.assertEqual(
-            [r["text"] for r in report["summaries"]], ["First", "Second", "Without ID"]
+            (result["score"], result["judge_dir"]), (1, str(failed.parent / "judge-002"))
         )
-        self.assertEqual(len(report["warnings"]), 1)
-        self.assertIn("stdout.jsonl:6", report["warnings"][0])
-        self.assertEqual(log.read_text(), raw)
-        self.assertNotIn("Not reasoning", (log.parent / "reasoning.md").read_text())
+        self.assertEqual(len(list(evaluation.glob("solver-*"))), 1)
 
-    def test_reasoning_report_io_error_does_not_hide_call_result(self):
-        write = runtime.write_json
+    def test_harness_failure_scores_zero_without_the_judge(self):
+        config = self.config()
+        config["search"]["iterations"] = 1
+        call = run.codex_call
 
-        def fail_report(path, value):
-            if path.name == "reasoning.json":
-                raise OSError("Fake report write failure")
-            write(path, value)
+        def failing(*args, **kwargs):
+            response = call(*args, **kwargs)
+            (args[3] / "src" / "harness.py").write_text(
+                "def solve(problem, llm):\n    raise RuntimeError('no idea')\n"
+            )
+            return response
 
         with (
-            patch.object(runtime, "write_json", side_effect=fail_report),
-            contextlib.redirect_stderr(io.StringIO()) as warnings,
+            patch.object(run, "codex_call", side_effect=failing),
+            patch.object(run, "judge_proof", side_effect=AssertionError("nothing to judge")),
         ):
-            self.assertEqual(self.call(model()), "fake proof 1")
-            with self.assertRaisesRegex(runtime.InfrastructureError, "Process exited 7"):
-                self.call(model("exit"), "failed")
-        self.assertIn("reasoning report incomplete", warnings.getvalue())
+            self.search(config)
+        evaluation = self.evaluation(1, 1, "challenger")
+        result = runtime.read_json(evaluation / "result.json")
+        self.assertEqual((result["score"], result["category"]), (0, "HARNESS_FAILURE"))
+        self.assertIn("no idea", result["error"])
+        self.assertFalse((evaluation / "solution.md").exists())
+        self.assertIn("no idea", (evaluation / "solver-001" / "harness.log").read_text())
+        scores = runtime.read_json(self.candidate(1) / "result.json")["challenger_scores"]
+        self.assertEqual((scores["solved"], scores["harness_failures"]), (0, 2))
 
-    def test_outer_timeout_recovers_partial_reasoning_from_worker(self):
-        target = model("slow")
-        target["command"].append("--fake-reasoning")
-        target["timeout_seconds"] = 0
-        result = self.harness("def solve(p, llm): return llm(p)", target=target, timeout=2)
-        self.assertEqual(result["status"], "timeout")
-        directory = self.root / "episode" / "call-001"
-        records = runtime.read_json(directory / "reasoning.json")["summaries"]
-        self.assertEqual(records[0]["text"], "Checking the fake argument.")
-        self.assertIn("partial item", (directory / "reasoning.md").read_text())
+    # --- Resume and identity ----------------------------------------------------------------
+
+    def test_resume_rejects_changed_inputs_and_candidate(self):
+        config = self.config()
+        self.search(config)
+        state = runtime.read_json(self.root / "run" / "run.json")
+        identity = state["identity"]
+        self.assertEqual(
+            set(identity), {"config", "benchmark_sha256", "judge_sha256", "source_sha256"}
+        )
+        self.assertIn("critic.py", identity["judge_sha256"])
+        self.assertIn("prompts/critic.md", identity["judge_sha256"])
+        self.assertEqual(set(identity["source_sha256"]), {"run.py", "runtime.py", "storage.py"})
+        # What may change between rounds is recorded, not compared.
+        self.assertNotIn("proposer", identity["config"])
+        self.assertNotIn("iterations", identity["config"]["search"])
+        self.assertNotIn("evaluation_workers", identity["config"]["search"])
+        self.assertEqual(
+            set(state["soft"]),
+            {
+                "at",
+                "proposer",
+                "iterations",
+                "evaluation_workers",
+                "answers_sha256",
+                "source_sha256",
+            },
+        )
+        self.assertEqual(
+            set(state["soft"]["source_sha256"]),
+            {"research.py", "prompts/proposer.md", "prompts/research.md"},
+        )
+        altered = copy.deepcopy(config)
+        altered["target"]["timeout_seconds"] += 1
+        with self.assertRaisesRegex(
+            ValueError,
+            "Resume requires unchanged settings: settings: target.timeout_seconds: 10 -> 11",
+        ):
+            self.search(altered, resume=True)
+        problems = self.root / "problems.csv"
+        original = problems.read_text()
+        problems.write_text(original + "c,Problem C\n")
+        with self.assertRaisesRegex(
+            ValueError, "Resume requires unchanged problem set: problem set: the file's contents"
+        ):
+            self.search(config, resume=True)
+        problems.write_text(original)
+        self.search(config, resume=True)
+        (self.candidate(1) / "src" / "harness.py").write_text("changed")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            self.search(config, resume=True)
+
+    def test_resume_rejects_changed_judge(self):
+        config = self.config()
+        self.search(config)
+        bundle = run.bundle_hashes
+
+        def changed(directory, **kwargs):
+            hashes = bundle(directory, **kwargs)
+            if directory == runtime.ROOT / "judge":
+                hashes["prompts/critic.md"] = "changed"
+            return hashes
+
+        with (
+            patch.object(run, "bundle_hashes", side_effect=changed),
+            self.assertRaisesRegex(
+                ValueError, "Resume requires unchanged judge: judge: prompts/critic.md was changed"
+            ),
+        ):
+            self.search(config, resume=True)
+
+    def test_missing_new_proposal_does_not_reuse_old_harness(self):
+        config = self.config()
+        config["proposer"]["command"] = proposer("missing_second")["command"]
+        with self.assertRaises(runtime.InfrastructureError):
+            self.search(config)
+        candidate = self.candidate(2)
+        self.assertFalse((candidate / "src" / "harness.py").exists())
+        self.assertFalse((candidate / "result.json").exists())
+        self.assertTrue((candidate / "proposal-001" / "previous-src" / "harness.py").exists())
+
+    def test_invalid_candidates_are_feedback_not_infrastructure_errors(self):
+        config = self.config()
+        config["proposer"]["command"] = proposer("invalid")["command"]
+        with self.assertRaisesRegex(ValueError, "No valid candidate"):
+            self.search(config)
+        results = runtime.read_json(self.root / "run" / "rounds.json")
+        self.assertEqual([r["status"] for r in results], ["invalid", "invalid"])
+        self.assertEqual([r["winner"] for r in results], [None, None])
+        self.assertEqual([r["decision"] for r in results], [None, None])
+        self.assertTrue(all(r["error"] for r in results))
+
+    def test_invalid_first_candidate_does_not_initialize_incumbent(self):
+        config = self.config()
+        config["proposer"]["command"] = proposer("invalid_first")["command"]
+        with patch.object(run, "judge_proof", return_value=review(1)) as judged:
+            best = self.search(config)
+        self.assertEqual(judged.call_count, 2)
+        rounds = runtime.read_json(self.root / "run" / "rounds.json")
+        self.assertIsNone(rounds[1]["incumbent"])
+        self.assertEqual(rounds[1]["decision"]["rule"], "first")
+        self.assertEqual(runtime.read_json(best.parent / "manifest.json")["iteration"], 2)
+
+    def test_invalid_challenger_keeps_incumbent_without_extra_evaluations(self):
+        config = self.config()
+        config["proposer"]["command"] = proposer("invalid_second")["command"]
+        with patch.object(run, "judge_proof", return_value=review(1)) as judged:
+            best = self.search(config)
+        self.assertEqual(judged.call_count, 2)
+        rounds = runtime.read_json(self.root / "run" / "rounds.json")
+        self.assertEqual(rounds[1]["status"], "invalid")
+        self.assertEqual((rounds[1]["winner"], rounds[1]["winner_harness"]), (1, "harness1"))
+        self.assertEqual(runtime.read_json(best.parent / "manifest.json")["iteration"], 1)
+
+    # --- Selection inside the loop ----------------------------------------------------------
+
+    def test_more_solved_problems_replace_the_incumbent(self):
+        config = self.config()
+        # Round 1 solves a only; round 2's challenger solves both.
+        with patch.object(run, "judge_proof", side_effect=reviews(1, 0, 1, 1)):
+            best = self.search(config)
+        rounds = runtime.read_json(self.root / "run" / "rounds.json")
+        self.assertEqual(rounds[0]["challenger_scores"]["mean_score"], 0.5)
+        self.assertEqual(rounds[1]["mean_difference"], 0.5)
+        self.assertEqual(rounds[1]["decision"]["rule"], "solved")
+        self.assertEqual((rounds[1]["winner"], rounds[1]["winner_harness"]), (2, "harness2"))
+        self.assertEqual(runtime.read_json(best.parent / "manifest.json")["iteration"], 2)
+        self.assertEqual(best.read_bytes(), (self.candidate(2) / "src/harness.py").read_bytes())
+        archived = self.root / "run" / "exports" / "previous-001" / "best" / "manifest.json"
+        self.assertEqual(runtime.read_json(archived)["iteration"], 1)
+
+    def test_losing_challenger_does_not_replace_incumbent(self):
+        config = self.config()
+        with patch.object(run, "judge_proof", side_effect=reviews(1, 1, 0, 1)):
+            best = self.search(config)
+        rounds = runtime.read_json(self.root / "run" / "rounds.json")
+        self.assertEqual(rounds[1]["mean_difference"], -0.5)
+        self.assertEqual(rounds[1]["decision"], {**rounds[1]["decision"], "rule": "solved"})
+        self.assertEqual(rounds[1]["winner"], 1)
+        self.assertEqual(runtime.read_json(best.parent / "manifest.json")["iteration"], 1)
+        self.assertTrue((self.candidate(2) / "src" / "harness.py").is_file())
+
+    def test_promoted_incumbent_is_used_in_the_next_round_and_restored_on_resume(self):
+        config = self.config()
+        config["search"]["iterations"] = 3
+        # harness1 solves a; harness2 solves a and b; harness3 solves nothing.
+        verdicts = reviews(1, 0, 1, 1, 0, 0)
+        with (
+            patch.object(run, "judge_proof", side_effect=verdicts) as judged,
+            patch.object(run, "run_harness", wraps=run.run_harness) as solver,
+        ):
+            best = self.search(config)
+            self.assertEqual(
+                [call.args[0].parent.parent.name for call in solver.call_args_list],
+                ["harness1"] * 2 + ["harness2"] * 2 + ["harness3"] * 2,
+            )
+            self.search(config, resume=True)
+            self.assertEqual((judged.call_count, solver.call_count), (6, 6))
+        rounds = runtime.read_json(self.root / "run" / "rounds.json")
+        self.assertEqual([result["winner"] for result in rounds], [1, 2, 2])
+        self.assertEqual(rounds[2]["incumbent"], 2)
+        self.assertEqual(
+            rounds[2]["incumbent_evaluations"]["b"],
+            "harness2/problem_b/evaluation_harness2_challenger",
+        )
+        self.assertEqual(runtime.read_json(best.parent / "manifest.json")["iteration"], 2)
+        context = runtime.read_json(self.root / "run" / "workspace" / "context.json")
+        self.assertEqual(context["incumbent"], "harness2")
+
+    def test_whole_set_is_visible_before_proposal_and_shared_by_both_harnesses(self):
+        config = self.config()
+        config["search"]["reevaluate_incumbent"] = True
+        call = run.codex_call
+
+        def proposer_call(model_config, prompt, directory, workspace, **kwargs):
+            saved = runtime.read_json(directory.parent / "batch.json")
+            visible = runtime.read_json(workspace / "current_batch.json")
+            self.assertEqual(visible, saved)
+            self.assertEqual([p["id"] for p in visible], ["a", "b"])
+            self.assertFalse((directory.parent / "source.json").exists())
+            self.assertFalse((directory.parent / "result.json").exists())
+            self.assertEqual(kwargs["role"], "proposer")
+            response = call(model_config, prompt, directory, workspace, **kwargs)
+            # Changing the workspace copy must not change evaluation or the next proposal's copy.
+            runtime.write_json(workspace / "current_batch.json", [])
+            return response
+
+        with (
+            patch.object(run, "codex_call", side_effect=proposer_call),
+            patch.object(run, "judge_proof", return_value=review(1)) as judged,
+        ):
+            self.search(config)
+        self.assertEqual(judged.call_count, 6)  # 2 problems in round 1, 2 x 2 in round 2.
+        for iteration in (1, 2):
+            self.assertEqual(
+                runtime.read_json(self.candidate(iteration) / "batch.json"),
+                [
+                    {"id": "a", "problem_statement": "Problem A"},
+                    {"id": "b", "problem_statement": "Problem B"},
+                ],
+            )
+        for index, problem in enumerate(runtime.read_json(self.candidate(2) / "batch.json"), 1):
+            for role in ("challenger", "incumbent"):
+                folder = self.evaluation(2 if role == "challenger" else 1, 2, role, index)
+                self.assertEqual(runtime.read_json(folder / "result.json")["id"], problem["id"])
+
+    def test_failed_proposal_resume_reuses_batch_and_refreshes_visible_copy(self):
+        config = self.config()
+        config["search"]["iterations"] = 1
+        with (
+            patch.object(run, "codex_call", side_effect=runtime.InfrastructureError("offline")),
+            patch.object(run, "judge_proof") as judged,
+            self.assertRaises(runtime.InfrastructureError),
+        ):
+            self.search(config)
+        judged.assert_not_called()
+        candidate = self.candidate(1)
+        batch_before = (candidate / "batch.json").read_bytes()
+        saved = runtime.read_json(candidate / "batch.json")
+        workspace = self.root / "run" / "workspace"
+        self.assertEqual(runtime.read_json(workspace / "current_batch.json"), saved)
+        self.assertFalse((candidate / "src" / "harness.py").exists())
+        runtime.write_json(workspace / "current_batch.json", [])
+        call = run.codex_call
+
+        def retry(model_config, prompt, directory, proposer_workspace, **kwargs):
+            self.assertEqual(directory.name, "proposal-002")
+            self.assertEqual(runtime.read_json(proposer_workspace / "current_batch.json"), saved)
+            return call(model_config, prompt, directory, proposer_workspace, **kwargs)
+
+        with (
+            patch.object(run, "sample_batch", side_effect=AssertionError("must reuse batch")),
+            patch.object(run, "codex_call", side_effect=retry) as proposing,
+            patch.object(run, "judge_proof", return_value=review(1)),
+        ):
+            self.assertTrue(self.search(config, resume=True).is_file())
+        self.assertEqual(proposing.call_count, 1)
+        self.assertEqual(batch_before, (candidate / "batch.json").read_bytes())
+
+    def test_interrupted_comparison_resumes_same_batch_proof_and_challenger(self):
+        config = self.config()
+        config["search"]["reevaluate_incumbent"] = True
+        config["search"]["evaluation_workers"] = 1
+        with (
+            patch.object(
+                run,
+                "judge_proof",
+                side_effect=[
+                    *reviews(1, 1, 1, 1),
+                    runtime.InfrastructureError("incumbent judge unavailable"),
+                ],
+            ),
+            self.assertRaises(runtime.InfrastructureError),
+        ):
+            self.search(config)
+        candidate = self.candidate(2)
+        batch_before = (candidate / "batch.json").read_bytes()
+        source_before = (candidate / "src" / "harness.py").read_bytes()
+        self.assertFalse((candidate / "result.json").exists())
+        self.assertEqual(
+            runtime.read_json(self.root / "run" / "best" / "manifest.json")["iteration"], 1
+        )
+        with (
+            patch.object(run, "propose", side_effect=AssertionError("must reuse challenger")),
+            patch.object(run, "sample_batch", side_effect=AssertionError("must reuse batch")),
+            patch.object(run, "run_harness", wraps=run.run_harness) as solver,
+            patch.object(run, "judge_proof", side_effect=reviews(0, 0)) as judged,
+        ):
+            best = self.search(config, resume=True)
+        # The incumbent's proof of a is judged again; only its run on b is new.
+        self.assertEqual(
+            [(c.args[0].parent.parent.name, c.args[1]) for c in solver.call_args_list],
+            [("harness1", "Problem B")],
+        )
+        self.assertEqual(judged.call_count, 2)
+        self.assertEqual(len(list(self.evaluation(1, 2, "incumbent").glob("solver-*"))), 1)
+        self.assertEqual(batch_before, (candidate / "batch.json").read_bytes())
+        self.assertEqual(source_before, (candidate / "src" / "harness.py").read_bytes())
+        self.assertEqual(runtime.read_json(best.parent / "manifest.json")["iteration"], 2)
+
+    def test_judge_failure_retries_proof_not_solver(self):
+        config = self.config()
+        source = self.file("bundle/harness.py", "def solve(p, llm): return llm(p)")
+        directory = self.root / "memory" / "harness9" / "problem_a" / "evaluation_harness9_x"
+        problem = {"id": "a", "problem_statement": "P"}
+        with (
+            patch.object(
+                run, "judge_proof", side_effect=runtime.InfrastructureError("unavailable")
+            ),
+            self.assertRaises(runtime.InfrastructureError),
+        ):
+            run.evaluate_problem(source, problem, config, directory)
+        self.assertTrue((directory / "solver.json").exists())
+        self.assertFalse((directory / "result.json").exists())
+        with (
+            patch.object(run, "judge_proof", return_value=review(1, "PASS_WITH_FIX")) as judged,
+            patch.object(run, "run_harness") as solver,
+        ):
+            result = run.evaluate_problem(source, problem, config, directory)
+            solver.assert_not_called()
+        statement, proof, folder = judged.call_args.args[1:]
+        self.assertEqual((statement, proof), ("P", "fake proof 1"))
+        self.assertEqual(
+            folder, self.root / "run" / "judge" / "harness9" / "problem_a" / "evaluation_harness9_x"
+        )
+        self.assertEqual((result["score"], result["category"]), (1, "PASS_WITH_FIX"))
+        self.assertEqual((directory / "judge-fixed-proof.md").read_text(), "The repaired proof.")
+
+    def test_target_failure_retry_is_new_solver_attempt(self):
+        config = self.config()
+        source = self.file("bundle/harness.py", "def solve(p, llm): return llm(p)")
+        directory = self.root / "evaluation"
+        problem = {"id": "a", "problem_statement": "P"}
+        config["target"] = model("exit")
+        with self.assertRaisesRegex(runtime.InfrastructureError, "Target failed"):
+            run.evaluate_problem(source, problem, config, directory)
+        self.assertFalse((directory / "solver.json").exists())
+        self.assertEqual(
+            runtime.read_json(directory / "solver-001" / "result.json")["status"],
+            "infrastructure_error",
+        )
+        config["target"] = model()
+        with patch.object(run, "judge_proof", return_value=review(1)):
+            run.evaluate_problem(source, problem, config, directory)
+        self.assertTrue((directory / "solver-002" / "proof.md").exists())
+        self.assertEqual(runtime.read_json(directory / "result.json")["solver_dir"], "solver-002")
+
+    # --- Research ---------------------------------------------------------------------------
+
+    def test_research_off_has_no_report_or_library(self):
+        config = self.config()
+        with patch.object(run, "judge_proof", return_value=review(0)):
+            self.search(config)
+        self.assertFalse((self.root / "run" / "research_sources.json").exists())
+        self.assertFalse((self.root / "papers").exists())
+        prompt = (self.candidate(1) / "proposal-001" / "prompt.txt").read_text()
+        self.assertNotIn("This proposal's journal", prompt)
+
+    def test_research_enabled_journal_web_and_resume(self):
+        config = self.config()
+        config["proposer"]["papers_dir"] = str(self.root / "papers")
+        config["proposer"]["web_search"] = "live"
+        config["proposer"]["command"] = proposer("tools")["command"]
+        with patch.object(run, "judge_proof", return_value=review(1)):
+            self.search(config)
+            self.search(config, resume=True)
+        report = runtime.read_json(self.root / "run" / "research_sources.json")
+        self.assertEqual(len(report["proposals"]), 2)
+        self.assertEqual(report["proposals"][0]["reported_sources"][0]["record"]["access"], "read")
+        self.assertEqual(len(report["proposals"][0]["web_events"]), 1)
+        self.assertTrue((self.root / "run" / "research_sources.txt").exists())
+        prompt = (self.candidate(1) / "proposal-001" / "prompt.txt").read_text()
+        self.assertIn(f"Research library: {self.root / 'papers'} ", prompt)
+        self.assertIn("Hosted web search: live.", prompt)
+        self.assertIn("Shell network access: off.", prompt)
+        self.assertIn(
+            "This proposal's journal: source_access/harness1-proposal-001.jsonl.\n", prompt
+        )
+
+    def test_papers_library_is_created_once_and_is_not_part_of_the_identity(self):
+        config = self.config()
+        config["search"]["iterations"] = 1
+        library = self.root / "papers"
+        config["proposer"]["papers_dir"] = str(library)
+        with patch.object(run, "judge_proof", return_value=review(1)):
+            self.search(config)
+        index = (library / "INDEX.md").read_text()
+        self.assertTrue(index.startswith("# Research library"))
+        self.assertIn(
+            "| rank | confidence | title | link | topics | key idea | evidence | how to apply "
+            "| note |",
+            index,
+        )
+        self.assertTrue((library / "notes").is_dir())
+        identity = runtime.read_json(self.root / "run" / "run.json")["identity"]
+        self.assertNotIn("paper_sha256", identity)
+        # The proposer grows the library during a run; resume still works and keeps its rows.
+        (library / "INDEX.md").write_text(
+            index + "| 1 | high | A paper | url | x | y | z | w | n |\n"
+        )
+        self.file("papers/notes/a-paper.md", "A note")
+        with patch.object(run, "judge_proof", return_value=review(1)):
+            self.search(config, resume=True)
+        self.assertIn("A paper", (library / "INDEX.md").read_text())
+        request = runtime.read_json(self.candidate(1) / "proposal-001" / "request.json")
+        self.assertEqual(request["access"]["requested"]["write"], [str(library)])
+        self.assertIn(str(library), request["access"]["writable_roots"])
+
+    def test_interrupted_research_recovery_and_partial_journal(self):
+        workspace = self.root / "workspace"
+        workspace.mkdir()
+        attempt = run.fresh_attempt(self.root / "candidates" / "001", "proposal")
+        research.begin(attempt, workspace, {"papers_dir": "", "web_search": "live"})
+        journal = Path(runtime.read_json(attempt / "research-session.json")["journal"])
+        journal.write_text('{"source":"https://example.org"}\n{"partial":')
+        research.report(self.root, workspace, [self.root / "candidates" / "001"])
+        report = runtime.read_json(self.root / "research_sources.json")["proposals"][0]
+        self.assertEqual(report["status"], "interrupted")
+        self.assertEqual(len(report["reported_sources"]), 1)
+        self.assertTrue(any("Malformed" in w for w in report["warnings"]))
+
+    def test_existing_library_is_left_alone(self):
+        library = self.file("papers/INDEX.md", "# My library\n").parent
+        self.assertEqual(research.prepare_library({"papers_dir": str(library)}), library)
+        self.assertEqual((library / "INDEX.md").read_text(), "# My library\n")
+        self.assertIsNone(research.prepare_library({"papers_dir": ""}))
+        with self.assertRaisesRegex(ValueError, "not a folder"):
+            research.prepare_library({"papers_dir": str(library / "INDEX.md")})
+
+    # --- Proposer calls ---------------------------------------------------------------------
 
     def test_reasoning_is_in_history_before_next_proposal(self):
         config = self.config()
@@ -434,11 +766,80 @@ class BaselineTests(unittest.TestCase):
 
         with (
             patch.object(run, "codex_call", side_effect=propose),
-            patch.object(run, "judge_proof", return_value={"score": 1, "category": "PASS"}),
-            contextlib.redirect_stdout(io.StringIO()),
+            patch.object(run, "judge_proof", return_value=review(1)),
         ):
-            self.assertTrue(run.search(config).is_file())
+            self.assertTrue(self.search(config).is_file())
         self.assertEqual(inspected, [True])
+
+    def test_completed_proposer_tool_denial_is_warning_and_search_continues(self):
+        config = self.config()
+        config["proposer"]["command"].append("--fake-policy-warning")
+        warnings = io.StringIO()
+        with (
+            patch.object(run, "judge_proof", return_value=review(1)),
+            contextlib.redirect_stderr(warnings),
+        ):
+            self.assertTrue(self.search(config).is_file())
+        self.assertIn("proposer completed with denied tool actions", warnings.getvalue())
+        for iteration in (1, 2):
+            attempt = self.candidate(iteration) / "proposal-001"
+            report = runtime.read_json(attempt / "warnings.json")
+            self.assertIn("blocked by policy", report["policy_denials"][0])
+            self.assertFalse((attempt / "error.json").exists())
+
+    def test_proposer_tool_denial_does_not_hide_missing_harness(self):
+        config = self.config()
+        config["proposer"]["command"] = [*proposer("missing")["command"], "--fake-policy-warning"]
+        with (
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaisesRegex(runtime.InfrastructureError, "Proposal failed"),
+        ):
+            self.search(config)
+        candidate = self.candidate(1)
+        error = runtime.read_json(candidate / "proposal-001" / "error.json")
+        self.assertIn("Proposer did not create harness.py", error["error"])
+        self.assertFalse((candidate / "src" / "harness.py").exists())
+        self.assertFalse((candidate / "result.json").exists())
+
+    # --- Call records (runtime) -------------------------------------------------------------
+
+    def test_codex_tools_web_and_shell_network_settings(self):
+        self.assertEqual(self.call(model("tools")), "fake proof 1")
+        request = runtime.read_json(self.root / "call" / "request.json")
+        overrides = request["requested_overrides"]
+        self.assertTrue(overrides["features.shell_tool"])
+        self.assertFalse(overrides["sandbox_workspace_write.network_access"])
+        self.assertEqual(overrides["web_search"], "live")
+        self.assertEqual(request["role"], "student")
+        launch = runtime.read_json(self.root / "call" / "launch.json")
+        self.assertIn("workspace-write", launch["command"])
+        self.assertIn("--ignore-user-config", launch["command"])
+
+    def test_reasoning_is_logged_but_not_returned_to_harness(self):
+        target = model()
+        target["command"].append("--fake-reasoning")
+        self.assertEqual(self.call(target), "fake proof 1")
+        directory = self.root / "call"
+        overrides = runtime.read_json(directory / "request.json")["requested_overrides"]
+        self.assertEqual(overrides["model_reasoning_summary"], "auto")
+        self.assertFalse(overrides["hide_agent_reasoning"])
+        records = runtime.read_json(directory / "reasoning.json")["summaries"]
+        self.assertEqual(len(records), 1)  # Not three copies from started/updated/completed.
+        self.assertEqual(records[0]["text"], "Checked the fake argument; ready to answer.")
+        self.assertIn(records[0]["text"], (directory / "reasoning.md").read_text())
+
+    def test_reasoning_survives_failed_or_timed_out_calls(self):
+        for mode in ("exit", "failed", "malformed", "slow"):
+            target = model(mode)
+            target["command"].append("--fake-reasoning")
+            if mode == "slow":
+                target["timeout_seconds"] = 1
+            with self.subTest(mode=mode), self.assertRaises(runtime.InfrastructureError):
+                self.call(target, mode)
+            directory = self.root / mode
+            self.assertTrue((directory / "error.json").is_file())
+            records = runtime.read_json(directory / "reasoning.json")["summaries"]
+            self.assertEqual(len(records), 1)
 
     def test_no_tools_mode_and_unexpected_mcp(self):
         with self.assertRaises(runtime.InfrastructureError):
@@ -450,78 +851,11 @@ class BaselineTests(unittest.TestCase):
             "fake proof 3",
         )
 
-    def test_provider_failure_and_policy_failure_are_logged(self):
-        for mode in ("exit", "failed", "policy", "malformed"):
+    def test_provider_failures_are_logged(self):
+        for mode in ("exit", "failed", "malformed", "no_completion", "no_response"):
             with self.subTest(mode=mode), self.assertRaises(runtime.InfrastructureError):
                 self.call(model(mode), mode)
             self.assertTrue((self.root / mode / "error.json").exists())
-
-    def test_completed_proposer_tool_denial_is_warning_and_search_continues(self):
-        config = self.config()
-        config["proposer"]["command"].append("--fake-policy-warning")
-        warnings = io.StringIO()
-        with (
-            patch.object(
-                run, "judge_proof", return_value={"score": 1, "category": "PASS"}
-            ) as judge,
-            contextlib.redirect_stdout(io.StringIO()),
-            contextlib.redirect_stderr(warnings),
-        ):
-            best = run.search(config)
-        self.assertTrue(best.is_file())
-        self.assertEqual(judge.call_count, 3)
-        self.assertIn("proposer completed with denied tool actions", warnings.getvalue())
-        for iteration in ("001", "002"):
-            attempt = self.candidate(iteration) / "proposal-001"
-            report = runtime.read_json(attempt / "warnings.json")
-            self.assertIn("blocked by policy", report["policy_denials"][0])
-            self.assertIn("blocked by policy", (attempt / "stderr.txt").read_text())
-            self.assertFalse((attempt / "error.json").exists())
-            self.assertTrue(
-                (self.candidate(iteration) / "proposal-001" / "warnings.json").is_file()
-            )
-
-    def test_proposer_tool_denial_does_not_hide_missing_harness(self):
-        config = self.config()
-        config["proposer"]["command"] = model("missing")["command"] + ["--fake-policy-warning"]
-        with (
-            contextlib.redirect_stdout(io.StringIO()),
-            contextlib.redirect_stderr(io.StringIO()),
-            self.assertRaisesRegex(runtime.InfrastructureError, "Proposal failed"),
-        ):
-            run.search(config)
-        candidate = self.candidate(1)
-        error = runtime.read_json(candidate / "proposal-001" / "error.json")
-        self.assertIn("Proposer did not create harness.py", error["error"])
-        self.assertFalse((candidate / "src" / "harness.py").exists())
-        self.assertFalse((candidate / "result.json").exists())
-
-    def test_proposer_tool_denial_does_not_hide_invocation_failures(self):
-        workspace = self.root / "scratch"
-        workspace.mkdir()
-        for mode in (
-            "exit",
-            "failed",
-            "malformed",
-            "mcp",
-            "no_response",
-            "empty_response",
-            "no_completion",
-        ):
-            proposer = model(mode)
-            proposer["command"].append("--fake-policy-warning")
-            with self.subTest(mode=mode), self.assertRaises(runtime.InfrastructureError):
-                runtime.codex_call(
-                    proposer, "Fake task", self.root / mode, workspace, proposer=True
-                )
-            self.assertTrue((self.root / mode / "error.json").exists())
-
-    def test_target_tool_denial_still_stops_evaluation(self):
-        target = model()
-        target["command"].append("--fake-policy-warning")
-        with self.assertRaisesRegex(runtime.InfrastructureError, "sandbox/approval policy"):
-            self.call(target)
-        self.assertFalse((self.root / "call" / "warnings.json").exists())
 
     def test_per_call_timeout_is_infrastructure_error(self):
         with self.assertRaises(runtime.InfrastructureError):
@@ -530,23 +864,16 @@ class BaselineTests(unittest.TestCase):
             runtime.read_json(self.root / "call" / "error.json")["type"], "TimeoutExpired"
         )
 
-    def test_unlimited_timeout_maps_to_none(self):
-        with patch.object(runtime.subprocess, "Popen") as popen:
-            process = popen.return_value
-            process.returncode = 0
-            runtime.execute(["fake"], self.root / "exec", cwd=self.root, timeout=0)
-            process.communicate.assert_called_once_with("", timeout=None)
-
     def test_shared_scratch_within_problem_but_not_between_problems(self):
         source = (
             "def solve(p, llm):\n    assert llm(p) == 'fake proof 1'\n    return llm('revise')\n"
         )
         first = self.harness(source, limit=2)
         second = self.harness(source, limit=2, name="second")
-        self.assertEqual(first["status"], "ok")
-        self.assertEqual(first["calls"], 2)
+        self.assertEqual((first["status"], first["calls"]), ("ok", 2))
         self.assertEqual(second["status"], "ok")
         self.assertEqual((self.root / "episode" / "proof.md").read_text(), "fake proof 2")
+        self.assertEqual((self.root / "episode" / "work" / "counter.txt").read_text(), "2")
 
     def test_call_cap_and_unlimited_calls(self):
         source = (
@@ -555,14 +882,15 @@ class BaselineTests(unittest.TestCase):
         limited = self.harness(source, limit=2)
         unlimited = self.harness(source, name="unlimited")
         self.assertEqual(limited["status"], "candidate_error")
+        self.assertIn("Target call limit exceeded", limited["error"])
         self.assertEqual(limited["calls"], 2)
-        self.assertEqual(unlimited["status"], "ok")
-        self.assertEqual(unlimited["calls"], 3)
+        self.assertEqual((unlimited["status"], unlimited["calls"]), ("ok", 3))
 
     def test_shipped_configs_allow_harness_to_make_more_than_two_calls(self):
         source = self.file(
-            "harness.py",
-            "def solve(p, llm):\n    for _ in range(3):\n        proof = llm(p)\n    return proof\n",
+            "bundle/harness.py",
+            "def solve(p, llm):\n    for _ in range(3):\n        proof = llm(p)\n"
+            "    return proof\n",
         )
         for name in ("workflow.yaml", "workflow.smoke.yaml"):
             with self.subTest(config=name):
@@ -570,494 +898,31 @@ class BaselineTests(unittest.TestCase):
                 result = runtime.run_harness(
                     source,
                     "Problem",
-                    model(),
+                    [model()],
                     config["limits"],
                     self.root / name.removesuffix(".yaml"),
+                    sandbox_root=self.root / "sandbox",
+                    sandbox=False,
                 )
-                self.assertEqual(result["status"], "ok")
-                self.assertEqual(result["calls"], 3)
+                self.assertEqual((result["status"], result["calls"]), ("ok", 3))
 
     def test_bad_harness_and_whole_problem_timeout(self):
         bad = self.harness("def solve(p, llm): return None")
         self.assertEqual(bad["status"], "candidate_error")
         timed = self.harness(
-            "def solve(p, llm):\n    while True: pass\n", timeout=0.3, name="timed"
+            "def solve(p, llm):\n    while True: pass\n", timeout=0.5, name="timed"
         )
         self.assertEqual(timed["status"], "timeout")
-        self.assertTrue((self.root / "timed" / "error.json").exists())
 
     def test_catching_provider_error_does_not_forge_success(self):
         result = self.harness(
-            "def solve(p, llm):\n    try: llm(p)\n    except Exception: pass\n    return 'pretend proof'\n",
+            "def solve(p, llm):\n    try: llm(p)\n    except Exception: pass\n"
+            "    return 'pretend proof'\n",
             target=model("exit"),
         )
         self.assertEqual(result["status"], "infrastructure_error")
         self.assertFalse((self.root / "episode" / "proof.md").exists())
         self.assertEqual(runtime.read_json(self.root / "episode" / "result.json"), result)
-
-    def test_paired_search_tie_keeps_incumbent_and_completed_resume_reuses_work(self):
-        config = self.config()
-        config["proposer"]["command"] = model("cheaper_second")["command"]
-        with (
-            patch.object(
-                run, "judge_proof", return_value={"score": 1, "category": "PASS"}
-            ) as judge,
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            best = run.search(config)
-            self.assertEqual(judge.call_count, 3)
-            self.assertEqual(runtime.read_json(best.parent / "manifest.json")["iteration"], 1)
-            run.search(config, resume=True)
-            self.assertEqual(judge.call_count, 3)
-        rounds = runtime.read_json(self.root / "run" / "rounds.json")
-        self.assertIsNone(rounds[0]["incumbent"])
-        self.assertIsNone(rounds[0]["mean_difference"])
-        self.assertEqual(rounds[1]["mean_difference"], 0)
-        self.assertLess(
-            rounds[1]["challenger_scores"]["mean_calls"],
-            rounds[1]["incumbent_scores"]["mean_calls"],
-        )
-        challenger = runtime.read_json(self.evaluation(2, 2, "challenger") / "result.json")
-        incumbent = runtime.read_json(self.evaluation(1, 2, "incumbent") / "result.json")
-        self.assertEqual(challenger["id"], incumbent["id"])
-        self.assertEqual(
-            (self.evaluation(1, 2, "incumbent") / "solver-001" / "proof.md").read_text(),
-            "fake proof 2",
-        )
-        self.assertTrue((self.candidate(2) / "result.json").exists())
-
-    def test_resume_rejects_changed_inputs_and_candidate(self):
-        config = self.config()
-        with (
-            patch.object(run, "judge_proof", return_value={"score": 1, "category": "PASS"}),
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            run.search(config)
-            altered = copy.deepcopy(config)
-            altered["target"]["timeout_seconds"] += 1
-            with self.assertRaises(ValueError):
-                run.search(altered, resume=True)
-            (self.candidate(1) / "src" / "harness.py").write_text("changed")
-            with self.assertRaises(ValueError):
-                run.search(config, resume=True)
-
-    def test_resume_rejects_changed_bundled_judge(self):
-        config = self.config()
-        with (
-            patch.object(run, "judge_proof", return_value={"score": 1, "category": "PASS"}),
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            run.search(config)
-        hashes = runtime.read_json(self.root / "run" / "run.json")["identity"]["judge_sha256"]
-        self.assertIn("judge/controller.py", hashes["source"])
-        self.assertIn("node_judge_v1.txt", hashes["prompts"])
-        for path in (
-            runtime.ROOT / "judge" / "run.py",
-            runtime.ROOT / "judge" / "src" / "harness_eval" / "judge" / "controller.py",
-            runtime.ROOT / "judge" / "prompts" / "node_judge_v1.txt",
-        ):
-
-            def changed_digest(file, changed_path=path):
-                return "changed" if file == changed_path else research.digest(file)
-
-            def changed_bundle(directory, changed_path=path):
-                hashes = runtime.bundle_hashes(directory)
-                if changed_path.is_relative_to(directory):
-                    hashes[changed_path.relative_to(directory).as_posix()] = "changed"
-                return hashes
-
-            with (
-                self.subTest(file=path),
-                patch.object(run, "digest", side_effect=changed_digest),
-                patch.object(run, "bundle_hashes", side_effect=changed_bundle),
-                self.assertRaisesRegex(ValueError, "Resume requires unchanged"),
-            ):
-                run.search(config, resume=True)
-
-    def test_missing_new_proposal_does_not_reuse_old_harness(self):
-        config = self.config()
-        config["proposer"]["command"] = model("missing_second")["command"]
-        with (
-            patch.object(run, "judge_proof", return_value={"score": 1, "category": "PASS"}),
-            contextlib.redirect_stdout(io.StringIO()),
-            self.assertRaises(runtime.InfrastructureError),
-        ):
-            run.search(config)
-        candidate = self.candidate(2)
-        self.assertFalse((candidate / "src" / "harness.py").exists())
-        self.assertFalse((candidate / "result.json").exists())
-        self.assertTrue((candidate / "proposal-001" / "previous-src" / "harness.py").exists())
-
-    def test_invalid_candidates_are_feedback_not_infrastructure_errors(self):
-        config = self.config()
-        config["proposer"]["command"] = model("invalid")["command"]
-        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(ValueError):
-            run.search(config)
-        results = runtime.read_json(self.root / "run" / "rounds.json")
-        self.assertEqual([r["status"] for r in results], ["invalid", "invalid"])
-        self.assertEqual([r["winner"] for r in results], [None, None])
-
-    def test_promotion_uses_current_batch_not_the_incumbents_historical_score(self):
-        config = self.config()
-        scores = [{"score": score, "category": "FAKE"} for score in (1, 0.5, 0)]
-        with (
-            patch.object(run, "judge_proof", side_effect=scores),
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            best = run.search(config)
-        rounds = runtime.read_json(self.root / "run" / "rounds.json")
-        self.assertEqual(rounds[0]["challenger_scores"]["mean_score"], 1)
-        self.assertEqual(rounds[1]["mean_difference"], 0.5)
-        self.assertEqual(rounds[1]["winner"], 2)
-        self.assertEqual(runtime.read_json(best.parent / "manifest.json")["iteration"], 2)
-        self.assertEqual(
-            best.read_bytes(),
-            (self.candidate(2) / "src" / "harness.py").read_bytes(),
-        )
-
-    def test_losing_challenger_does_not_replace_incumbent(self):
-        config = self.config()
-        scores = [{"score": score, "category": "FAKE"} for score in (0, 0, 1)]
-        with (
-            patch.object(run, "judge_proof", side_effect=scores),
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            best = run.search(config)
-        rounds = runtime.read_json(self.root / "run" / "rounds.json")
-        self.assertEqual(rounds[1]["mean_difference"], -1)
-        self.assertEqual(rounds[1]["winner"], 1)
-        self.assertEqual(runtime.read_json(best.parent / "manifest.json")["iteration"], 1)
-        self.assertTrue((self.candidate(2) / "src" / "harness.py").is_file())
-
-    def test_promoted_incumbent_is_used_in_the_next_round_and_restored_on_resume(self):
-        config = self.config()
-        config["search"]["iterations"] = 3
-        scores = [{"score": score, "category": "FAKE"} for score in (0, 0.5, 0, 0.5, 1)]
-        with (
-            patch.object(run, "judge_proof", side_effect=scores) as judge,
-            patch.object(run, "run_harness", wraps=run.run_harness) as solver,
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            best = run.search(config)
-            self.assertEqual(
-                [call.args[0].parent.parent.name for call in solver.call_args_list],
-                ["harness1", "harness2", "harness1", "harness3", "harness2"],
-            )
-            run.search(config, resume=True)
-            self.assertEqual(judge.call_count, 5)
-            self.assertEqual(solver.call_count, 5)
-        rounds = runtime.read_json(self.root / "run" / "rounds.json")
-        self.assertEqual([result["winner"] for result in rounds], [1, 2, 2])
-        self.assertEqual(rounds[2]["incumbent"], 2)
-        self.assertEqual(runtime.read_json(best.parent / "manifest.json")["iteration"], 2)
-        context = runtime.read_json(self.root / "run" / "workspace" / "context.json")
-        self.assertEqual(context["incumbent"], "harness2")
-
-    def test_batch_is_visible_before_proposal_and_shared_by_both_harnesses(self):
-        config = self.config()
-        config["benchmark"]["batch_size"] = 2
-        observed = []
-        sample = run.sample_batch
-        call = run.codex_call
-
-        def proposer_call(model_config, prompt, directory, workspace, **kwargs):
-            self.assertFalse((workspace / "development.jsonl").exists())
-            saved = runtime.read_json(directory.parent / "batch.json")
-            visible = runtime.read_json(workspace / "current_batch.json")
-            self.assertEqual(visible, saved)
-            self.assertEqual(len(visible), config["benchmark"]["batch_size"])
-            self.assertEqual({p["problem_statement"] for p in visible}, {"Problem A", "Problem B"})
-            self.assertFalse((directory.parent / "source.json").exists())
-            self.assertFalse((directory.parent / "result.json").exists())
-            self.assertIn("Read current_batch.json", prompt)
-            response = call(model_config, prompt, directory, workspace, **kwargs)
-            # Changing the workspace copy must not change evaluation or the next proposal's copy.
-            runtime.write_json(workspace / "current_batch.json", [])
-            return response
-
-        def draw(problems, benchmark, iteration):
-            candidate = self.candidate(iteration)
-            self.assertFalse((candidate / "src" / "harness.py").exists())
-            self.assertFalse((candidate / "source.json").exists())
-            self.assertFalse((candidate / "proposal-001").exists())
-            observed.append(iteration)
-            return sample(problems, benchmark, iteration)
-
-        with (
-            patch.object(run, "codex_call", side_effect=proposer_call),
-            patch.object(run, "sample_batch", side_effect=draw),
-            patch.object(
-                run, "judge_proof", return_value={"score": 1, "category": "PASS"}
-            ) as judge,
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            run.search(config)
-        self.assertEqual(observed, [1, 2])
-        self.assertEqual(judge.call_count, 6)  # x evaluations first round, 2x thereafter.
-        candidate = self.candidate(2)
-        batch = runtime.read_json(candidate / "batch.json")
-        for index, problem in enumerate(batch, 1):
-            for role in ("challenger", "incumbent"):
-                result = runtime.read_json(
-                    self.evaluation(2 if role == "challenger" else 1, 2, role, index)
-                    / "result.json"
-                )
-                self.assertEqual(result["id"], problem["id"])
-
-    def test_failed_proposal_resume_reuses_batch_and_refreshes_visible_copy(self):
-        config = self.config()
-        config["search"]["iterations"] = 1
-        with (
-            patch.object(run, "codex_call", side_effect=runtime.InfrastructureError("offline")),
-            patch.object(run, "judge_proof") as judge,
-            contextlib.redirect_stdout(io.StringIO()),
-            self.assertRaises(runtime.InfrastructureError),
-        ):
-            run.search(config)
-        judge.assert_not_called()
-        candidate = self.candidate(1)
-        batch_before = (candidate / "batch.json").read_bytes()
-        saved = runtime.read_json(candidate / "batch.json")
-        workspace = self.root / "run" / "workspace"
-        self.assertEqual(runtime.read_json(workspace / "current_batch.json"), saved)
-        self.assertFalse((candidate / "src" / "harness.py").exists())
-        runtime.write_json(workspace / "current_batch.json", [])
-        call = run.codex_call
-
-        def retry(model_config, prompt, directory, proposer_workspace, **kwargs):
-            self.assertEqual(directory.name, "proposal-002")
-            self.assertEqual(runtime.read_json(proposer_workspace / "current_batch.json"), saved)
-            return call(model_config, prompt, directory, proposer_workspace, **kwargs)
-
-        with (
-            patch.object(run, "sample_batch", side_effect=AssertionError("must reuse batch")),
-            patch.object(run, "codex_call", side_effect=retry) as proposer,
-            patch.object(run, "judge_proof", return_value={"score": 1, "category": "PASS"}),
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            self.assertTrue(run.search(config, resume=True).is_file())
-        self.assertEqual(proposer.call_count, 1)
-        self.assertEqual(batch_before, (candidate / "batch.json").read_bytes())
-        history = self.candidate(1)
-        self.assertEqual(runtime.read_json(history / "batch.json"), saved)
-
-    def test_interrupted_comparison_resumes_same_batch_proof_and_challenger(self):
-        config = self.config()
-        with (
-            patch.object(
-                run,
-                "judge_proof",
-                side_effect=[
-                    {"score": 1, "category": "PASS"},
-                    {"score": 0.5, "category": "REPAIRED"},
-                    runtime.InfrastructureError("incumbent judge unavailable"),
-                ],
-            ),
-            contextlib.redirect_stdout(io.StringIO()),
-            self.assertRaises(runtime.InfrastructureError),
-        ):
-            run.search(config)
-        candidate = self.candidate(2)
-        batch_before = (candidate / "batch.json").read_bytes()
-        source_before = (candidate / "src" / "harness.py").read_bytes()
-        self.assertFalse((candidate / "result.json").exists())
-        self.assertEqual(
-            runtime.read_json(self.root / "run" / "best" / "manifest.json")["iteration"], 1
-        )
-        with (
-            patch.object(run, "propose", side_effect=AssertionError("must reuse challenger")),
-            patch.object(run, "sample_batch", side_effect=AssertionError("must reuse batch")),
-            patch.object(run, "run_harness", side_effect=AssertionError("must reuse proofs")),
-            patch.object(
-                run, "judge_proof", return_value={"score": 0, "category": "FAIL"}
-            ) as judge,
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            best = run.search(config, resume=True)
-            self.assertEqual(judge.call_count, 1)
-        self.assertEqual(batch_before, (candidate / "batch.json").read_bytes())
-        self.assertEqual(source_before, (candidate / "src" / "harness.py").read_bytes())
-        self.assertEqual(runtime.read_json(best.parent / "manifest.json")["iteration"], 2)
-
-    def test_invalid_first_candidate_does_not_initialize_incumbent(self):
-        config = self.config()
-        config["proposer"]["command"] = model("invalid_first")["command"]
-        with (
-            patch.object(
-                run, "judge_proof", return_value={"score": 0.5, "category": "REPAIRED"}
-            ) as judge,
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            best = run.search(config)
-        self.assertEqual(judge.call_count, 1)
-        rounds = runtime.read_json(self.root / "run" / "rounds.json")
-        self.assertIsNone(rounds[1]["incumbent"])
-        self.assertEqual(runtime.read_json(best.parent / "manifest.json")["iteration"], 2)
-
-    def test_invalid_challenger_keeps_incumbent_without_extra_evaluations(self):
-        config = self.config()
-        config["proposer"]["command"] = model("invalid_second")["command"]
-        with (
-            patch.object(
-                run, "judge_proof", return_value={"score": 1, "category": "PASS"}
-            ) as judge,
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            best = run.search(config)
-        self.assertEqual(judge.call_count, 1)
-        rounds = runtime.read_json(self.root / "run" / "rounds.json")
-        self.assertEqual(rounds[1]["status"], "invalid")
-        self.assertEqual(rounds[1]["winner"], 1)
-        self.assertEqual(runtime.read_json(best.parent / "manifest.json")["iteration"], 1)
-
-    def test_judge_failure_retries_proof_not_solver(self):
-        config = self.config()
-        source = self.file("harness.py", "def solve(p, llm): return llm(p)")
-        directory = self.root / "evaluation"
-        problem = {"id": "a", "problem_statement": "P"}
-        with (
-            patch.object(
-                run, "judge_proof", side_effect=runtime.InfrastructureError("unavailable")
-            ),
-            self.assertRaises(runtime.InfrastructureError),
-        ):
-            run.evaluate_problem(source, problem, config, directory)
-        self.assertTrue((directory / "solver.json").exists())
-        self.assertFalse((directory / "result.json").exists())
-        with (
-            patch.object(run, "judge_proof", return_value={"score": 0.5, "category": "REPAIRED"}),
-            patch.object(run, "run_harness") as solver,
-        ):
-            result = run.evaluate_problem(source, problem, config, directory)
-            solver.assert_not_called()
-        self.assertEqual(result["score"], 0.5)
-
-    def test_target_failure_retry_is_new_solver_attempt(self):
-        config = self.config()
-        source = self.file("harness.py", "def solve(p, llm): return llm(p)")
-        directory = self.root / "evaluation"
-        problem = {"id": "a", "problem_statement": "P"}
-        config["target"] = model("exit")
-        with self.assertRaises(runtime.InfrastructureError):
-            run.evaluate_problem(source, problem, config, directory)
-        self.assertFalse((directory / "solver.json").exists())
-        self.assertEqual(
-            runtime.read_json(directory / "solver-001" / "result.json")["status"],
-            "infrastructure_error",
-        )
-        config["target"] = model()
-        with patch.object(run, "judge_proof", return_value={"score": 1, "category": "PASS"}):
-            run.evaluate_problem(source, problem, config, directory)
-        self.assertTrue((directory / "solver-002" / "proof.md").exists())
-
-    def test_bundled_judge_launcher_from_unrelated_directory(self):
-        result = subprocess.run(
-            [sys.executable, "-I", "-B", str(runtime.ROOT / "judge" / "run.py"), "judge", "--help"],
-            cwd=self.root,
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("--max-repair-rounds", result.stdout)
-
-    def test_bundled_judge_adapter_without_model_calls(self):
-        # Empty proofs are rejected locally. A nonexistent Codex executable makes
-        # accidental model use fail instead of invoking the user's real CLI.
-        for workflow, timeout in (("workflow.yaml", None), ("workflow.smoke.yaml", 600)):
-            with self.subTest(workflow=workflow):
-                config = run.load_config(runtime.ROOT / "workflows" / workflow)["judge"]
-                config["args"] += ["--codex-executable", "not-a-real-codex-executable"]
-                problem = self.file("problem.md", "Prove that 1 + 1 = 2.")
-                proof = self.file("empty-proof.md", "")
-                result = run.judge_proof(config, problem, proof, self.root / workflow)
-                self.assertEqual(result["score"], 0)
-                artifacts = Path(result["judge_dir"])
-                manifest = runtime.read_json(artifacts / "manifest.json")
-                settings = manifest["configuration"]
-                for role in ("correctness", "scope"):
-                    self.assertEqual(settings[role]["model"], "gpt-5.6-sol")
-                    self.assertEqual(settings[role]["reasoning_effort"], "xhigh")
-                    self.assertEqual(settings[role]["timeout_seconds"], timeout)
-                self.assertEqual(settings["max_repair_rounds"], 2)
-                self.assertEqual(list(artifacts.glob("rounds/**/request.json")), [])
-
-    def test_judge_adapter_command_and_invalid_score(self):
-        config = self.config()["judge"]
-        statement, proof = self.file("p.md", "P"), self.file("proof.md", "proof")
-
-        def judge(command, attempt, **kwargs):
-            runtime.write_json(
-                attempt / "artifacts" / "result.json",
-                {"outcome_kind": "SCORED", "score": 0.5, "category": "REPAIRED"},
-            )
-            self.assertEqual(command[1:3], [str(runtime.ROOT / "judge" / "run.py"), "judge"])
-            self.assertEqual(kwargs["timeout"], 0)
-
-        with patch.object(run, "execute", side_effect=judge):
-            result = run.judge_proof(config, statement, proof, self.root)
-        self.assertEqual(result["score"], 0.5)
-        with patch.object(run, "execute"), self.assertRaises(runtime.InfrastructureError):
-            run.judge_proof(config, statement, proof, self.root)
-
-    def test_research_off_has_no_report(self):
-        config = self.config()
-        with (
-            patch.object(run, "judge_proof", return_value={"score": 0, "category": "FAIL"}),
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            run.search(config)
-        self.assertFalse((self.root / "run" / "research_sources.json").exists())
-
-    def test_research_enabled_journal_web_and_resume(self):
-        config = self.config()
-        self.file("papers/note.md", "Fake methodology")
-        config["proposer"]["papers_dir"] = str(self.root / "papers")
-        config["proposer"]["web_search"] = "live"
-        config["proposer"]["command"] = model("tools")["command"]
-        with (
-            patch.object(run, "judge_proof", return_value={"score": 1, "category": "PASS"}),
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            run.search(config)
-            run.search(config, resume=True)
-        report = runtime.read_json(self.root / "run" / "research_sources.json")
-        self.assertEqual(len(report["proposals"]), 2)
-        self.assertEqual(report["proposals"][0]["reported_sources"][0]["record"]["access"], "read")
-        self.assertEqual(len(report["proposals"][0]["web_events"]), 1)
-        self.assertTrue((self.root / "run" / "research_sources.txt").exists())
-
-    def test_interrupted_research_recovery_and_partial_journal(self):
-        workspace = self.root / "workspace"
-        workspace.mkdir()
-        attempt = run.fresh_attempt(self.root / "candidates" / "001", "proposal")
-        research.begin(attempt, workspace, {"papers_dir": "", "web_search": "live"})
-        journal = Path(runtime.read_json(attempt / "research-session.json")["journal"])
-        journal.write_text('{"source":"https://example.org"}\n{"partial":')
-        research.report(self.root, workspace, [self.root / "candidates" / "001"])
-        report = runtime.read_json(self.root / "research_sources.json")["proposals"][0]
-        self.assertEqual(report["status"], "interrupted")
-        self.assertEqual(len(report["reported_sources"]), 1)
-        self.assertTrue(any("Malformed" in w for w in report["warnings"]))
-
-    def test_paper_snapshot_hashes_and_pdf_conversion(self):
-        self.file("papers/sample.pdf", "not a real PDF")
-        config = {"papers_dir": str(self.root / "papers")}
-        directory = self.root / "run"
-        with patch.object(research.shutil, "which", return_value="pdftotext"):
-            hashes = research.paper_hashes(config, directory)
-            with patch.object(
-                research.subprocess,
-                "run",
-                return_value=subprocess.CompletedProcess([], 0, "paper text"),
-            ) as converter:
-                research.prepare_papers(config, hashes, directory)
-                research.prepare_papers(config, hashes, directory)
-                self.assertEqual(converter.call_count, 1)
-        (directory / "papers" / "text" / "sample.pdf.txt").write_text("tampered")
-        with self.assertRaises(ValueError):
-            research.prepare_papers(config, hashes, directory)
 
 
 if __name__ == "__main__":

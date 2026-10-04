@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Meta-harness</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#view">Skip to content</a>
+  <div id="app" class="app">
+    <!-- Navigation: one entry per question a user asks of a run. -->
+    <aside class="sidebar" aria-label="Sections">
+      <a class="brand" href="#/overview" aria-label="Meta-harness, go to Overview">
+        <span class="brand-mark" aria-hidden="true">M</span>
+        <span class="brand-text">
+          <strong>Meta-harness</strong>
+          <small>TCS harness evolution</small>
+        </span>
+      </a>
+      <nav id="nav" class="nav"></nav>
+      <div class="sidebar-foot">
+        <div id="runnerChip"></div>
+        <div id="themeSwitch"></div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <!-- The workflow file in use and the run's state stay visible on every page. -->
+      <header class="topbar">
+        <div class="topbar-config">
+          <label for="configSelect" class="eyebrow">Workflow file</label>
+          <select id="configSelect" aria-describedby="configHint"></select>
+          <span id="configHint" class="sr-only">The YAML file whose settings, run folder and memory every page shows. Pick another one to switch runs.</span>
+        </div>
+        <div id="statusPill" class="status-pill" role="status" aria-live="polite"></div>
+        <div id="topActions" class="top-actions"></div>
+      </header>
+      <div id="banners" class="banners" aria-live="polite"></div>
+      <main id="view" class="view" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="gate" class="gate" hidden></div>
+  <script type="module" src="/static/main.js"></script>
+</body>
+</html>

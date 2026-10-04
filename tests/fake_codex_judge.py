@@ -1,0 +1,157 @@
+"""Offline stand-in for `codex exec` as the judge. Never imports or calls a model service.
+
+Judge command: [sys.executable, "-B", "<abs path>/tests/fake_codex_judge.py", "--fake-judge=MODE"].
+It reads the prompt (judge/prompts/critic_input.md filled in) from stdin, accepts and ignores every
+other flag, writes its final message to the --output-last-message (or -o) path and prints
+`codex exec --json` events: thread.started, turn.started, a reasoning item, an agent_message item
+and turn.completed with usage. The proof it fixes or copies is read from the prompt.
+
+--fake-judge=MODE (default pass):
+  pass        {"verdict": "pass", "edits": "none"}                          -> PASS, score 1
+  fix         pass, edits applied, solution = the proof + FIX               -> PASS_WITH_FIX, score 1
+  reject      reject with bugs = BUG                                        -> REJECT, score 0
+  short-fix   pass, edits applied, a quarter of the proof, empty bugs       -> REJECT, score 0
+              (normalization rejects a fix shorter than half the proof)
+  copy        pass, edits none, the proof copied back (CRLF line ends and
+              trailing spaces, which normalization ignores)                 -> PASS, score 1
+  invalid     a final message that is not JSON
+  bad-schema  JSON with verdict "maybe" and no bugs field
+  empty       an empty final message (codex_call fails: no final response)
+  slow        sleeps --fake-sleep seconds (default 30) first, then answers pass
+  exit        an error event and turn.failed, then exit code 1, no answer
+  A-then-B    mode A on the first call for a judge folder, B on later calls, e.g. invalid-then-pass,
+              exit-then-fix. Calls are counted in fake-judge-state.json in the judge folder (the
+              parent of the attempt folder that holds the output file).
+--fake-by-proof=JSON  {"text": MODE, ...}: the first text found in the reviewed proof picks the
+                      mode, e.g. {"fake proof 2": "pass"} with --fake-judge=reject passes only
+                      proofs containing "fake proof 2"; --fake-judge applies when none is found.
+--fake-echo=PATH      also write the prompt to PATH (each call overwrites it; codex_call keeps
+                      every prompt in <attempt folder>/prompt.txt anyway).
+--fake-sleep=SECONDS  how long slow sleeps.
+--fake-record=DIR     write DIR/<pid>.json: {"pid", "start", "end" (on completion)}.
+"""
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+FIX = "\nFix: the case n = 0 holds by direct substitution."
+BUG = 'The step "clearly the bound holds" is unjustified; it fails for n = 1.'
+arguments = sys.argv[1:]
+started = time.time()
+
+
+def option(name, default=None):
+    prefix = f"--{name}="
+    return next((a[len(prefix) :] for a in arguments if a.startswith(prefix)), default)
+
+
+def output_path():
+    for index, argument in enumerate(arguments):
+        if argument in ("--output-last-message", "-o") and index + 1 < len(arguments):
+            return Path(arguments[index + 1])
+        if argument.startswith("--output-last-message="):
+            return Path(argument.split("=", 1)[1])
+    return None
+
+
+def note(**fields):
+    if option("fake-record"):
+        path = Path(option("fake-record")) / f"{os.getpid()}.json"
+        previous = json.loads(path.read_text()) if path.exists() else {}
+        path.write_text(json.dumps({**previous, "pid": os.getpid(), "start": started, **fields}))
+
+
+def emit(event):
+    print(json.dumps(event), flush=True)
+
+
+note()
+prompt = sys.stdin.read()
+output = output_path()
+if option("fake-echo"):
+    Path(option("fake-echo")).write_text(prompt, encoding="utf-8")
+
+# The reviewed proof sits between these two lines of critic_input.md; a retry prompt repeats it.
+original = prompt.split("\n\nSTRUCTURED OUTPUT RECOVERY RETRY\n", 1)[0]
+start = original.find("CANDIDATE PROOF:\n")
+end = original.rfind("\n\nDECISION: ")
+proof = original[start + len("CANDIDATE PROOF:\n") : end] if 0 <= start < end else ""
+
+modes = json.loads(option("fake-by-proof", "{}"))
+mode = next((m for text, m in modes.items() if text in proof), option("fake-judge", "pass"))
+if "-then-" in mode:
+    first, later = mode.split("-then-", 1)
+    state = (output.parent.parent if output else Path.cwd()) / "fake-judge-state.json"
+    calls = json.loads(state.read_text(encoding="utf-8"))["calls"] if state.exists() else 0
+    state.write_text(json.dumps({"calls": calls + 1}), encoding="utf-8")
+    mode = first if calls == 0 else later
+
+emit({"type": "thread.started", "thread_id": "0199a213-81c0-7800-8aa1-bbab2a035a53"})
+emit({"type": "turn.started"})
+emit(
+    {
+        "type": "item.completed",
+        "item": {
+            "id": "item_0",
+            "type": "reasoning",
+            "text": "**Checking the proof**\n\nVerifying each step against the statement.",
+        },
+    }
+)
+if mode == "slow":
+    time.sleep(float(option("fake-sleep", "30")))
+    mode = "pass"
+if mode == "exit":
+    print("fake judge provider unavailable", file=sys.stderr, flush=True)
+    emit({"type": "error", "message": "fake judge provider unavailable"})
+    emit({"type": "turn.failed", "error": {"message": "fake judge provider unavailable"}})
+    raise SystemExit(1)
+
+answers = {
+    "pass": {"verdict": "pass", "edits": "none", "solution": "", "bugs": ""},
+    "fix": {"verdict": "pass", "edits": "applied", "solution": proof.rstrip() + FIX, "bugs": ""},
+    "reject": {"verdict": "reject", "edits": "none", "solution": "", "bugs": BUG},
+    "short-fix": {
+        "verdict": "pass",
+        "edits": "applied",
+        "solution": proof.strip()[: len(proof.strip()) // 4],
+        "bugs": "",
+    },
+    "copy": {
+        "verdict": "pass",
+        "edits": "none",
+        "solution": "\r\n".join(line + "  " for line in proof.split("\n")),
+        "bugs": "",
+    },
+    "bad-schema": {"verdict": "maybe", "edits": "none", "solution": ""},
+}
+if mode in answers:
+    message = json.dumps(answers[mode], ensure_ascii=False)
+elif mode == "invalid":
+    message = "I checked the proof and it looks correct."
+elif mode == "empty":
+    message = ""
+else:
+    print(f"fake_codex_judge.py: unknown mode {mode!r}", file=sys.stderr)
+    raise SystemExit(2)
+
+if output is not None:
+    output.write_text(message, encoding="utf-8")
+emit({"type": "item.completed", "item": {"id": "item_1", "type": "agent_message", "text": message}})
+# Inclusive counts, as Codex reports them: input includes cached tokens, output includes reasoning.
+emit(
+    {
+        "type": "turn.completed",
+        "usage": {
+            "input_tokens": 2000 + len(prompt) // 4,
+            "cached_input_tokens": min(1024, len(prompt) // 8),
+            "cache_write_input_tokens": 0,
+            "output_tokens": 1500 + len(message) // 4,
+            "reasoning_output_tokens": 1500,
+        },
+    }
+)
+note(end=time.time())

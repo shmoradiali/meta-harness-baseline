@@ -1,60 +1,87 @@
-# Smoke limits retained; Claude Opus 5.5 at high effort on native Windows.
-# Copy to workflow.local.yaml for your own paths (git-ignored).
-# Paths may be absolute or relative to this YAML file. Use single quotes for Windows paths.
+# Cheap wiring test, not a meaningful score: every role runs its default model at effort low
+# (proposer claude-opus-5-5 without ultracode, student and judge gpt-6.1-sol),
+# one random problem per round, two rounds (round 1 = the seed, round 2 = one proposal),
+# at most 6 student calls per problem, second student off.
+# Run, memory and papers all live under runs/smoke/, so smoke harnesses never reach the
+# real memory/ or papers/; delete runs/smoke/ before running it again.
 workflow: [sample, propose, evaluate, select]
 
 benchmark:
-  path: '' # REQUIRED: set the path to your small smoke-test benchmark CSV or JSONL file.
+  path: ../jobs
   id_column: id
   problem_column: problem_statement
-  batch_size: 1
+  batch_size: 1              # one random problem per round
   seed: 42
 
 search:
   iterations: 2
-  run_dir: ../runs/tcs-memory-smoke
+  run_dir: ../runs/smoke/run
   evaluation_workers: 1
+  seed_harness: ../seeds/tcs_prover
+  reevaluate_incumbent: false
+  cost_scope: solved
+  cost_margin: 0.1
+  time_margin: 0.1
+  sandbox: true
 
 storage:
-  memory_dir: ../memory
+  memory_dir: ../runs/smoke/memory
   answers_dir: ../answers
 
 proposer:
-  command: [codex]
-  model: gpt-5.6-sol
-  effort: xhigh
-  reasoning_summary: 'auto'
-  timeout_seconds: 1800
-  windows_sandbox: unelevated
-  papers_dir: ../papers
-  web_search: live
-
-target:
   backend: claude
   command: [claude]
   model: claude-opus-5-5
-  effort: high
-  reasoning_summary: 'auto'
+  effort: low
+  ultracode: false           # one agent, no sub-agents
+  reasoning_summary: auto
+  timeout_seconds: 1800
+  papers_dir: ../runs/smoke/papers
+  web_search: live
+  network: true
+
+target:
+  backend: codex
+  command: [codex]
+  model: gpt-6.1-sol
+  effort: low
+  reasoning_summary: auto
+  timeout_seconds: 0
+  windows_sandbox: unelevated
+  tools: true
+  web_search: live
+  compact_tokens: 150000
+  # placeholder: set the real prices for gpt-6.1-sol
+  price_input: 10.0
+  price_cached_input: 1.0
+  price_cache_write: 12.5
+  price_output: 50.0
+
+target2:
+  backend: claude
+  command: [claude]
+  model: ''                  # off; set claude-opus-5-5 to test the second student too
+  effort: low
+  reasoning_summary: auto
   timeout_seconds: 0
   tools: true
-  shell: false # Native Windows: file tools and hosted search, no shell/Python tool.
+  shell: false
   web_search: live
+  # placeholder: set the real prices for claude-opus-5-5
+  price_input: 10.0
+  price_cached_input: 0.25
+  price_cache_write: 12.5
+  price_output: 50.0
 
 limits:
-  max_calls: 0
-  problem_timeout_seconds: 0
+  max_calls: 6
+  problem_timeout_seconds: 1800
+  max_parallel_calls: 2
 
 judge:
-  python: '' # Blank uses the runner's Python; install requirements.txt in this environment.
-  config: ../judge/configs/judge.example.yaml # Bundled judge; args below override model settings.
-  backend: codex
-  timeout_seconds: 4200
-  args:
-    - --model
-    - gpt-5.6-sol
-    - --reasoning-effort
-    - xhigh
-    - --timeout-seconds
-    - '600'
-    - --max-repair-rounds
-    - '2'
+  command: [codex]
+  model: gpt-6.1-sol
+  effort: low
+  reasoning_summary: auto
+  timeout_seconds: 600
+  web_search: live

@@ -1,184 +1,121 @@
-# harness-eval judge
+# Judge
 
-This self-contained component implements `node-judge-v1`, an auditable,
-repair-aware proof judge for one problem statement and one candidate proof.
+The judge is the critic node of tcs-prover's cost-optimized workflow
+(`workflows/author_critic_cheap.yaml` at tcs-prover commit `cac2744`), run as a single
+Codex call. It reads the problem statement and the proof, fixes every bug it can, and
+rejects only for a bug it cannot fix. `run.py` calls it once for every proof a harness
+returns.
 
-## Scores and decisions
+## Scoring
 
-The correctness model returns a structured decision (`PASS`, `REPAIR`,
-`REJECT`, or `INVALID_INPUT`); it never assigns a number. The controller maps
-the complete fresh-context workflow to:
+| Critic decision          | Category        | Score |
+| ------------------------ | --------------- | ----- |
+| pass, nothing changed    | `PASS`          | 1     |
+| pass after fixing bugs   | `PASS_WITH_FIX` | 1     |
+| reject                   | `REJECT`        | 0     |
 
-- `1`: direct pass with no adopted repair;
-- `0.5`: pass after one or two independently scope-audited minor repairs; or
-- `0`: a scored rejection, including incomplete submissions and failed,
-  over-budget, or major-scope repairs.
+A proof scores 1 whenever the critic passes it, with or without fixes. The fixed proof
+is kept (`solution` in `result.json`) but is not checked again: tcs-prover sends an
+edited proof back to the critic for up to two more rounds, while this judge makes
+one decision.
 
-Infrastructure failures and malformed benchmark statements are unscored. They
-have `score: null`, produce no scalar on stdout, and use a nonzero exit code.
-A positive automated judgment means that this protocol found no defect; it is
-not a formal proof certificate, especially for a genuinely open problem.
+## How a review works
 
-Repair scope is judged semantically rather than by edit length. A minor repair
-may add genuine localized reasoning—for example, a short auxiliary claim, a
-missing theorem precondition, a routine omitted case, a corrected local lemma,
-or a replacement derivation serving the same intermediate role—when the
-original proof already contains the central insight and recognizable high-level
-route. A repair is major when it changes the claim or proof architecture,
-supplies a missing central idea, replaces a pivotal argument with a fundamentally
-different one, or substantially reconstructs the solution. Mathematical
-correctness remains unchanged: every adopted repair is audited again from
-scratch before it can pass.
+1. `critic.py` fills `prompts/critic_input.md`: `{instructions}` is
+   `prompts/critic.md` (the review standard), `{statement}` the problem and
+   `{solution}` the proof. The placeholders are filled in one pass, so braces in a
+   statement or proof are kept as written. Like tcs-prover, the statement and the proof
+   are stripped of leading and trailing whitespace first.
+2. One `codex exec` call answers with the JSON object in `schema.json`
+   (`--output-schema`): `verdict` (`pass` or `reject`), `edits` (`none` or `applied`),
+   `solution` (the complete corrected proof when edits were applied) and `bugs`. The
+   call has no shell. Web search is on (`web_search: live`) so the critic can confirm
+   the exact statement of a result the proof cites. With `search.sandbox: true` (the
+   default) the call runs under the Codex permission profile `mh_judge`: it can read its
+   empty `scratch/` folder and the system, tool and Codex folders every profile gets, and
+   nothing else; it can write nothing and has no network. The prompt arrives on stdin.
+3. The answer is normalized exactly as tcs-prover's runner normalizes the critic's answer
+   (the `normalize` block of the critic node, applied in order, each rule reading the
+   values the earlier rules produced):
+   - `edits`: a reject, or text that equals the proof after normalizing whitespace, is
+     `none`. Otherwise `applied` if the critic said `applied`, or if it returned a
+     different proof of full length (at least 90% of the proof's length and at most 200
+     characters shorter), so that placeholders and abridged copies do not count as edits.
+   - `verdict`: a pass with applied edits whose text is shorter than half of the proof
+     becomes a reject.
+   - `bugs`: empty for a pass. A reject without a bug list gets "The critic did not
+     return its decision in usable form; re-check the whole proof for gaps before
+     resubmitting."
+   - `solution`: kept only for a pass with applied edits.
+4. If the answer is empty or is not valid JSON for the schema, or the call fails (a
+   timeout or a CLI error), the judge tries once more with tcs-prover's recovery prompt
+   (the original prompt, then `STRUCTURED OUTPUT RECOVERY RETRY`, the schema and the
+   previous output, clipped to 12000 characters). A second failure raises
+   `runtime.InfrastructureError`: the proof stays unscored, the search stops, and
+   `run.py search --resume` runs the judge again.
 
-## Fresh-context roles
+## Files
 
-Every correctness round is a new stateless request that receives exactly the
-problem statement and current proof. Every repair is checked by a separate,
-fresh scope auditor, first per round and then cumulatively against the original
-proof after a repaired proof passes. No tools, conversation state, prior
-response ID, repair count, producer identity, or score state is exposed.
-The scope result remains deliberately binary: `MAJOR` requires a concrete
-central change or preservation violation; uncertainty or the mere presence of
-new localized reasoning is not enough by itself.
+| File                      | Contents                                                       |
+| ------------------------- | -------------------------------------------------------------- |
+| `critic.py`               | `review()`, `render_prompt()` and the command line             |
+| `prompts/critic.md`       | tcs-prover `prompts.critic`, verbatim (no final newline)       |
+| `prompts/critic_input.md` | tcs-prover `prompts.critic_input`, verbatim                    |
+| `schema.json`             | the closed answer schema of the critic node                    |
 
-## Setup and CLI
+`run.py` puts a hash of every file in this folder into the run's identity, so a changed
+judge is detected when a run resumes.
 
-Python 3.11 or newer is required. Install the package and offline test tools:
+## Records
 
-```console
-cd judge
-python -m pip install -e ".[dev]"
+Each review writes one folder. `run.py` uses
+`runs/<name>/judge/harnessN/problem_<id>/<evaluation folder>/judge-NNN/`:
+
+```
+judge-NNN/
+  result.json      score, category, verdict, edits, bugs, solution, attempts, model,
+                   effort, failed_attempts
+  schema.json      the answer schema
+  scratch/         the call's working folder (empty)
+  attempt-1/       the Codex call: prompt.txt, request.json, launch.json, stdout.jsonl,
+                   stderr.txt, process.json, response.txt, usage.json, reasoning.md,
+                   reasoning.json, schema.json, error.json (failed call)
+  attempt-2/       only after an unusable first attempt
+  error.json       only when both attempts failed
 ```
 
-Copy and calibrate `configs/judge.example.yaml` before a scored experiment. The
-checked-in example is deliberately labeled uncalibrated. It names every model,
-reasoning effort, timeout, service tier, and output limit explicitly. Live runs
-use the `openai` backend by default and read the API credential only from
-`OPENAI_API_KEY`.
+The proposer can neither read nor change this folder or the run's judge records: with
+`search.sandbox: true` its sandbox does not grant them (`tests/test_judge.py` checks this,
+and the judge's own profile, under the real sandbox). Memory receives only the judge's
+feedback: `verdict.json` (score, category, verdict, edits, bugs) and
+`judge-fixed-proof.md` when the critic fixed the proof.
 
-```console
-python -m harness_eval judge \
-  --problem problem.md \
-  --proof proof.md \
-  --config configs/judge.example.yaml \
-  --run-dir runs/example
+## Settings
+
+The `judge` section of the workflow file:
+
+```yaml
+judge:
+  command: [codex]
+  model: gpt-6.1-sol
+  effort: max               # low, medium, high, xhigh or max
+  reasoning_summary: auto
+  timeout_seconds: 3600     # per attempt; 0 = unlimited
+  web_search: live          # or disabled
 ```
 
-To run the two judge roles through the locally installed Codex CLI instead,
-authenticate Codex first and select the `codex` backend:
+## Command line
 
 ```console
-codex login
-python -m harness_eval judge \
-  --problem problem.md \
-  --proof proof.md \
-  --config configs/judge.example.yaml \
-  --run-dir runs/codex-example \
-  --backend codex
+python run.py judge --config workflows/workflow.yaml --problem jobs/p1.md --proof proof.md --output runs/judge-p1
+python judge/critic.py --problem jobs/p1.md --proof proof.md --output runs/judge-p1
 ```
 
-Use `--codex-executable /path/to/codex` when `codex` is not on `PATH`. This
-backend uses a fresh `codex exec` process for every correctness and scope call.
-Each process is ephemeral, runs in an isolated empty directory with a read-only
-sandbox, ignores user configuration and rules, disables shell, web, image,
-plugin, memory, hook, and multi-agent features, and requires the same strict
-JSON output schema. An unexpected tool event fails the call. Codex reuses its
-saved CLI authentication; `OPENAI_API_KEY` is not required by this backend. See
-the official [Codex non-interactive mode](https://developers.openai.com/codex/noninteractive/)
-documentation.
+`judge/critic.py` takes `--model` (default `gpt-6.1-sol`), `--effort` (default `max`),
+`--timeout` (seconds per attempt, default 3600, 0 = unlimited), `--command` (default
+`codex`; a shell-style string or a JSON list such as `'["/path/to/codex"]'`) and
+`--no-sandbox`. It prints `result.json` and exits 0 for any verdict, or prints the error
+and exits 1. The output folder must be new.
 
-The YAML `provider: openai` value remains unchanged for both modes because the
-provider is still OpenAI; `--backend` selects whether the judge invokes the
-Responses API client directly or delegates each call to the Codex CLI.
-
-The YAML values are the baseline for every run. Override the model and
-reasoning effort for both roles from the command line when needed:
-
-```console
-python -m harness_eval judge \
-  --problem problem.md \
-  --proof proof.md \
-  --config configs/judge.example.yaml \
-  --run-dir runs/example \
-  --model gpt-5.4 \
-  --reasoning-effort high
-```
-
-Use `--correctness-model`, `--correctness-reasoning-effort`, `--scope-model`,
-and `--scope-reasoning-effort` to override the roles independently. A
-role-specific option takes precedence over its shared counterpart. Accepted
-configuration values are `none`, `minimal`, `low`, `medium`, `high`, `xhigh`,
-and `max`; actual support depends on the selected model and backend. The Codex
-backend rejects `none` and forwards every other accepted value without silently
-downgrading it.
-
-Timeouts can also be inherited from YAML or overridden per invocation. Use a
-positive number of seconds for a finite deadline, or the literal `none` for no
-client-side deadline:
-
-```console
-python -m harness_eval judge \
-  --problem problem.md \
-  --proof proof.md \
-  --config configs/judge.example.yaml \
-  --run-dir runs/unlimited-example \
-  --timeout-seconds none
-```
-
-`--timeout-seconds` applies to both roles. Use
-`--correctness-timeout-seconds` or `--scope-timeout-seconds` to override one
-role; a role-specific value takes precedence over the shared value. Omitting
-all three options preserves the YAML settings. In YAML, set `timeout_seconds`
-to a positive finite number or `null` for unlimited. The resolved number or
-`null` is recorded in the manifest and each request artifact. Unlimited means
-that this component does not terminate a pending API request or Codex process;
-provider, network, operating-system, or manual interruptions can still end it.
-
-Use `--max-repair-rounds` to lower the repair budget from the protocol maximum
-of two; accepted values are `0`, `1`, and `2`. The resolved values are recorded
-in `manifest.json`, together with the selected backend.
-
-Codex receives the configured model, reasoning effort, timeout, service tier,
-and response schema. The Codex CLI has no direct equivalent of the API's
-`max_output_tokens` setting, so that field is recorded but is not enforced for
-Codex runs. Treat the Codex backend as a separate calibration surface when
-comparing benchmark results.
-
-On a scored run, stdout contains only `1`, `0.5`, or `0` plus a newline.
-Diagnostics go to stderr. The immutable run directory contains `manifest.json`,
-`result.json`, original/final proofs, and per-round request, raw response,
-validated response, usage, retry, model, and latency records. Existing nonempty
-run directories are never overwritten.
-
-Exit codes are `0` for a scored result, `3` for unscored judge infrastructure,
-`4` for unscored benchmark input, `5` for configuration/run-directory errors,
-and `70` for an internal error. Invalid command-line usage exits `2`.
-
-Run artifacts contain the complete problem, proofs, serialized requests, and raw
-model outputs. Treat them as potentially sensitive experiment data. The
-repository's `judge/runs/` directory is Git-ignored.
-
-## Tests
-
-The default suite is entirely offline and uses the deterministic scripted
-backend:
-
-```console
-ruff check .
-ruff format --check .
-mypy src
-pytest
-```
-
-`tests/test_live_smoke.py` contains two opt-in elementary live cases. It is
-skipped unless `RUN_LIVE_JUDGE_SMOKE=1`, requires `OPENAI_API_KEY`, and spends
-API credits. Do not enable it unintentionally.
-
-The default suite tests the Codex subprocess contract with a fake process; it
-does not launch Codex or consume Codex usage.
-
-For an API-free end-to-end CLI demonstration, use
-`examples/fake_backend_cli.py` with scenario `direct-pass`,
-`minor-revision-pass`, or `reject`. The three scenarios print `1`, `0.5`, and
-`0`, respectively, while exercising the same controller, CLI, and artifact
-writer with scripted model responses.
+Tests run the judge offline with `tests/fake_codex_judge.py` in place of `codex`
+(`tests/test_judge.py`); it documents its modes at the top of the file.

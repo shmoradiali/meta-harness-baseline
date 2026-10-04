@@ -11,49 +11,40 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from test_baseline import model
+import test_baseline
+from test_baseline import model, review
+from test_runtime import fast_retries
 
 import run
 import runtime
-import storage
+
+TIMING = {"seconds", "seconds_solved"}
+
+
+def untimed(rounds):
+    """Round results without wall-clock fields (and the reasons that quote them)."""
+    for result in rounds:
+        result.pop("decision", None)
+        for key in ("challenger_scores", "incumbent_scores"):
+            if result.get(key):
+                result[key] = {k: v for k, v in result[key].items() if k not in TIMING}
+    return rounds
 
 
 class ParallelTests(unittest.TestCase):
     def setUp(self):
+        fast_retries(self)
         temporary = tempfile.TemporaryDirectory(prefix="tcs-parallel-test-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
 
-    def candidate(self, iteration):
-        return self.root / "memory" / f"harness{int(iteration)}"
-
-    def evaluation(self, harness, comparison, role, index=1):
-        batch = runtime.read_json(self.candidate(comparison) / "batch.json")
-        return (
-            self.candidate(harness)
-            / storage.problem_folder(batch[index - 1]["id"])
-            / f"evaluation_harness{comparison}_{role}"
-        )
-
-    def file(self, name, text):
-        path = self.root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        return path
+    file = test_baseline.BaselineTests.file
+    candidate = test_baseline.BaselineTests.candidate
+    evaluation = test_baseline.BaselineTests.evaluation
 
     def config(self, workers=2):
-        config = run.load_config(runtime.ROOT / "workflows" / "workflow.yaml")
-        config["search"].update(evaluation_workers=workers, run_dir=str(self.root / "run"))
-        config["storage"] = {
-            "memory_dir": str(self.root / "memory"),
-            "answers_dir": str(self.root / "answers"),
-        }
-        config["benchmark"]["path"] = str(
-            self.file("problems.csv", "id,problem_statement\na,Problem A\nb,Problem B\n")
-        )
-        config["judge"]["config"] = str(self.file("judge.yaml", "fake: true\n"))
-        config["proposer"] = {**model(), "papers_dir": "", "web_search": "disabled"}
-        config["target"] = model()
+        config = test_baseline.BaselineTests.config(self)
+        config["search"]["evaluation_workers"] = workers
         return config
 
     def sources(self):
@@ -68,13 +59,11 @@ class ParallelTests(unittest.TestCase):
         return sources
 
     def test_worker_setting_defaults_and_validation(self):
-        text = (runtime.ROOT / "workflows" / "workflow.yaml").read_text()
-        omitted = "\n".join(
-            line for line in text.splitlines() if not line.lstrip().startswith("evaluation_workers")
-        )
+        text = test_baseline.WORKFLOW
         self.assertEqual(
-            run.load_config(self.file("default.yaml", omitted))["search"]["evaluation_workers"], 1
+            run.load_config(self.file("default.yaml", text))["search"]["evaluation_workers"], 1
         )
+        configured = text.replace("  iterations: 2\n", "  iterations: 2\n  evaluation_workers: 1\n")
         for value in ("0", "-1", "1.5", "true", "'2'"):
             with (
                 self.subTest(value=value),
@@ -83,7 +72,7 @@ class ParallelTests(unittest.TestCase):
                 run.load_config(
                     self.file(
                         "bad.yaml",
-                        text.replace("evaluation_workers: 1", f"evaluation_workers: {value}"),
+                        configured.replace("evaluation_workers: 1", f"evaluation_workers: {value}"),
                     )
                 )
         for filename in ("workflow.yaml", "workflow.smoke.yaml"):
@@ -94,7 +83,7 @@ class ParallelTests(unittest.TestCase):
                 1,
             )
         parallel = self.file(
-            "parallel.yaml", text.replace("evaluation_workers: 1", "evaluation_workers: 3")
+            "parallel.yaml", configured.replace("evaluation_workers: 1", "evaluation_workers: 3")
         )
         self.assertEqual(run.load_config(parallel)["search"]["evaluation_workers"], 3)
 
@@ -117,33 +106,46 @@ class ParallelTests(unittest.TestCase):
             barrier.wait()
             with lock:
                 del active[directory]
-            return {"score": 1 if role == "challenger" else 0.5, "calls": int(problem["id"]) + 1}
+            solved = role == "challenger" or problem["id"] == "0"
+            return {
+                "id": problem["id"],
+                "score": int(solved),
+                "category": "PASS" if solved else "REJECT",
+                "calls": int(problem["id"]) + 1,
+                "seconds": 1.0,
+                "cost_usd": 0.25,
+            }
 
         with (
             patch.object(run, "evaluate_problem", side_effect=evaluate),
             contextlib.redirect_stdout(io.StringIO()),
         ):
-            scores = run.evaluate_round(sources, batch, config, self.root / "evaluations")
+            scores, folders = run.evaluate_round(sources, batch, config, self.root / "evaluations")
         self.assertEqual(peak, 2)
         self.assertIn({"challenger", "incumbent"}, overlapping_roles)
         self.assertEqual(len(set(directories)), 6)
-        self.assertEqual(scores["challenger"]["mean_score"], 1)
-        self.assertEqual(scores["incumbent"]["mean_score"], 0.5)
+        self.assertEqual(scores["challenger"]["solved"], 3)
+        self.assertEqual(scores["incumbent"]["solved"], 1)
+        self.assertEqual(scores["incumbent"]["reject"], 2)
         self.assertEqual(scores["challenger"]["mean_calls"], 2)
+        self.assertEqual(scores["incumbent"]["cost_usd_solved"], 0.25)
+        self.assertEqual(
+            folders["incumbent"]["2"],
+            self.root / "incumbent" / "problem_2" / "evaluation_evaluations_incumbent",
+        )
 
     def test_parallel_search_matches_sequential_and_keeps_workspaces_separate(self):
         rounds = []
         for workers in (1, 3):
             config = self.config(workers)
-            config["benchmark"]["batch_size"] = 2
             config["search"]["run_dir"] = str(self.root / f"run-{workers}")
             config["storage"]["memory_dir"] = str(self.root / f"memory-{workers}")
+            config["search"]["reevaluate_incumbent"] = True
             config["target"]["command"].append("--fake-reasoning")
 
-            def judge(config, statement, proof, directory, **kwargs):
-                # Fake round-two challenger makes two calls; other episodes make one.
-                score = 1 if proof.read_text() == "fake proof 2" else 0.5
-                return {"score": score, "category": "FAKE"}
+            def judge(settings, statement, proof, directory, **kwargs):
+                # The round-two challenger makes two calls; every other episode makes one.
+                return review(1 if proof == "fake proof 2" else 0)
 
             with (
                 patch.object(run, "judge_proof", side_effect=judge),
@@ -160,34 +162,33 @@ class ParallelTests(unittest.TestCase):
                 ):
                     run.search(config, resume=True)
             run_dir = best.parent.parent
-            rounds.append(runtime.read_json(run_dir / "rounds.json"))
+            rounds.append(untimed(runtime.read_json(run_dir / "rounds.json")))
             self.assertEqual(runtime.read_json(best.parent / "manifest.json")["iteration"], 2)
             memory = Path(config["storage"]["memory_dir"])
             proofs = list(memory.glob("harness*/problem_*/evaluation_*/solver-001/proof.md"))
             self.assertEqual(len(proofs), 6)
-            workspaces = []
+            episodes = set()
             for proof in proofs:
-                episode = proof.parent
-                is_new_challenger = episode.parent.name == "evaluation_harness2_challenger"
+                solver = proof.parent
+                is_new_challenger = solver.parent.name == "evaluation_harness2_challenger"
                 expected = "2" if is_new_challenger else "1"
                 self.assertEqual(proof.read_text(), f"fake proof {expected}")
-                workspace = Path(runtime.read_json(episode / "workspace.json")["path"])
-                workspaces.append(workspace)
-                harness = episode.parents[2]
-                self.assertEqual(workspace.parent, harness / "src" / ".work")
-                self.assertEqual((workspace / "counter.txt").read_text(), expected)
-                for launch in [episode / "launch.json", *episode.glob("call-*/launch.json")]:
-                    self.assertEqual(Path(runtime.read_json(launch)["cwd"]), workspace)
+                self.assertEqual((solver / "work" / "counter.txt").read_text(), expected)
+                launch = runtime.read_json(solver / "launch.json")
+                episodes.add(launch["episode"])
+                for call in solver.glob("call-*"):
+                    self.assertEqual(runtime.read_json(call / "launch.json")["cwd"], launch["cwd"])
                 self.assertTrue(
-                    runtime.read_json(episode / "call-001" / "reasoning.json")["summaries"]
+                    runtime.read_json(solver / "call-001" / "reasoning.json")["summaries"]
                 )
-            self.assertEqual(len(set(workspaces)), 6)
-            self.assertFalse((best.parent / ".work").exists())
+            self.assertEqual(len(episodes), 6)
+            self.assertEqual(list((run_dir / "sandbox").iterdir()), [])
             self.assertTrue((memory / "harness2" / "result.json").exists())
         self.assertEqual(rounds[0], rounds[1])
 
     def test_parallel_failure_preserves_checkpoints_and_resume_reuses_work(self):
         config = self.config()
+        config["search"]["reevaluate_incumbent"] = True
         completed_challenger = threading.Event()
         evaluate = run.evaluate_problem
 
@@ -202,7 +203,7 @@ class ParallelTests(unittest.TestCase):
 
         with (
             patch.object(run, "evaluate_problem", side_effect=fail_incumbent),
-            patch.object(run, "judge_proof", return_value={"score": 1, "category": "PASS"}),
+            patch.object(run, "judge_proof", return_value=review(1)),
             contextlib.redirect_stdout(io.StringIO()),
             self.assertRaisesRegex(runtime.InfrastructureError, "fake incumbent failure"),
         ):
@@ -213,22 +214,24 @@ class ParallelTests(unittest.TestCase):
         self.assertFalse((candidate / "result.json").exists())
         self.assertTrue(candidate.is_dir())  # Even partial attempts stay in memory.
         self.assertEqual(runtime.read_json(run_dir / "best" / "manifest.json")["iteration"], 1)
+        finished = [
+            p for p in candidate.glob("problem_*/evaluation_*") if (p / "result.json").exists()
+        ]
         with (
             patch.object(run, "propose", side_effect=AssertionError("must reuse challenger")),
             patch.object(run, "sample_batch", side_effect=AssertionError("must reuse batch")),
             patch.object(run, "run_harness", wraps=run.run_harness) as solver,
-            patch.object(
-                run, "judge_proof", return_value={"score": 0, "category": "FAIL"}
-            ) as judge,
+            patch.object(run, "judge_proof", return_value=review(0)) as judged,
             contextlib.redirect_stdout(io.StringIO()),
         ):
             best = run.search(config, resume=True)
-        self.assertEqual(solver.call_count, 1)
-        self.assertEqual(judge.call_count, 1)
+        # Every evaluation that finished before the failure is kept; the rest run now.
+        self.assertEqual(solver.call_count, 4 - len(finished))
+        self.assertEqual(judged.call_count, 4 - len(finished))
         self.assertEqual(batch_before, (candidate / "batch.json").read_bytes())
         self.assertEqual(runtime.read_json(best.parent / "manifest.json")["iteration"], 2)
 
-    def test_failure_cancels_unlimited_process_and_does_not_start_backlog(self):
+    def test_failure_lets_running_evaluations_finish_and_does_not_start_backlog(self):
         config, sources = self.config(), self.sources()
         batch = [{"id": str(i), "problem_statement": "P"} for i in range(6)]
         started = []
@@ -237,33 +240,137 @@ class ParallelTests(unittest.TestCase):
         def evaluate(source, problem, config, directory, *, cancel_event=None):
             started.append(problem["id"])
             if problem["id"] == "0":
+                # Still running when problem 1 fails; it must finish, not be cancelled.
                 runtime.execute(
-                    [sys.executable, "-u", "-c", "import time; print('ready'); time.sleep(30)"],
+                    [
+                        sys.executable,
+                        "-u",
+                        "-c",
+                        "import time; print('ready', flush=True); time.sleep(1.5)",
+                    ],
                     directory,
                     cwd=self.root,
                     cancel_event=cancel_event,
                 )
-            else:
-                deadline = time.monotonic() + 5
-                while time.monotonic() < deadline:
-                    log = slow_dir / "stdout.jsonl"
-                    if log.exists() and "ready" in log.read_text():
-                        raise runtime.InfrastructureError("fake provider failure")
-                    time.sleep(0.01)
-                raise AssertionError("slow process never started")
+                return {"id": "0", "score": 1, "category": "PASS", "calls": 1}
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                log = slow_dir / "stdout.jsonl"
+                if log.exists() and "ready" in log.read_text():
+                    raise runtime.InfrastructureError("fake provider failure")
+                time.sleep(0.01)
+            raise AssertionError("slow process never started")
 
+        errors = io.StringIO()
         with (
             patch.object(run, "evaluate_problem", side_effect=evaluate),
             contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(errors),
             self.assertRaisesRegex(runtime.InfrastructureError, "fake provider failure"),
         ):
             run.evaluate_round(sources, batch, config, self.root / "evaluations")
-        self.assertEqual(set(started), {"0", "1"})
-        self.assertEqual(len(started), 2)
+        self.assertEqual(sorted(started), ["0", "1"])  # The backlog never starts.
         process = runtime.read_json(slow_dir / "process.json")
-        self.assertIsNotNone(process["exit_code"])
-        self.assertNotEqual(process["exit_code"], 0)
-        self.assertIn("cancelled", runtime.read_json(slow_dir / "error.json")["error"])
+        self.assertEqual(process["exit_code"], 0)
+        self.assertFalse((slow_dir / "error.json").exists())
+        self.assertEqual(
+            errors.getvalue(),
+            "  challenger problem 1 failed: fake provider failure; waiting for 1 running "
+            "evaluation(s) to finish\n",
+        )
+
+    def test_every_failure_is_logged_and_the_first_is_raised(self):
+        config, sources = self.config(workers=3), self.sources()
+        batch = [{"id": str(i), "problem_statement": "P"} for i in range(3)]
+        barrier = threading.Barrier(3, timeout=5)
+
+        def evaluate(source, problem, config, directory, *, cancel_event=None):
+            barrier.wait()
+            if directory.name.endswith("_incumbent"):
+                return {"id": problem["id"], "score": 0, "category": "REJECT"}
+            time.sleep(0.2 * int(problem["id"]))
+            if problem["id"] == "1":
+                return {"id": problem["id"], "score": 1, "category": "PASS"}
+            raise runtime.InfrastructureError(f"failure {problem['id']}")
+
+        errors = io.StringIO()
+        with (
+            patch.object(run, "evaluate_problem", side_effect=evaluate),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(errors),
+            self.assertRaisesRegex(runtime.InfrastructureError, "^failure 0$"),
+        ):
+            run.evaluate_round(
+                {"challenger": sources["challenger"]}, batch, config, self.root / "evaluations"
+            )
+        lines = errors.getvalue().splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[0].startswith("  challenger problem 0 failed: failure 0"))
+        self.assertEqual(lines[1], "  challenger problem 2 failed: failure 2")
+
+    def test_parallel_problems_one_fails_the_others_finish_and_resume_redoes_it(self):
+        config = self.config(workers=4)
+        self.file(
+            "problems.csv",
+            "id,problem_statement\na,Problem A\nb,Problem B\nc,Problem C\nd,Problem D\n",
+        )
+        config["search"]["iterations"] = 1
+        # Every solve takes a second, so a and d are still running when b fails.
+        config["target"]["command"].append("--fake-sleep=1")
+        solve, judged = run.run_harness, []
+
+        def failing_solver(source, statement, *args, **kwargs):
+            if statement == "Problem B":
+                raise runtime.InfrastructureError("fake solver failure on b")
+            return solve(source, statement, *args, **kwargs)
+
+        def judge(settings, statement, proof, directory, **kwargs):
+            judged.append(statement)
+            if statement == "Problem C":
+                raise runtime.InfrastructureError("Judge failed on c")
+            return review(1)
+
+        with (
+            patch.object(run, "run_harness", side_effect=failing_solver),
+            patch.object(run, "judge_proof", side_effect=judge),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()) as errors,
+            self.assertRaisesRegex(runtime.InfrastructureError, "fake solver failure on b"),
+        ):
+            run.search(config)
+        self.assertIn("challenger problem c failed: Judge failed on c", errors.getvalue())
+        candidate = self.candidate(1)
+        folder = {p: candidate / f"problem_{p}" / "evaluation_harness1_challenger" for p in "abcd"}
+        for problem in "ad":
+            self.assertEqual(runtime.read_json(folder[problem] / "result.json")["score"], 1)
+        self.assertFalse((folder["b"] / "result.json").exists())
+        self.assertFalse((folder["b"] / "solver.json").exists())
+        self.assertFalse((folder["c"] / "result.json").exists())
+        self.assertTrue((folder["c"] / "solver.json").exists())  # Solved, then the judge failed.
+        self.assertFalse((candidate / "result.json").exists())
+        # The four ran at once: their solver windows overlap.
+        windows = []
+        for problem in "acd":
+            launch = folder[problem] / "solver-001" / "launch.json"
+            result = folder[problem] / "solver-001" / "result.json"
+            windows.append((launch.stat().st_mtime, result.stat().st_mtime))
+        self.assertLess(max(start for start, _ in windows), min(end for _, end in windows))
+        judged.clear()
+        with (
+            patch.object(run, "run_harness", wraps=run.run_harness) as solver,
+            patch.object(run, "judge_proof", side_effect=judge) as judging,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            judging.side_effect = lambda *args, **kwargs: (judged.append(args[1]), review(1))[1]
+            best = run.search(config, resume=True)
+        # Only b is solved again; c's proof is judged again without a new solve.
+        self.assertEqual([call.args[1] for call in solver.call_args_list], ["Problem B"])
+        self.assertEqual(sorted(judged), ["Problem B", "Problem C"])
+        self.assertEqual(len(list(folder["c"].glob("solver-*"))), 1)
+        self.assertEqual(
+            runtime.read_json(candidate / "result.json")["challenger_scores"]["solved"], 4
+        )
+        self.assertTrue(best.is_file())
 
     def test_keyboard_interrupt_signals_running_evaluations(self):
         config, sources = self.config(), self.sources()
@@ -312,21 +419,28 @@ class ParallelTests(unittest.TestCase):
             result = runtime.run_harness(
                 sources["challenger"],
                 "P",
-                config["target"],
+                [model()],
                 config["limits"],
                 self.root / "solver",
+                sandbox_root=self.root / "sandbox",
+                sandbox=False,
                 cancel_event=cancel,
             )
             self.assertEqual(result["status"], "infrastructure_error")
             with self.assertRaises(runtime.InfrastructureError):
                 run.judge_proof(
-                    config["judge"],
-                    self.root / "problem.md",
-                    self.root / "proof.md",
-                    self.root / "judge",
+                    config["judge"], "P", "A proof", self.root / "judge", cancel_event=cancel
+                )
+            with self.assertRaises(runtime.InfrastructureError):
+                run.evaluate_problem(
+                    sources["challenger"],
+                    {"id": "a", "problem_statement": "P"},
+                    config,
+                    self.root / "evaluation",
                     cancel_event=cancel,
                 )
         popen.assert_not_called()
+        self.assertFalse((self.root / "judge").exists())
 
     def test_source_hash_is_checked_before_and_after_parallel_evaluation(self):
         config, sources = self.config(), self.sources()
