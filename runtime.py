@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import queue
 import re
@@ -17,7 +18,10 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
+
+import resources
 
 ROOT = Path(__file__).resolve().parent
 EFFORTS = {
@@ -25,6 +29,13 @@ EFFORTS = {
     "claude": ("low", "medium", "high", "xhigh", "max"),
 }
 ROLES = ("proposer", "student", "judge")
+# The records keep the role names above; a message a person reads says "base model" for "student".
+ROLE_WORDS = {"student": "base model"}
+# The Codex permission profile of a role is mh_<role>, except the base model's, which carries the
+# name a person gives it. (Records written before the rename name it after the old role; nothing
+# reads the name back.)
+PROFILE_NAMES = {"student": "mh_base_model"}
+GOAL_NEEDS_CODEX = "goal mode needs a Codex base model"
 # Package managers and developer tools outside Codex's ":minimal" set: Python and the shell
 # tools installed there fail to start in a sandbox that cannot read them.
 TOOL_ROOTS = (
@@ -57,13 +68,21 @@ DONE_GRACE = 10  # seconds between the harness's result and its process exit
 START_GRACE = 60  # seconds for the sandboxed interpreter to start (normally well under one)
 EXIT_GRACE = 5  # seconds a harness interpreter may be gone or exiting before it counts as crashed
 REAP_GRACE = 30  # seconds to wait for a killed process to be reaped (some get stuck exiting)
-# A failed student call is tried again (a new call-NNN folder each time) up to CALL_RETRIES more
-# times, after RETRY_DELAYS[i] seconds before retry i + 1 (the last delay repeats). The harness
-# sees one llm() call; retries do not count against max_calls, their cost does. The waits add up
-# to about 1.85 h (60 + 300 + 900 + 3 x 1800 s), so a provider outage of that length does not
-# throw away hours of work in every running episode at once.
-CALL_RETRIES = 6
-RETRY_DELAYS = (60, 300, 900, 1800)
+# Pause, never kill. A call (base model, judge or proposer, either backend) that fails for a
+# transient reason (the provider unavailable or overloaded, 5xx, 429, the network, a broken
+# stream, a startup stall, an unexplained exit) is tried again after RETRY_DELAYS[i] seconds (retry
+# i + 1; the last delay repeats), but only while all its waiting together stays within
+# TRANSIENT_WINDOW_SECONDS. A failure that lasts longer is an outage: the call raises
+# Interruption("outage"). That short window is the only automatic retrying there is: everything
+# else that stops model work is an Interruption at once (a reached usage limit, the user's Stop),
+# and an Interruption pauses the whole run with everything saved until a person resumes it (see
+# Interrupt, Episode and run.py).
+# Waiting does not count against the problem's time limit, nor in the episode's active time
+# ("seconds"; result.json has "paused_seconds" and "waits"). A permanent failure (the provider's
+# 400/403/404/422 refusal, a policy or validation error, a cancel, the call's own timeout) fails at
+# once.
+RETRY_DELAYS = (30, 60, 120, 300)
+TRANSIENT_WINDOW_SECONDS = 900
 # Failures a retry cannot fix: the same request would fail again the same way.
 PERMANENT_FAILURES = (
     "Evaluation cancelled",
@@ -85,23 +104,145 @@ PERMANENT_FAILURES = (
 # HTTP statuses of a request the provider itself refuses (an unsupported model, an invalid
 # request, no access): waiting does not change them. 401, 408, 409, 425, 429 and 5xx may pass.
 CLIENT_ERRORS = (400, 403, 404, 422)
+# The CLIs' own words for a reached usage limit (case-insensitive), looked for only in the error
+# events of a failed call and in its stderr error lines (paths left out), never in what the model
+# wrote. Codex: "You've hit your usage limit. ...", error code usage_limit_reached, "You're out of
+# credits"; Claude Code: "Usage limit reached", "You've hit your fast limit", "You've reached your
+# <model> limit", "... weekly usage limit", "You're out of extra usage". A bare "limit reached" is
+# not one: the CLIs also say "Context limit reached" or "retry limit reached". An ordinary rate
+# limit (HTTP 429 without these words) is a transient failure. A reached usage limit is account
+# wide (every call would fail the same way), so it is an Interruption at once, with no retrying.
+USAGE_LIMIT_PATTERNS = (
+    r"usage[ _-]limit",
+    r"\b(?:hit|reached) your (?!context\b)(?:[\w'-]+ ){0,3}(?:limit|budget)\b",
+    r"\b(?:weekly|5-hour|five[ -]hour|7-day|seven[ -]day) (?:usage |rate )?limit\b",
+    r"\bout of (?:extra )?usage\b",
+    r"\bout of credits\b",
+)
+# Words that mention a limit without being one; removed before USAGE_LIMIT_PATTERNS are tried.
+NOT_A_USAGE_LIMIT = (
+    r"not (?:your|a) usage[ _-]limit",
+    r"context(?: window)? limit",
+)
+# A stderr line that reports an error: "ERROR ...", "Error: ...", "error: ...", possibly after a
+# log timestamp. Warnings and notices (which may name a file whose path says "usage_limit") are not.
+ERROR_LINE = re.compile(r"^\s*(?:\[?\d{4}-\d\d-\d\dT\S+\]?\s+)?error\b", re.IGNORECASE)
+PATH_WORD = re.compile(r"\S*[/\\]\S*")
+# Words of a failure that say the provider or the connection was unavailable (waiting.json's
+# reason "provider_unavailable"; anything else transient is "unknown").
+UNAVAILABLE = re.compile(
+    r"\b(?:5\d\d|429)\b|overloaded|capacity|unavailable|temporarily|network|connection|"
+    r"disconnect|reconnect|stream|timed? ?out|startup stall",
+    re.IGNORECASE,
+)
+# A CLI call that prints nothing at all (not even its first event) for this many seconds after it
+# started has stalled at startup (seen with `codex exec`): its process group is killed and the
+# call counts as a transient failure. 0 turns the watchdog off.
+STARTUP_WATCHDOG = 120
 
 
 class InfrastructureError(RuntimeError):
     """An invocation failed; do not treat it as mathematical failure."""
 
 
+class StartupStall(InfrastructureError):
+    """A CLI call printed nothing within STARTUP_WATCHDOG seconds of its start."""
+
+
+class Interruption(Exception):
+    """Model work cannot go on, for a reason that has nothing to do with the problem: the account's
+    usage limit is reached ("usage_limit"), the provider or the network keeps failing past the
+    transient window ("outage"), or the user stopped the run ("stopped"). It is not a failure and
+    not an InfrastructureError (the judge's retry must not swallow it): the whole run pauses with
+    everything saved, and resuming goes on from there."""
+
+    def __init__(self, kind, detail=""):
+        super().__init__(f"{kind}: {detail}" if detail else kind)
+        self.kind = kind
+        self.detail = detail
+
+
+class Interrupt:
+    """The run-wide request to pause. The first request(kind, detail) wins. Every loop that waits
+    (an episode, a call, a judge or proposer call, a goal session) looks at is_set() at least every
+    half second and stops cleanly when it is set. Thread-safe, and safe to use from a signal
+    handler (its lock can be taken again by the thread that holds it)."""
+
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.event = threading.Event()
+        self.first = None
+        self.listeners = []
+
+    def listen(self, callback):
+        """callback(reason) is called when the first request comes, by the thread that asks (a
+        signal handler included), so that a run can tell the world at once that it is pausing."""
+        self.listeners.append(callback)
+
+    def unlisten(self, callback):
+        if callback in self.listeners:
+            self.listeners.remove(callback)
+
+    def request(self, kind, detail=""):
+        """Ask the whole run to pause; False when someone asked before (the first reason stays)."""
+        with self.lock:
+            if self.first is not None:
+                return False
+            at = datetime.now(UTC).isoformat(timespec="seconds")
+            self.first = {"kind": kind, "detail": str(detail), "at": at}
+            self.event.set()
+            reason, listeners = dict(self.first), list(self.listeners)
+        for callback in listeners:  # outside the lock: they write files
+            try:
+                callback(reason)
+            except Exception:  # noqa: BLE001, S110 -- announcing the pause must not stop it.
+                pass
+        return True
+
+    def is_set(self):
+        return self.event.is_set()
+
+    def reason(self):
+        """{"kind", "detail", "at" (ISO 8601, UTC)} of the first request, or None."""
+        with self.lock:
+            return dict(self.first) if self.first is not None else None
+
+    def check(self):
+        """Raise the Interruption that was requested, if any: new work must not start meanwhile."""
+        reason = self.reason()
+        if reason is not None:
+            raise Interruption(reason["kind"], reason["detail"])
+
+    def clear(self):
+        """Forget the request (a search that has paused starts clean when it is resumed)."""
+        with self.lock:
+            self.first = None
+            self.event.clear()
+
+
+INTERRUPT = Interrupt()
+
+
+def interruption(kind, detail=""):
+    """The Interruption to raise (`raise interruption("outage", words)`): it first tells every
+    other part of the process to pause, so that the others stop even when the exception is caught
+    far from them."""
+    INTERRUPT.request(kind, detail)
+    return Interruption(kind, detail)
+
+
 def retryable(error):
-    """Whether a failed student call is worth another attempt: an InfrastructureError that is not
-    a cancellation, not the call's own timeout (target.timeout_seconds) and not one of the
-    PERMANENT_FAILURES (policy and validation errors). When in doubt, retry."""
+    """Whether a failed base model call is worth another attempt: an InfrastructureError that is not
+    a cancellation, not the call's own timeout (target.timeout_seconds), not marked permanent (a
+    goal session's `permanent = True`: the context window is full, the sandbox failed ...) and not
+    one of the PERMANENT_FAILURES (policy and validation errors). When in doubt, retry."""
     if not isinstance(error, InfrastructureError):
         return False
-    causes, cause = [], error
-    while cause is not None and len(causes) < 10:
-        causes.append(cause)
-        cause = cause.__cause__ or cause.__context__
-    if any(isinstance(cause, subprocess.TimeoutExpired) for cause in causes):
+    causes = error_causes(error)
+    if any(
+        isinstance(cause, subprocess.TimeoutExpired) or getattr(cause, "permanent", False)
+        for cause in causes
+    ):
         return False
     text = " ".join(str(cause) for cause in causes)
     return not any(marker in text for marker in PERMANENT_FAILURES)
@@ -191,6 +332,402 @@ def failure_text(error, directory):
     return text if f"see {directory}" in str(error) else f"{text}; see {directory}"
 
 
+def limit_words(text):
+    """The text (up to 300 characters) when it says the usage limit is reached, else None."""
+    if not isinstance(text, str):
+        return None
+    plain = text
+    for pattern in NOT_A_USAGE_LIMIT:
+        plain = re.sub(pattern, " ", plain, flags=re.IGNORECASE)
+    for pattern in USAGE_LIMIT_PATTERNS:
+        if re.search(pattern, plain, re.IGNORECASE):
+            return text.strip()[:300]
+    return None
+
+
+def usage_limit(directory):
+    """The CLI's own message when a call failed because the account's usage limit is reached, or
+    None. Read from the error events of stdout.jsonl (Codex: error and turn.failed; Claude Code: a
+    result with is_error, an assistant message that carries an API error, a rate_limit_event with
+    status "rejected") and from the error lines of stderr.txt (not tool-log lines, paths left out);
+    never from the model's text."""
+    directory = Path(directory)
+    for event in read_events(directory / "stdout.jsonl"):
+        kind, texts = event.get("type"), []
+        if kind in ("error", "turn.failed"):
+            nested = event.get("error")
+            texts += [
+                event.get("message"),
+                nested.get("message") if isinstance(nested, dict) else nested,
+            ]
+        elif kind == "result" and event.get("is_error"):
+            texts.append(event.get("result"))
+        elif kind == "assistant" and event.get("error") and not event.get("parent_tool_use_id"):
+            message = event.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            texts.append(str(event.get("error")))
+            for block in content if isinstance(content, list) else []:
+                if isinstance(block, dict) and block.get("type") == "text":
+                    texts.append(block.get("text"))
+        elif kind == "rate_limit_event":
+            info = event.get("rate_limit_info")
+            if isinstance(info, dict) and info.get("status") == "rejected":
+                window = info.get("rateLimitType") or "usage"
+                return f"Claude Code rate_limit_event: {window} limit rejected the request"
+        for text in texts:
+            found = limit_words(text)
+            if found:
+                return found
+    try:
+        stderr = (directory / "stderr.txt").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in stderr.splitlines():
+        # Only error lines, without the paths they name (a problem folder may be called so).
+        if (
+            "codex_core::tools" not in line
+            and ERROR_LINE.match(line)
+            and limit_words(PATH_WORD.sub(" ", line))
+        ):
+            return line.strip()[:300]
+    return None
+
+
+def error_causes(error):
+    causes, cause = [], error
+    while cause is not None and len(causes) < 10:
+        causes.append(cause)
+        cause = cause.__cause__ or cause.__context__
+    return causes
+
+
+def limit_wait_reason(error, directory):
+    """The CLI's words when a failed call hit the account's usage limit, or None: only a
+    retryable() failure (not a cancellation, a timeout or a permanent failure) that is not a
+    startup stall, whose call the provider did not refuse outright (HTTP 400/403/404/422 stay
+    permanent), with usage-limit words in its errors. Such a call is not retried: it interrupts
+    the run."""
+    if not retryable(error) or startup_stall(error):
+        return None
+    if client_rejection(directory):
+        return None
+    return usage_limit(directory)
+
+
+def wait_kind(error, directory):
+    """What a retryable failure is: "usage_limit" (an interruption at once, nothing waits),
+    "provider_unavailable" (a startup stall, 5xx, 429, overload, network or stream words in the
+    error or the call's stderr) or "unknown"; the last two are transient, retried within the
+    transient window (waiting.json's reason)."""
+    if limit_wait_reason(error, directory):
+        return "usage_limit"
+    if startup_stall(error):
+        return "provider_unavailable"
+    text = " ".join(str(cause) for cause in error_causes(error))
+    try:
+        stderr = (Path(directory) / "stderr.txt").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        stderr = ""
+    text += " " + " ".join(
+        line for line in stderr[-4000:].splitlines() if "codex_core::tools" not in line
+    )
+    # Without paths: a problem folder may be named "..._stream_..." or "..._timeout_...".
+    return "provider_unavailable" if UNAVAILABLE.search(PATH_WORD.sub(" ", text)) else "unknown"
+
+
+def waits_out(error, kind):
+    """Whether a judge or proposer failure is retried in the transient window or interrupts the
+    run (the usage limit): the provider or the connection unavailable (a startup stall included),
+    or the CLI exiting non-zero for no permanent reason. A call that completed with an unusable
+    answer (no final message, malformed events) fails to its caller as before: the judge tries
+    again with its recovery prompt."""
+    return kind != "unknown" or any("Process exited" in str(c) for c in error_causes(error))
+
+
+def startup_stall(error):
+    """Whether a failed call stalled at startup (StartupStall anywhere in its causes)."""
+    return any(isinstance(cause, StartupStall) for cause in error_causes(error))
+
+
+# A failed attempt's records, moved aside before a judge or proposer call starts again in the same
+# folder (the prompt, the request and the judge's schema stay). response.txt too: a failed
+# `codex exec --output-last-message` leaves an empty one ("no last agent message; wrote empty
+# content"), which the next attempt would refuse to overwrite.
+ATTEMPT_RECORDS = (
+    "launch.json",
+    "stdout.jsonl",
+    "stderr.txt",
+    "process.json",
+    "error.json",
+    "usage.json",
+    "reasoning.json",
+    "reasoning.md",
+    "warnings.json",
+    "response.txt",
+)
+
+
+def set_aside(directory, label="failed"):
+    """Move a failed attempt's records into directory/<label>-NN/; return that folder."""
+    number = 1
+    while (directory / f"{label}-{number:02d}").exists():
+        number += 1
+    folder = directory / f"{label}-{number:02d}"
+    folder.mkdir(parents=True)
+    for name in ATTEMPT_RECORDS:
+        if (directory / name).exists():
+            (directory / name).replace(folder / name)
+    return folder
+
+
+# --- Waiting calls: the transient window ------------------------------------------------------
+
+RETRY_NOW = "retry-now"  # <run_dir>/retry-now: every waiting call tries again at once
+WAITING_FILE = "waiting.json"  # <run_dir>/waiting.json: the calls waiting now (removed when none)
+
+
+def retry_delay(failures, waited=0.0):
+    """Seconds to wait before retry number `failures` (1 = the first) of a transient failure, or
+    None when waiting that long would take the call's waiting (`waited`, so far) past
+    TRANSIENT_WINDOW_SECONDS: the window is over, and the failure is an outage."""
+    delay = RETRY_DELAYS[min(max(failures, 1) - 1, len(RETRY_DELAYS) - 1)] if RETRY_DELAYS else 0
+    return delay if waited + delay <= TRANSIENT_WINDOW_SECONDS else None
+
+
+def problem_label(directory):
+    """The problem_* folder a call's folder lies in, or None."""
+    return next((part for part in Path(directory).parts if part.startswith("problem_")), None)
+
+
+class Waits:
+    """The calls of this process that wait to be tried again: <run_dir>/waiting.json, one console
+    line when a call starts waiting and one when its wait is over, the run monitor's "waiting"
+    figure, and <run_dir>/retry-now. The run directory is set by the search (configure()); without
+    one nothing is written and retry-now is not looked for. Thread-safe."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.run_dir = None
+        self.calls = {}
+        self.serial = 0
+        self.generation = 0
+
+    def configure(self, run_dir):
+        """Use run_dir (None: none) for waiting.json and retry-now; a stale waiting.json that a
+        stopped process left is removed."""
+        with self.lock:
+            self.run_dir = Path(run_dir) if run_dir else None
+            self.write()
+
+    def begin(self, role, directory, reason, kind, plan):
+        """A call starts waiting; returns its key."""
+        with self.lock:
+            self.serial += 1
+            key = self.serial
+            self.calls[key] = {
+                "role": role,
+                "problem": problem_label(directory),
+                "call": str(directory),
+                "reason": kind,
+                "attempts": 1,
+                "last_error": str(reason)[:500],
+                "since": round(time.time(), 1),
+                "next_check": None,
+                "state": "waiting",
+            }
+            self.write()
+            retry = (
+                f" Create {self.run_dir / RETRY_NOW} to try again at once." if self.run_dir else ""
+            )
+        note(
+            f"Waiting: the {ROLE_WORDS.get(role, role)} call {directory} failed "
+            f"({KIND_WORDS.get(kind, kind)}: {str(reason)[:200]}); it is tried again ({plan}), "
+            f"and the whole run pauses if this lasts more than "
+            f"{TRANSIENT_WINDOW_SECONDS / 60:g} minutes.{retry}"
+        )
+        return key
+
+    def update(self, key, **fields):
+        with self.lock:
+            if key in self.calls:
+                self.calls[key].update(fields)
+                self.write()
+
+    def end(self, key, outcome):
+        """A call's wait is over (outcome: "succeeded", "failed: ...", "cancelled")."""
+        with self.lock:
+            entry = self.calls.pop(key, None)
+            self.write()
+        if entry is not None:
+            waited = time.time() - entry["since"]
+            who = ROLE_WORDS.get(entry["role"], entry["role"])
+            note(
+                f"Waiting over: the {who} call {entry['call']} {outcome} after "
+                f"{waited:.0f} s and {entry['attempts']} attempts."
+            )
+
+    def write(self):
+        """waiting.json as self.calls stands (under self.lock); never raises."""
+        if self.run_dir is None:
+            return
+        path = self.run_dir / WAITING_FILE
+        try:
+            if not self.calls:
+                path.unlink(missing_ok=True)
+                return
+            calls = list(self.calls.values())
+            checks = [entry["next_check"] for entry in calls if entry["next_check"] is not None]
+            write_json(
+                path,
+                {
+                    "since": min(entry["since"] for entry in calls),
+                    "reason": waiting_reason(calls),
+                    "calls": calls,
+                    "next_check": min(checks) if checks else None,
+                    "retry_now_file": str(self.run_dir / RETRY_NOW),
+                },
+            )
+        except OSError:
+            pass
+
+    def summary(self):
+        """For monitor.jsonl: None, or {"calls", "reason", "since"} of the waiting calls."""
+        with self.lock:
+            if not self.calls:
+                return None
+            calls = list(self.calls.values())
+        return {
+            "calls": len(calls),
+            "reason": waiting_reason(calls),
+            "since": min(entry["since"] for entry in calls),
+        }
+
+    def retry_requested(self, generation):
+        """Whether retry-now was asked for since `generation` (the file is consumed here)."""
+        with self.lock:
+            if self.run_dir is not None:
+                try:
+                    (self.run_dir / RETRY_NOW).unlink()
+                except OSError:
+                    pass
+                else:
+                    self.generation += 1
+                    note(f"Found {self.run_dir / RETRY_NOW}: every waiting call tries again now.")
+            return self.generation != generation
+
+
+def waiting_reason(calls):
+    """waiting.json's reason for these waiting calls: "provider_unavailable" when any of them is,
+    else "unknown"."""
+    kinds = {entry["reason"] for entry in calls}
+    return "provider_unavailable" if "provider_unavailable" in kinds else "unknown"
+
+
+WAITS = Waits()
+KIND_WORDS = {
+    "provider_unavailable": "the provider or the connection is unavailable",
+    "unknown": "a transient failure",
+}
+
+
+def wait_plan(delay):
+    """The words for how a call waits (console and warnings)."""
+    return f"next attempt in {delay:g} s"
+
+
+def retry_pause(delay, *, cancel_event=None, ended=None, key=None):
+    """Wait `delay` seconds before a failed call is tried again: True to try it now, False when the
+    call is no longer wanted: INTERRUPT or cancel_event is set, or ended() says so. <run_dir>/
+    retry-now ends the wait at once. All of them are looked at every 0.2 s."""
+    generation = WAITS.generation
+    due = time.monotonic() + delay
+    if key is not None:
+        WAITS.update(key, next_check=round(time.time() + delay, 1), state="waiting")
+    while True:
+        stopped = cancel_event is not None and cancel_event.is_set()
+        if INTERRUPT.is_set() or stopped or (ended is not None and ended()):
+            return False
+        if WAITS.retry_requested(generation):
+            return True
+        remaining = due - time.monotonic()
+        if remaining <= 0:
+            return True
+        step = min(0.2, remaining)
+        if cancel_event is not None:
+            cancel_event.wait(step)
+        else:
+            time.sleep(step)
+
+
+def waiting_call(once, directory, role, cancel_event=None, *, on_retry=None):
+    """A judge or proposer call that survives a short outage: a transient failure is tried again,
+    in the same folder, as long as the transient window allows (retry_delay), each failed attempt's
+    records first moved into the call's failed-NN/ folder (on_retry(that folder) can clear what the
+    attempt left elsewhere: the proposer's half-written workspace). It raises Interruption, and
+    asks the whole run to pause, when the usage limit is reached, when the outage outlasts the
+    window, and when INTERRUPT is set meanwhile; any other failure (permanent, or an unusable
+    answer: waits_out) goes to the caller. Base model calls retry in Episode.call instead (new
+    call-NNN folders, the episode's time accounting)."""
+    failures, waited, key, attempts, outcome = 0, 0.0, None, 1, "failed"
+    try:
+        while True:
+            INTERRUPT.check()
+            try:
+                result = once()
+                outcome = "succeeded"
+                return result
+            except InfrastructureError as error:
+                kind = wait_kind(error, directory) if retryable(error) else None
+                if kind is None or not waits_out(error, kind):
+                    outcome = f"failed: {str(error)[:200]}"
+                    raise
+                INTERRUPT.check()  # a pause under way: this call is stopped, not failed
+                if kind == "usage_limit":
+                    outcome = "interrupted (usage limit)"
+                    raise interruption(
+                        "usage_limit", limit_wait_reason(error, directory) or str(error)
+                    ) from error
+                failures += 1
+                delay = retry_delay(failures, waited)
+                if delay is None:
+                    outcome = "interrupted (outage)"
+                    words = outage_words(error, failures - 1, waited)
+                    raise interruption("outage", words) from error
+                kept = set_aside(directory)
+                if on_retry is not None:
+                    on_retry(kept)
+                if key is None:
+                    key = WAITS.begin(role, directory, str(error), kind, wait_plan(delay))
+                else:
+                    WAITS.update(key, attempts=attempts, last_error=str(error)[:500], reason=kind)
+                if not retry_pause(delay, cancel_event=cancel_event, key=key):
+                    outcome = "was cancelled"
+                    INTERRUPT.check()
+                    raise InfrastructureError("Evaluation cancelled") from error
+                waited += delay
+                attempts += 1
+                WAITS.update(key, attempts=attempts, state="trying", next_check=None)
+    finally:
+        if key is not None:
+            WAITS.end(key, outcome)
+
+
+def outage_words(error, retries, waited):
+    """The detail of an outage Interruption: what kept failing, and for how long it was tried."""
+    return (
+        f"the provider or the connection is still failing after {retries} retries over "
+        f"{waited / 60:.0f} minutes: {str(error)[:300]}"
+    )
+
+
+def note(message):
+    """A line on stderr; a closed or full log must not stop the caller."""
+    try:
+        print(message, file=sys.stderr, flush=True)
+    except (OSError, ValueError, RuntimeError):  # RuntimeError: a signal handler printing
+        pass
+
+
 def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -254,10 +791,27 @@ def stop_process(process):
         pass  # Killed but stuck exiting (macOS can hold a process in state UE); do not hang.
 
 
-def execute(command, directory, *, cwd, timeout=0, stdin="", cancel_event=None, env=None):
+def execute(
+    command,
+    directory,
+    *,
+    cwd,
+    timeout=0,
+    stdin="",
+    cancel_event=None,
+    env=None,
+    on_start=None,
+    startup_timeout=0,
+):
     """0 means unlimited. Always retain launch details, output, and failure details.
 
-    `env` adds variables to the child's environment (the Claude proposer scrubs its shell's)."""
+    `env` adds variables to the child's environment (the Claude proposer scrubs its shell's).
+    `on_start(process)` is called once the process runs (the episode's memory sampler registers
+    its pid). startup_timeout > 0: raise StartupStall (after killing the process group) when the
+    process has written nothing to stdout.jsonl that many seconds after its start. The call is
+    stopped (its process group killed) within 0.2 s of cancel_event being set (InfrastructureError
+    "Evaluation cancelled") or of INTERRUPT being set (Interruption: the run is pausing)."""
+    INTERRUPT.check()  # Nothing starts while the run pauses.
     directory.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     write_json(
@@ -268,7 +822,7 @@ def execute(command, directory, *, cwd, timeout=0, stdin="", cancel_event=None, 
             "timeout_seconds": timeout,
         },
     )
-    process = None
+    process = feeder = None
     try:
         with (
             (directory / "stdout.jsonl").open("w", encoding="utf-8") as out,
@@ -292,21 +846,40 @@ def execute(command, directory, *, cwd, timeout=0, stdin="", cancel_event=None, 
                     **(env or {}),
                 },
             )
-            if cancel_event is None:
-                process.communicate(stdin, timeout=timeout or None)
-            else:
-                # Poll only parallel jobs so cancellation also works with unlimited deadlines.
-                while True:
-                    if cancel_event.is_set():
-                        raise InfrastructureError("Evaluation cancelled")
-                    remaining = timeout - (time.monotonic() - started) if timeout else 0.2
-                    if remaining <= 0:
-                        raise subprocess.TimeoutExpired(command, timeout)
-                    try:
-                        process.communicate(stdin, timeout=min(0.2, remaining))
-                        break
-                    except subprocess.TimeoutExpired:
-                        stdin = None  # communicate retains pending input across retries.
+            if on_start is not None:
+                try:
+                    on_start(process)
+                except Exception:  # noqa: BLE001, S110 -- bookkeeping must not fail the call.
+                    pass
+            # Poll, so that INTERRUPT and cancel_event work with unlimited deadlines too, and so
+            # that a call that never prints its first event is noticed. The prompt is written by
+            # a thread of its own: communicate() cannot resume writing a prompt larger than the
+            # pipe buffer after a timeout (it refuses the input a second time), so the CLI would
+            # wait for the rest of it forever.
+            feeder = threading.Thread(
+                target=feed, args=(process.stdin, stdin), name="stdin", daemon=True
+            )
+            feeder.start()
+            spoke = not startup_timeout
+            while True:
+                INTERRUPT.check()
+                if cancel_event is not None and cancel_event.is_set():
+                    raise InfrastructureError("Evaluation cancelled")
+                if not spoke:
+                    spoke = os.fstat(out.fileno()).st_size > 0
+                    if not spoke and time.monotonic() - started > startup_timeout:
+                        raise StartupStall(
+                            f"The CLI printed nothing within {startup_timeout:g} s of its "
+                            f"start (a startup stall); see {directory}"
+                        )
+                remaining = timeout - (time.monotonic() - started) if timeout else 0.2
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                try:
+                    process.wait(timeout=min(0.2, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
         if process.returncode:
             raise InfrastructureError(f"Process exited {process.returncode}; see {directory}")
     except BaseException as error:
@@ -316,6 +889,8 @@ def execute(command, directory, *, cwd, timeout=0, stdin="", cancel_event=None, 
         write_json(directory / "error.json", {"type": type(error).__name__, "error": str(error)})
         raise
     finally:
+        if feeder is not None:
+            feeder.join(timeout=5)  # The child has exited or was killed: the write has ended.
         if process is not None and os.name != "nt":
             # Tools the CLI started and left running (its own group, start_new_session) must not
             # outlive it: they would go on writing into the folder a retry or the next call uses.
@@ -330,6 +905,20 @@ def execute(command, directory, *, cwd, timeout=0, stdin="", cancel_event=None, 
                 "exit_code": process.returncode if process else None,
             },
         )
+
+
+def feed(stream, text):
+    """Write a prompt to a child's stdin and close it; a child that is gone ends the write."""
+    try:
+        if text:
+            stream.write(text)
+    except (OSError, ValueError):
+        pass
+    finally:
+        try:
+            stream.close()
+        except (OSError, ValueError):
+            pass
 
 
 def record_reasoning(directory, *, backend="codex", enabled=True):
@@ -575,6 +1164,12 @@ def toml_value(value):
     return json.dumps(value)
 
 
+def profile_name(role):
+    """The name of a role's Codex permission profile (PROFILE_NAMES): the same for an exec call
+    and for a goal session, which are given the same filesystem table."""
+    return PROFILE_NAMES.get(role, f"mh_{role}")
+
+
 def profile_arguments(name, entries, network=False):
     """`-c` flags that define permission profile `name` and make it the default."""
     arguments = ["-c", f"permissions.{name}.filesystem={toml_value(entries)}"]
@@ -584,7 +1179,7 @@ def profile_arguments(name, entries, network=False):
 
 
 def hidden_paths(paths, workspace):
-    """Paths to hide from a student; an ancestor of its workspace is replaced, level by level,
+    """Paths to hide from a base model; an ancestor of its workspace is replaced, level by level,
     by its other entries, so the workspace itself stays readable."""
     workspace, hidden = real(workspace), set()
     for path in granted(paths):
@@ -746,14 +1341,51 @@ def claude_call(
     role="student",
     access=None,
     ultracode=False,
+    on_start=None,
+    on_retry=None,
+):
+    """claude_once; a proposer call survives a short outage (waiting_call; on_retry is its hook)
+    and raises Interruption when the usage limit is reached or the outage lasts."""
+
+    def once():
+        return claude_once(
+            model,
+            prompt,
+            directory,
+            workspace,
+            deny_read=deny_read,
+            cancel_event=cancel_event,
+            role=role,
+            access=access,
+            ultracode=ultracode,
+            on_start=on_start,
+        )
+
+    if role != "proposer":
+        return once()
+    return waiting_call(once, Path(directory).resolve(), role, cancel_event, on_retry=on_retry)
+
+
+def claude_once(
+    model,
+    prompt,
+    directory,
+    workspace,
+    *,
+    deny_read=(),
+    cancel_event=None,
+    role="student",
+    access=None,
+    ultracode=False,
+    on_start=None,
 ):
     """One fresh, non-interactive Claude Code session; retain the full JSONL trajectory.
 
-    role "student": file tools in the workspace, a shell only with model.shell. role "proposer":
-    file tools, a Bash sandbox, WebSearch (model.web_search live), WebFetch and shell network
-    (access.network), the extra folders of `access` (read-only unless in access.write) and no
-    access to `deny_read`. ultracode (proposer only): also the sub-agent tools; the caller puts
-    the `ultracode` keyword first in the prompt.
+    role "student" (the base model): file tools in the workspace, a shell only with model.shell.
+    role "proposer": file tools, a Bash sandbox, WebSearch (model.web_search live), WebFetch and
+    shell network (access.network), the extra folders of `access` (read-only unless in
+    access.write) and no access to `deny_read`. ultracode (proposer only): also the sub-agent
+    tools; the caller puts the `ultracode` keyword first in the prompt.
     """
     if role not in ("student", "proposer"):
         raise ValueError(f"Unknown Claude role: {role}")
@@ -827,7 +1459,7 @@ def claude_call(
         "disableClaudeAiConnectors": True,
         "permissions": {
             "defaultMode": "dontAsk",
-            # A student's sandboxed Bash is approved by autoAllowBashIfSandboxed in dontAsk mode.
+            # A base model's sandboxed Bash is approved by autoAllowBashIfSandboxed in dontAsk mode.
             # The proposer's environment scrub makes Claude Code fall back to its default mode
             # (seen live: every cp/python3 call was "denied automatically, no approval surface"),
             # so its Bash is allowed outright; it still runs only inside the Bash sandbox.
@@ -918,6 +1550,8 @@ def claude_call(
             timeout=model["timeout_seconds"],
             stdin=prompt,
             cancel_event=cancel_event,
+            on_start=on_start,
+            startup_timeout=STARTUP_WATCHDOG,
             **({"env": {"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"}} if proposer else {}),
         )
         events = []
@@ -964,7 +1598,8 @@ def claude_call(
             # usage.json keeps the last result; whether its token counts are cumulative or per
             # turn is unverified, so the cost of every result is recorded for comparison.
             warnings["result_events"] = [
-                {key: each.get(key) for key in ("total_cost_usd", "num_turns")} for each in results
+                {key: each.get(key) for key in ("usage", "total_cost_usd", "num_turns")}
+                for each in results
             ]
         used = set()
         for event in events:
@@ -1067,12 +1702,42 @@ def target_call(
     deny_read=(),
     sandbox=True,
     cancel_event=None,
+    on_start=None,
+    goal=False,
+    on_usage=None,
+    on_thread=None,
+    resume_thread=None,
+    resumed_from=None,
 ):
-    """One student call on either backend."""
+    """One base model call on either backend. goal=True makes it a goal session (Codex only); the
+    four keywords after it belong to a goal session alone (see codex_goal_once)."""
     backend = model.get("backend", "claude")
+    if goal:
+        if backend != "codex":
+            raise ValueError(GOAL_NEEDS_CODEX)
+        return codex_goal_once(
+            model,
+            prompt,
+            directory,
+            workspace,
+            access=access,
+            sandbox=sandbox,
+            cancel_event=cancel_event,
+            on_start=on_start,
+            on_usage=on_usage,
+            on_thread=on_thread,
+            resume_thread=resume_thread,
+            resumed_from=resumed_from,
+        )
     if backend == "claude":
         return claude_call(
-            model, prompt, directory, workspace, deny_read=deny_read, cancel_event=cancel_event
+            model,
+            prompt,
+            directory,
+            workspace,
+            deny_read=deny_read,
+            cancel_event=cancel_event,
+            on_start=on_start,
         )
     if backend == "codex":
         return codex_call(
@@ -1084,6 +1749,7 @@ def target_call(
             access=access,
             sandbox=sandbox,
             cancel_event=cancel_event,
+            on_start=on_start,
         )
     raise InfrastructureError(f"Unknown target backend: {backend}")
 
@@ -1099,6 +1765,44 @@ def codex_call(
     output_schema=None,
     sandbox=True,
     cancel_event=None,
+    on_start=None,
+    on_retry=None,
+):
+    """codex_once; a judge or proposer call survives a short outage (waiting_call; on_retry is its
+    hook) and raises Interruption when the usage limit is reached or the outage lasts. Base model
+    calls retry in Episode.call."""
+
+    def once():
+        return codex_once(
+            model,
+            prompt,
+            directory,
+            workspace,
+            role=role,
+            access=access,
+            output_schema=output_schema,
+            sandbox=sandbox,
+            cancel_event=cancel_event,
+            on_start=on_start,
+        )
+
+    if role not in ("judge", "proposer"):
+        return once()
+    return waiting_call(once, Path(directory).resolve(), role, cancel_event, on_retry=on_retry)
+
+
+def codex_once(
+    model,
+    prompt,
+    directory,
+    workspace,
+    *,
+    role="student",
+    access=None,
+    output_schema=None,
+    sandbox=True,
+    cancel_event=None,
+    on_start=None,
 ):
     """A fresh Codex session per call; caller chooses whether the workspace persists.
 
@@ -1143,7 +1847,7 @@ def codex_call(
     ]
     arguments = []
     if sandbox and access is not None and os.name != "nt":
-        name = f"mh_{role}"
+        name = profile_name(role)
         entries = profile_entries(
             access,
             workspace="read" if role == "judge" else "write",
@@ -1207,6 +1911,8 @@ def codex_call(
             timeout=model["timeout_seconds"],
             stdin=prompt,
             cancel_event=cancel_event,
+            on_start=on_start,
+            startup_timeout=STARTUP_WATCHDOG,
         )
         events = [
             json.loads(line)
@@ -1275,6 +1981,59 @@ def codex_call(
         record_reasoning(directory)
 
 
+def codex_goal_once(
+    model,
+    prompt,
+    directory,
+    workspace,
+    *,
+    access=None,
+    sandbox=True,
+    cancel_event=None,
+    on_start=None,
+    on_usage=None,
+    on_thread=None,
+    resume_thread=None,
+    resumed_from=None,
+):
+    """A Codex goal session, the call behind llm(prompt, goal=True): goal.run_goal runs it through
+    `codex app-server` and writes the call folder (the files of an exec call, plus goal.json); the
+    return value is the final answer. It has the base model's sandbox, `access` and `sandbox`
+    exactly as codex_once takes them, and it stops as soon as INTERRUPT or cancel_event is set. The
+    model's timeout_seconds (an exec call's own timeout) does not apply: a goal ends by completion,
+    by a limit of its episode or by a pause, never by running long.
+
+    The hooks tie it to its episode (Episode.model_call gives them): on_usage(tokens) reports what
+    this call has spent so far, on_thread(thread_id) names its Codex thread as soon as there is
+    one, and resume_thread continues the thread of an earlier call folder (resumed_from) instead
+    of starting a new goal. Failures are as codex_once's: a transient one is an
+    InfrastructureError that the episode retries (the thread goes on), one that trying again
+    cannot fix has `permanent = True` among its causes (see retryable), and an Interruption (the
+    usage limit, a pause of the run) is raised as it is."""
+    import goal  # not at the top: goal.py imports this module
+
+    try:
+        outcome = goal.run_goal(
+            model,
+            prompt,
+            directory,
+            workspace,
+            access=access,
+            sandbox=sandbox,
+            cancel_event=cancel_event,
+            interrupt=INTERRUPT,
+            on_start=on_start,
+            on_usage=on_usage,
+            on_thread=on_thread,
+            resume_thread=resume_thread,
+            resumed_from=resumed_from,
+        )
+    except InfrastructureError as error:
+        # As codex_once does: name the folder and the provider's refusal (a permanent failure).
+        raise InfrastructureError(failure_text(error, directory)) from error
+    return outcome.text
+
+
 # --- Usage and cost -----------------------------------------------------------------------
 
 
@@ -1304,6 +2063,11 @@ def stream_usage(directory, backend):
     """Usage records rebuilt from stdout.jsonl, for a call that ended before usage.json."""
     events = read_events(directory / "stdout.jsonl")
     if backend == "codex":
+        # A goal session reports what the call has spent so far (usage.updated), also in the turn
+        # that was running when it was killed; turn.completed only has the turns that ended.
+        reports = [e.get("usage") for e in events if e.get("type") == "usage.updated"]
+        if reports and isinstance(reports[-1], dict):
+            return [reports[-1]]
         return [e.get("usage") or {} for e in events if e.get("type") == "turn.completed"]
     results = [e for e in events if e.get("type") == "result"]
     if results:
@@ -1324,16 +2088,41 @@ def stream_usage(directory, backend):
                 usage = part.get("usage")
         if isinstance(usage, dict):
             merged = messages.setdefault(current, {})
+            thinking = claude_thinking(usage)
             for key, value in usage.items():
-                merged[key] = max(count(merged.get(key)), count(value))
+                if not isinstance(value, dict):
+                    merged[key] = max(count(merged.get(key)), count(value))
+            if thinking:
+                merged["thinking_tokens"] = max(count(merged.get("thinking_tokens")), thinking)
     return [{"usage": usage} for usage in messages.values()]
+
+
+def claude_thinking(usage, model_usage=None):
+    """Claude's thinking tokens where the CLI reports them: usage.output_tokens_details.
+    thinking_tokens (or a flattened thinking_tokens), else the sum of modelUsage[*].thinkingTokens;
+    0 when neither is there. They are part of output_tokens."""
+    usage = usage if isinstance(usage, dict) else {}
+    details = usage.get("output_tokens_details")
+    if isinstance(details, dict) and count(details.get("thinking_tokens")):
+        return count(details.get("thinking_tokens"))
+    if count(usage.get("thinking_tokens")):
+        return count(usage.get("thinking_tokens"))
+    if isinstance(model_usage, dict):
+        return sum(
+            count(entry.get("thinkingTokens"))
+            for entry in model_usage.values()
+            if isinstance(entry, dict)
+        )
+    return 0
 
 
 def usage_of(directory):
     """Token counts of one recorded call, in one shape for both backends.
 
     Codex counts are inclusive (input includes cached and cache-write tokens, output includes
-    reasoning); Claude reports them separately, so input is their sum here.
+    reasoning); Claude reports them separately, so input is their sum here. Claude's reasoning is
+    its thinking tokens where the CLI reports them (part of its output_tokens), else 0.
+    token_breakdown() splits these into categories.
     """
     directory = Path(directory)
     try:
@@ -1379,6 +2168,9 @@ def usage_of(directory):
         usage["cached"] += cached
         usage["cache_write"] += written
         usage["output"] += count(tokens.get("output_tokens"))
+        usage["reasoning"] += min(
+            claude_thinking(tokens, record.get("modelUsage")), count(tokens.get("output_tokens"))
+        )
         cost = record.get("total_cost_usd")
         if isinstance(cost, (int, float)) and not isinstance(cost, bool) and cost >= 0:
             usage["reported_cost_usd"] = (usage["reported_cost_usd"] or 0) + cost
@@ -1404,8 +2196,124 @@ def price(usage, profile):
 
 
 def cost_of(directory, profile):
-    """USD cost of one recorded call, priced with that call's profile."""
+    """USD cost of one recorded call, priced with that call's profile (legacy, not displayed)."""
     return price(usage_of(directory), profile)
+
+
+# --- Tokens by category, and weighted tokens (the selection's "cost") ------------------------
+
+TOKEN_KEYS = ("fresh_input", "cached_input", "cache_write", "output", "reasoning")
+# Weights when a base model's price_input is not above 0: fresh input 1, cached input 0.1, cache
+# write 1.25, output (visible and reasoning) 5.
+DEFAULT_WEIGHTS = {"fresh_input": 1.0, "cached_input": 0.1, "cache_write": 1.25, "output": 5.0}
+
+
+def token_breakdown(usage):
+    """{"fresh_input", "cached_input", "cache_write", "output" (visible output, without
+    reasoning), "reasoning", "total"} of a usage_of() record or of an older result.json's
+    per-model usage ({input, cached, cache_write, output, reasoning}, inclusive counts as
+    usage_of has them). A block that already has these keys (it has "fresh_input") is read as is.
+    """
+    usage = usage if isinstance(usage, dict) else {}
+    if "fresh_input" in usage:
+        values = {key: count(usage.get(key)) for key in TOKEN_KEYS}
+    else:
+        cached, written = count(usage.get("cached")), count(usage.get("cache_write"))
+        reasoning = count(usage.get("reasoning"))
+        values = {
+            "fresh_input": max(count(usage.get("input")) - cached - written, 0),
+            "cached_input": cached,
+            "cache_write": written,
+            "output": max(count(usage.get("output")) - reasoning, 0),
+            "reasoning": reasoning,
+        }
+    values["total"] = sum(values[key] for key in TOKEN_KEYS)
+    return values
+
+
+def token_weights(profile):
+    """What one token of each category counts, relative to one fresh input token: the base model's
+    price_* settings divided by its price_input (only the ratios matter). A price_input that is
+    not above 0 gives DEFAULT_WEIGHTS."""
+    profile = profile if isinstance(profile, dict) else {}
+
+    def rate(key):
+        value = profile.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return 0.0
+        return float(value) if math.isfinite(value) and value > 0 else 0.0
+
+    base = rate("price_input")
+    if base <= 0:
+        return dict(DEFAULT_WEIGHTS)
+    return {
+        "fresh_input": 1.0,
+        "cached_input": rate("price_cached_input") / base,
+        "cache_write": rate("price_cache_write") / base,
+        "output": rate("price_output") / base,
+    }
+
+
+def weighted_tokens(usage, profile):
+    """fresh_input * w_in + cached_input * w_cached + cache_write * w_write + (output +
+    reasoning) * w_out, with token_weights(profile); computed from token counts for both
+    backends (Claude Code's reported cost is not used)."""
+    tokens, weights = token_breakdown(usage), token_weights(profile)
+    value = (
+        tokens["fresh_input"] * weights["fresh_input"]
+        + tokens["cached_input"] * weights["cached_input"]
+        + tokens["cache_write"] * weights["cache_write"]
+        + (tokens["output"] + tokens["reasoning"]) * weights["output"]
+    )
+    return round(value, 1)
+
+
+def tokens_block(usage, profile):
+    """token_breakdown(usage) with its "weighted" figure."""
+    return {**token_breakdown(usage), "weighted": weighted_tokens(usage, profile)}
+
+
+def add_tokens(total, block):
+    """Add a tokens block into total (in place); return total."""
+    for key in (*TOKEN_KEYS, "total"):
+        total[key] = total.get(key, 0) + count((block or {}).get(key))
+    weighted = (block or {}).get("weighted")
+    if isinstance(weighted, (int, float)) and not isinstance(weighted, bool):
+        total["weighted"] = round(total.get("weighted", 0) + weighted, 1)
+    else:
+        total.setdefault("weighted", 0)
+    return total
+
+
+def empty_tokens():
+    return {**{key: 0 for key in TOKEN_KEYS}, "total": 0, "weighted": 0}
+
+
+def profile_for(name, block, profiles):
+    """The base model profile whose prices weigh a model's tokens: by model name, else the first
+    profile of the same backend, else none (DEFAULT_WEIGHTS)."""
+    profiles = profiles if isinstance(profiles, dict) else {}
+    if name in profiles:
+        return profiles[name]
+    backend = (block or {}).get("backend") if isinstance(block, dict) else None
+    return next(
+        (p for p in profiles.values() if isinstance(p, dict) and p.get("backend") == backend), {}
+    )
+
+
+def usage_tokens(usage, profiles):
+    """The tokens block of a whole result.json "usage" ({model: per-model usage}), weighed with
+    the CURRENT weights: per model its token categories (stored ones, or split from the inclusive
+    counts of older records) times that model's weights from `profiles` ({model name: base model
+    profile}). A stored "weighted" figure is never reused, so that changing the price_* ratios
+    between rounds changes every figure alike."""
+    total = empty_tokens()
+    if not isinstance(usage, dict):
+        return total
+    for name, block in usage.items():
+        if isinstance(block, dict):
+            add_tokens(total, tokens_block(block, profile_for(name, block, profiles)))
+    return total
 
 
 # --- Harness episodes ---------------------------------------------------------------------
@@ -1468,12 +2376,14 @@ class Connection:
             slot.append({"error": "The controller closed the connection", "kind": "infrastructure"})
             slot[0].set()
 
-    def call(self, prompt, model, effort):
+    def call(self, prompt, model, effort, goal):
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("llm expects a nonempty string prompt")
         for name, value in (("model", model), ("effort", effort)):
             if value is not None and not isinstance(value, str):
                 raise ValueError(f"llm {name} must be a string or None")
+        if not isinstance(goal, bool):
+            raise ValueError("llm goal must be True or False")
         slot = [threading.Event()]
         with self.lock:
             if self.closed:
@@ -1481,7 +2391,7 @@ class Connection:
             self.last += 1
             self.pending[self.last] = slot
             request = {"type": "call", "id": self.last, "prompt": prompt}
-            request.update(model=model, effort=effort)
+            request.update(model=model, effort=effort, goal=goal)
             self.writer.write(json.dumps(request) + "\n")
             self.writer.flush()
         slot[0].wait()
@@ -1499,8 +2409,8 @@ def main():
     connection = Connection()
     connection.send({"type": "ready", "pid": os.getpid()})
 
-    def llm(prompt, model=None, effort=None):
-        return connection.call(prompt, model, effort)
+    def llm(prompt, model=None, effort=None, goal=False):
+        return connection.call(prompt, model, effort, goal)
 
     llm.models = list(SETTINGS["models"])
     try:
@@ -1581,24 +2491,108 @@ def child_environment():
     return {**environment, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"}
 
 
+# --- Saving and resuming an episode ---------------------------------------------------------
+
+# <solver-NNN>/state.json is what a paused (or killed) episode leaves for its resume. It is written
+# (atomically) when the episode starts, whenever a call starts or ends, every STATE_EVERY seconds
+# while it runs, and when it pauses or ends:
+#   {"version": 1,
+#    "status": "running" | "paused" | "done" | "limit",
+#    "work": the sandbox work folder (absolute; kept while the episode is unfinished),
+#    "launched_at": epoch seconds of its first launch,
+#    "active_seconds": its active time so far (what problem_timeout_seconds counts),
+#    "tokens_weighted": weighted tokens of all its calls so far (what problem_token_limit counts),
+#    "paused_seconds", "waits": its waits for failed calls (result.json has them too),
+#    "calls": [the journal: one entry per call folder, in call order],
+#    "pause": {"kind", "detail", "at"}     (only while "paused")}
+# A journal entry: {"number", "dir" ("call-003"), "model", "effort", "goal" (a goal session),
+#   "prompt_sha256", "state", "thread_id" (the Codex thread of a goal session, else null),
+#   "usage" (token categories spent so far), "resumed_from" (the call folder it continues)}.
+# Its state: "running" (started, not ended: a call that a pause or a crash stopped stays so),
+# "done" (its answer is in its response.txt), "failed" (a permanent failure) or "replaced" (a
+# later call continues it: a retry after a transient failure, or a call recorded before a pause).
+#
+# A resumed episode (run_harness(..., resume=True)) restarts the harness, whose solve() runs again
+# from the top. Each llm() call is matched to the journal by (model, effort, goal, prompt hash),
+# each entry used once: a "done" entry answers at once from its response.txt (no new call, no new
+# cost); a "running" one is continued in a new call folder (a goal session resumes its thread);
+# anything else is an ordinary new call.
+#
+# What a call type needs from its episode (Episode.call passes the journal entry along):
+#  * entry["thread_id"] and entry["resumed_from"] tell a call what to continue;
+#  * Episode.set_thread(number, thread_id) saves its resumable state (a goal's thread) at once;
+#  * Episode.add_usage(number, usage) reports the tokens it has spent so far, as they are spent
+#    (the token limit is checked on every report);
+#  * cancel_event (the episode's stop) is set when a limit is reached or the episode ends: stop as
+#    a cancelled exec call does (pause the goal, interrupt the turn, kill the process group) and
+#    raise InfrastructureError("Evaluation cancelled"). A limit is detected by the episode, never
+#    by a call: the token limit in Episode.add_usage (it sets the stop at once), the time limit
+#    in Episode.limit_ending (looked at every 0.2 s by the loop, which then ends the episode with
+#    status "limit"), so a call only has to honour cancel_event;
+#  * INTERRUPT.is_set(), looked at least every 0.5 s: the run is pausing; stop the same way but
+#    raise Interruption (INTERRUPT.check() does), so that the call stays "running" in the journal;
+#  * a call that cannot go on for a reason outside the evaluation's control raises
+#    Interruption("usage_limit" | "outage", words) (interruption() also tells the rest of the
+#    process). A failure that may pass raises InfrastructureError: Episode.call retries it within
+#    the transient window, in a new call folder, with the same thread to resume.
+STATE_FILE = "state.json"
+STATE_EVERY = 60  # seconds between two saves of state.json while an episode runs
+UNFINISHED = ("running", "paused")  # the state.json statuses of an episode that did not end
+
+
+def work_folder(state, sandbox_root):
+    """The work folder that a saved state names, if it still is where an episode keeps it
+    (<sandbox_root>/<episode>/work), else None. A state.json is only trusted this far."""
+    try:
+        work = Path(state["work"]).resolve()
+    except (KeyError, TypeError, OSError, ValueError):
+        return None
+    inside = work.name == "work" and work.parent.parent == Path(sandbox_root).resolve()
+    return work if inside and work.is_dir() else None
+
+
+@dataclass
+class Request:
+    """One llm() call of the harness, from its message to its reply."""
+
+    id: int
+    name: str  # the base model's name
+    profile: dict  # that base model's settings, with the effort asked for
+    prompt: str
+    goal: bool = False  # a goal session
+    recorded: dict | None = None  # the journal entry of this call from before a pause, if any
+
+
+def call_key(entry):
+    """What makes two calls the same call when a resumed harness repeats them."""
+    return (entry["model"], entry["effort"], bool(entry["goal"]), entry["prompt_sha256"])
+
+
 class Episode:
     """One harness run on one problem: a sandboxed child process, and the model calls it asks
-    for, which this process makes, counts, limits and kills."""
+    for, which this process makes, counts, limits and kills.
+
+    It ends in one of five ways (run() returns the record): the harness returns ("ok" or
+    "candidate_error"), a call fails for good ("infrastructure_error"), the problem's time or token
+    limit is reached ("limit": stopped, no output), or the run is interrupted (INTERRUPT):
+    "paused", with everything saved in state.json for a later Episode with resume=True."""
 
     def __init__(self, source, problem, students, limits, directory, **options):
         self.source = Path(source).resolve()
         self.problem = problem
         self.students = {student["model"]: dict(student) for student in students}
         if not students or len(self.students) != len(students):
-            raise ValueError("run_harness needs one or more students with distinct model names")
+            raise ValueError("run_harness needs one or more base models with distinct model names")
         self.names = list(self.students)
         self.max_calls = limits.get("max_calls", 0)
         self.timeout = limits.get("problem_timeout_seconds", 0)
+        self.token_limit = limits.get("problem_token_limit", 0)
         self.parallel = max(1, limits.get("max_parallel_calls") or 1)
         self.directory = Path(directory).resolve()
         self.sandbox_root = Path(options["sandbox_root"]).resolve()
         self.sandbox = options["sandbox"] and sandbox_available()
         self.cancel_event = options["cancel_event"]
+        self.resume = options.get("resume", False)
         self.deny_read = [*options["deny_read"], ROOT, self.sandbox_root]
         self.warnings = []
         if options["sandbox"] and not self.sandbox:
@@ -1614,9 +2608,7 @@ class Episode:
         self.process = self.episode = self.work = None
         self.threads = []
         self.accepted = 0  # calls accepted for max_calls, started or waiting
-        self.started = []  # (number, model name, profile) in start order, retries included
-        self.numbers = threading.Lock()  # guards self.started: retries start in call threads
-        self.waiting = deque()  # (child id, model name, profile, prompt)
+        self.waiting = deque()  # Requests that wait for a free slot
         self.running = {}  # first attempt's number -> (child id, thread), until its reply
         self.retrying = {}  # first attempt's number -> why it waits to retry (call threads)
         self.failure = None
@@ -1625,11 +2617,35 @@ class Episode:
         self.outcome = None
         self.done_at = None
         self.broken = None
-        self.launched_at = None
+        self.launched_at = None  # monotonic time of this run's launch
         self.child_pid = None  # the harness interpreter, from its ready message
         self.next_check = 0.0
         self.gone_at = None
         self.crashed = False
+        self.tracker = None  # the memory sampler's view of this episode's processes
+        # Time spent waiting to try a failed call again (some call waits): it is not part of the
+        # episode's active time, which the time limit counts. waits: [{from, to, reason, calls}].
+        self.pause_lock = threading.Lock()
+        self.waiters = 0
+        self.pause_since = None
+        self.paused = 0.0
+        self.waits = []
+        # The journal of the calls (state.json "calls"), the token meter and state.json itself,
+        # all guarded by state_lock (call threads and the loop use them).
+        self.state_lock = threading.RLock()
+        self.journal = {}  # call number -> entry, in call order
+        self.last_number = 0
+        self.spent = {}  # call number -> its weighted tokens so far
+        self.limit_hit = None  # {"limit", "limit_value", "used"} once a limit stopped the episode
+        self.save_due = 0.0
+        self.save_failed = False
+        # What an earlier run of this episode left (resume): its first launch, active time and
+        # waits, and its calls that this run's harness has not repeated yet.
+        self.first_launch = None
+        self.carried = 0.0
+        self.paused_before = 0.0
+        self.recorded = []
+        self.differs = False
 
     def run(self):
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -1638,6 +2654,8 @@ class Episode:
         if self.cancel_event is not None and self.cancel_event.is_set():
             return self.record(("infrastructure_error", "Evaluation cancelled"), started)
         try:
+            if self.resume:
+                self.restore()
             self.prepare()
             self.launch()
             ending = self.loop()
@@ -1647,32 +2665,190 @@ class Episode:
             ending = ("infrastructure_error", f"{type(error).__name__}: {error}")
         finally:
             self.shutdown()
-        if ending is None or (ending[0] == "timeout" and (self.failure or not self.ready)):
+        if ending is None or (ending[0] == "limit" and (self.failure or not self.ready)):
             # A failed call or a harness that never started leaves the episode unscored, even
-            # when the deadline passed afterwards.
+            # when the limit was reached afterwards.
             ending = self.ending()
         result = self.record(ending, started)
         if interrupted is not None:
             raise interrupted
         return result
 
+    # --- State: the journal, the token meter, state.json ---
+
+    def active_seconds(self):
+        """The episode's active time: what its earlier runs spent plus this run's time, without
+        the waits for failed calls. The time limit counts it."""
+        if self.launched_at is None:
+            return self.carried
+        return self.carried + time.monotonic() - self.launched_at - self.paused_seconds()
+
+    def save_state(self, status="running", pause=None):
+        """Write state.json (see STATE_FILE). A failed write is a warning, not a failure."""
+        with self.state_lock:
+            if self.work is None:
+                return
+            with self.pause_lock:
+                waits = [{**wait, "calls": list(wait["calls"])} for wait in self.waits]
+            state = {
+                "version": 1,
+                "status": status,
+                "work": str(self.work),
+                "launched_at": self.first_launch,
+                "active_seconds": round(self.active_seconds(), 3),
+                "tokens_weighted": round(sum(self.spent.values()), 1),
+                "paused_seconds": round(self.paused_before + self.paused_seconds(), 3),
+                "waits": waits,
+                "calls": list(self.journal.values()),
+            }
+            if pause is not None:
+                state["pause"] = pause
+            try:
+                write_json(self.directory / STATE_FILE, state)
+            except OSError as error:
+                if not self.save_failed:
+                    self.save_failed = True
+                    self.warnings.append(f"state.json could not be written ({error})")
+
+    def restore(self):
+        """Resume: take over what an earlier run of this episode saved in state.json: its work
+        folder, the journal of its calls, the active time and the tokens it spent. ValueError
+        when there is nothing to go on from."""
+        try:
+            state = read_json(self.directory / STATE_FILE)
+            if state["status"] not in UNFINISHED:
+                raise ValueError(f"it has ended ({state['status']})")
+            work = work_folder(state, self.sandbox_root)
+            if work is None:
+                raise ValueError("its work folder is gone")
+            journal = {entry["number"]: entry for entry in state["calls"]}
+            self.carried = float(state["active_seconds"])
+            self.first_launch = state["launched_at"]
+            self.paused_before = float(state.get("paused_seconds", 0))
+            self.waits = list(state.get("waits", []))
+            for entry in journal.values():
+                self.recount(entry)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise ValueError(f"Cannot resume {self.directory.name}: {error}") from error
+        self.work, self.episode, self.journal = work, work.parent, journal
+        folders = [int(p.name[5:]) for p in self.directory.glob("call-*") if p.name[5:].isdigit()]
+        self.last_number = max([*journal, *folders], default=0)
+        self.recorded = [e for e in journal.values() if e["state"] in ("running", "done")]
+        pause = state.get("pause") or {}
+        why = f"{pause.get('kind')}: {pause.get('detail')}" if pause else "it did not end properly"
+        self.warnings.append(
+            f"Resumed ({why}): the harness was started again; its calls from before are "
+            "answered from the journal or continued, not paid for twice"
+        )
+
+    def recount(self, entry):
+        """Resume: what a call of the earlier run has spent. The journal says, but it is saved only
+        every STATE_EVERY seconds, so a call that was still running (the process was killed) is
+        also counted from its own folder, where a goal session writes every report of its tokens
+        at once."""
+        usage = entry["usage"]
+        if entry["state"] == "running":
+            found = token_breakdown(usage_of(self.directory / entry["dir"]))
+            usage = {key: max(count(usage.get(key)), found[key]) for key in TOKEN_KEYS}
+            entry["usage"] = usage
+        self.spent[entry["number"]] = weighted_tokens(usage, self.students[entry["model"]])
+
+    def begin_call(self, request, again=None):
+        """Open the journal entry of a call that starts now, in the next call-NNN folder, and
+        save it. `again` is the entry it continues (a retry after a transient failure, or a call
+        recorded before a pause): a goal session resumes the thread saved there."""
+        with self.state_lock:
+            self.last_number += 1
+            number = self.last_number
+            entry = {
+                "number": number,
+                "dir": f"call-{number:03d}",
+                "model": request.name,
+                "effort": request.profile["effort"],
+                "goal": request.goal,
+                "prompt_sha256": hashlib.sha256(request.prompt.encode("utf-8")).hexdigest(),
+                "state": "running",
+                "thread_id": again["thread_id"] if again else None,
+                "usage": {},
+            }
+            if again is not None:
+                entry["resumed_from"] = again["dir"]
+                if again["state"] == "running":
+                    again["state"] = "replaced"
+            self.journal[number] = entry
+            self.save_state()
+            return entry
+
+    def end_call(self, entry, state=None):
+        """A call attempt is over: what it spent counts (its folder says), and the journal entry
+        takes `state` ("done", "failed"); None leaves it "running" (a pause stopped the call: the
+        resume goes on with it)."""
+        self.add_usage(entry["number"], usage_of(self.directory / entry["dir"]))
+        with self.state_lock:
+            if state is not None:
+                entry["state"] = state
+            self.save_state()
+
+    def set_thread(self, number, thread_id):
+        """Hook for goal sessions: register the resumable state of call `number` (the id of the
+        Codex thread it works in). It is saved at once, so that a pause or a crash after this can
+        go on with the same thread."""
+        with self.state_lock:
+            self.journal[number]["thread_id"] = thread_id
+            self.save_state()
+
+    def add_usage(self, number, usage):
+        """Hook for calls: report the tokens call `number` has spent so far, as they are spent. A
+        usage_of() record or a tokens block (token_breakdown); of this call only (a goal session
+        that resumes a thread reports what it spent itself, not the thread's lifetime total); and
+        cumulative, so a lower figure than an earlier one is ignored per category. When the
+        weighted tokens of all the episode's calls reach problem_token_limit the episode stops at
+        once: every call's cancel_event is set and the loop ends the episode with status
+        "limit". Thread-safe."""
+        tokens = token_breakdown(usage)
+        with self.state_lock:
+            entry = self.journal[number]
+            entry["usage"] = {
+                key: max(count(entry["usage"].get(key)), tokens[key]) for key in TOKEN_KEYS
+            }
+            self.spent[number] = weighted_tokens(entry["usage"], self.students[entry["model"]])
+            total = round(sum(self.spent.values()), 1)
+            if (
+                self.token_limit
+                and total >= self.token_limit
+                and self.limit_hit is None
+                and self.outcome is None
+            ):
+                self.limit_hit = {
+                    "limit": "tokens",
+                    "limit_value": self.token_limit,
+                    "used": total,
+                }
+                self.stop.set()
+
+    # --- Starting ---
+
     def prepare(self):
         self.sandbox_root.mkdir(parents=True, exist_ok=True)
-        self.episode = Path(
-            tempfile.mkdtemp(prefix=f"{self.directory.name}-", dir=self.sandbox_root)
-        ).resolve()
+        if self.episode is None:  # a resumed episode keeps its folder (see restore)
+            self.episode = Path(
+                tempfile.mkdtemp(prefix=f"{self.directory.name}-", dir=self.sandbox_root)
+            ).resolve()
+        bundle = self.episode / "bundle"
+        shutil.rmtree(bundle, ignore_errors=True)  # a resume starts from a fresh copy
         shutil.copytree(
             self.source.parent,
-            self.episode / "bundle",
+            bundle,
             ignore=shutil.ignore_patterns(".work", "__pycache__"),
             symlinks=True,
         )
         self.work = self.episode / "work"
-        self.work.mkdir()
+        self.work.mkdir(exist_ok=True)
         (self.work / "problem.md").write_text(self.problem, encoding="utf-8", newline="")
         settings = json.dumps({"models": self.names})
         boot = self.episode / "boot.py"
         boot.write_text(BOOT.replace("__SETTINGS__", repr(settings)), encoding="utf-8")
+        self.save_state()
 
     def launch(self):
         boot, harness = self.episode / "boot.py", self.episode / "bundle" / self.source.name
@@ -1698,11 +2874,14 @@ class Episode:
                 "limits": {
                     "max_calls": self.max_calls,
                     "problem_timeout_seconds": self.timeout,
+                    "problem_token_limit": self.token_limit,
                     "max_parallel_calls": self.parallel,
                 },
             },
         )
         self.launched_at = time.monotonic()
+        self.save_due = self.launched_at + STATE_EVERY
+        self.first_launch = self.first_launch or time.time()
         self.process = subprocess.Popen(
             command,
             cwd=self.work,
@@ -1712,7 +2891,18 @@ class Episode:
             start_new_session=os.name != "nt",
             env=child_environment(),
         )
-        log = (self.directory / "harness.log").open("wb")
+        try:
+            # The harness program: the codex sandbox wrapper, or the interpreter itself.
+            role = "sandbox" if self.sandbox else "harness"
+            self.tracker = resources.track(
+                self.directory, self.episode.name, [(self.process.pid, role)]
+            )
+        except Exception as error:  # noqa: BLE001 -- the sampler must never fail an episode.
+            self.tracker = None
+            self.warnings.append(f"Memory (RAM) not sampled: {type(error).__name__}: {error}")
+        log = (self.directory / "harness.log").open("ab" if self.resume else "wb")
+        if self.resume:
+            log.write(b"--- the harness was started again after a pause ---\n")
         # Each pipe belongs to one thread, which closes it when done.
         for target, arguments in (
             (self.read_child, ()),
@@ -1745,20 +2935,40 @@ class Episode:
                 log.write(chunk)
                 log.flush()
 
+    # --- Serving the harness ---
+
+    def limit_ending(self):
+        """The ending that a reached limit gives (the time limit is checked here, the token limit
+        by add_usage), or None. While the harness's result is in, nothing changes it."""
+        if self.outcome is not None:
+            return None
+        if self.limit_hit is None and self.timeout:
+            used = self.active_seconds()
+            if used >= self.timeout:
+                self.limit_hit = {
+                    "limit": "time",
+                    "limit_value": self.timeout,
+                    "used": round(used, 1),
+                }
+        if self.limit_hit is None:
+            return None
+        words = "time" if self.limit_hit["limit"] == "time" else "token"
+        waiting = list(self.retrying.values())
+        if waiting and self.limit_hit["limit"] == "time":
+            # A failed call leaves the episode unscored, also while it waits to retry.
+            text = f"Whole-problem {words} limit exceeded while {waiting[0]}"
+            return "infrastructure_error", text
+        return "limit", f"Whole-problem {words} limit exceeded"
+
     def loop(self):
         """Serve the child until it exits; return an ending that overrides its own result."""
-        deadline = self.launched_at + self.timeout if self.timeout else None
         while True:
             now = time.monotonic()
-            if deadline is not None and now >= deadline:
-                waiting = list(self.retrying.values())
-                if waiting:
-                    # A failed call leaves the episode unscored, also while it waits to retry.
-                    return (
-                        "infrastructure_error",
-                        f"Whole-problem time limit exceeded while {waiting[0]}",
-                    )
-                return "timeout", "Whole-problem time limit exceeded"
+            stopped = self.limit_ending()
+            if stopped:
+                return stopped
+            if INTERRUPT.is_set() and self.outcome is None:
+                return "paused", (INTERRUPT.reason() or {}).get("detail", "")
             if self.cancel_event is not None and self.cancel_event.is_set():
                 return "infrastructure_error", "Evaluation cancelled"
             if self.failure and now - self.failed_at > FAILURE_GRACE:
@@ -1779,6 +2989,9 @@ class Episode:
             if self.gone_at is not None and now - self.gone_at > EXIT_GRACE:
                 self.crashed = True
                 return None
+            if now >= self.save_due:
+                self.save_due = now + STATE_EVERY
+                self.save_state()
             try:
                 kind, value = self.events.get(timeout=0.2)
             except queue.Empty:
@@ -1801,6 +3014,8 @@ class Episode:
             self.ready = True
             pid = message.get("pid")
             self.child_pid = pid if isinstance(pid, int) and pid > 0 else None
+            if self.tracker is not None and self.child_pid is not None:
+                self.tracker.add(self.child_pid, "harness")
         elif kind == "done" and self.outcome is None:
             self.outcome, self.done_at = message, time.monotonic()
         elif kind == "call" and isinstance(message.get("id"), int):
@@ -1831,7 +3046,7 @@ class Episode:
         message.update({"text": text} if error is None else {"error": error, "kind": kind})
         self.outbox.put(message)
 
-    def invalid(self, prompt, name, effort):
+    def invalid(self, prompt, name, effort, goal=False):
         if not isinstance(prompt, str) or not prompt.strip():
             return "llm expects a nonempty string prompt"
         try:
@@ -1844,6 +3059,10 @@ class Episode:
         efforts = EFFORTS.get(backend, ())
         if effort is not None and effort not in efforts:
             return f"Unknown effort {effort!r} for {backend}; choose one of {list(efforts)}"
+        if not isinstance(goal, bool):
+            return "llm goal must be True or False"
+        if goal and backend != "codex":
+            return GOAL_NEEDS_CODEX
         return None
 
     def request(self, message):
@@ -1853,7 +3072,8 @@ class Episode:
             self.reply(identifier, error=error, kind="infrastructure")
             return
         prompt, name, effort = message.get("prompt"), message.get("model"), message.get("effort")
-        problem = self.invalid(prompt, name, effort)
+        goal = message.get("goal", False)
+        problem = self.invalid(prompt, name, effort, goal)
         if problem:
             self.reply(identifier, error=problem, kind="invalid")
             return
@@ -1864,8 +3084,51 @@ class Episode:
         self.accepted += 1
         name = name or self.names[0]
         profile = {**self.students[name], **({"effort": effort} if effort else {})}
-        self.waiting.append((identifier, name, profile, prompt))
+        request = Request(identifier, name, profile, prompt, goal)
+        request.recorded = self.match(request)
+        if request.recorded is not None and request.recorded["state"] == "done":
+            answer = self.recorded_answer(request.recorded)
+            if answer is not None:
+                self.reply(identifier, text=answer)  # made before the pause: not made again
+                return
+            request.recorded = None  # its answer is lost: a new call makes it again
+        self.waiting.append(request)
         self.start_waiting()
+
+    def match(self, request):
+        """After a resume: the recorded call (from before the pause, not yet used by a call of
+        this run) that this call repeats, or None. The first call that matches none, while
+        recorded calls are left, is where the harness's calls differ from the recorded ones: a
+        warning, and it and the calls after it are new."""
+        wanted = (
+            request.name,
+            request.profile["effort"],
+            request.goal,
+            hashlib.sha256(request.prompt.encode("utf-8")).hexdigest(),
+        )
+        with self.state_lock:
+            for entry in self.recorded:
+                if call_key(entry) == wanted:
+                    self.recorded.remove(entry)
+                    return entry
+            if self.recorded and not self.differs:
+                self.differs = True
+                self.warnings.append(
+                    f"The harness's call to {request.name} (effort {wanted[1]}) is not one of the "
+                    "calls recorded before the pause: it and the calls after it are new calls"
+                )
+        return None
+
+    def recorded_answer(self, entry):
+        """The answer of a recorded call that was done: its response.txt. None (and the call is
+        marked failed, so that it is made again) when that file cannot be read."""
+        try:
+            return (self.directory / entry["dir"] / "response.txt").read_text(encoding="utf-8")
+        except OSError:
+            with self.state_lock:
+                entry["state"] = "failed"
+            self.warnings.append(f"{entry['dir']} was done but its response.txt is unreadable")
+            return None
 
     def start_waiting(self):
         while (
@@ -1873,92 +3136,197 @@ class Episode:
             and len(self.running) < self.parallel
             and not self.stop.is_set()
             and self.outcome is None
+            and not INTERRUPT.is_set()
         ):
-            identifier, name, profile, prompt = self.waiting.popleft()
-            number = self.number(name, profile)
-            thread = threading.Thread(target=self.call, args=(number, name, profile, prompt))
-            self.running[number] = (identifier, thread)
+            request = self.waiting.popleft()
+            entry = self.begin_call(request, again=request.recorded)
+            thread = threading.Thread(target=self.call, args=(request, entry))
+            self.running[entry["number"]] = (request.id, thread)
             thread.start()
 
-    def number(self, name, profile):
-        """The next call-NNN number, in start order; every attempt is a started call."""
-        with self.numbers:
-            number = len(self.started) + 1
-            self.started.append((number, name, profile))
-            return number
-
-    def call(self, first, name, profile, prompt):
-        """One llm() request: the first attempt (call `first`) and its retries, each in a new
-        call-NNN folder. Runs in its own thread; the loop gets exactly one reply when it is
-        settled, whatever happens here (the harness's llm() blocks until then)."""
-        number, attempts, reply = first, 1, None
+    def call(self, request, entry):
+        """One llm() request: its first attempt (journal `entry`) and, after a transient failure,
+        more attempts, each in a new call-NNN folder, as long as the transient window allows
+        (retry_delay). Runs in its own thread; the loop gets exactly one reply when the request
+        is settled, whatever happens here (the harness's llm() blocks until then), except when
+        the run is interrupted: the call then just stops, its entry stays "running" in the
+        journal and a resume goes on with it. A reached usage limit, an outage that outlasts the
+        window or an Interruption from the call itself interrupts the run (INTERRUPT); a permanent
+        failure, a cancel, or the end of the episode (its harness returned, a limit, another
+        call's failure) settles the request without an answer. The waits follow retry_pause; they
+        do not count against max_calls, the problem's time limit or the episode's active time."""
+        first = entry["number"]
+        attempts, failures, waited, reply = 1, 0, 0.0, None
+        key, outcome = None, "failed"
         try:
             while True:
+                pids = []
+                number, folder = entry["number"], self.directory / entry["dir"]
                 try:
-                    text = target_call(
-                        profile,
-                        prompt,
-                        self.directory / f"call-{number:03d}",
-                        self.work,
-                        access=Access(write=(self.work,)),
-                        deny_read=self.deny_read,
-                        sandbox=self.sandbox,
-                        cancel_event=self.stop,
-                    )
+                    text = self.model_call(request, entry, folder, pids)
+                    self.end_call(entry, "done")
                     reply = (first, number, attempts, text, None)
+                    outcome = "succeeded"
                     return
                 except BaseException as error:  # noqa: BLE001 -- every outcome reaches the loop.
+                    if isinstance(error, Interruption):
+                        INTERRUPT.request(error.kind, error.detail)
+                    if INTERRUPT.is_set():
+                        # A pause is under way: this call is stopped, not failed. Its entry stays
+                        # "running" (with its thread, for a goal session), and the harness, which
+                        # is about to be stopped too, gets no answer.
+                        self.end_call(entry)
+                        outcome = "interrupted"
+                        return
                     detail = str(error) if isinstance(error, InfrastructureError) else repr(error)
                     reply = (first, number, attempts, None, detail)
-                    if (
-                        attempts > CALL_RETRIES
-                        or not retryable(error)
-                        or not self.retry_wait(first, number, attempts, detail)
-                    ):
+                    if not retryable(error):
+                        self.end_call(entry, "failed")
+                        outcome = f"failed: {detail[:200]}"
                         return
+                    self.end_call(entry)
+                    kind = wait_kind(error, folder)
+                    if kind == "usage_limit":
+                        # Account wide: every call would fail the same way. Pause the run.
+                        words = limit_wait_reason(error, folder) or detail
+                        INTERRUPT.request("usage_limit", words)
+                        reply, outcome = None, "interrupted (usage limit)"
+                        return
+                    failures += 1
+                    delay = retry_delay(failures, waited)
+                    if delay is None:
+                        INTERRUPT.request("outage", outage_words(error, failures - 1, waited))
+                        reply, outcome = None, "interrupted (outage)"
+                        return
+                    plan = wait_plan(delay)
+                    if key is None:
+                        key = WAITS.begin("student", folder, detail, kind, plan)
+                    else:
+                        WAITS.update(key, attempts=attempts, last_error=detail[:500], reason=kind)
+                    self.warnings.append(
+                        f"call-{number:03d} failed (attempt {attempts}); retrying "
+                        f"{plan.removeprefix('next attempt ')}: {detail}"
+                    )
+                    if not self.wait(first, number, kind, delay, detail, key):
+                        reply = None if INTERRUPT.is_set() else reply
+                        outcome = "stopped waiting (the episode ended)"
+                        return
+                    waited += delay
+                finally:
+                    if self.tracker is not None:
+                        for pid in pids:
+                            self.tracker.discard(pid)
                 if self.stop.is_set() or self.outcome is not None:
+                    outcome = "stopped waiting (the episode ended)"
                     return
-                failed = number
-                number, attempts = self.number(name, profile), attempts + 1
-                # Still a failed request until this attempt succeeds (see loop's deadline).
-                self.retrying[first] = (
-                    f"call-{number:03d} was retrying after call-{failed:03d} failed: {detail}"
+                entry = self.begin_call(request, again=entry)
+                attempts += 1
+                WAITS.update(
+                    key,
+                    attempts=attempts,
+                    state="trying",
+                    next_check=None,
+                    call=str(self.directory / entry["dir"]),
                 )
-        except BaseException as error:  # noqa: BLE001 -- e.g. a failed write in retry_wait.
+                # Still a failed request until this attempt succeeds (see limit_ending).
+                self.retrying[first] = (
+                    f"call-{entry['number']:03d} was retrying after call-{number:03d} failed: "
+                    f"{detail}"
+                )
+        except BaseException as error:  # noqa: BLE001 -- e.g. a failed write while waiting.
             if reply is None:
-                reply = (first, number, attempts, None, repr(error))
+                reply = (first, entry["number"], attempts, None, repr(error))
         finally:
+            if key is not None:
+                WAITS.end(key, outcome)
+                if outcome == "succeeded":
+                    self.warnings.append(
+                        f"call-{entry['number']:03d} succeeded after waiting out transient "
+                        f"failures ({attempts} attempts)"
+                    )
             self.retrying.pop(first, None)
-            self.events.put(("reply", reply))
+            if reply is not None:
+                self.events.put(("reply", reply))
 
-    def retry_wait(self, first, number, attempts, detail):
-        """Wait before retrying a failed attempt; False if the episode ends meanwhile (a cancel,
-        the deadline, an interrupt or another call's failure set self.stop)."""
-        delay = RETRY_DELAYS[min(attempts - 1, len(RETRY_DELAYS) - 1)] if RETRY_DELAYS else 0
-        message = (
-            f"call-{number:03d} failed (attempt {attempts} of {CALL_RETRIES + 1}); retrying in "
-            f"{delay:g} s: {detail}"
+    def model_call(self, request, entry, folder, pids):
+        """One attempt of a call, in `folder`: the base model's answer. A goal session also gets
+        the hooks that tie it to this episode: it reports the tokens it spends and its Codex thread
+        as they come, and it continues the thread that journal `entry` holds (a retry after a
+        transient failure, or a call that a pause stopped)."""
+        number, session = entry["number"], {}
+        if request.goal:
+            session = {
+                "on_usage": lambda tokens: self.add_usage(number, tokens),
+                "on_thread": lambda thread: self.set_thread(number, thread),
+                "resume_thread": entry["thread_id"],
+                "resumed_from": entry.get("resumed_from"),
+            }
+        return target_call(
+            request.profile,
+            request.prompt,
+            folder,
+            self.work,
+            access=Access(write=(self.work,)),
+            deny_read=self.deny_read,
+            sandbox=self.sandbox,
+            cancel_event=self.stop,
+            on_start=lambda process: self.student_started(process, pids),
+            goal=request.goal,
+            **session,
         )
-        self.warnings.append(message)
+
+    def student_started(self, process, pids):
+        """execute()'s on_start: the base model CLI's pid joins the episode's memory sampling (a
+        goal session's `codex app-server` is that CLI process, and its tools are below it)."""
+        pids.append(process.pid)
+        if self.tracker is not None:
+            self.tracker.add(process.pid, "student")
+
+    def wait(self, first, number, kind, delay, detail, key):
+        """retry_pause for one failed attempt, its time counted as paused; False if the call is no
+        longer wanted: the run is interrupted or the episode ends meanwhile (a cancel, the
+        harness's return, a limit, another call's failure)."""
         self.retrying[first] = f"call-{number:03d} was waiting to retry after: {detail}"
+        self.pause_begin(number, kind)
         try:
-            print(f"Warning: {self.directory}: {message}", file=sys.stderr, flush=True)
-        except (OSError, ValueError):
-            pass  # A closed or full log must not stop the retry; result.json keeps the warning.
-        deadline = time.monotonic() + delay
-        while True:
-            if self.stop.is_set() or self.outcome is not None:
-                return False
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return True
-            # Poll every second at most, so that a cancel or a deadline ends the wait.
-            self.stop.wait(min(1.0, remaining))
+            return retry_pause(
+                delay, cancel_event=self.stop, ended=lambda: self.outcome is not None, key=key
+            )
+        finally:
+            self.pause_end()
+
+    def pause_begin(self, number, kind):
+        with self.pause_lock:
+            name = f"call-{number:03d}"
+            if self.waiters == 0:
+                self.pause_since = time.monotonic()
+                self.waits.append(
+                    {"from": round(time.time(), 1), "to": None, "reason": kind, "calls": [name]}
+                )
+            else:
+                record = self.waits[-1]
+                if name not in record["calls"]:
+                    record["calls"].append(name)
+            self.waiters += 1
+
+    def pause_end(self):
+        with self.pause_lock:
+            self.waiters -= 1
+            if self.waiters == 0 and self.pause_since is not None:
+                self.paused += time.monotonic() - self.pause_since
+                self.pause_since = None
+                self.waits[-1]["to"] = round(time.time(), 1)
+
+    def paused_seconds(self):
+        """Seconds during which some call of this run waited to be tried again."""
+        with self.pause_lock:
+            running = time.monotonic() - self.pause_since if self.pause_since is not None else 0.0
+            return self.paused + running
 
     def finish(self, first, number, attempts, text, error):
         identifier, _ = self.running.pop(first)
-        if self.outcome is not None:
-            return  # The harness returned without this answer; it does not change the result.
+        if self.outcome is not None or self.limit_hit is not None:
+            return  # The harness returned without this answer, or a limit ended the episode.
         if error is None and not self.failure:
             self.reply(identifier, text=text)
         else:
@@ -1969,7 +3337,7 @@ class Episode:
                 self.failed_at = time.monotonic()
                 self.stop.set()
                 while self.waiting:
-                    self.reply(self.waiting.popleft()[0], error=self.failure, kind="infrastructure")
+                    self.reply(self.waiting.popleft().id, error=self.failure, kind="infrastructure")
             self.reply(identifier, error=self.failure, kind="infrastructure")
         self.start_waiting()
 
@@ -2010,6 +3378,8 @@ class Episode:
             return "ok", None
         return "candidate_error", str(self.outcome.get("error") or "The harness returned no proof")
 
+    # --- Ending ---
+
     def usage(self):
         totals = {
             name: {
@@ -2025,8 +3395,11 @@ class Episode:
             }
             for name, student in self.students.items()
         }
-        for number, name, profile in self.started:
-            directory = self.directory / f"call-{number:03d}"
+        tokens = {name: empty_tokens() for name in totals}
+        for entry in self.journal.values():
+            name = entry["model"]
+            profile = {**self.students[name], "effort": entry["effort"]}
+            directory = self.directory / entry["dir"]
             if (
                 not (directory / "reasoning.json").is_file()
                 and (directory / "stdout.jsonl").exists()
@@ -2036,15 +3409,53 @@ class Episode:
             total["calls"] += 1
             for key in ("input", "cached", "cache_write", "output", "reasoning"):
                 total[key] += usage[key]
-            total["cost_usd"] += price(usage, profile)
+            total["cost_usd"] += price(usage, profile)  # Legacy; not displayed or compared.
             total["partial"] = total["partial"] or bool(usage.get("partial"))
-        for total in totals.values():
+            add_tokens(tokens[name], tokens_block(usage, profile))
+        for name, total in totals.items():
             total["cost_usd"] = round(total["cost_usd"], 6)
+            # The token categories (output = visible output, without reasoning) and weighted.
+            total.update(tokens[name])
         return totals
+
+    def stop_sampling(self):
+        """The memory summary of the episode (resources.json is written), or None."""
+        try:
+            memory = resources.finish(self.tracker)
+        except Exception:  # noqa: BLE001 -- the sampler must never fail an episode.
+            return None
+        if memory is not None and self.resume:
+            # The samples of every run of a resumed episode are in resources.jsonl.
+            memory = resources.summarize_file(self.directory / "resources.jsonl") or memory
+            try:
+                resources.write_summary(self.directory, memory)
+            except OSError:
+                pass  # result.json still carries the summary.
+        return memory
+
+    def record_pause(self):
+        """An interrupted episode is not over: state.json says "paused" and keeps the journal, the
+        work folder stays where it is (in the sandbox), and there is no result.json."""
+        self.stop_sampling()
+        reason = INTERRUPT.reason() or {"kind": "stopped", "detail": "", "at": ""}
+        pause = {key: reason[key] for key in ("kind", "detail", "at")}
+        self.save_state("paused", pause)
+        return {
+            "status": "paused",
+            "pause": pause,
+            "calls": len(self.journal),
+            "seconds": round(self.active_seconds(), 3),
+            "warnings": self.warnings,
+        }
 
     def record(self, ending, started):
         status, error = ending
-        seconds = time.monotonic() - started
+        if status == "paused":
+            return self.record_pause()
+        elapsed = time.monotonic() - started
+        paused = min(self.paused_seconds(), elapsed)
+        # The episode's active time: its earlier runs' (a resume) plus this run's, without waits.
+        active = self.carried + elapsed - paused
         copied = self.episode is None
         if self.work is not None and self.work.is_dir():
             try:
@@ -2059,17 +3470,30 @@ class Episode:
         if status == "ok":
             (self.directory / "proof.md").write_text(self.outcome["proof"], encoding="utf-8")
         usage = self.usage()
+        tokens = empty_tokens()
+        for total in usage.values():
+            add_tokens(tokens, total)
+        memory = self.stop_sampling()  # resources.json, before result.json
         result = {"status": status, **({"error": error} if error else {})}
+        if status == "limit":
+            result.update(self.limit_hit)
         result.update(
-            calls=len(self.started),
-            seconds=round(seconds, 3),
+            calls=len(self.journal),
+            # The episode's active time: without the waits for failed calls (paused_seconds).
+            seconds=round(active, 3),
+            paused_seconds=round(self.paused_before + paused, 3),
+            waits=self.waits,
             usage=usage,
             cost_usd=round(sum(total["cost_usd"] for total in usage.values()), 6),
+            tokens=tokens,
+            memory_peak_mb=resources.peak_of(memory),
+            memory=memory,
             sandbox="codex" if self.sandbox else "none",
         )
         if self.warnings:
             result["warnings"] = self.warnings
         write_json(self.directory / "result.json", result)
+        self.save_state("limit" if status == "limit" else "done")
         if copied and self.episode is not None:
             shutil.rmtree(self.episode, ignore_errors=True)
         return result
@@ -2086,14 +3510,20 @@ def run_harness(
     sandbox=True,
     cancel_event=None,
     deny_read=(),
+    resume=False,
 ):
     """Run solve(problem, llm) from the frozen source in a sandboxed child process.
 
-    students: [target, target2?] profiles, default first; llm's model names are their "model".
-    limits: max_calls, problem_timeout_seconds, max_parallel_calls. directory: the solver-NNN
-    folder. deny_read: folders a Claude student's shell must not read (ROOT and sandbox_root are
-    always added). Only this process writes result.json, so a harness cannot forge its result.
-    """
+    students (the base models): [target, target2?] profiles, default first; llm's model names are
+    their "model". limits: max_calls, problem_timeout_seconds (active seconds),
+    problem_token_limit (weighted tokens), max_parallel_calls; at a time or token limit the
+    episode is stopped and returns status "limit" (no proof). directory: the solver-NNN folder.
+    deny_read: folders a Claude base model's shell must not read (ROOT and sandbox_root are always
+    added). Only this process writes result.json, so a harness cannot forge its result.
+
+    When INTERRUPT is set the episode saves its state in directory/state.json and returns status
+    "paused" (no result.json); resume=True continues such an episode (or one whose process was
+    killed) in the same folder: see STATE_FILE."""
     episode = Episode(
         source,
         problem,
@@ -2104,5 +3534,6 @@ def run_harness(
         sandbox=sandbox,
         cancel_event=cancel_event,
         deny_read=deny_read,
+        resume=resume,
     )
     return episode.run()

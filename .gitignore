@@ -1,22 +1,64 @@
-__pycache__/
+# Everything is ignored by default. Below, only the meta-harness CODE is added back (so that it can be
+# read and checked). Not added: test scripts, the UI's demo files, and anything that belongs to a
+# run (the seed harnesses, the problem set, answers, papers, memory, run folders): for those, an
+# empty folder is kept with a .gitkeep file.
+*
+
+# Let git look inside folders; the rules below decide which files in them count.
+# (A file cannot be added back when its folder is ignored, so folders are not ignored here.)
+!*/
+
+# Folders that never hold anything to add: skip them completely (also faster for git status).
+.venv/
+.claude/
 .ruff_cache/
 .pytest_cache/
 .mypy_cache/
-*.egg-info/
-build/
-dist/
-.venv/
-runs/
-config.toml
-workflows/workflow.local.yaml
-.env
-.env.*
-memory/*
-!memory/.gitkeep
-answers/*
-!answers/.gitkeep
-papers/*
-!papers/.gitkeep
-jobs/*
-!jobs/README.md
-!jobs/.gitkeep
+__pycache__/
+node_modules/
+/archive/
+/tests/
+/ui/tests/
+/ui/demo/
+/ui/.state/
+
+# --- Top level -----------------------------------------------------------------------------------
+!/.gitignore
+!/README.md
+!/pyproject.toml
+!/requirements.txt
+# The runner and its helpers (every top-level Python module).
+!/*.py
+
+# --- The judge's code and prompts ------------------------------------------------------------
+!/judge/README.md
+!/judge/*.py
+!/judge/schema.json
+!/judge/prompts/*.md
+
+# --- The proposer's prompts ---------------------------------------------------------------------
+!/prompts/*.md
+
+# --- Workflow files: the shipped ones only (workflow.local.yaml is yours and stays out) ----------
+!/workflows/workflow.yaml
+!/workflows/workflow.smoke.yaml
+
+# --- The web UI's code ---------------------------------------------------------------------------
+!/ui/*.py
+!/ui/README.md
+!/ui/ruff.toml
+!/ui/static/**
+
+# --- Run-related folders: contents ignored, the empty folder kept ---------------------------------
+/jobs/*
+!/jobs/.gitkeep
+/answers/*
+!/answers/.gitkeep
+/papers/*
+!/papers/.gitkeep
+/memory/*
+!/memory/.gitkeep
+/runs/*
+!/runs/.gitkeep
+/seeds/*
+!/seeds/.gitkeep

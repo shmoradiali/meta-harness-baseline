@@ -8,6 +8,7 @@ older interpreter those tests are skipped and the rest still run.
 """
 
 import http.client
+import importlib.util
 import json
 import os
 import shutil
@@ -85,8 +86,8 @@ class SettingsTests(Temporary):
     def test_both_student_backends_produce_files_run_py_accepts(self):
         for backend, model in (("claude", "claude-other"), ("codex", "gpt-other")):
             for section in ("target", "target2"):
-                with self.subTest(backend=backend, student=section):
-                    form = settings.to_form({"target2": {}})  # Both students on.
+                with self.subTest(backend=backend, base_model=section):
+                    form = settings.to_form({"target2": {}})  # Both base models on.
                     form[section].update(backend=backend, command=[backend], model=model)
                     typed, errors = settings.from_form(form)
                     self.assertEqual(errors, {})
@@ -193,11 +194,13 @@ class LedgerTests(Temporary):
         )  # fmt: skip
         self.assertEqual((codex["input"], codex["fresh"], codex["cached"]), (100, 10, 70))
         self.assertEqual((codex["output"], codex["reasoning"], codex["total"]), (9, 4, 109))
-        prices = ledger.default_prices("codex")
+        weights = ledger.default_weights("codex")
+        # run.py's defaults for Codex: the official rates of gpt-6.1-sol, 1 : 0.05 : 1.25 : 5.
+        self.assertAlmostEqual(ledger.weighted(codex, weights), 10 + 70 * 0.05 + 20 * 1.25 + 9 * 5)
+        # A cost Claude Code reports plays no part: its tokens are weighted like Codex's.
         self.assertAlmostEqual(
-            ledger.cost_of(codex, prices, "codex"), (10 * 10 + 70 + 20 * 12.5 + 9 * 50) / 1e6
+            ledger.breakdown(claude, weights)["weighted"], ledger.weighted(claude, weights)
         )
-        self.assertEqual(ledger.cost_of(claude, prices, "claude", 0.01), 0.01)
 
     def test_codex_stream_keeps_tool_output_and_survives_quirks(self):
         events = [
@@ -248,8 +251,8 @@ class LedgerTests(Temporary):
         self.assertEqual(parsed["timeline"].sent, len("file body"))
 
     def build_memory(self):
-        """A run's calls as runtime writes them: a proposal and a student call in memory, the
-        critic's call in the run folder. The student call has no process record."""
+        """A run's calls as runtime writes them: a proposal and a base model call in memory, the
+        critic's call in the run folder. The base model call has no process record."""
         memory = self.root / "memory"
         harness = memory / "harness1"
         write_json(harness / "origin.json", {"run_id": "r1", "iteration": 1})
@@ -328,8 +331,8 @@ class LedgerTests(Temporary):
         )
         self.assertEqual((judge["sub"], judge["sandbox"]), ("judge-001/attempt-1", "read-only"))
         self.assertEqual(
-            {row["price_source"] for row in rows}, {"default"}
-        )  # No price is recorded or configured here: run.py's defaults apply.
+            {row["weights_source"] for row in rows}, {"default"}
+        )  # No weights are recorded or configured here: run.py's defaults apply.
 
     def test_offline_stand_ins_are_labelled_as_sending_nothing(self):
         self.assertTrue(ledger.is_fake(["/usr/bin/python", "-B", "/repo/ui/demo/fake_claude.py"]))
@@ -385,7 +388,16 @@ class ScanTests(Temporary):
         self.assertEqual(state["rounds"][0]["cells"]["challenger"][0]["state"], "solving")
 
         # A finished harness run (solver-NNN/result.json), then the judge's verdict.
-        usage = {"m": {"backend": "codex", "calls": 2, "cost_usd": 0.04}}
+        usage = {
+            "m": {
+                "backend": "codex",
+                "calls": 2,
+                "cost_usd": 0.04,
+                "input": 100,
+                "cached": 60,
+                "output": 10,
+            }
+        }
         record = {"calls": 2, "seconds": 3.0, "cost_usd": 0.04, "usage": usage}
         write_json(episode / "solver-001" / "result.json", dict(record, status="ok"))
         write_json(episode / "solver.json", dict(record, status="ok", solver_dir="solver-001"))
@@ -414,8 +426,8 @@ class ScanTests(Temporary):
         )
         cell = first["cells"]["challenger"][0]
         self.assertEqual(
-            (cell["category"], cell["cost_usd"], cell["models"]["m"]["calls"]),
-            ("PASS_WITH_FIX", 0.04, 2),
+            (cell["category"], cell["tokens"]["weighted"], cell["models"]["m"]["calls"]),
+            ("PASS_WITH_FIX", 40 + 60 * 0.05 + 50, 2),  # run.py's Codex defaults: cached 0.05.
         )
         self.assertEqual(state["rounds"][1]["incumbent"], "harness1")
         harness = scan.scan_harnesses(memory)[0]
@@ -475,7 +487,9 @@ class JobsTests(Temporary):
     @unittest.skipUnless(jobs.POSIX, "process groups are a POSIX mechanism")
     def test_stop_also_ends_grandchildren_in_their_own_session(self):
         """The cost-control case: run.py's worker starts the model CLI in a new session and does
-        not stop it. Stop must still end that grandchild."""
+        not stop it. The Stop of a job that is not a search must still end that grandchild. A
+        search is only asked to pause (the run's own code ends what it started): what it leaves
+        is listed, and the user's click on the banner's button ends it."""
         marker = self.root / "grandchild.pid"
         grandchild = (
             f"import os, time; open({str(marker)!r}, 'w').write(str(os.getpid())); time.sleep(120)"
@@ -487,19 +501,35 @@ class JobsTests(Temporary):
         )
         manager = jobs.Jobs(self.root / "jobs")
         self.addCleanup(manager.shutdown)
-        job = manager.start("search", [sys.executable, "-c", child], title="t", cwd=self.root)
-        deadline = time.time() + 15
-        while time.time() < deadline and not (marker.exists() and marker.read_text()):
-            time.sleep(0.1)
-        pid = int(marker.read_text())
-        self.assertTrue(jobs.alive(pid))
+
+        def started(kind):
+            marker.unlink(missing_ok=True)
+            job = manager.start(kind, [sys.executable, "-c", child], title="t", cwd=self.root)
+            deadline = time.time() + 15
+            while time.time() < deadline and not (marker.exists() and marker.read_text()):
+                time.sleep(0.1)
+            pid = int(marker.read_text())
+            self.assertTrue(jobs.alive(pid))
+            return job, pid
+
+        def gone(pid):
+            deadline = time.time() + 10
+            while time.time() < deadline and pid in jobs.process_table():
+                time.sleep(0.1)
+            return pid not in jobs.process_table()
+
+        job, pid = started("solve")
         manager.stop(job["id"])
         stopped = self.wait_for(manager, job["id"], ("stopped",))
         self.assertEqual(stopped["strays"], [])
-        deadline = time.time() + 10
-        while time.time() < deadline and pid in jobs.process_table():
-            time.sleep(0.1)
-        self.assertNotIn(pid, jobs.process_table())
+        self.assertTrue(gone(pid))
+        job, pid = started("search")
+        manager.stop(job["id"])
+        stopped = self.wait_for(manager, job["id"], ("stopped",))
+        self.assertEqual([stray["pid"] for stray in stopped["strays"]], [pid])
+        self.assertTrue(jobs.alive(pid))  # Nothing was ended behind the user's back.
+        self.assertEqual(manager.kill_strays(job["id"])["strays"], [])
+        self.assertTrue(gone(pid))
 
     def test_only_python_run_py_search_counts_as_an_outside_search(self):
         self.assertTrue(jobs.SEARCH.search("/usr/bin/python3.11 -B run.py search --config a.yaml"))
@@ -639,7 +669,8 @@ class ServerTests(Temporary):
         self.assertEqual((status, state["live"], state["run"]["id"]), (200, False, "r1"))
         status, book = self.request("GET", f"/api/ledger?config={path}")
         statuses = {call["kind"]: call["status"] for call in book["calls"]}
-        # Nothing is running, so the student call without a process record is "interrupted", not "running".
+        # Nothing is running, so the base model call without a process record is "interrupted", not
+        # "running".
         self.assertEqual(statuses, {"proposer": "ok", "student": "interrupted", "judge": "ok"})
         judge = next(call for call in book["calls"] if call["kind"] == "judge")
         self.assertEqual((judge["iteration"], judge["verdict"]), (1, "PASS"))
@@ -734,10 +765,35 @@ class SeedTests(Temporary):
 
 
 class DemoTests(Temporary):
+    def test_the_demo_texts_call_the_role_a_base_model(self):
+        """What the demo shows a person: its workflow file, the harnesses and rationales its
+        stand-in proposer writes, the library note and the error of a harness that crashes."""
+        spec = importlib.util.spec_from_file_location("demo_stand_in", UI / "demo" / "stand_in.py")
+        stand_in = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stand_in)
+        texts = {"note": stand_in.NOTE, "row": stand_in.ROW}
+        for iteration in (2, 3, 4):  # The three designs, one after the other.
+            files, rationale = stand_in.design(iteration, "")
+            texts[f"rationale {iteration}"] = rationale
+            texts.update({f"{iteration}/{name}": text for name, text in files.items()})
+        crashing = stand_in.design(2, "crash2")[0]["harness.py"]
+        texts["crashing harness"] = crashing
+        config = server.App._write_demo(self.root / "demo", sys.executable, rounds=1, problems=1)
+        workflow = config.read_text(encoding="utf-8")
+        # The paths of this checkout and of Python are not demo text, and may say anything.
+        for place in (str(ROOT), sys.executable):
+            workflow = workflow.replace(place, "").replace(json.dumps(place)[1:-1], "")
+        texts["workflow"] = workflow
+        for name, text in texts.items():
+            self.assertNotIn("student", text.lower(), name)
+        self.assertIn("calling a base model", crashing)
+        self.assertIn("the second base model", texts["3/harness.py"])
+
     @needs_runner
     def test_the_demo_programs_drive_a_whole_search(self):
-        """The demo as the UI writes it: the real run.py, the real seed harness, the real judge code and,
-        when codex is on PATH, the real `codex sandbox` (which calls no model). Only the models are the
+        """The demo as the UI writes it: the real run.py, the real seed harness (one goal run of
+        the problem, which talks to the app-server stand-in), the real judge code and, when codex
+        is on PATH, the real `codex sandbox` (which calls no model). Only the models are the
         stand-ins of ui/demo. Four rounds show every selection rule and every verdict."""
         config = server.App._write_demo(
             self.root / "demo", sys.executable, rounds=4, problems=4, workers=2
@@ -757,16 +813,32 @@ class DemoTests(Temporary):
         self.assertEqual([entry["status"] for entry in rounds], ["complete"] * 4)
         rules = [entry["decision"]["rule"] for entry in rounds]
         self.assertEqual(rules[:3], ["first", "solved", "cost"])
-        self.assertIn(rules[3], ("time", "tie"))  # Equal cost; time is noise without pauses.
-        # Round 1 is the seed, copied rather than proposed; the stand-in follows its STATUS protocol.
+        # Equal tokens; time (and then memory, the last tie-breaker) is noise without pauses.
+        self.assertIn(rules[3], ("time", "memory", "tie"))
+        reasons = " ".join(entry["decision"]["reason"] for entry in rounds)
+        self.assertNotIn("$", reasons)
+        # Round 1 is the seed, copied rather than proposed: one goal session per problem, whose
+        # turns (one to three, by the difficulty of the problem) the app-server stand-in plays.
         self.assertTrue((memory / "harness1" / "seed.json").is_file())
         self.assertEqual(list((memory / "harness1").glob("proposal-*")), [])
-        logs = {
-            path.parts[-4]: path.read_text(encoding="utf-8")
-            for path in (memory / "harness1").glob("problem_*/evaluation_*/solver-001/harness.log")
+        solvers = {
+            path.parts[-4]: path.parent
+            for path in (memory / "harness1").glob("problem_*/evaluation_*/solver-001/result.json")
         }
-        self.assertIn("author turn 2: COMPLETE", logs["problem_tournament-path"])
-        self.assertIn("subagent 1: report saved", logs["problem_pigeonhole-divisors"])
+        self.assertEqual(len(solvers), 4)
+        for name, folder in solvers.items():
+            with self.subTest(problem=name):
+                self.assertEqual((folder / "harness.log").read_text(encoding="utf-8"), "")
+                self.assertEqual(json.loads((folder / "result.json").read_text())["calls"], 1)
+                goal = json.loads((folder / "call-001" / "goal.json").read_text(encoding="utf-8"))
+                self.assertTrue(goal["thread_id"] and goal["mode"])
+                self.assertEqual(goal["status"], "complete")
+        turns = {
+            name: len(json.loads((folder / "call-001" / "goal.json").read_text())["turns"])
+            for name, folder in solvers.items()
+        }
+        self.assertEqual(turns["problem_tournament-path"], 1)
+        self.assertEqual(turns["problem_pigeonhole-divisors"], 3)
         results = [
             json.loads(path.read_text(encoding="utf-8"))
             for path in memory.glob("harness*/problem_*/evaluation_*/result.json")
@@ -814,18 +886,19 @@ class DemoTests(Temporary):
         self.assertEqual(len(rows), 3)
         for row in rows:
             self.assertEqual(
-                (row["backend"], row["fake"], row["status"], row["cost_source"]),
-                ("claude", True, "ok", "reported"),
+                (row["backend"], row["fake"], row["status"], row["weights_source"]),
+                ("claude", True, "ok", "workflow"),
             )
-            self.assertGreater(row["cost"], 0)
+            self.assertGreater(row["tokens"]["weighted"], 0)
             self.assertEqual((row["sandbox"], row["network"]), ("claude", True))
-        self.assertAlmostEqual(
-            sum(row["cost"] for row in rows),
+        self.assertEqual(
+            sum(row["tokens"]["total"] for row in rows),
             sum(
-                json.loads((folder / "usage.json").read_text())[0]["total_cost_usd"]
+                sum(json.loads((folder / "usage.json").read_text())[0]["usage"][key]
+                    for key in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
                 for folder in proposals
             ),
-        )
+        )  # fmt: skip
 
 
 if __name__ == "__main__":

@@ -21,7 +21,7 @@ let errors = {};
 let rows = new Map();    // 'section.key' -> that field's element, so its message changes without a redraw
 let validation = null;
 let validating = false;
-let secondModel = '';    // the second student's model while it is switched off, to bring back when it is on again
+let secondModel = '';    // the model name of the second base model while it is switched off, to bring back when it is on again
 let prompts = null;
 let promptIndex = 0;
 let drafts = {};         // prompt file path -> text typed but not saved
@@ -109,7 +109,7 @@ function browse(field, input, set) {
     const picked = await pickPath({ title: field.label, start: mode === 'dir' ? start : dirname(start), mode, extensions });
     if (!picked) return;
     if (field.key === 'seed_harness' && !(await holdsHarness(picked))) {
-      toast('There is no harness.py in that folder. Choose the folder that holds it, for example seeds/tcs_prover or the best/ folder of an earlier run.', 'bad');
+      toast('There is no harness.py in that folder. Choose the folder that holds it, for example seeds/goal or the best/ folder of an earlier run.', 'bad');
       return;
     }
     input.value = relativeTo(base, picked);
@@ -198,7 +198,7 @@ function redrawWorkflow() {
   if (root && tab === 'workflow') preserve(root.body, drawWorkflow);
 }
 
-// A section's model, command and (for a student) prices follow its backend while they still hold the other
+// A section's model, command and (for a base model) token weights follow its backend while they still hold the other
 // backend's defaults; anything typed stays. The keys only one backend accepts get their defaults when they appear.
 function backendChanged(section) {
   const student = form[section];
@@ -207,7 +207,7 @@ function backendChanged(section) {
   const other = defaults[student.backend === 'codex' ? 'claude' : 'codex'];
   if (now && other) {
     for (const key of Object.keys(now)) {
-      if (!(key in student)) continue;  // The proposer has no prices.
+      if (!(key in student)) continue;  // The proposer has no token weights.
       if (key === 'model' && section === 'target2' && student.model === '') continue;  // Off stays off.
       if (JSON.stringify(student[key]) === JSON.stringify(other[key])) student[key] = clone(now[key]);
     }
@@ -224,7 +224,7 @@ function backendChanged(section) {
   redrawWorkflow();
 }
 
-// The second student is off while its model is blank; its other settings stay in the file for later.
+// The second base model is off while its model is blank; its other settings stay in the file for later.
 function setSecond(on) {
   const student = form.target2;
   if (on) {
@@ -240,8 +240,8 @@ function setSecond(on) {
 
 function secondSwitch() {
   const on = secondOn();
-  return h('label', { class: 'switch', tip: 'Off: harnesses have only the default student. The section stays in the file with model \'\', which run.py reads as off.' },
-    h('input', { type: 'checkbox', checked: on, id: 'set-target2-on', 'data-focus': 'set-target2-on', 'aria-label': 'Second student on', onchange: (event) => setSecond(event.target.checked) }),
+  return h('label', { class: 'switch', tip: 'Off: harnesses have only the default base model. The section stays in the file with model \'\', which run.py reads as off.' },
+    h('input', { type: 'checkbox', checked: on, id: 'set-target2-on', 'data-focus': 'set-target2-on', 'aria-label': 'Second base model on', onchange: (event) => setSecond(event.target.checked) }),
     h('span', null, on ? 'On' : 'Off'));
 }
 
@@ -255,10 +255,10 @@ function sectionCard(group) {
   const model = String(form.target2.model || '');
   return h('section', { class: 'card' },
     h('div', { class: 'card-head' }, h('div', null, h('h2', null, group.title), h('p', null, group.summary)), secondSwitch()),
-    on ? note('info', 'A harness reaches this student with ', h('code', null, `llm(prompt, model=${JSON.stringify(model)})`),
-      '; plain llm(prompt) goes to the default student. Both share the per-problem limits below.')
-      : note('info', h('strong', null, 'Off. '), 'Harnesses have only the default student. Switch it on to give them a second model; the settings below are kept for that.'),
-    // A switched-off student's fields stay visible but locked, so nobody edits a model that is not used.
+    on ? note('info', 'A harness reaches this base model with ', h('code', null, `llm(prompt, model=${JSON.stringify(model)})`),
+      '; plain llm(prompt) goes to the default base model. Both share the per-problem limits below.')
+      : note('info', h('strong', null, 'Off. '), 'Harnesses have only the default base model. Switch it on to give them a second model; the settings below are kept for that.'),
+    // A switched-off base model's fields stay visible but locked, so nobody edits a model that is not used.
     h('fieldset', { disabled: !on, style: { border: '0', padding: '0', margin: '0', minWidth: '0', opacity: on ? null : '0.6' } }, fields));
 }
 
@@ -295,11 +295,11 @@ function validationPanel() {
     items.push(h('div', null, h('h3', null, 'Proposer'),
       h('p', { class: 'small', style: { margin: '6px 0 0' } }, h('strong', { class: 'mono' }, proposer.name),
         ` (${proposer.backend}, effort ${proposer.effort}${proposer.ultracode ? ', ultracode on' : ''}, web search ${proposer.web_search}, shell network ${proposer.network ? 'on' : 'off'})`
-        + (proposer.ultracode ? ': it may start sub-agents, which can multiply the cost and time of each proposal.' : ''))));
+        + (proposer.ultracode ? ': it may start sub-agents, which can multiply the tokens and time of each proposal.' : ''))));
   }
   const students = plan.students || [];
   if (students.length) {
-    items.push(h('div', null, h('h3', null, students.length === 1 ? 'Student' : 'Students'),
+    items.push(h('div', null, h('h3', null, students.length === 1 ? 'Base model' : 'Base models'),
       h('ul', { style: { margin: '6px 0 0', paddingLeft: '1.2em' } }, students.map((student, index) => h('li', { class: 'small' },
         h('strong', { class: 'mono' }, student.name), ` (${student.backend}, effort ${student.effort}`
           + `${student.tools ? (student.shell ? ', shell and file tools' : ', file tools') : ', text only'}, web search ${student.web_search})`
@@ -326,15 +326,23 @@ function validationPanel() {
   const check = plan.resume || {};
   if (check.run_exists) {
     const parts = (check.parts || []).map((part) => PARTS[part] || part);
-    const paused = check.paused && Number.isInteger(check.paused.after_round) ? `It is paused after round ${check.paused.after_round}. ` : '';
+    // after_round 0 is an interruption in round 1 (run.py's own record); a pause on request follows a finished round.
+    const paused = !check.paused || !Number.isInteger(check.paused.after_round) ? ''
+      : check.paused.after_round === 0 ? 'It was interrupted in round 1. ' : `It is paused after round ${check.paused.after_round}. `;
     items.push(check.can_resume
       ? note('good', `${paused}The existing run in this run folder can be continued with these settings.`
         + (check.stop_after ? ` It pauses again after round ${check.stop_after}, as requested earlier.` : ''))
-      : note('warn', h('strong', null, check.runner_only ? 'Only the runner code changed since the existing run started. ' : 'The existing run in this run folder cannot be continued with these settings. '),
-        paused, parts.length ? `Changed since it started: ${parts.join(', ')}.` : 'What stands in the way:',
-        h('ul', { style: { margin: '6px 0 0', paddingLeft: '1.2em' } }, (check.differences || []).map((line) => h('li', { class: 'mono small' }, line))),
-        h('p', { style: { marginTop: '6px' }, tip: check.runner_only ? 'Runs run.py search --resume --accept-runner-changes.' : null }, check.runner_only
-          ? 'Continue on the Overview asks you to accept the new runner code; the earlier rounds stay as the old code evaluated them.'
+      : note('warn', h('strong', null, check.runner_only ? 'Only the runner code changed since the existing run started. '
+        : check.new_problems ? 'Problems were added since the existing run started. ' : 'The existing run in this run folder cannot be continued with these settings. '),
+      paused, parts.length ? `Changed since it started: ${parts.join(', ')}.` : 'What stands in the way:',
+      h('ul', { style: { margin: '6px 0 0', paddingLeft: '1.2em' } }, (check.differences || []).map((line) => h('li', { class: 'mono small' }, line))),
+      h('p', { style: { marginTop: '6px' }, tip: check.runner_only ? 'Runs run.py search --resume --accept-runner-changes.'
+        : check.new_problems ? 'Runs run.py search --resume --accept-new-problems (and --accept-runner-changes when the runner code changed too).' : null }, check.runner_only
+        ? 'Continue on the Overview asks you to accept the new runner code; the earlier rounds stay as the old code evaluated them.'
+        : check.new_problems
+          ? 'Continue on the Overview asks you to include the added problems: round 1 (the seed harness) then also evaluates them, reusing every evaluation that exists'
+            + ((check.parts || []).includes('source') ? ' (and to accept the new runner code, which changed too)' : '')
+            + '. Evaluate the added problems now (Overview) can do that work first, in a process of its own.'
           : 'To keep that run going, undo those changes. To run with the new settings, set a new run folder. ' + BETWEEN_ROUNDS)));
     if ((check.soft_changes || []).length) {
       items.push(note('info', h('strong', null, 'Changed since the run last started, which is allowed between rounds: '),
@@ -365,7 +373,7 @@ function drawToolbar() {
         dirty ? badge('unsaved changes', 'warn') : badge('saved', 'good', 'check')),
       h('div', { class: 'row' },
         named('validate', button({ label: 'Validate', icon: 'shield', disabled: validating ? 'run.py is checking these settings; its answer appears below.' : false,
-          tip: 'Ask run.py to load exactly these settings (saved or not): field checks, the problem set, the students, the seed harness, the sandbox, preflight and resume compatibility. Makes no model calls.', onClick: validate })),
+          tip: 'Ask run.py to load exactly these settings (saved or not): field checks, the problem set, the base models, the seed harness, the sandbox, preflight and resume compatibility. Makes no model calls.', onClick: validate })),
         named('save', button({ label: 'Save', icon: 'save', kind: 'primary', disabled: locked ? context.read_only : (text || (!dirty ? 'There is nothing to save.' : false)),
           tip: `Write these settings to ${context.label}.`, onClick: () => save(context.path, true) })),
         named('save-as', button({ label: 'Save as…', icon: 'plus', disabled: text, tip: 'Write these settings to a new workflow file in workflows/ and switch to it.', onClick: saveAs })),
@@ -718,8 +726,8 @@ async function drawYaml() {
       h('div', null, h('h2', null, 'The same actions in a terminal'),
         h('p', { class: 'field-help' }, `Run from the repository folder, ${store.boot.root}. These are exactly the commands the UI starts.`
           + (Object.values(context.stand_ins || {}).some(Boolean) ? ' Where a role is a local stand-in, the UI also sets MH_DEMO_SPEED, which only paces the stand-in programs.' : ''))),
-      [[['check', '--config', context.path], 'Validate only: problem count, students, sandbox and round 1. No model calls.'],
-        [['search', '--config', context.path], context.demo ? 'Start a new run. Offline stand-ins: nothing is billed.' : 'Start a new run. Paid model calls.'],
+      [[['check', '--config', context.path], 'Validate only: problem count, base models, sandbox and round 1. No model calls.'],
+        [['search', '--config', context.path], context.demo ? 'Start a new run. Offline stand-ins: nothing is sent to a provider.' : 'Start a new run. Real model calls (tokens and the weekly limit).'],
         [['search', '--config', context.path, '--stop-after', '1'], 'Start a new run that pauses once round 1 (the seed round) is complete.'],
         [['search', '--config', context.path, '--resume'], 'Continue a paused or interrupted run. Between rounds the proposer settings and prompts, the answers, the rounds and the parallelism may change; the rest must not.']].map(([parts, about]) =>
         h('div', { class: 'spread' }, h('div', { class: 'grow' }, h('code', { class: 'mono small' }, command(...parts)), h('div', { class: 'tiny muted' }, about)),
@@ -765,7 +773,7 @@ function drawTabs() {
   if (!root) return;
   const mark = (unsaved) => (unsaved ? 'unsaved' : undefined);
   preserve(root.tabs, () => replace(root.tabs, tabs([
-    { id: 'workflow', label: 'Workflow file', count: mark(dirty), tip: 'Problem set, rounds and selection, folders, proposer, the two students, limits and the judge.' },
+    { id: 'workflow', label: 'Workflow file', count: mark(dirty), tip: 'Problem set, rounds and selection, folders, proposer, the two base models, limits and the judge.' },
     { id: 'prompts', label: 'Prompt files', count: mark(promptsDirty()), tip: 'The proposer and research instructions, and the judge\'s critic instructions and input template.' },
     { id: 'yaml', label: 'YAML and commands', count: mark(rawDirty()), tip: 'The generated YAML, a plain-text editor, and the equivalent terminal commands.' },
   ], tab, showTab)));
@@ -805,7 +813,7 @@ export async function render(container, params) {
   root = { tabs: h('div'), toolbar: h('div', { class: 'stack', style: { marginBottom: '16px' } }), validation: h('div', { 'aria-live': 'polite' }), body: h('div'), live: h('div') };
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Settings'),
-      h('p', null, 'Every value the runner and the judge read. Each field says what it does; Validate checks the whole file with run.py itself before anything is spent.'))),
+      h('p', null, 'Every value the runner and the judge read. Each field says what it does; Validate checks the whole file with run.py itself before any model is called.'))),
     root.live, root.tabs, root.toolbar, root.validation, root.body);
   drawLive();
   draw();

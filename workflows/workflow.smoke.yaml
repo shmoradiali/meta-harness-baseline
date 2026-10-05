@@ -1,7 +1,8 @@
 # Cheap wiring test, not a meaningful score: every role runs its default model at effort low
-# (proposer claude-opus-5-5 without ultracode, student and judge gpt-6.1-sol),
+# (proposer claude-opus-5-5 without ultracode, base model and judge gpt-6.1-sol),
 # one random problem per round, two rounds (round 1 = the seed, round 2 = one proposal),
-# at most 6 student calls per problem, second student off.
+# at most 6 base model calls per problem, second base model off. The seed asks for one goal
+# session, which has no end of its own, so a time and a token limit below keep this test cheap.
 # Run, memory and papers all live under runs/smoke/, so smoke harnesses never reach the
 # real memory/ or papers/; delete runs/smoke/ before running it again.
 workflow: [sample, propose, evaluate, select]
@@ -17,7 +18,7 @@ search:
   iterations: 2
   run_dir: ../runs/smoke/run
   evaluation_workers: 1
-  seed_harness: ../seeds/tcs_prover
+  seed_harness: ../seeds/goal
   reevaluate_incumbent: false
   cost_scope: solved
   cost_margin: 0.1
@@ -51,31 +52,32 @@ target:
   tools: true
   web_search: live
   compact_tokens: 150000
-  # placeholder: set the real prices for gpt-6.1-sol
-  price_input: 10.0
-  price_cached_input: 1.0
-  price_cache_write: 12.5
-  price_output: 50.0
+  # Token weights: only the ratios to price_input matter (see workflow.yaml).
+  price_input: 2.0
+  price_cached_input: 0.10
+  price_cache_write: 2.50
+  price_output: 10.0
 
 target2:
   backend: claude
   command: [claude]
-  model: ''                  # off; set claude-opus-5-5 to test the second student too
+  model: ''                  # off; set claude-opus-5-5 to test the second base model too
   effort: low
   reasoning_summary: auto
   timeout_seconds: 0
   tools: true
   shell: false
   web_search: live
-  # placeholder: set the real prices for claude-opus-5-5
-  price_input: 10.0
-  price_cached_input: 0.25
-  price_cache_write: 12.5
-  price_output: 50.0
+  # Token weights: only the ratios to price_input matter (see workflow.yaml).
+  price_input: 4.0
+  price_cached_input: 0.20
+  price_cache_write: 5.0
+  price_output: 20.0
 
 limits:
-  max_calls: 6
-  problem_timeout_seconds: 1800
+  max_calls: 6               # a goal session is one call
+  problem_timeout_seconds: 1800  # active time per problem; over it: stopped, scored 0, not judged
+  problem_token_limit: 2000000   # weighted tokens per problem; over it: stopped, scored 0, not judged
   max_parallel_calls: 2
 
 judge:

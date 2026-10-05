@@ -196,11 +196,12 @@ class SeedingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Links are not supported"):
             run.preflight(self.seeded_config(self.root / "linked"))
         run.preflight(self.seeded_config())
+        shipped = runtime.ROOT / "seeds" / "goal"
         self.assertEqual(
-            sorted(run.check_seed(runtime.ROOT / "seeds" / "tcs_prover")),
+            sorted(run.check_seed(shipped)),
             sorted(
-                path.relative_to(runtime.ROOT / "seeds" / "tcs_prover").as_posix()
-                for path in (runtime.ROOT / "seeds" / "tcs_prover").rglob("*")
+                path.relative_to(shipped).as_posix()
+                for path in shipped.rglob("*")
                 if path.is_file()
                 and "__pycache__" not in path.parts
                 and (path.suffix in (".md", ".txt") or path.name == "harness.py")

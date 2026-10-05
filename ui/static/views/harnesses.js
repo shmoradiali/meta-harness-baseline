@@ -5,6 +5,7 @@ import { get } from '../api.js';
 import { h, button, badge, note, replace, fmt, tabs, kv, codeBlock, document_, emptyState, languageOf, spinner, preserve, activate } from '../ui.js';
 import { store, configPath, navigate, isLive } from '../store.js';
 import { openEvaluation, openCall, verdict, glyph, named, modelCalls } from './drawers.js';
+import { tokenTip } from '../usage.js';
 
 const TABS = ['code', 'rationale', 'diff', 'evaluations', 'proposal'];
 
@@ -46,10 +47,11 @@ function summaryOf(name) {
   return data ? data.harnesses.find((item) => item.name === name) : null;
 }
 
-// A harness's record over the problems it met: solved, and what that cost (selection compares the solved ones).
+// A harness's record over the problems it met: solved, and what that used (selection compares the solved ones).
 function recordText(stats) {
   if (!stats || !stats.problems) return 'not evaluated';
-  return `solved ${stats.solved} of ${count(stats.problems, 'problem')}` + (stats.solved ? ` · ${fmt.money(stats.cost_usd_solved)} · ${fmt.seconds(stats.seconds_solved)} on solved` : '');
+  return `solved ${stats.solved} of ${count(stats.problems, 'problem')}` + (stats.solved ? ` · ${fmt.compact(stats.tokens_weighted_solved)} weighted tokens · ${fmt.seconds(stats.seconds_solved)}`
+    + (stats.memory_peak_mb_solved ? ` · ${fmt.mb(stats.memory_peak_mb_solved)} peak memory` : '') + ' on solved' : '');
 }
 
 function listItem(harness) {
@@ -237,21 +239,25 @@ function evaluationsView(summary) {
   return h('div', { class: 'stack' },
     h('p', { class: 'small muted' }, 'A harness is evaluated as the challenger in its own round. In a later round that it survives as the incumbent, run.py reuses that evaluation of a problem; '
       + 'only a problem it has not met yet is evaluated again (or every problem, with search.reevaluate_incumbent). '
-      + 'The record above counts each problem once, with the evaluation marked ●.'),
+      + 'The record above counts each problem once, with the evaluation marked ●. A problem marked added was added to the problem folder after the run started and evaluated outside the round (run.py add-problems).'),
     stats.problems ? h('p', { class: 'small' }, h('strong', null, `Solved ${stats.solved} of ${count(stats.problems, 'problem')}`),
-      ` (${stats.pass} pass, ${stats.pass_with_fix} pass with fix, ${stats.reject} rejected, ${stats.failures} harness failed). `,
-      `On the solved problems: ${fmt.money(stats.cost_usd_solved)}, ${fmt.seconds(stats.seconds_solved)}. On all: ${fmt.money(stats.cost_usd)}, ${fmt.seconds(stats.seconds)}, ${count(stats.calls || 0, 'student call')}.`) : null,
+      ` (${stats.pass} pass, ${stats.pass_with_fix} pass with fix, ${stats.reject} rejected, ${stats.failures} harness failed${stats.limit_exceeded ? `, ${stats.limit_exceeded} stopped at the limit` : ''}). `,
+      `On the solved problems: ${fmt.compact(stats.tokens_weighted_solved)} weighted tokens, ${fmt.seconds(stats.seconds_solved)}${stats.memory_peak_mb_solved ? `, ${fmt.mb(stats.memory_peak_mb_solved)} mean peak memory` : ''}. `
+      + `On all: ${fmt.compact(stats.tokens_weighted)} weighted tokens (${fmt.compact(stats.tokens_total)} tokens), ${fmt.seconds(stats.seconds)}${stats.memory_peak_mb ? `, ${fmt.mb(stats.memory_peak_mb)} mean peak memory` : ''}, ${count(stats.calls || 0, 'base model call')}.`) : null,
     h('div', { class: 'table-wrap', dataset: { keep: 'evaluations' } }, h('table', null,
       h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'In the round of'), h('th', null, 'As'), h('th', null, 'Problem'), h('th', null, 'Verdict'),
-        h('th', { class: 'num' }, 'Cost'), h('th', { class: 'num' }, 'Time'), h('th', null, 'Calls per model'), h('th', null, 'What the judge reported'))),
+        h('th', { class: 'num', tip: 'Weighted tokens: each kind of token counted with its weight.' }, 'Weighted tokens'), h('th', { class: 'num' }, 'Time'),
+        h('th', { class: 'num', tip: 'The peak resident memory (RAM) of the harness run.' }, 'Peak memory'), h('th', null, 'Calls per model'), h('th', null, 'What the judge reported'))),
       h('tbody', null, rows.map((row) => {
         const view = verdict({ state: row.scored ? 'scored' : 'queued', category: row.category, score: row.score });
         return h('tr', { class: 'clickable', tabindex: '0', tip: 'Open this evaluation: verdict, proof, the harness run and the judge\'s calls.', dataset: { focus: 'evaluation-' + row.dir },
           ...activate(() => openEvaluation(row.dir)) },
         h('td', { tip: row.counted ? 'The evaluation counted for this problem in the record above.' : null }, row.counted ? '●' : ''),
-        h('td', { class: 'mono small' }, row.comparison), h('td', null, row.role), h('td', { class: 'mono small' }, row.problem),
+        h('td', { class: 'mono small' }, row.comparison), h('td', null, row.role),
+        h('td', { class: 'mono small' }, row.problem, row.outside_round ? [' ', h('span', { class: 'badge info', tip: 'Added to the problem folder after the run started: evaluated outside the round (run.py add-problems). The round\'s batch does not list it until the run is continued with it.' }, 'added')] : null),
         h('td', null, h('span', { class: 'row' }, glyph(view), row.scored ? view.label : row.unreadable ? 'not readable' : 'not finished', row.fixed ? badge('fixed proof', 'info') : null)),
-        h('td', { class: 'num' }, row.scored ? fmt.money(row.cost_usd) : '-'), h('td', { class: 'num' }, row.scored ? fmt.seconds(row.seconds) : '-'),
+        h('td', { class: 'num', tip: row.tokens ? tokenTip(row.tokens) : null }, row.scored && row.tokens ? fmt.compact(row.tokens.weighted) : '-'), h('td', { class: 'num' }, row.scored ? fmt.seconds(row.seconds) : '-'),
+        h('td', { class: 'num' }, row.scored && row.memory_peak_mb !== null && row.memory_peak_mb !== undefined ? fmt.mb(row.memory_peak_mb) : '-'),
         h('td', { class: 'small' }, row.scored ? modelCalls(row.models) || '0' : '-'),
         h('td', { class: 'small', style: { maxWidth: '360px' } }, row.bugs ? fmt.short(row.bugs, 160) : row.error ? fmt.short(row.error, 160) : ''));
       })))));
@@ -324,7 +330,7 @@ function drawDetail() {
     kv([
       ['Origin', originText(summary)],
       ['Outcome', outcome],
-      ['Record', recordText(stats) + (stats.problems ? `; ${stats.pass} pass, ${stats.pass_with_fix} pass with fix, ${stats.reject} rejected, ${stats.failures} harness failed; ${count(stats.calls || 0, 'student call')}` : '')],
+      ['Record', recordText(stats) + (stats.problems ? `; ${stats.pass} pass, ${stats.pass_with_fix} pass with fix, ${stats.reject} rejected, ${stats.failures} harness failed${stats.limit_exceeded ? `, ${stats.limit_exceeded} stopped at the limit` : ''}; ${count(stats.calls || 0, 'base model call')}` : '')],
       ['Problems of its round', detail.batch.length ? detail.batch.join(', ') : null],
       ['Folder', h('span', { class: 'mono small' }, detail.dir)],
     ])));

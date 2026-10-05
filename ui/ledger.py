@@ -4,11 +4,15 @@ runtime.py records every call in a folder of its own, whoever makes it:
 
 * proposer: memory/harnessN/proposal-NNN, one Codex or Claude Code session that writes the challenger
   (with ultracode, a Claude Code proposal also holds the events of its sub-agents);
-* students: memory/harnessN/problem_<id>/evaluation_*/solver-NNN/call-NNN, the calls a harness
-  makes through llm() during one episode, on one or two student models and possibly in parallel;
+* base models: memory/harnessN/problem_<id>/evaluation_*/solver-NNN/call-NNN, the calls a harness
+  makes through llm() during one episode, on one or two base models and possibly in parallel;
 * judge: <run_dir>/judge/harnessN/problem_<id>/evaluation_*/judge-NNN/attempt-K, the critic's
   Codex call and its one retry, kept in the run folder because the proposer must not read them;
 * single solves and judge runs started from the UI write the same records into its state folder.
+
+The records name the base model's role "student", and this module keeps that name wherever it is a
+field or a value (request.json "role", a row's "kind" and "student", launch.json "students"), so
+that runs recorded earlier read the same; the page and its messages say "base model".
 
 This module only reads those folders, so the ledger is complete even for runs that were started
 from a terminal. Each folder holds prompt.txt (the exact text piped to the CLI), request.json
@@ -17,14 +21,18 @@ event stream: tool calls and results, web searches, reasoning summaries, errors)
 process.json, usage.json, response.txt or error.json, reasoning.md and warnings.json (a Codex call or a
 Claude Code proposer that was refused something).
 
-Tokens and cost are counted the way runtime.usage_of and runtime.price count them, re-implemented
-here because the UI server runs on Python 3.8 and cannot import runtime.py: Codex counts are
-inclusive (input includes cached and cache-write tokens, output includes reasoning), Claude Code's
-are added up, the cost Claude Code reports wins, and a call that ended without usage.json is read
-from its event stream and marked partial. A student call carries its student's prices in
-request.json. Proposer and judge calls have no prices of their own: they are priced like the
-student with the same model and backend, else at run.py's default for their backend. A Claude Code
-proposal reports its own cost, which wins like a Claude student's.
+Tokens are counted the way runtime.usage_of counts them, re-implemented here because the UI server
+runs on Python 3.8 and cannot import runtime.py: Codex counts are inclusive (input includes cached
+and cache-write tokens, output includes reasoning), Claude Code's are added up (its thinking tokens,
+when it reports them, are the reasoning part of its output), and a call that ended without
+usage.json is read from its event stream and marked partial. Every row carries the breakdown fresh
+input / cached input / cache write / visible output / reasoning and its weighted tokens: each kind
+of token counted with its weight, which is the base model's price_* setting divided by its
+price_input (only the ratios matter; no money is shown anywhere). A base model call carries its
+base model's settings in request.json; proposer and judge calls are weighted like the base model
+with the same model and backend, else with run.py's default ratios for their backend. A call still
+in flight gets a live estimate from its event stream (live_estimate): a lower bound, never an exact
+count.
 
 What cannot be recorded: the system prompt and tool definitions the CLIs add to each request
 themselves. They are counted in the token usage but never written to disk.
@@ -51,13 +59,44 @@ CALL_FILES = (
     "error.json",
     "warnings.json",
     "stdout.jsonl",
+    "goal.json",
 )
 HARNESS = re.compile(r"harness[1-9][0-9]*")
 PYTHON = re.compile(r"(python|pypy)w?[0-9.]*(\.exe)?|py(\.exe)?", re.IGNORECASE)
 PLAIN_OPTION = re.compile(r"-([bBdEiIOPqsSuvx]+|[23](\.[0-9]+)?)")  # Interpreter options, no value.
-# run.py's DEFAULT_PRICES and DEFAULT_MODELS: USD per million tokens of input, cached input,
-# cache writes and output, for a student whose workflow entry names no price.
-DEFAULT_PRICES = {"codex": (10.0, 1.0, 12.5, 50.0), "claude": (10.0, 0.25, 12.5, 50.0)}
+# run.py's MODEL_PRICES and DEFAULT_PRICES: the price_* settings of a base model whose workflow
+# entry names none, by its model (the official rates per million tokens: input, cached input,
+# cache write, output), else by its backend. Only their ratios matter: they weight cached input,
+# cache writes and output against one fresh input token (the weighted tokens of the selection rule).
+MODEL_PRICES = {
+    "gpt-6.1-sol": (2.0, 0.10, 2.50, 10.0),
+    "gpt-6-sol": (2.0, 0.20, 2.50, 10.0),
+    "gpt-6-astra": (10.0, 1.0, 12.5, 50.0),
+    "gpt-6-luna": (0.10, 0.01, 0.125, 0.50),
+    "gpt-5.6-sol": (4.0, 0.40, 5.0, 20.0),
+    "claude-opus-5-5": (4.0, 0.20, 5.0, 20.0),
+}
+DEFAULT_PRICES = {
+    backend: MODEL_PRICES[model]
+    for backend, model in (("codex", "gpt-6.1-sol"), ("claude", "claude-opus-5-5"))
+}
+# The weights when a base model's price_input is not above 0 (decision D2 of the core).
+FALLBACK_WEIGHTS = (1.0, 0.1, 1.25, 5.0)
+WEIGHT_NAMES = ("fresh_input", "cached_input", "cache_write", "output")
+# The breakdown of a call's tokens, as runtime.token_breakdown writes it in result.json "tokens":
+# output is the visible output, without the reasoning.
+TOKEN_KEYS = (
+    "fresh_input",
+    "cached_input",
+    "cache_write",
+    "output",
+    "reasoning",
+    "total",
+    "weighted",
+)
+# A live estimate counts about this many characters per token: text is roughly 3.5-4 characters a
+# token, so the estimate errs low.
+CHARS_PER_TOKEN = 3.5
 DEFAULT_MODELS = {"codex": "gpt-6.1-sol", "claude": "claude-opus-5-5"}
 PRICE_KEYS = ("price_input", "price_cached_input", "price_cache_write", "price_output")
 PRICE_NAMES = ("input", "cached_input", "cache_write", "output")
@@ -70,7 +109,8 @@ USAGE_MARKS = {
         b'"type":"assistant"',
         b'"type": "assistant"',
     ),
-    "codex": (b'"turn.completed"',),
+    # usage.updated: a goal session's running total (see StreamUsage).
+    "codex": (b'"turn.completed"', b'"usage.updated"'),
 }
 # How a partial-message event of Claude Code begins, as the CLI and as the stand-ins write it.
 STREAM_EVENT = ('{"type":"stream_event"', '{"type": "stream_event"')
@@ -80,6 +120,18 @@ ODD_SHAPE = (AttributeError, KeyError, TypeError, ValueError, ArithmeticError, R
 # What runtime writes in error.json when a call was stopped rather than failed: Ctrl-C or Stop, and
 # the calls an episode or a round cancels when it ends (time limit, a failed call, Stop).
 STOPPED = ("Evaluation cancelled",)
+# The "type" in an error.json of a call that was stopped, or interrupted by a pause (the usage
+# limit, an outage that lasted, Stop): runtime.Interruption.
+STOPPED_TYPES = ("KeyboardInterrupt", "Interruption", "RunInterrupted")
+# A goal session's usage record (usage.updated) in the keys `codex exec` uses, and the app-server's
+# own names for them.
+USAGE_ALIASES = (
+    ("input_tokens", ("inputTokens", "input")),
+    ("cached_input_tokens", ("cachedInputTokens", "cachedInput", "cached")),
+    ("cache_write_input_tokens", ("cacheWriteInputTokens", "cacheWriteInput", "cache_write")),
+    ("output_tokens", ("outputTokens", "output")),
+    ("reasoning_output_tokens", ("reasoningOutputTokens", "reasoningOutput", "reasoning")),
+)
 # runtime.CLIENT_ERRORS: HTTP statuses of a request the provider itself refuses. runtime does not
 # retry such a call and names the refusal in the error it raises (not in error.json).
 CLIENT_ERRORS = (400, 403, 404, 422)
@@ -109,7 +161,9 @@ _usage_lock = threading.Lock()
 _final = {}  # folder or file -> (signature of the files it was read from, what was read)
 _streams = {}  # (path, size, mtime) -> parsed stream, small LRU
 _readers = {}  # stdout.jsonl path -> UsageReader, which follows the stream as it grows
-_books = {}  # run.json path or workflow text -> (signature, price book)
+_books = {}  # run.json path or workflow text -> (signature, base models with their weights)
+_weights = {}  # request.json path -> (signature, (model, weights) or None)
+_live = {}  # stdout.jsonl path -> LiveReader, which follows a call in flight
 
 
 # ---------------------------------------------------------------------------- small helpers
@@ -161,6 +215,18 @@ def read_object(path):
     return value if isinstance(value, dict) else {}
 
 
+def batch_ids(folder):
+    """The ids of the problems in <folder>/batch.json, the problems of that harness's round, as a
+    set; None when the file is missing or holds anything else (nothing is known about the round).
+    An evaluation of a problem outside it was made outside its round: add-problems evaluates the
+    problems added after a run started in round 1's harness folder, and run.py puts them into
+    that round's batch only when the run is continued with them."""
+    batch = read_json(os.path.join(str(folder), "batch.json"))
+    if not isinstance(batch, list):
+        return None
+    return {str(item["id"]) for item in batch if isinstance(item, dict) and "id" in item}
+
+
 def read_text(path, limit=FILE_LIMIT):
     """Returns (text, truncated, size). Missing files give ('', False, 0)."""
     try:
@@ -197,7 +263,7 @@ def signature(directory, names):
 
 
 def measure(value):
-    """A duration, a cost or a count, which may be absent: None unless it is a number from 0 up
+    """A duration, a size or a count, which may be absent: None unless it is a number from 0 up
     to anything that could be real (not NaN, not infinite, not a damaged file's 400 digits)."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -249,10 +315,11 @@ def is_fake(command):
 
 def stopped(error):
     """True for the error runtime records when a call was stopped rather than failed: Ctrl-C or Stop
-    (KeyboardInterrupt), or the cancellation of the calls still running when an episode or a round
-    ended (its time limit, another call that failed, Stop)."""
+    (KeyboardInterrupt), a pause (an Interruption: the usage limit, an outage that lasted, Stop), or
+    the cancellation of the calls still running when an episode or a round ended (its time limit,
+    another call that failed, Stop)."""
     return isinstance(error, dict) and (
-        error.get("type") == "KeyboardInterrupt" or error.get("error") in STOPPED
+        error.get("type") in STOPPED_TYPES or error.get("error") in STOPPED
     )
 
 
@@ -264,7 +331,7 @@ def _message(error):
     return None if error is None else str(error)[:2000]
 
 
-# ---------------------------------------------------------------------------- tokens and cost
+# ---------------------------------------------------------------------------- tokens and weights
 def count(value):
     """A token count as runtime reads one: 0 unless it is a number from 0 up, cut to a whole number."""
     value = measure(value)
@@ -280,20 +347,31 @@ def backend_of(request):
     return "claude" if isinstance(request.get("tools"), list) else "codex"
 
 
+def thinking(record, tokens):
+    """Claude Code's thinking tokens in one usage record: usage.output_tokens_details.thinking_tokens,
+    else the thinkingTokens of its modelUsage; 0 when it reports none."""
+    details = tokens.get("output_tokens_details")
+    if isinstance(details, dict) and "thinking_tokens" in details:
+        return count(details.get("thinking_tokens"))
+    models = record.get("modelUsage")
+    if isinstance(models, dict):
+        return sum(
+            count(entry.get("thinkingTokens"))
+            for entry in models.values()
+            if isinstance(entry, dict)
+        )
+    return 0
+
+
 def tally(records, backend):
     """runtime.usage_of's sums over a call's usage records (usage.json, or what its stream holds).
 
     Codex reports each turn inclusively: input_tokens contains the cached and the cache-write tokens,
     output_tokens the reasoning tokens. Claude Code reports cache reads and writes apart from
-    input_tokens, so input is their sum, and it reports its own cost."""
-    totals = {
-        "input": 0,
-        "cached": 0,
-        "cache_write": 0,
-        "output": 0,
-        "reasoning": 0,
-        "reported_cost_usd": None,
-    }
+    input_tokens, so input is their sum; its thinking tokens, where it reports them, are the
+    reasoning part of its output. A cost Claude Code reports is not used: calls are compared in
+    tokens."""
+    totals = {"input": 0, "cached": 0, "cache_write": 0, "output": 0, "reasoning": 0}
     for record in records:
         if not isinstance(record, dict):
             continue
@@ -307,21 +385,40 @@ def tally(records, backend):
         tokens = record.get("usage") if isinstance(record.get("usage"), dict) else {}
         cached = count(tokens.get("cache_read_input_tokens"))
         written = count(tokens.get("cache_creation_input_tokens"))
+        output = count(tokens.get("output_tokens"))
         totals["input"] += count(tokens.get("input_tokens")) + cached + written
         totals["cached"] += cached
         totals["cache_write"] += written
-        totals["output"] += count(tokens.get("output_tokens"))
-        cost = measure(record.get("total_cost_usd"))
-        if cost is not None:
-            totals["reported_cost_usd"] = (totals["reported_cost_usd"] or 0) + cost
+        totals["output"] += output
+        totals["reasoning"] += min(thinking(record, tokens), output)
     return totals
 
 
+def exec_usage(usage):
+    """The tokens of a usage.updated event (a goal session's running total for its thread) as a
+    record of `codex exec`: input_tokens (with the cached and cache-write tokens),
+    cached_input_tokens, cache_write_input_tokens, output_tokens (with the reasoning) and
+    reasoning_output_tokens. {} when the event holds none."""
+    if isinstance(usage, dict) and isinstance(usage.get("total"), dict):
+        usage = usage["total"]
+    if not isinstance(usage, dict):
+        return {}
+    found = {}
+    for key, aliases in USAGE_ALIASES:
+        for name in (key, *aliases):
+            if measure(usage.get(name)) is not None:
+                found[key] = count(usage.get(name))
+                break
+    return found
+
+
 def figures(totals):
-    """The token figures of a row: runtime's counts, plus the new input (neither read from nor
-    written to the cache) and the total."""
+    """The token figures of a row: runtime's counts (input and output inclusive), plus the new input
+    (neither read from nor written to the cache), the visible output (output without reasoning)
+    and the total."""
     usage = {key: totals[key] for key in ("input", "cached", "cache_write", "output", "reasoning")}
     usage["fresh"] = max(usage["input"] - usage["cached"] - usage["cache_write"], 0)
+    usage["visible"] = max(usage["output"] - usage["reasoning"], 0)
     usage["total"] = usage["input"] + usage["output"]
     return usage
 
@@ -346,24 +443,93 @@ def _turns(records, backend):
 
 
 def rate(value):
-    """A price as runtime.price reads one: USD per million tokens, 0 when it is not a number."""
+    """A price_* setting as runtime reads one: 0 when it is not a number."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return 0.0
     return float(value)
 
 
-def cost_of(usage, prices, backend, reported=None):
-    """runtime.price: USD for a call's figures at `prices` ({input, cached_input, cache_write,
-    output}, USD per million). The cost Claude Code reports for its own call wins."""
-    if backend == "claude" and reported is not None:
-        return float(reported)
-    fresh = max(usage["input"] - usage["cached"] - usage["cache_write"], 0)
-    return (
-        fresh * prices["input"]
-        + usage["cached"] * prices["cached_input"]
-        + usage["cache_write"] * prices["cache_write"]
-        + usage["output"] * prices["output"]
-    ) / 1e6
+def weights_of(prices):
+    """{fresh_input, cached_input, cache_write, output}: what one token of each kind counts compared
+    with one fresh input token, from a base model's price settings ({input, cached_input,
+    cache_write, output}): each divided by the input price. Without an input price above 0,
+    1 / 0.1 / 1.25 / 5."""
+    prices = prices if isinstance(prices, dict) else {}
+    base = rate(prices.get("input"))
+    if base <= 0:
+        return dict(zip(WEIGHT_NAMES, FALLBACK_WEIGHTS))
+    return {
+        "fresh_input": 1.0,
+        "cached_input": rate(prices.get("cached_input")) / base,
+        "cache_write": rate(prices.get("cache_write")) / base,
+        "output": rate(prices.get("output")) / base,
+    }
+
+
+def default_weights(backend, model=None):
+    """The weights of run.py's default prices for a model (MODEL_PRICES), else for a backend."""
+    if isinstance(model, str) and model in MODEL_PRICES:
+        return weights_of(dict(zip(PRICE_NAMES, MODEL_PRICES[model])))
+    return weights_of(default_prices(backend))
+
+
+def weighted(usage, weights):
+    """runtime.weighted_tokens: fresh input, cached input, cache writes and the whole output
+    (visible and reasoning), each counted with its weight, to one decimal. `usage` holds the
+    inclusive figures."""
+    return breakdown(usage, weights)["weighted"]
+
+
+def breakdown(usage, weights=None):
+    """runtime.tokens_block: the token breakdown of the contract (result.json "tokens"):
+    fresh_input, cached_input, cache_write, output (visible, without reasoning), reasoning, total
+    (the sum of those five) and weighted. `usage` holds the inclusive figures of figures() or of a
+    result.json usage entry."""
+    usage = {
+        key: count((usage or {}).get(key))
+        for key in ("input", "cached", "cache_write", "output", "reasoning")
+    }
+    weights = weights if isinstance(weights, dict) else default_weights("codex")
+    found = {
+        "fresh_input": max(usage["input"] - usage["cached"] - usage["cache_write"], 0),
+        "cached_input": usage["cached"],
+        "cache_write": usage["cache_write"],
+        "output": max(usage["output"] - usage["reasoning"], 0),
+        "reasoning": usage["reasoning"],
+    }
+    found["total"] = sum(found.values())
+    found["weighted"] = round(
+        found["fresh_input"] * weights["fresh_input"]
+        + found["cached_input"] * weights["cached_input"]
+        + found["cache_write"] * weights["cache_write"]
+        + (found["output"] + found["reasoning"]) * weights["output"],
+        1,
+    )
+    return found
+
+
+def recorded_tokens(value):
+    """A "tokens" block as the new runtime writes it (result.json), checked; None when absent."""
+    if not isinstance(value, dict):
+        return None
+    found = {}
+    for key in TOKEN_KEYS:
+        number_ = measure(value.get(key))
+        if number_ is None:
+            return None
+        found[key] = number_
+    return found
+
+
+def add_tokens(total, tokens):
+    """Add one breakdown to another (in place); returns the total."""
+    for key in TOKEN_KEYS:
+        total[key] = total.get(key, 0) + number((tokens or {}).get(key))
+    return total
+
+
+def empty_tokens():
+    return {key: 0 for key in TOKEN_KEYS}
 
 
 class StreamUsage:
@@ -374,6 +540,7 @@ class StreamUsage:
     def __init__(self, backend):
         self.backend = backend
         self.completed = []  # Codex: the usage of each completed turn.
+        self.live = {}  # Codex goal session: its running total (usage.updated), exact.
         self.result = None  # Claude Code: the last result event.
         self.messages = {}  # Claude Code: message id -> the highest count seen per key.
         self.current = None
@@ -383,6 +550,8 @@ class StreamUsage:
         if self.backend == "codex":
             if kind == "turn.completed":
                 self.completed.append(event.get("usage") or {})
+            elif kind == "usage.updated":
+                self.live = exec_usage(event.get("usage")) or self.live
             return
         if kind == "result":
             self.result = event
@@ -406,33 +575,73 @@ class StreamUsage:
             )
             merged = self.messages.setdefault(name, {})
             for key, value in usage.items():
+                if key == "output_tokens_details" and isinstance(value, dict):
+                    # Claude Code's thinking tokens: the reasoning part of the output.
+                    known = merged.get(key) if isinstance(merged.get(key), dict) else {}
+                    merged[key] = {
+                        "thinking_tokens": max(
+                            count(known.get("thinking_tokens")),
+                            count(value.get("thinking_tokens")),
+                        )
+                    }
+                    continue
                 merged[key] = max(count(merged.get(key)), count(value))
+
+    def unfinished_turn(self):
+        """What a goal session's running total holds beyond its completed turns: the tokens of a
+        turn that never completed (it was paused, stopped or killed). {} when there are none."""
+        if not self.live:
+            return {}
+        done = tally(self.completed, "codex")
+        rest = {}
+        for key, name in (
+            ("input", "input_tokens"),
+            ("cached", "cached_input_tokens"),
+            ("cache_write", "cache_write_input_tokens"),
+            ("output", "output_tokens"),
+            ("reasoning", "reasoning_output_tokens"),
+        ):
+            more = count(self.live.get(name)) - done[key]
+            if more > 0:
+                rest[name] = more
+        return rest
 
     def records(self):
         if self.backend == "codex":
-            return list(self.completed)
+            rest = self.unfinished_turn()
+            return list(self.completed) + ([rest] if rest else [])
         if self.result is not None:
-            return [{key: self.result.get(key) for key in ("usage", "total_cost_usd", "num_turns")}]
+            return [{key: self.result.get(key) for key in ("usage", "modelUsage", "num_turns")}]
         return [{"usage": usage} for usage in self.messages.values()]
 
     def final(self):
         """True when the stream holds the session's own totals, not only what each request reported."""
-        return bool(self.completed) if self.backend == "codex" else self.result is not None
+        if self.backend == "codex":
+            return bool(self.completed) or bool(self.live)  # The server's own total counts.
+        return self.result is not None
 
     def found(self):
         """True when the stream says anything at all about tokens."""
-        return bool(self.completed) or self.result is not None or bool(self.messages)
+        return (
+            bool(self.completed)
+            or bool(self.live)
+            or self.result is not None
+            or bool(self.messages)
+        )
 
 
-# ---------------------------------------------------------------------------- prices
+# ---------------------------------------------------------------------------- token weights
 def default_prices(backend):
-    """run.py's default prices for a backend, as {input, cached_input, cache_write, output}."""
+    """run.py's default price settings for a backend, as {input, cached_input, cache_write, output}.
+    Only their ratios are used (weights_of)."""
     return dict(zip(PRICE_NAMES, DEFAULT_PRICES.get(backend, DEFAULT_PRICES["codex"])))
 
 
 def students(config):
-    """The students a workflow names, first one first: [{student: 1 or 2, slot: target or target2,
-    model, backend, effort, prices: {input, cached_input, cache_write, output}}].
+    """The base models a workflow names, first one first, each as a dict: "student" (1 or 2),
+    "slot" (target or target2), "model", "backend", "effort" and "weights" ({fresh_input,
+    cached_input, cache_write, output}). The weights are the ratios of the price_* settings to
+    price_input (only the ratios are used).
 
     `config` is a run's saved configuration (run.json identity) or a workflow file's YAML mapping;
     what the YAML leaves out is filled in as run.load_config fills it in."""
@@ -448,7 +657,7 @@ def students(config):
         model = entry.get("model", DEFAULT_MODELS[backend])
         if not isinstance(model, str) or not model.strip():
             continue
-        defaults = DEFAULT_PRICES[backend]
+        defaults = MODEL_PRICES.get(model, DEFAULT_PRICES[backend])
         prices = {}
         for name, key, default in zip(PRICE_NAMES, PRICE_KEYS, defaults):
             value = entry.get(key, default)
@@ -460,7 +669,7 @@ def students(config):
                 "model": model,
                 "backend": backend,
                 "effort": as_text(entry.get("effort")) or "max",
-                "prices": prices,
+                "weights": weights_of(prices),
             }
         )
     return found
@@ -471,7 +680,7 @@ def _book(entries):
 
 
 def run_students(run_dir):
-    """The students of a run as its run.json saved them, read again only when the file changes."""
+    """The base models of a run as its run.json saved them, re-read only when the file changes."""
     path = os.path.join(str(run_dir), "run.json")
     mark = signature(str(run_dir), ("run.json",))
     with _lock:
@@ -479,14 +688,29 @@ def run_students(run_dir):
     if cached is None or cached[0] != mark:
         saved = read_object(path)
         identity = saved.get("identity") if isinstance(saved.get("identity"), dict) else {}
-        cached = (mark, students(identity.get("config")))
+        config = identity.get("config")
+        # The token weights are soft (run.json "soft"), as the run's last start or resume had them.
+        soft = saved.get("soft") if isinstance(saved.get("soft"), dict) else {}
+        weights = soft.get("token_weights") if isinstance(soft.get("token_weights"), dict) else {}
+        if isinstance(config, dict) and weights:
+            config = json.loads(json.dumps(config))
+            for role, prices in weights.items():
+                if isinstance(config.get(role), dict) and isinstance(prices, dict):
+                    config[role].update(
+                        {
+                            k: v
+                            for k, v in prices.items()
+                            if k in PRICE_KEYS and measure(v) is not None
+                        }
+                    )
+        cached = (mark, students(config))
         with _lock:
             _books[path] = cached
     return cached[1]
 
 
 def workflow_students(text):
-    """The students a workflow file names, from its YAML text."""
+    """The base models a workflow file names, from its YAML text."""
     if not isinstance(text, str) or not text:
         return []
     with _lock:
@@ -496,7 +720,7 @@ def workflow_students(text):
             import yaml  # The UI server's one dependency besides the standard library.
 
             values = yaml.safe_load(text)
-        except Exception:  # noqa: BLE001 -- a file that does not parse names no student.
+        except Exception:  # noqa: BLE001 -- a file that does not parse names no base model.
             values = None
         cached = (None, students(values))
         with _lock:
@@ -507,8 +731,10 @@ def workflow_students(text):
 
 
 def price_books(runs, workflow_text=None):
-    """{run id: {model: student}} for each run, from its saved configuration, and under None the
-    students of the workflow file, for calls of no known run (single solves and judge runs)."""
+    """{run id: {model: base model}} for each run, from its saved configuration, and under None the
+    base models of the workflow file as it is now. The workflow file's weights are the ones applied
+    (weights_for): only their ratios matter, they may change between rounds, and every figure is
+    weighed again with them, as run.py weighs earlier evaluations with the current settings."""
     books = {None: _book(workflow_students(workflow_text))}
     for run_id, run_dir in (runs or {}).items():
         if run_id and run_dir:
@@ -516,39 +742,186 @@ def price_books(runs, workflow_text=None):
     return books
 
 
-def _price(record, books, offered):
-    """Settle which prices apply to a call and what it cost.
+_request = threading.local()
 
-    A student call carries its student's prices in request.json (`offered`), which are the prices
-    runtime used. A proposer or judge call has none: it is priced like the student with the same
-    model and backend in its run's workflow, else at run.py's default for its backend. Either way
-    the cost a Claude Code call reports for itself wins."""
-    run_id = record.get("run_id")
-    book = books.get(run_id) if run_id in books else books.get(None) or {}
-    student = book.get(record.get("model")) if isinstance(record.get("model"), str) else None
-    if student and student["backend"] != record.get("backend"):
-        student = None  # The same model name on another backend is another price list.
+
+def use_workflow(text):
+    """Weigh what this thread reads next with the base models of a workflow file (its YAML text):
+    the server calls it for each request, with the workflow file the request is about. Code that
+    has no workflow file (tests, a single solve) weighs with what each call carried."""
+    _request.book = _book(workflow_students(text))
+
+
+def current_book():
+    """{model: base model} of the workflow file use_workflow() named in this thread, else {}."""
+    return getattr(_request, "book", None) or {}
+
+
+def book_mark(book=None):
+    """A short text that changes whenever the weights of a book change (for caches)."""
+    book = current_book() if book is None else book
+    return json.dumps(
+        sorted((model, sorted(entry["weights"].items())) for model, entry in book.items())
+    )
+
+
+def _student_in(book, model, backend):
+    student = (book or {}).get(model) if isinstance(model, str) else None
+    return student if student and student.get("backend") == backend else None
+
+
+def _same_backend(book, backend):
+    """The first base model of a book on `backend` (target before target2), or None."""
+    return next((s for s in (book or {}).values() if s.get("backend") == backend), None)
+
+
+def profile_weights(book, model, backend):
+    """runtime.profile_for: the weights the selection gives a model's tokens with the workflow's
+    base models now (`book`): its base model's by model name, else the first base model's on the
+    same backend, else 1 / 0.1 / 1.25 / 5 (runtime.DEFAULT_WEIGHTS)."""
+    student = (book or {}).get(model) if isinstance(model, str) else None
+    student = student or _same_backend(book, backend)
+    if student:
+        return dict(student["weights"])
+    return dict(zip(WEIGHT_NAMES, FALLBACK_WEIGHTS))
+
+
+def weights_for(books, run_id, model, backend, offered=None):
+    """(weights, source) for tokens of `model` on `backend`: the weights of the workflow file's
+    base model on that model now, else of its first base model on that backend, as the selection
+    weighs an evaluation (profile_weights: "workflow"); else the price_* settings the call itself
+    carried (`offered`, from its request.json: "call"); else those of the run's saved configuration
+    ("run"); else run.py's default ratios for the model or the backend ("default")."""
+    books = books or {}
+    student = _student_in(books.get(None), model, backend) or _same_backend(
+        books.get(None), backend
+    )
+    if student:
+        return dict(student["weights"]), "workflow"
     if offered:
         prices = {name: rate(offered.get(key, 0)) for name, key in zip(PRICE_NAMES, PRICE_KEYS)}
-        source = "call"
-    elif student:
-        prices, source = dict(student["prices"]), "workflow"
-    else:
-        prices, source = default_prices(record.get("backend")), "default"
+        return weights_of(prices), "call"
+    student = _student_in(books.get(run_id), model, backend) if run_id is not None else None
+    if student:
+        return dict(student["weights"]), "run"
+    return default_weights(backend, model), "default"
+
+
+def _weigh(record, books, offered):
+    """Settle the weights of a call and its token breakdown (weights_for). A proposer or judge call
+    carries no price_* settings: it is weighed like the base model with the same model and
+    backend."""
+    run_id = record.get("run_id")
+    weights, source = weights_for(
+        books, run_id, record.get("model"), record.get("backend"), offered
+    )
+    student = _student_in((books or {}).get(None), record.get("model"), record.get("backend"))
+    if student is None and run_id is not None:
+        student = _student_in((books or {}).get(run_id), record.get("model"), record.get("backend"))
     if record.get("kind") == "student" and record.get("student") is None and student:
         record["student"] = student["student"]
-    record.update(price=prices, price_source=source)
-    _cost(record)
+    record.update(weights=weights, weights_source=source)
+    _tokens(record)
 
 
-def _cost(record):
-    usage, prices = record.get("usage"), record.get("price")
-    if usage is None or not isinstance(prices, dict):
-        record.update(cost=None, cost_source="")
-        return
-    reported = record.get("reported_cost") if record.get("backend") == "claude" else None
-    record["cost"] = cost_of(usage, prices, record.get("backend"), reported)
-    record["cost_source"] = "reported" if reported is not None else "prices"
+def _tokens(record):
+    usage = record.get("usage")
+    record["tokens"] = breakdown(usage, record.get("weights")) if isinstance(usage, dict) else None
+
+
+def reweighed(tokens, weights):
+    """A breakdown with its weighted tokens worked out again from its categories with `weights`
+    (run.py weighs every record with the current settings, never with a stored figure)."""
+    if not isinstance(weights, dict):
+        return tokens
+    found = dict(tokens)
+    found["weighted"] = round(
+        number(found.get("fresh_input")) * weights["fresh_input"]
+        + number(found.get("cached_input")) * weights["cached_input"]
+        + number(found.get("cache_write")) * weights["cache_write"]
+        + (number(found.get("output")) + number(found.get("reasoning"))) * weights["output"],
+        1,
+    )
+    return found
+
+
+def _model_tokens(entry, weights):
+    """runtime.tokens_block: the breakdown of one model's entry of a harness run's usage
+    (result.json): the categories the new runtime writes (an entry with "fresh_input" is read as
+    is), else split from an older record's inclusive counts; weighted with `weights`."""
+    if "fresh_input" in entry:
+        found = {key: count(entry.get(key)) for key in TOKEN_KEYS[:5]}
+        found["total"] = sum(found.values())
+        return reweighed(found, weights)
+    return breakdown(entry, weights)
+
+
+def evaluation_tokens(result, weights_by_model=None, book=None):
+    """(tokens, {model: tokens}) of a harness run or an evaluation (result.json, solver.json): the
+    sum over its usage per model, weighed as storage.figures weighs it for the selection: with the
+    workflow's base models now (`book`, profile_weights) and never with a stored "weighted" figure.
+    Without a book (no workflow file: a single solve, tests), each model is weighed with
+    `weights_by_model` (solver_weights: what its calls carried) or run.py's defaults. A record
+    without usage per model gives its "tokens" categories, weighed with the book's first base model.
+    (None, {}) when the record holds no usage at all."""
+    result = result if isinstance(result, dict) else {}
+    usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+    weights_by_model = weights_by_model or {}
+    models = {}
+    for name, entry in usage.items():
+        if not isinstance(name, str) or not isinstance(entry, dict):
+            continue
+        backend = entry.get("backend") if entry.get("backend") in DEFAULT_PRICES else "codex"
+        if book:
+            weights = profile_weights(book, name, entry.get("backend"))
+        else:
+            weights = weights_by_model.get(name) or default_weights(backend, name)
+        models[name] = _model_tokens(entry, weights)
+    if models:
+        return _summed(models.values()), models
+    recorded = recorded_tokens(result.get("tokens"))
+    if recorded is not None and book:
+        recorded = reweighed(recorded, dict(next(iter(book.values()))["weights"]))
+    return (recorded, {}) if recorded is not None else (None, {})
+
+
+def _summed(items):
+    total = empty_tokens()
+    for item in items:
+        add_tokens(total, item)
+    total["weighted"] = round(total["weighted"], 1)
+    return total
+
+
+def solver_weights(solver):
+    """{model: weights} of one harness run (solver-NNN): the price_* settings its base model calls
+    carried in request.json, which are the ones runtime used. Read once per version of the files."""
+    solver = str(solver)
+    found = {}
+    for call in _attempts(solver, "call-"):
+        path = os.path.join(solver, call, "request.json")
+        mark = signature(os.path.join(solver, call), ("request.json",))
+        with _lock:
+            cached = _weights.get(path)
+        if cached is None or cached[0] != mark:
+            request = read_object(path)
+            settings = request.get("model") if isinstance(request.get("model"), dict) else {}
+            model = settings.get("model")
+            offered = {key: settings[key] for key in PRICE_KEYS if key in settings}
+            value = None
+            if isinstance(model, str) and offered:
+                prices = {
+                    name: rate(offered.get(key, 0)) for name, key in zip(PRICE_NAMES, PRICE_KEYS)
+                }
+                value = (model, weights_of(prices))
+            cached = (mark, value)
+            with _lock:
+                if len(_weights) > 20000:
+                    _weights.clear()
+                _weights[path] = cached
+        if cached[1] and cached[1][0] not in found:
+            found[cached[1][0]] = cached[1][1]
+    return found
 
 
 # ---------------------------------------------------------------------------- event streams
@@ -861,15 +1234,71 @@ def _codex_item(timeline, item, line_number, limit, only):
     return holder
 
 
+class GoalTrace:
+    """What the event stream of a goal session says about it, besides the usual events: its
+    thread, its turns (each started by the meta-harness or, on its own, by Codex), the goal's status
+    changes, the compactions of its context and the server's running token total
+    (usage.updated)."""
+
+    def __init__(self):
+        self.thread_id = None
+        self.turns = []  # {number, id, trigger, line}
+        self.statuses = []  # {status, line}: only the changes
+        self.compactions = 0
+        self.rate_limits = 0
+        self.usage = {}  # The newest usage.updated, as exec_usage gives it.
+        self.updates = 0
+
+    def turn(self, line, event):
+        trigger = as_text(event.get("trigger"))
+        how = {
+            "auto": " (Codex continued the goal on its own)",
+            "explicit": " (started by the meta-harness)",
+        }.get(trigger, "")
+        number = len(self.turns) + 1
+        turn = {"number": number, "id": as_text(event.get("turn_id")), "trigger": trigger}
+        self.turns.append(dict(turn, line=line))
+        return f"Turn {number} started{how}"
+
+    def status(self, line, event):
+        """The goal's new status when this event changed it, else None."""
+        goal = event.get("goal") if isinstance(event.get("goal"), dict) else {}
+        status = as_text(event.get("status")) or as_text(goal.get("status"))
+        if not status or (self.statuses and self.statuses[-1]["status"] == status):
+            return None
+        self.statuses.append({"status": status, "line": line})
+        return status
+
+    def usage_update(self, event):
+        self.usage = exec_usage(event.get("usage")) or self.usage
+        self.updates += 1
+
+    def summary(self):
+        """None for a stream that is no goal session's (no turn, status, usage or compaction)."""
+        if not (self.turns or self.statuses or self.updates or self.compactions):
+            return None
+        return {
+            "thread_id": self.thread_id,
+            "turns": self.turns,
+            "statuses": self.statuses,
+            "compactions": self.compactions,
+            "rate_limits": self.rate_limits,
+            "usage": figures(tally([self.usage], "codex")) if self.usage else None,
+            "usage_updates": self.updates,
+        }
+
+
 def parse_codex(lines, limit=TEXT_LIMIT, only=None):
     timeline = Timeline(limit, only)
     slots, latest = {}, {}
     model = session = None
+    goal = GoalTrace()
     for line_number, event in _events(lines, timeline):
         try:
             kind = str(event.get("type"))
             if kind == "thread.started":
                 session = event.get("thread_id") or session
+                goal.thread_id = session
                 model = event.get("model") or model
                 timeline.add(line_number, "meta", "init", "Session started", f"thread: {session}")
             elif kind.startswith("item."):
@@ -895,7 +1324,40 @@ def parse_codex(lines, limit=TEXT_LIMIT, only=None):
                     "Turn failed" if kind == "turn.failed" else "Error event",
                     detail,
                 )
-            elif kind != "turn.started":
+            elif kind == "turn.started":
+                # `codex exec` marks its one turn with nothing: only a goal session's turns have
+                # an id.
+                if event.get("turn_id") or event.get("trigger"):
+                    title = goal.turn(line_number, event)
+                    turn_id = event.get("turn_id")
+                    timeline.add(line_number, "meta", "turn", title, f"turn: {turn_id}")
+            elif kind == "usage.updated":
+                goal.usage_update(event)  # Far too many for the timeline: the summary has the last.
+            elif kind == "goal.updated":
+                status = goal.status(line_number, event)
+                if status:
+                    timeline.add(line_number, "meta", "goal", f"Goal status: {status}", event)
+            elif kind == "turn.input":
+                # What was sent to the model to start or continue a turn (the first is the prompt).
+                text = as_text(event.get("text"))
+                timeline.add(line_number, "meta", "turn_input", "Input of the turn", text)
+            elif kind == "turn.interrupted":
+                title = "Turn interrupted"
+                timeline.add(line_number, "meta", "turn", title, f"turn: {event.get('turn_id')}")
+            elif kind == "server.request":
+                # The server asked for an approval or an answer; none is ever given.
+                title = "The server asked for something (refused)"
+                timeline.add(line_number, "meta", "note", title, event)
+            elif kind == "warning":
+                text = as_text(event.get("message")) or event
+                timeline.add(line_number, "meta", "note", "Warning", text)
+            elif kind == "context.compacted":
+                goal.compactions += 1
+                timeline.add(line_number, "meta", "compaction", "Context compacted", event)
+            elif kind == "rate_limits":
+                goal.rate_limits += 1
+                timeline.add(line_number, "meta", "note", "Weekly limit reading", event)
+            else:
                 timeline.add(line_number, "meta", "note", f"Event: {kind}", event)
         except ODD_SHAPE as error:
             _odd(timeline, line_number, error)
@@ -916,7 +1378,7 @@ def parse_codex(lines, limit=TEXT_LIMIT, only=None):
     for entry in timeline.entries:
         flat += entry if isinstance(entry, list) else [entry] if entry else []
     timeline.entries = flat
-    return {"timeline": timeline, "model": model, "session": session}
+    return {"timeline": timeline, "model": model, "session": session, "goal": goal.summary()}
 
 
 def parse_stream(path, backend):
@@ -1011,6 +1473,231 @@ class UsageReader:
         }
 
 
+class LiveReader:
+    """Follows the event stream of a call in flight and keeps what can be said about it before the
+    CLI reports any tokens (Codex reports them only when its turn ends, which can be hours later).
+
+    What the model wrote (messages, the commands it ran without the shell around them, its
+    reasoning summaries) and what tools returned to it (command output, search results) are counted
+    in characters, at CHARS_PER_TOKEN characters a token. The total is a lower bound (the input,
+    counted per model step, is most of it and stays well below the exact figure: 10-53% on the live
+    run's finished calls); the split into input, output and reasoning is approximate (code can take
+    more characters a token, so the output can come out up to ~12% high). Claude Code reports the usage of each request in
+    its stream as it goes: when it does, those figures are kept too (`reported`). Only the bytes
+    added since the last look are read."""
+
+    def __init__(self, backend, inode):
+        self.backend, self.inode = backend, inode
+        self.offset = 0
+        self.seen = None
+        self.usage = StreamUsage(backend)
+        self.done = set()  # Codex item ids already counted (item.completed only).
+        self.chars = {"message": 0, "reasoning": 0, "command": 0, "returned": 0}
+        self.steps = {"messages": 0, "reasoning": 0, "commands": 0, "searches": 0, "edits": 0}
+        # Every model step is one request that sent the whole context again: the prompt and what the
+        # session holds so far. `resent` adds up the session's characters at each step (the prompt
+        # is added per step in estimate(), when its size is known).
+        self.resent = 0
+        self.requests = 0
+        self.events = 0  # events read: 0 means the CLI has printed nothing yet
+
+    def read(self, path):
+        with open(path, "rb") as stream:
+            stream.seek(self.offset)
+            rest = b""
+            while True:
+                chunk = stream.read(1 << 22)
+                if not chunk:
+                    break
+                lines = (rest + chunk).split(b"\n")
+                rest = lines.pop()
+                for raw in lines:
+                    self.offset += len(raw) + 1
+                    self.line(raw)
+        # An unfinished last line is read again next time.
+
+    def line(self, raw):
+        if not raw.strip():
+            return
+        text = raw.decode("utf-8", errors="replace")
+        if self.backend == "claude" and _text_delta(text):
+            return  # A partial-message delta: the finished message follows as one event.
+        try:
+            event = loads(text)
+        except ValueError:
+            return
+        if not isinstance(event, dict):
+            return
+        self.events += 1
+        before = sum(self.steps[key] for key in ("messages", "commands", "searches", "edits"))
+        held = self.chars["message"] + self.chars["command"] + self.chars["returned"]
+        try:
+            self.usage.feed(event)
+            if self.backend == "claude":
+                self.claude(event)
+            else:
+                self.codex(event)
+        except ODD_SHAPE:
+            pass
+        after = sum(self.steps[key] for key in ("messages", "commands", "searches", "edits"))
+        if after > before:
+            # The request behind these steps sent what the session held before them.
+            self.requests += after - before
+            self.resent += (after - before) * held
+
+    def codex(self, event):
+        if event.get("type") != "item.completed" or not isinstance(event.get("item"), dict):
+            return
+        item = event["item"]
+        identifier = item.get("id")
+        if isinstance(identifier, str):
+            if identifier in self.done:
+                return
+            self.done.add(identifier)
+        kind = item.get("type")
+        if kind == "agent_message":
+            self.steps["messages"] += 1
+            self.chars["message"] += len(str(item.get("text") or ""))
+        elif kind == "reasoning":
+            self.steps["reasoning"] += 1
+            self.chars["reasoning"] += len(str(item.get("text") or ""))
+        elif kind == "command_execution":
+            self.steps["commands"] += 1
+            self.chars["command"] += len(bare_command(item.get("command")))
+            self.chars["returned"] += len(str(item.get("aggregated_output") or ""))
+        elif kind in ("web_search", "web_search_call"):
+            self.steps["searches"] += 1
+            results = item.get("results")
+            if results:
+                self.chars["returned"] += len(json.dumps(results, ensure_ascii=False))
+        elif kind == "file_change":
+            self.steps["edits"] += 1
+
+    def claude(self, event):
+        kind = event.get("type")
+        message = event.get("message") if isinstance(event.get("message"), dict) else {}
+        content = message.get("content")
+        if kind == "assistant":
+            for block in content if isinstance(content, list) else []:
+                if not isinstance(block, dict):
+                    continue
+                if block.get("type") == "text":
+                    self.steps["messages"] += 1
+                    self.chars["message"] += len(str(block.get("text") or ""))
+                elif block.get("type") == "thinking":
+                    self.steps["reasoning"] += 1
+                    self.chars["reasoning"] += len(str(block.get("thinking") or ""))
+                elif block.get("type") in ("tool_use", "server_tool_use"):
+                    name = str(block.get("name") or "")
+                    self.chars["command"] += len(json.dumps(block.get("input"), ensure_ascii=False))
+                    if name in ("WebSearch", "web_search", "WebFetch"):
+                        self.steps["searches"] += 1
+                    elif name in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+                        self.steps["edits"] += 1
+                    else:
+                        self.steps["commands"] += 1
+        elif kind == "user":
+            for block in content if isinstance(content, list) else []:
+                if isinstance(block, dict) and block.get("type") == "tool_result":
+                    self.chars["returned"] += len(_flatten(block.get("content")))
+
+    def estimate(self, prompt_bytes=0):
+        """What the stream says so far: a lower bound in tokens, the counts behind it and, for
+        Claude Code, the usage its requests have reported (also a lower bound).
+
+        Input: every model step resent the prompt and the session so far, so the input is the sum
+        over the steps of (prompt + what the session held then), at CHARS_PER_TOKEN characters a
+        token (most of it is read from the cache). Until the CLI has printed anything, nothing is
+        known to have been sent: the input is 0 and `prompt_tokens` says how big the prompt is."""
+        per = CHARS_PER_TOKEN
+        prompt = number(prompt_bytes)
+        requests = max(self.requests, 1) if self.events else 0
+        tokens = {
+            "input": int((requests * prompt + self.resent) / per) if self.events else 0,
+            "output": int((self.chars["message"] + self.chars["command"]) / per),
+            "reasoning": int(self.chars["reasoning"] / per),
+        }
+        reported = None
+        if self.usage.found():
+            reported = figures(tally(self.usage.records(), self.backend))
+            # The requests' own counts are better than characters wherever they are higher.
+            tokens["input"] = max(tokens["input"], reported["input"])
+            tokens["reasoning"] = max(tokens["reasoning"], reported["reasoning"])
+            tokens["output"] = max(tokens["output"], reported["output"] - reported["reasoning"])
+        tokens["total"] = tokens["input"] + tokens["output"] + tokens["reasoning"]
+        steps = dict(self.steps)
+        steps["model_steps"] = (
+            steps["messages"] + steps["commands"] + steps["searches"] + steps["edits"]
+        )
+        return {
+            "tokens": tokens,
+            "chars": dict(self.chars),
+            "steps": steps,
+            "reported": reported,
+            "at_least": True,
+            # A goal session's usage.updated: the server's own running total up to its last
+            # finished request, not an estimate.
+            "exact": bool(self.usage.live),
+            # The CLI has printed nothing yet: its prompt is not known to be sent (a startup stall
+            # looks like this too).
+            "silent": not self.events,
+            "prompt_tokens": int(prompt / per),
+        }
+
+
+SHELL_WRAPPER = re.compile(r"^\s*(?:/[^\s'\"]*/)?(?:ba|z|da|k)?sh\s+-l?c\s+")
+
+
+def bare_command(command):
+    """The command a model wrote, without the shell Codex runs it in: `/bin/zsh -lc "..."` (or bash,
+    sh, -c) around it, with that quoting removed. A list is joined with spaces."""
+    if isinstance(command, list):
+        command = " ".join(str(part) for part in command)
+    text = str(command or "")
+    match = SHELL_WRAPPER.match(text)
+    if not match:
+        return text
+    rest = text[match.end() :].strip()
+    if len(rest) >= 2 and rest[0] == rest[-1] and rest[0] in "'\"":
+        rest = rest[1:-1]
+        rest = rest.replace('\\"', '"') if text[match.end()] == '"' else rest.replace("'\\''", "'")
+    return rest
+
+
+def live_estimate(path, backend, prompt_bytes=0):
+    """The live estimate of a call in flight from its event stream (see LiveReader), with the size
+    of the stream and when it last grew; None when the stream cannot be read. A call whose CLI has
+    printed nothing yet is `silent`: its prompt (`prompt_tokens`) is not counted, as it is not known
+    to have been sent (the page says so instead of showing 0, and warns of a startup stall)."""
+    path = str(path)
+    backend = "claude" if backend == "claude" else "codex"
+    try:
+        info = os.stat(path)
+    except OSError:
+        found = LiveReader(backend, None).estimate(prompt_bytes)
+        return dict(found, bytes=0, last_event=None)
+    with _usage_lock:
+        reader = _live.pop(path, None)
+        if (
+            reader is None
+            or reader.backend != backend
+            or reader.inode != info.st_ino
+            or info.st_size < reader.offset
+        ):
+            reader = LiveReader(backend, info.st_ino)
+        if reader.seen != (info.st_size, info.st_mtime_ns):
+            try:
+                reader.read(path)
+            except OSError:
+                return None
+            reader.seen = (info.st_size, info.st_mtime_ns)
+        _live[path] = reader
+        while len(_live) > 500:
+            _live.pop(next(iter(_live)))
+        found = reader.estimate(prompt_bytes)
+    return dict(found, bytes=info.st_size, last_event=info.st_mtime)
+
+
 def stream_usage(path, backend):
     """{records, final, found} of an event stream (see StreamUsage), or None if it is unreadable."""
     path = str(path)
@@ -1053,7 +1740,6 @@ def _from_stream(fields, backend):
         usage=figures(totals),
         usage_partial=True,
         usage_lower_bound=not found["final"],
-        reported_cost=totals["reported_cost_usd"] if backend == "claude" else None,
         turns=turns if fields.get("turns") is None else fields["turns"],
         web_searches=searches if fields.get("web_searches") is None else fields["web_searches"],
     )
@@ -1150,7 +1836,7 @@ def _fields(**known):
     """One ledger row with every field the page and the export read; `known` fills in the rest."""
     fields = {
         "id": "",
-        "kind": "",  # proposer, student or judge: the role the call was made for
+        "kind": "",  # proposer, "student" (a base model) or judge: the role the call was made for
         "sub": "",  # proposal-001, solver-001/call-002, judge-001/attempt-1 (call-001 / attempt-1)
         "run_id": None,
         "iteration": None,
@@ -1161,7 +1847,10 @@ def _fields(**known):
         "attempt": None,  # proposal-N, solver-N (the harness run) or the judge's attempt-N
         "call": None,  # call-N of a harness run
         "judge": "",  # judge-NNN of a judge call
-        "student": None,  # 1 or 2: which of the workflow's students made a student call
+        "student": None,  # 1 or 2: which of the workflow's base models made a base model call
+        "goal": False,  # A goal session (llm(goal=True)): one Codex thread, many turns.
+        "thread_id": None,  # Its Codex thread (goal.json).
+        "resumed_from": None,  # The call folder whose goal thread this one continues after a pause.
         "backend": "",
         "provider": "",
         "via": "",
@@ -1181,11 +1870,12 @@ def _fields(**known):
         "usage": None,
         "usage_partial": False,  # Read from the event stream: runtime never wrote usage.json.
         "usage_lower_bound": False,  # The stream holds no final totals either.
-        "cost": None,  # USD
-        "cost_source": "",  # reported (by Claude Code) or prices
-        "reported_cost": None,  # What Claude Code reported for its own call, USD.
-        "price": None,  # {input, cached_input, cache_write, output}, USD per million tokens
-        "price_source": "",  # call, workflow or default
+        # fresh_input, cached_input, cache_write, output (visible), reasoning, total, weighted.
+        "tokens": None,
+        # What one token of each kind counts against one fresh input token (the price_* ratios).
+        "weights": None,
+        "weights_source": "",  # call, workflow or default
+        "live": None,  # A call in flight: the estimate from its event stream (live_estimate).
         "turns": None,
         "web_searches": None,
         "warnings": 0,  # Non-fatal errors and policy denials in warnings.json.
@@ -1320,8 +2010,8 @@ def retried_later(place, calls, number):
 
 
 def retries(record, number, later, warned, over):
-    """A failed student call (call-<number>) that runtime tried again is "retried": a later call of
-    the episode is its retry (`later`, see retried_later), and once the episode has ended its
+    """A failed base model call (call-<number>) that runtime tried again is "retried": a later call
+    of the episode is its retry (`later`, see retried_later), and once the episode has ended its
     warnings must also say so. A warning alone is not enough: a search stopped while runtime waited
     to retry leaves the warning but no retry. The newest failed call of an episode that has not
     ended gets retry_pending unless runtime gives up on it at once: runtime may be waiting to try
@@ -1351,6 +2041,9 @@ def _call_fields(key, files, abandoned):
     error = read_json(os.path.join(key, "error.json")) if files["error.json"] else None
     fake = is_fake(launch.get("command") or settings.get("command"))
     provider, via = provider_of(backend, fake)
+    goal = read_object(os.path.join(key, "goal.json")) if files["goal.json"] else {}
+    asked = request.get("goal")
+    is_goal = bool(goal) or (isinstance(asked, dict) and asked.get("mode") is True)
     # Only a failed call can have been refused; its event stream is read once (the row is cached).
     refused = refusal(key) if files["error.json"] and files["stdout.jsonl"] else None
     message = _message(error)
@@ -1375,7 +2068,8 @@ def _call_fields(key, files, abandoned):
     access = request.get("access") if isinstance(request.get("access"), dict) else {}
     if backend == "claude":
         tools = request.get("tools") if isinstance(request.get("tools"), list) else []
-        # A Claude Code proposer's shell may have network (access.network); a student's never does.
+        # A Claude Code proposer's shell may have network (access.network); a base model's never
+        # does.
         sandbox, network = "claude", bool(request.get("proposer") and access.get("network") is True)
         has_tools = any(tool != "WebSearch" for tool in tools)
         web = "live" if "WebSearch" in tools else as_text(settings.get("web_search")) or "disabled"
@@ -1412,7 +2106,10 @@ def _call_fields(key, files, abandoned):
         web=web or "disabled",
         path=key,
         unreadable=unreadable,
-        _offered=offered,  # The prices request.json carries (student calls).
+        goal=is_goal,
+        thread_id=as_text(goal.get("thread_id") or goal.get("threadId")) or None,
+        resumed_from=as_text(goal.get("resumed_from") or goal.get("resumedFrom")) or None,
+        _offered=offered,  # The price_* settings request.json carries (base model calls).
     )
     stored = read_json(os.path.join(key, "usage.json")) if files["usage.json"] else None
     if isinstance(stored, list) and stored:
@@ -1420,7 +2117,6 @@ def _call_fields(key, files, abandoned):
         turns, searches = _turns(stored, backend)
         fields.update(
             usage=figures(totals),
-            reported_cost=totals["reported_cost_usd"] if backend == "claude" else None,
             turns=turns,
             web_searches=searches,
         )
@@ -1450,7 +2146,7 @@ def call_row(directory, identifier, context, abandoned=False, books=None):
             _final[key] = cached
     record = {name: value for name, value in cached[1].items() if name[0] != "_"}
     record.update(context, id=identifier)
-    _price(record, books or {}, cached[1].get("_offered"))
+    _weigh(record, books or {}, cached[1].get("_offered"))
     return record
 
 
@@ -1469,8 +2165,8 @@ def interrupted(record):
         return record
     if record.get("usage") is None:
         _from_stream(record, record.get("backend"))
-        if "price" in record:
-            _cost(record)
+        if "weights" in record:
+            _tokens(record)
     if record.get("ended") is None:
         # Without a process record, the last thing the session wrote marks when it ended.
         record["ended"] = info[1]
@@ -1547,10 +2243,27 @@ def _prune(root, seen):
     with _usage_lock:
         for key in [k for k in _readers if k.startswith(prefix) and os.path.dirname(k) not in seen]:
             del _readers[key]
+        for key in [k for k in _live if k.startswith(prefix) and os.path.dirname(k) not in seen]:
+            del _live[key]
+
+
+def _batch_ids(folder, seen):
+    """batch_ids for the folder of a harness that a scan needs: read again only when the file has
+    changed."""
+    path = os.path.join(folder, "batch.json")
+    mark = signature(folder, ("batch.json",))
+    with _lock:
+        cached = _final.get(path)
+    if cached is None or cached[0] != mark:
+        cached = (mark, batch_ids(folder))
+        with _lock:
+            _final[path] = cached
+    seen.add(path)
+    return cached[1]
 
 
 def _slots(solver, seen):
-    """{model: 1 or 2}: which of the episode's students each model is, from its launch.json."""
+    """{model: 1 or 2}: which of the episode's base models each model is, from its launch.json."""
     listed = _steady(solver, "launch.json", seen).get("students")
     slots = {}
     for index, student in enumerate(listed if isinstance(listed, list) else [], 1):
@@ -1628,8 +2341,8 @@ def _judge_rows(parent, prefix, shared, books, seen):
 
 def scan_memory(memory_dir, key="m", runs=None, books=None):
     """Every call of the runs that write one memory folder, with the round, harness and problem it
-    belongs to: proposer sessions and student calls below the memory folder, and the critic's calls,
-    which run.py keeps in the run folder of the run that made each evaluation.
+    belongs to: proposer sessions and base model calls below the memory folder, and the critic's
+    calls, which run.py keeps in the run folder of the run that made each evaluation.
 
     runs: {run id: run folder}, where the judge records of each run are. books: price_books()."""
     memory = str(memory_dir)
@@ -1645,6 +2358,7 @@ def scan_memory(memory_dir, key="m", runs=None, books=None):
             "iteration": whole(origin.get("iteration")),
             "run_id": origin.get("run_id") if isinstance(origin.get("run_id"), str) else None,
         }
+    batches = {}  # harness -> the problem ids of its round (None: not known), read once per scan
     for name in harnesses:
         base = os.path.join(memory, name)
         origin = origins[name]
@@ -1681,6 +2395,14 @@ def scan_memory(memory_dir, key="m", runs=None, books=None):
                     "iteration": round_origin.get("iteration"),
                     "run_id": round_origin.get("run_id"),
                 }
+                if comparison in origins:
+                    if comparison not in batches:
+                        batches[comparison] = _batch_ids(os.path.join(memory, comparison), seen)
+                    listed = batches[comparison]
+                    if listed is not None and shared["problem"] not in listed:
+                        # Made outside its round: a problem added after the run started, which
+                        # add-problems evaluated and the round's batch does not list (yet).
+                        shared["outside_round"] = True
                 prefix = f"{key}:{name}/{problem}/{evaluation}"
                 solvers = _attempts(folder, "solver-")
                 for solver in solvers:
@@ -1773,21 +2495,26 @@ def scan_loose(root, key, label, books=None):
     return records
 
 
-# ---------------------------------------------------------------------------- spend
-SPEND_COUNTS = ("calls", "running", "failed", "interrupted", "unreported", "partial", "lower_bound")
-SPEND_TOKENS = ("input", "fresh", "cached", "cache_write", "output", "reasoning", "total")
+# ---------------------------------------------------------------------------- token totals
+USAGE_COUNTS = ("calls", "running", "failed", "interrupted", "unreported", "partial", "lower_bound")
+ESTIMATE_KEYS = ("input", "output", "reasoning", "total")
 
 
-def spend_entry():
-    entry = {name: 0 for name in SPEND_COUNTS + SPEND_TOKENS}
-    entry.update(seconds=0.0, cost=None, reported_cost=None)
+def usage_entry():
+    """One total: call counts, the exact tokens of the calls that have figures (TOKEN_KEYS, plus all
+    input), the seconds of the calls, and apart from those the live estimate of the calls in flight
+    (a lower bound: never added to the exact figures)."""
+    entry = {name: 0 for name in USAGE_COUNTS}
+    entry.update(empty_tokens(), input=0, seconds=0.0)
+    entry["in_flight"] = dict({key: 0 for key in ESTIMATE_KEYS}, calls=0, reported=0)
     return entry
 
 
-def add_spend(entry, call):
+def add_usage(entry, call):
     """Add one call to a total. `unreported`: the call is over and nothing recorded its usage;
     `partial`: its figures were read from its event stream; `lower_bound`: they are at most a lower
-    bound. The true totals are higher whenever either of the first and the last is not 0."""
+    bound. The true totals are higher whenever either of the first and the last is not 0. A call in
+    flight adds its live estimate to `in_flight` only."""
     status = call.get("status")
     usage = call.get("usage") if isinstance(call.get("usage"), dict) else None
     entry["calls"] += 1
@@ -1797,30 +2524,67 @@ def add_spend(entry, call):
     entry["unreported"] += int(status != "running" and usage is None)
     entry["partial"] += int(usage is not None and bool(call.get("usage_partial")))
     entry["lower_bound"] += int(usage is not None and bool(call.get("usage_lower_bound")))
-    for name in SPEND_TOKENS:
-        entry[name] += number((usage or {}).get(name))
+    if usage is not None:
+        add_tokens(entry, call.get("tokens") or breakdown(usage, call.get("weights")))
+        entry["input"] += number(usage.get("input"))
     entry["seconds"] += number(call.get("seconds"))
-    for name, value in (("cost", call.get("cost")), ("reported_cost", call.get("reported_cost"))):
-        if measure(value) is not None:
-            entry[name] = (entry[name] or 0) + value
+    live = call.get("live")
+    if status == "running" and isinstance(live, dict):
+        flight = entry["in_flight"]
+        flight["calls"] += 1
+        flight["reported"] += int(bool(live.get("reported")))
+        for key in ESTIMATE_KEYS:
+            flight[key] += number((live.get("tokens") or {}).get(key))
 
 
-def spend(calls):
-    """Totals of some calls: overall, by role (proposer, student, judge) and by model."""
-    total, roles, models = spend_entry(), {}, {}
+def usage_totals(calls):
+    """Totals of some calls: overall, by role (proposer, "student" for a base model, judge), by
+    model, by harness, by problem and by evaluation (evaluation_of: the cells of a round)."""
+    total, roles, models, harnesses, problems, evaluations = usage_entry(), {}, {}, {}, {}, {}
     for call in calls:
         kind = call.get("kind") or "other"
         model = call.get("model") or "(model unknown)"
-        add_spend(total, call)
-        add_spend(roles.setdefault(kind, spend_entry()), call)
+        add_usage(total, call)
+        add_usage(roles.setdefault(kind, usage_entry()), call)
         entry = models.setdefault(
-            model, dict(spend_entry(), backend=call.get("backend") or "", student=None, roles={})
+            model, dict(usage_entry(), backend=call.get("backend") or "", student=None, roles={})
         )
-        add_spend(entry, call)
+        add_usage(entry, call)
         entry["roles"][kind] = entry["roles"].get(kind, 0) + 1
         if call.get("student") and kind == "student":
             entry["student"] = call["student"]
-    return {"total": total, "roles": roles, "models": models}
+        if call.get("harness"):
+            add_usage(harnesses.setdefault(call["harness"], usage_entry()), call)
+        if call.get("problem") and kind != "proposer":
+            add_usage(problems.setdefault(call["problem"], usage_entry()), call)
+        place = evaluation_of(call)
+        if place:
+            add_usage(evaluations.setdefault(place, usage_entry()), call)
+    return {
+        "total": total,
+        "roles": roles,
+        "models": models,
+        "harnesses": harnesses,
+        "problems": problems,
+        "evaluations": evaluations,
+    }
+
+
+def evaluation_of(call):
+    """ "harness1/problem_x/evaluation_harness1_challenger": the evaluation a base model or judge
+    call of the memory folder belongs to (its id), the last three parts of that evaluation's
+    folder."""
+    identifier = str(call.get("id") or "")
+    if call.get("kind") not in ("student", "judge") or not identifier.startswith("m:"):
+        return None
+    parts = identifier[2:].split("/")
+    if (
+        len(parts) < 3
+        or not parts[1].startswith("problem_")
+        or not parts[2].startswith("evaluation_")
+    ):
+        return None
+    return "/".join(parts[:3])
 
 
 # ---------------------------------------------------------------------------- export
@@ -1850,22 +2614,22 @@ EXPORT_COLUMNS = (
     "note",
     "verdict",
     "input",
-    "fresh",
-    "cached",
+    "fresh_input",
+    "cached_input",
     "cache_write",
     "output",
     "reasoning",
     "total",
+    "weighted",
     "usage_partial",
     "usage_lower_bound",
-    "cost_usd",
-    "cost_source",
-    "reported_cost_usd",
-    "price_input",
-    "price_cached_input",
-    "price_cache_write",
-    "price_output",
-    "price_source",
+    "weight_cached_input",
+    "weight_cache_write",
+    "weight_output",
+    "weights_source",
+    "live_total_at_least",
+    "live_model_steps",
+    "live_note",
     "turns",
     "web_searches",
     "warnings",
@@ -1879,20 +2643,34 @@ EXPORT_COLUMNS = (
 
 
 def export_row(call):
-    """One call as a flat row of the export: where it belongs, its figures, the prices applied
-    (USD per million tokens) and its cost in USD."""
-    usage = call.get("usage") if isinstance(call.get("usage"), dict) else {}
-    prices = call.get("price") if isinstance(call.get("price"), dict) else {}
+    """One call as a flat row of the export: where it belongs, its tokens by kind (output is the
+    visible output; reasoning apart), its weighted tokens and the weights applied (what one token
+    of each kind counts against one fresh input token)."""
+    usage = call.get("usage") if isinstance(call.get("usage"), dict) else None
+    tokens = call.get("tokens") if isinstance(call.get("tokens"), dict) else None
+    if tokens is None and usage is not None:
+        tokens = breakdown(usage, call.get("weights"))
+    weights = call.get("weights") if isinstance(call.get("weights"), dict) else {}
     row = {key: call.get(key) for key in EXPORT_COLUMNS}
-    row.update({key: usage.get(key) for key in SPEND_TOKENS})
+    row.update({key: (tokens or {}).get(key) for key in TOKEN_KEYS})
     row.update(
+        input=usage.get("input") if usage else None,
         usage_partial=bool(call.get("usage_partial")),
         usage_lower_bound=bool(call.get("usage_lower_bound")),
-        cost_usd=call.get("cost"),
-        reported_cost_usd=call.get("reported_cost"),
     )
-    for name in PRICE_NAMES:
-        row["price_" + name] = prices.get(name)
+    for name in ("cached_input", "cache_write", "output"):
+        row["weight_" + name] = weights.get(name)
+    # A call in flight has no figures yet: its live estimate (a lower bound) instead.
+    live = call.get("live") if call.get("status") == "running" else None
+    row.update(live_total_at_least=None, live_model_steps=None, live_note=None)
+    if isinstance(live, dict):
+        row["live_total_at_least"] = (live.get("tokens") or {}).get("total")
+        row["live_model_steps"] = (live.get("steps") or {}).get("model_steps")
+        row["live_note"] = (
+            "in flight: the CLI has printed nothing yet"
+            if live.get("silent")
+            else "in flight: a lower bound estimated from its event stream"
+        )
     for key in ("started", "ended"):
         if measure(call.get(key)) is not None:
             row[key] = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(call[key]))
@@ -2134,7 +2912,7 @@ def _settings(request, kind):
 
 
 def _episode(record, path):
-    """The harness run a student call belongs to: how it ended and what it was given."""
+    """The harness run a base model call belongs to: how it ended and what it was given."""
     if record.get("kind") != "student":
         return None
     solver = os.path.dirname(path)
@@ -2153,7 +2931,7 @@ def _episode(record, path):
         "error": _message(result) if result.get("error") else None,
         "calls": whole(result.get("calls")),
         "seconds": measure(result.get("seconds")),
-        "cost": measure(result.get("cost_usd")),
+        "tokens": evaluation_tokens(result, solver_weights(solver), current_book())[0],
         "sandbox": as_text(result.get("sandbox") or launch.get("sandbox")),
         "warnings": [str(item) for item in result.get("warnings") or [] if isinstance(item, str)],
         "limits": launch.get("limits") if isinstance(launch.get("limits"), dict) else {},
@@ -2189,6 +2967,16 @@ def _judge_record(record, path):
     return found
 
 
+def _limit_words(episode):
+    """The limit an episode was stopped at, in words: "token limit (50,000 weighted tokens)" or
+    "time limit (3,600 s of active time)", from the figures runtime recorded in its result.json."""
+    value = episode.get("limit_value")
+    number = value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    if episode.get("limit") == "tokens":
+        return "token limit" + (f" ({number:,.0f} weighted tokens)" if number else "")
+    return "time limit" + (f" ({number:,.0f} s of active time)" if number else "")
+
+
 def _cut_short(record, path):
     """In plain words, why a call has no result of its own and where its figures come from."""
     error = read_json(os.path.join(path, "error.json"))
@@ -2207,12 +2995,26 @@ def _cut_short(record, path):
         )
     elif record.get("status") == "error":
         reason = "This call failed before runtime recorded its usage."
+    elif isinstance(error, dict) and error.get("type") in ("Interruption", "RunInterrupted"):
+        detail = as_text(error.get("error"))
+        reason = (
+            "The run was paused while this call was in flight"
+            + (f" ({detail})" if detail else "")
+            + ". Everything was saved: Continue resumes it, and a goal session goes on in its "
+            "thread while a plain call starts again."
+        )
     elif isinstance(error, dict) and error.get("type") == "KeyboardInterrupt":
         reason = "The search was stopped (Stop or Ctrl-C) while this call was in flight."
     elif episode.get("status") == "timeout":
         reason = (
             "The harness run that made this call reached its whole-problem time limit, and "
             "runtime stopped the calls still in flight."
+        )
+    elif episode.get("status") == "limit":
+        reason = (
+            f"The harness run that made this call reached its whole-problem {_limit_words(episode)}"
+            ", and runtime stopped the calls still in flight. The problem is scored 0 "
+            "(LIMIT_EXCEEDED) without a judge call, and nothing this call returned is used."
         )
     elif ending == "Interrupted":
         reason = "The search was stopped (Stop or Ctrl-C) while this call was in flight."
@@ -2232,6 +3034,9 @@ def _cut_short(record, path):
         return (
             reason + " Its event stream holds no token counts either, so what it used is unknown."
         )
+    if not record.get("usage_partial"):
+        # A call that was paused wrote its usage.json (a goal session does): nothing is missing.
+        return reason + " The tokens it used until then are counted."
     if record.get("usage_lower_bound"):
         return reason + (
             " The token counts shown were added up from the requests in its saved event stream: "
@@ -2244,6 +3049,7 @@ def _cut_short(record, path):
 
 
 def _notes(record, path):
+    """What a reader must know about how this call went or what its folder holds."""
     notes = []
     if record.get("unreadable") and not record.get("backend"):
         # Nothing at all could be read (see _guarded).
@@ -2268,25 +3074,40 @@ def _notes(record, path):
         or record.get("status") in ("retried", "retrying")
     ):
         notes.append(_cut_short(record, path))
+    return notes
+
+
+def _about(record):
+    """The explanations of what a call's record shows and does not show. They hold for every call of
+    the kind, so the page keeps them apart (collapsed) from the notes about how this call went."""
+    about = []
     if record.get("kind") == "judge":
-        notes.append(
+        about.append(
             "A judge call is one Codex session of the critic: no shell, an empty scratch folder it "
             "may only read, and the hosted web search. Its answer must be one JSON object that "
             "matches the critic's schema (schema.json); an unusable answer is asked for once more."
         )
+    if record.get("goal"):
+        about.append(
+            "This call ran as a Codex goal, through `codex app-server`: one thread in which Codex "
+            "itself keeps starting turns until the model marks the goal complete. The response is "
+            "the final message of that turn. Its tokens are the thread's running total, which the "
+            "server reports as it goes (usage.updated events), so they are exact while it runs. "
+            "The Timeline lists its turns, the goal's status changes and its compactions."
+        )
     if not record.get("fake"):
-        notes.append(
+        about.append(
             "The prompt below is the exact text piped to the CLI. The CLI wraps it with its own system prompt, "
             "tool definitions and environment context before sending; those are not written to disk and are not "
             "shown, but they are included in the token counts."
         )
         if record.get("tools"):
-            notes.append(
+            about.append(
                 "This call had tools. Everything a tool returned (file contents, command output) was sent back "
                 "to the provider as part of the conversation: see the entries marked 'returned to the model' in the Timeline."
             )
         if record.get("web") == "live":
-            notes.append(
+            about.append(
                 "Hosted web search was enabled: search queries were issued through the provider."
                 + (
                     ""
@@ -2295,7 +3116,41 @@ def _notes(record, path):
                     "stream only with newer Codex versions."
                 )
             )
-    return notes
+    return about
+
+
+def _goal_detail(record, path, parsed):
+    """A goal session's own record: goal.json (thread id, objective, the goal's statuses and turns
+    with their times, compactions, resumed_from: read as far as it has the expected shape, and
+    shown as written) and what its event stream says (turns, status changes, compactions, the
+    server's running token total)."""
+    if not record.get("goal"):
+        return None
+    saved = read_object(os.path.join(path, "goal.json"))
+    traced = (parsed or {}).get("goal") or {}
+    kept = {item.get("id"): item for item in saved.get("turns") or [] if isinstance(item, dict)}
+    turns = [
+        dict(turn, **{key: kept.get(turn["id"], {}).get(key) for key in ("status", "at", "ended")})
+        for turn in traced.get("turns") or []
+    ]
+    statuses = traced.get("statuses") or []
+    times = [item.get("at") for item in saved.get("statuses") or [] if isinstance(item, dict)]
+    if len(times) == len(statuses):  # The same changes, with the time of each.
+        statuses = [dict(change, at=measure(at)) for change, at in zip(statuses, times)]
+    return {
+        "thread_id": record.get("thread_id") or traced.get("thread_id"),
+        "objective": clip(as_text(saved.get("objective")), 4000),
+        "status": as_text(saved.get("status")) or (statuses[-1]["status"] if statuses else None),
+        "statuses": statuses,
+        "turns": turns,
+        "compactions": traced.get("compactions") or whole(saved.get("compactions")) or 0,
+        "usage": traced.get("usage"),
+        "usage_updates": traced.get("usage_updates") or 0,
+        "resumed_from": record.get("resumed_from"),
+        "rollout": as_text(saved.get("rollout")) or None,
+        "seconds": measure(saved.get("seconds")),
+        "recorded": saved or None,
+    }
 
 
 def _detail(record, path):
@@ -2330,6 +3185,7 @@ def _detail(record, path):
         "reasoning_truncated": reasoning_truncated,
         "episode": _episode(record, path),
         "judge": _judge_record(record, path),
+        "goal": _goal_detail(record, path, parsed),
         "stream": dict(
             parsed["stats"],
             session=parsed.get("session"),
@@ -2351,7 +3207,12 @@ def call_detail(record):
                 files.append({"name": entry.name, "size": entry.stat().st_size, "path": entry.path})
     except OSError:
         pass
-    detail = {"record": record, "files": files, "notes": _notes(record, path)}
+    detail = {
+        "record": record,
+        "files": files,
+        "notes": _notes(record, path),
+        "about": _about(record),
+    }
     # What every detail carries, so that a folder that cannot be read still opens and exports.
     detail.update(
         prompt="",
@@ -2374,6 +3235,7 @@ def call_detail(record):
         reasoning_truncated=False,
         episode=None,
         judge=None,
+        goal=None,
         stream=None,
     )
     try:
@@ -2440,3 +3302,5 @@ def forget(prefix=None):
     with _usage_lock:
         for key in [k for k in _readers if prefix is None or k.startswith(str(prefix))]:
             del _readers[key]
+        for key in [k for k in _live if prefix is None or k.startswith(str(prefix))]:
+            del _live[key]

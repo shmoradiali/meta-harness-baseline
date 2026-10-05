@@ -1,19 +1,19 @@
-"""What the offline demo's stand-in models answer; shared by fake_codex.py and fake_claude.py.
+"""What the offline demo's stand-in models answer; shared by fake_codex.py, fake_appserver.py and
+fake_claude.py.
 
 Nothing here opens a network connection or calls a model. Every answer is canned text that follows
-the protocol of the prompt it answers, so the real run.py, the real seed harness (seeds/tcs_prover)
-and the real judge code (judge/critic.py) run unchanged:
+the protocol of the prompt it answers, so the real run.py, the real seed harness (seeds/goal) and
+the real judge code (judge/critic.py) run unchanged:
 
-* an author turn of the seed gets STATUS: CONTINUE, STATUS: SUBAGENT or STATUS: COMPLETE and a
-  proof, so the seed finishes a problem in two to four calls, writing PROOF_STATE.md, LEMMAS.md
-  and SUBAGENT_BRIEF.md in the working folder as its prompt asks;
+* the seed's goal session (llm(prompt, goal=True), served by fake_appserver.py) takes one to
+  three turns, by the difficulty of the problem, and ends with a proof (see proof());
 * a check prompt of the demo harnesses ("Check the proof below") gets OK or a list of gaps;
 * anything else gets a proof.
 
-A proof states its quality: the number of calls its episode had made when it was written. The
-judge stand-in passes a proof whose quality exceeds the problem's difficulty by two or more,
-passes it with a fix at one, and rejects it otherwise. MH_DEMO_SPEED scales every pause (0 = no
-pauses, as in the tests).
+A proof states its quality: for a plain call the number of calls its episode had made when it was
+written, for a goal its number of turns (a hard one one less). The judge stand-in passes a proof
+whose quality exceeds the problem's difficulty by two or more, passes it with a fix at one, and
+rejects it otherwise. MH_DEMO_SPEED scales every pause (0 = no pauses, as in the tests).
 """
 
 import hashlib
@@ -71,7 +71,7 @@ def quality(text):
 
 
 def next_call(folder):
-    """This call's number within its episode, counted across both students and parallel calls:
+    """This call's number within its episode, counted across both base models and parallel calls:
     each call claims the first free marker file in folder/.demo-calls."""
     marks = Path(folder) / ".demo-calls"
     marks.mkdir(exist_ok=True)
@@ -105,68 +105,15 @@ def write(path, text):
     return str(path)
 
 
-def author_turn(work, call, statement, level):
-    """One author turn of the seed: (reply, files written). It keeps its state in PROOF_STATE.md,
-    as rule 4 of the seed's author prompt asks."""
-    state_file = work / "PROOF_STATE.md"
-    state = state_file.read_text(encoding="utf-8") if state_file.is_file() else ""
-    found = re.search(r"Checkpoints: (\d+)", state)
-    checkpoints = int(found.group(1)) if found else 0
-    claim = plain(statement)[:200]
-    if checkpoints == 0 or (
-        level >= 2 and checkpoints == 1 and not (work / "SUBAGENT_REPORT.md").is_file()
-    ):
-        written = [
-            write(
-                state_file,
-                f"# Proof state\n\nStatement: {claim}\n\nEstablished: L1 (the potential is never "
-                "negative).\nMissing step: the potential decreases with every move.\n"
-                f"Stall count: {checkpoints}\nCheckpoints: {checkpoints + 1}\n",
-            )
-        ]
-        lemmas = work / "LEMMAS.md"
-        if not lemmas.is_file():
-            written.append(
-                write(lemmas, "# Lemmas\n\nL1. The potential is never negative: a sum of sizes.\n")
-            )
-        if checkpoints == 0:
-            reply = (
-                "STATUS: CONTINUE\nMissing step: the potential decreases with every move; next, "
-                "compare the potential before and after one move."
-            )
-            return reply, written
-        written.append(
-            write(
-                work / "SUBAGENT_BRIEF.md",
-                f"Statement: {claim}\nEstablished: L1.\nMissing step: the potential decreases with "
-                "every move. Tried: a direct comparison, which fails for the smallest instances. "
-                "Untried family: an exchange argument. Ask: a complete argument for the step, or a "
-                "precise obstruction.\n",
-            )
-        )
-        reply = "STATUS: SUBAGENT\nThe decrease step is stalled; I wrote SUBAGENT_BRIEF.md."
-        return reply, written
-    return "STATUS: COMPLETE\n" + proof(statement, call), []
-
-
 def student(prompt, work):
-    """The final message of one student call in the episode's working folder `work`:
-    (reply, heavy, files written). Heavy calls are the seed's long author and subagent turns."""
+    """The final message of one plain call of a harness in the episode's working folder `work`:
+    (reply, heavy, files written). Plain calls are short, so none is heavy and none writes a
+    file."""
     work = Path(work)
     call = next_call(work)
     problem = work / "problem.md"
     statement = problem.read_text(encoding="utf-8") if problem.is_file() else prompt
     level = difficulty(statement)
-    if "first line is exactly STATUS: CONTINUE" in prompt:  # an author turn of the seed
-        reply, written = author_turn(work, call, statement, level)
-        return reply, True, written
-    if prompt.startswith("You are a fresh subagent"):
-        report = (
-            "Report: the step holds. An exchange argument shows that every move lowers the "
-            "potential by at least one; the smallest instances need a separate line, written out "
-            f"below.\n\n{proof(statement, call)}"
-        )
-        return report, True, []
     if prompt.startswith(CHECK):
         if quality(prompt) - level >= 2:
             return "OK: every step is justified.", False, []
@@ -197,7 +144,7 @@ def judged(prompt):
 # The harnesses the proposer writes from round 2 on, in turn: (files of src/, rationale).
 ONE_CALL = (
     {
-        "harness.py": '''"""Demo harness (one call): the default student writes the whole proof in one reply."""
+        "harness.py": '''"""Demo harness (one call): the default base model writes the whole proof in one reply."""
 
 from pathlib import Path
 
@@ -213,15 +160,16 @@ def solve(problem, llm):
         ),
     },
     (
-        "The seed spends two to four long author turns on every problem, and almost all of its cost "
-        "is in those turns. This harness tests the cheapest possible design: one direct call.\n\n"
-        "Expected effect: far cheaper and faster, but it may solve fewer problems; the judge's "
-        "rejections will show where one pass is not enough."
+        "The seed asks for one goal run of the problem and lets the model work for as many turns "
+        "as it likes, and almost all of its tokens go into those turns. This harness tests a "
+        "leaner design: one direct call.\n\n"
+        "Expected effect: far fewer tokens and less time, but it may solve fewer problems; the "
+        "judge's rejections will show where one pass is not enough."
     ),
 )
 CHECKED = (
     {
-        "harness.py": '''"""Demo harness (draft, check, revise): a draft, a check by the second student, one revision."""
+        "harness.py": '''"""Demo harness (draft, check, revise): a draft, a check by the second base model, one revision."""
 
 from pathlib import Path
 
@@ -238,7 +186,8 @@ def prompt(name, **values):
 def solve(problem, llm):
     statement = problem.strip()
     draft = llm(prompt("draft.md", statement=statement))
-    # The second student (when there is one) checks the draft: another model family sees other gaps.
+    # The second base model (when there is one) checks the draft: another model family sees
+    # other gaps.
     report = llm(
         prompt("check.md", statement=statement, proof=draft), model=llm.models[-1], effort="medium"
     )
@@ -262,14 +211,14 @@ def solve(problem, llm):
     },
     (
         "The one-call harness was rejected on the harder problems: the judge found unjustified key "
-        "steps. This harness keeps short prompts but adds a check by the second student (another "
-        "model family, at medium effort) and one revision when the check finds gaps.\n\n"
-        "Expected effect: as many solved problems as the seed, at a fraction of its cost."
+        "steps. This harness keeps short prompts but adds a check by the second base model "
+        "(another model family, at medium effort) and one revision when the check finds gaps.\n\n"
+        "Expected effect: as many solved problems as the seed, with a fraction of its tokens."
     ),
 )
 PARALLEL = (
     {
-        "harness.py": '''"""Demo harness (two drafts at once): both students draft in parallel, then one combines."""
+        "harness.py": '''"""Demo harness (two drafts at once): both base models draft in parallel, then one combines."""
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -303,10 +252,10 @@ def solve(problem, llm):
         ),
     },
     (
-        "The incumbent makes its calls one after another. This harness asks both students for a "
+        "The incumbent makes its calls one after another. This harness asks both base models for a "
         "draft at the same time (limits.max_parallel_calls allows two calls at once) and lets the "
-        "default student combine them.\n\n"
-        "Expected effect: the same solved problems at about the same cost, in less time."
+        "default base model combine them.\n\n"
+        "Expected effect: the same solved problems with about the same tokens, in less time."
     ),
 )
 DESIGNS = (ONE_CALL, CHECKED, PARALLEL)
@@ -316,14 +265,14 @@ Offline demo: nothing was fetched or read; this note only shows where the propos
 
 - Key idea: a separate check call, ideally by another model family, finds gaps the author missed;
   one revision closes most of them.
-- How to apply: draft, check with the second student at a lower effort, revise only when the
+- How to apply: draft, check with the second base model at a lower effort, revise only when the
   check finds gaps.
 """
 ROW = (
     "| 1 | 0.50 medium | Verify-and-revise loops for proof writing (demo entry) | "
     "https://example.org/demo-reference | verification, model diversity | a separate check finds "
-    "gaps the author missed | demo only: nothing was read | check with the second student, revise "
-    "once | notes/demo-verify-and-revise.md |\n"
+    "gaps the author missed | demo only: nothing was read | check with the second base model, "
+    "revise once | notes/demo-verify-and-revise.md |\n"
 )
 
 
@@ -359,7 +308,7 @@ def design(iteration, scenario):
     if f"crash{iteration}" in scenario:
         files["harness.py"] = (
             "def solve(problem, llm):\n    raise RuntimeError('demo: the harness crashed before "
-            "calling a student')\n"
+            "calling a base model')\n"
         )
     return files, rationale
 

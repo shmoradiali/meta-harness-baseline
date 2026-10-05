@@ -5,6 +5,14 @@
     python ui/web_ui.py --no-browser     only print the address
     python ui/web_ui.py --port 9000      use a specific local port
     python ui/web_ui.py --config workflows/workflow.local.yaml
+    python ui/web_ui.py --stop-jobs-on-exit   ask running jobs to stop when the UI exits
+
+The UI is a window onto the project and a remote control for it, never a part of it. A search,
+solve or judge started from it is a process of its own, which keeps running when the UI exits
+(Ctrl-C, its terminal closed, killed, crashed). Start the UI again on the same state folder and the
+jobs are shown again, with their output, and Pause still works. What the pages show is read from
+the project's own files and from the process list, so a search started in a terminal looks the
+same. The UI's state folder only holds what it needs to find its jobs again.
 
 The UI itself runs on Python 3.8+ with PyYAML. run.py needs Python 3.11+; the UI finds a
 suitable interpreter for it (or helps you create one) on its System page.
@@ -78,8 +86,8 @@ def forget(path):
 def hold_lock(directory):
     """Take the one-UI-per-state-folder lock for as long as this process lives.
 
-    Two UIs on one state folder would both adopt the same running searches, and the one that
-    exits first would stop them. Returns the open lock file (keep it), False when another UI
+    Two UIs on one state folder would both adopt the same running searches and both act on them
+    (a stop, the record of how they ended). Returns the open lock file (keep it), False when another UI
     holds the lock, or None when this disk cannot lock files (the UI then starts without it).
     """
     handle = open(directory / "ui.lock", "a+")  # noqa: SIM115 -- held open on purpose.
@@ -151,7 +159,7 @@ def already_running(directory, args):
         f"    {url}",
         "",
         "Use that address. A second UI on the same state folder would take over the searches the",
-        "first one is running, and stop them when it exits. If you really want a second, separate",
+        "first one is following, and both would act on them. If you really want a second, separate",
         "UI, give it a state folder of its own:",
         "",
         "    MH_UI_STATE=/another/folder python ui/web_ui.py",
@@ -180,10 +188,19 @@ def main(argv=None):
     )
     parser.add_argument("--no-browser", action="store_true", help="do not open a browser window")
     parser.add_argument("--config", type=Path, help="workflow YAML to select on start")
-    parser.add_argument(
+    on_exit = parser.add_mutually_exclusive_group()
+    on_exit.add_argument(
+        "--stop-jobs-on-exit",
+        action="store_true",
+        help="ask the running jobs to stop when the UI exits: a search is asked once to pause "
+        "and saves by itself, the UI neither waits for it nor kills it; other jobs are killed "
+        "(default: nothing is done to them; they keep running in the background, and the UI "
+        "shows them again when it is started again)",
+    )
+    on_exit.add_argument(
         "--keep-jobs",
         action="store_true",
-        help="leave a running search alive when the UI exits (default: stop it; it can be resumed)",
+        help="accepted for old scripts and ignored: keeping jobs running is now the default",
     )
     args = parser.parse_args(argv)
     try:
@@ -251,12 +268,16 @@ def main(argv=None):
     url = f"{server.origin}/#t={server.token}"
     say(
         f"Meta-harness UI is ready at {url}",
-        "It listens on this computer only. Press Ctrl-C to stop.",
+        "It listens on this computer only. Press Ctrl-C to close the UI.",
+        "Jobs started from the UI are asked to stop when it exits (--stop-jobs-on-exit): "
+        "a search is paused, which it does by itself."
+        if args.stop_jobs_on_exit
+        else "Jobs started from the UI run in the background and keep running when it exits.",
     )
     resumed = app.jobs.running()
     if resumed:
         titles = ", ".join(job["title"] for job in resumed)
-        say(f"Re-attached to {len(resumed)} job(s) that were still running: {titles}")
+        say(f"Re-attached to {len(resumed)} job(s) still running in the background: {titles}")
 
     try:
         signal.signal(signal.SIGTERM, interrupt)
@@ -275,33 +296,51 @@ def main(argv=None):
     except KeyboardInterrupt:
         say("", "Stopping the UI...")
     finally:
-        ignore_quit_signals()  # Nothing may interrupt the stop of the jobs, however we got here.
-        active = app.jobs.shutdown(keep=args.keep_jobs)
+        ignore_quit_signals()  # Nothing may interrupt a stop that is under way, however we got here.
         server.server_close()
+        finish(app.jobs, stop_jobs=args.stop_jobs_on_exit)
         forget(address_file)
-        left = [
-            job
-            for job in (app.jobs.get(job_id) for job_id in active)
-            if job and job["status"] in ("running", "stopping")
-        ]
-        if active and args.keep_jobs:
-            say(
-                f"Left {len(active)} job(s) running in the background. "
-                "Start the UI again to watch or stop them."
-            )
-        elif len(active) > len(left):
-            say(
-                f"Stopped {len(active) - len(left)} running job(s) and the model processes they "
-                "had started. A stopped search keeps its completed work: continue it with Resume."
-            )
-        if left and not args.keep_jobs:
-            titles = ", ".join(job["title"] for job in left)
-            say(
-                f"{len(left)} job(s) could not be stopped in time and may still be running: "
-                f"{titles}. Start the UI again to stop them.",
-                error=True,
-            )
     return 0
+
+
+def titles(listed):
+    return ", ".join(job["title"] for job in listed)
+
+
+def finish(jobs, stop_jobs=False):
+    """The UI's exit, as far as its jobs go. By default nothing is done to them: they keep running
+    in the background (a Pause pressed just before is one signal, already sent: the run saves by
+    itself). With `stop_jobs` they are asked to stop: a search is asked once to pause, which the
+    UI does not wait for, and every other job is killed with what it started. Says what happened
+    and returns the jobs that still run."""
+    asked = jobs.shutdown(keep=not stop_jobs)
+    alive = jobs.running()
+    saving = [job for job in alive if job["status"] == "stopping" and job.get("interrupted_at")]
+    other = [job for job in alive if job not in saving]
+    if saving:
+        say(
+            f"{len(saving)} job(s) are pausing: {titles(saving)}. A search saves everything by "
+            "itself and exits; it does not need the UI for that.",
+            "Start the UI again (python ui/web_ui.py) to see it paused, then Continue it.",
+        )
+    if not stop_jobs:
+        if other:
+            say(
+                f"{len(other)} job(s) keep running in the background: {titles(other)}.",
+                "Start the UI again (python ui/web_ui.py) to see them, follow their output or "
+                "pause them.",
+            )
+        return alive
+    ended = [job_id for job_id in asked if not any(job["id"] == job_id for job in alive)]
+    if ended:
+        say(f"Stopped {len(ended)} running job(s) and the model processes they had started.")
+    if other:
+        say(
+            f"{len(other)} job(s) could not be stopped in time and may still be running: "
+            f"{titles(other)}. Start the UI again to stop them.",
+            error=True,
+        )
+    return alive
 
 
 if __name__ == "__main__":

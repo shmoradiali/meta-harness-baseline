@@ -1,4 +1,4 @@
-"""Offline tests of the search loop and the call records: stand-in proposer, students and judge.
+"""Offline tests of the search loop and the call records: stand-in proposer, base models and judge.
 
 No model service, network or web request is made: every command is one of the fakes in tests/.
 """
@@ -44,7 +44,7 @@ judge: {}
 
 
 def model(mode="ok"):
-    """An offline Codex student (tests/fake_codex.py)."""
+    """An offline Codex base model (tests/fake_codex.py)."""
     return {
         "backend": "codex",
         "command": [sys.executable, "-B", str(FAKE), f"--fake-mode={mode}"],
@@ -76,6 +76,14 @@ def proposer(mode="ok"):
         "web_search": "disabled",
         "network": False,
     }
+
+
+def refused():
+    """A base model whose provider refuses every request (HTTP 400): a permanent failure, which ends
+    the episode at once (transient ones are waited out without a limit)."""
+    student = model("fail-then-ok")
+    student["command"] += ["--fake-status=400", "--fake-failures=99"]
+    return student
 
 
 def judge(mode="pass"):
@@ -218,6 +226,9 @@ class BaselineTests(unittest.TestCase):
                 "calls",
                 "seconds",
                 "cost_usd",
+                "tokens",
+                "memory_peak_mb",
+                "memory",
                 "usage",
                 "solver_dir",
                 "judge_dir",
@@ -226,7 +237,8 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual((result["id"], result["score"], result["category"]), ("a", 1, "PASS"))
         self.assertEqual(result["solver_dir"], "solver-001")
         self.assertEqual(result["usage"]["fake"]["calls"], 1)
-        self.assertGreater(result["cost_usd"], 0)
+        self.assertGreater(result["tokens"]["weighted"], 0)
+        self.assertEqual(result["tokens"]["total"], 1500)  # tests/fake_codex.py's USAGE
         self.assertEqual((evaluation / "solution.md").read_text(), "fake proof 1")
         self.assertEqual((evaluation / "problem.md").read_text(), "Problem A")
         self.assertEqual((evaluation / "solver-001/work/problem.md").read_text(), "Problem A")
@@ -278,7 +290,8 @@ class BaselineTests(unittest.TestCase):
     def test_judge_infrastructure_failure_stops_unscored_and_resume_rejudges(self):
         config = self.config()
         config["search"]["iterations"] = 1
-        config["judge"] = self.switchable_judge("exit")
+        # Two unusable answers (a provider failure would be waited out instead).
+        config["judge"] = self.switchable_judge("empty")
         with (
             contextlib.redirect_stderr(io.StringIO()),
             self.assertRaisesRegex(runtime.InfrastructureError, "Judge failed"),
@@ -333,6 +346,50 @@ class BaselineTests(unittest.TestCase):
         scores = runtime.read_json(self.candidate(1) / "result.json")["challenger_scores"]
         self.assertEqual((scores["solved"], scores["harness_failures"]), (0, 2))
 
+    def test_a_problem_over_a_limit_scores_zero_without_the_judge(self):
+        # One fake call is 2,005 weighted tokens; the time case makes it take 5 s.
+        cases = (
+            ("tokens", "problem_token_limit", 1000, [], 2005.0),
+            ("time", "problem_timeout_seconds", 1.5, ["--fake-sleep=5"], 0),
+        )
+        for limit, setting, value, extra, weighted in cases:
+            with self.subTest(limit=limit):
+                self.setUp()
+                config = self.config()
+                config["search"]["iterations"] = 1
+                config["limits"][setting] = value
+                config["target"]["command"] += extra
+                with patch.object(run, "judge_proof", side_effect=AssertionError("not judged")):
+                    best = self.search(config)
+                self.assertTrue(best.is_file())
+                evaluation = self.evaluation(1, 1, "challenger")
+                result = runtime.read_json(evaluation / "result.json")
+                self.assertEqual((result["score"], result["category"]), (0, "LIMIT_EXCEEDED"))
+                self.assertEqual((result["limit"], result["limit_value"]), (limit, value))
+                self.assertGreaterEqual(result["used"], value)
+                self.assertEqual(result["tokens"]["weighted"], weighted)
+                self.assertNotIn("error", result)
+                # No output: nothing to judge, no solution, no verdict, no partial proof.
+                for name in ("solution.md", "verdict.json"):
+                    self.assertFalse((evaluation / name).exists(), name)
+                attempt = evaluation / "solver-001"
+                self.assertFalse((attempt / "proof.md").exists())
+                stopped = runtime.read_json(attempt / "result.json")
+                self.assertEqual((stopped["status"], stopped["limit"]), ("limit", limit))
+                self.assertEqual(runtime.read_json(evaluation / "solver.json")["status"], "limit")
+                scores = runtime.read_json(self.candidate(1) / "result.json")["challenger_scores"]
+                self.assertEqual(
+                    (scores["solved"], scores["limit_exceeded"], scores["harness_failures"]),
+                    (0, 2, 0),
+                )
+                # A finished, scored result: a resume does not run it again.
+                with (
+                    patch.object(run, "run_harness", side_effect=AssertionError("not again")),
+                    patch.object(run, "judge_proof", side_effect=AssertionError("not judged")),
+                ):
+                    self.search(config, resume=True)
+                self.assertEqual(len(list(evaluation.glob("solver-*"))), 1)
+
     # --- Resume and identity ----------------------------------------------------------------
 
     def test_resume_rejects_changed_inputs_and_candidate(self):
@@ -345,7 +402,19 @@ class BaselineTests(unittest.TestCase):
         )
         self.assertIn("critic.py", identity["judge_sha256"])
         self.assertIn("prompts/critic.md", identity["judge_sha256"])
-        self.assertEqual(set(identity["source_sha256"]), {"run.py", "runtime.py", "storage.py"})
+        self.assertEqual(set(identity["source_sha256"]), set(run.SOURCES))
+        self.assertEqual(
+            set(run.SOURCES),
+            {
+                "run.py",
+                "runtime.py",
+                "storage.py",
+                "resources.py",
+                "limits.py",
+                "appserver.py",
+                "goal.py",
+            },
+        )
         # What may change between rounds is recorded, not compared.
         self.assertNotIn("proposer", identity["config"])
         self.assertNotIn("iterations", identity["config"]["search"])
@@ -357,10 +426,12 @@ class BaselineTests(unittest.TestCase):
                 "proposer",
                 "iterations",
                 "evaluation_workers",
+                "token_weights",
                 "answers_sha256",
                 "source_sha256",
             },
         )
+        self.assertNotIn("price_input", identity["config"]["target"])
         self.assertEqual(
             set(state["soft"]["source_sha256"]),
             {"research.py", "prompts/proposer.md", "prompts/research.md"},
@@ -646,7 +717,7 @@ class BaselineTests(unittest.TestCase):
         source = self.file("bundle/harness.py", "def solve(p, llm): return llm(p)")
         directory = self.root / "evaluation"
         problem = {"id": "a", "problem_statement": "P"}
-        config["target"] = model("exit")
+        config["target"] = refused()
         with self.assertRaisesRegex(runtime.InfrastructureError, "Target failed"):
             run.evaluate_problem(source, problem, config, directory)
         self.assertFalse((directory / "solver.json").exists())
@@ -912,13 +983,16 @@ class BaselineTests(unittest.TestCase):
         timed = self.harness(
             "def solve(p, llm):\n    while True: pass\n", timeout=0.5, name="timed"
         )
-        self.assertEqual(timed["status"], "timeout")
+        self.assertEqual(
+            (timed["status"], timed["limit"], timed["limit_value"]), ("limit", "time", 0.5)
+        )
+        self.assertGreaterEqual(timed["used"], 0.5)
 
     def test_catching_provider_error_does_not_forge_success(self):
         result = self.harness(
             "def solve(p, llm):\n    try: llm(p)\n    except Exception: pass\n"
             "    return 'pretend proof'\n",
-            target=model("exit"),
+            target=refused(),
         )
         self.assertEqual(result["status"], "infrastructure_error")
         self.assertFalse((self.root / "episode" / "proof.md").exists())

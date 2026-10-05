@@ -1,5 +1,7 @@
 """Offline tests of the critic judge with tests/fake_codex_judge.py; no model or web requests."""
 
+import contextlib
+import io
 import itertools
 import json
 import os
@@ -339,6 +341,10 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
         self.count = 0
+        # A provider failure is waited out inside the call (runtime.waiting_call): no real waits.
+        patcher = patch.object(runtime, "RETRY_DELAYS", (0,))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def review(self, mode="pass", *extra, timeout=30, proof=PROOF, **options):
         self.count += 1
@@ -444,14 +450,16 @@ class ReviewTests(unittest.TestCase):
                     CALL_FILES, {p.name for p in (directory / "attempt-2").iterdir()}
                 )
 
-    def test_retry_after_a_failed_first_call(self):
-        result, directory = self.review("exit-then-fix")
-        self.assertEqual([result["category"], result["attempts"]], ["PASS_WITH_FIX", 2])
-        self.assertTrue((directory / "attempt-1" / "error.json").is_file())
-        prompt = critic.render_prompt(STATEMENT, PROOF)
-        retry = (directory / "attempt-2" / "prompt.txt").read_text(encoding="utf-8")
-        self.assertEqual(retry, critic.retry_prompt(prompt, ""))
-        self.assertIn("(empty: the previous attempt produced no final message)", retry)
+    def test_a_provider_failure_is_waited_out_within_the_attempt(self):
+        # Pause, never kill: the failed call starts again in the same attempt folder, with the
+        # same prompt; the failed try's records are kept in failed-01/.
+        with contextlib.redirect_stderr(io.StringIO()):
+            result, directory = self.review("exit-then-fix")
+        self.assertEqual([result["category"], result["attempts"]], ["PASS_WITH_FIX", 1])
+        self.assertTrue((directory / "attempt-1" / "failed-01" / "error.json").is_file())
+        self.assertFalse((directory / "attempt-1" / "error.json").exists())
+        self.assertFalse((directory / "attempt-2").exists())
+        self.assertEqual(result["failed_attempts"], [])
 
     def test_retry_after_a_timeout(self):
         result, directory = self.review("slow-then-pass", timeout=1)
@@ -459,7 +467,7 @@ class ReviewTests(unittest.TestCase):
         self.assertTrue((directory / "attempt-1" / "error.json").is_file())
 
     def test_two_failures_raise_an_infrastructure_error(self):
-        for mode in ("invalid", "bad-schema", "empty", "exit", "invalid-then-exit"):
+        for mode in ("invalid", "bad-schema", "empty", "invalid-then-empty"):
             with self.subTest(mode=mode):
                 with self.assertRaises(runtime.InfrastructureError) as caught:
                     self.review(mode)

@@ -393,6 +393,11 @@ def resume_check(run, config):
     the memory files that were there when the run started, and the run's own files round by round;
     those checks are repeated here. Also what a resume would do about a pause, and what changed among
     the things that may change between rounds.
+
+    "added_problems" lists the problem files added to the problem folder since the run started
+    (run.py gives it only when that is the only way the problem set differs), and "new_problems"
+    says that --accept-new-problems would let a resume go on: the problem set, and at most the
+    runner code, differ, by those additions alone, and none of the run's own files is amiss.
     """
     from research import digest
 
@@ -405,6 +410,8 @@ def resume_check(run, config):
         "differences": [],
         "parts": [],
         "runner_only": False,
+        "added_problems": [],
+        "new_problems": False,
         "stop_after": None,
         "paused": None,
         "soft_changes": [],
@@ -417,6 +424,7 @@ def resume_check(run, config):
         check = run.resume_check(config)
         changed = list(check["differences"])
         parts = list(check["parts"])
+        added = [str(identifier) for identifier in check.get("added_problems") or []]
         saved = record(run_dir / "run.json") or {}
         memory = Path(config["storage"]["memory_dir"])
         later = []
@@ -441,6 +449,12 @@ def resume_check(run, config):
             parts=parts,
             # Only the runner code differs: `--accept-runner-changes` lets the resume go on.
             runner_only=parts == ["source"] and not later,
+            # Problems were added since the run started: `--accept-new-problems` (and, when the
+            # runner code differs too, `--accept-runner-changes`) lets the resume go on.
+            added_problems=added,
+            new_problems=(
+                bool(added and parts) and set(parts) <= {"benchmark", "source"} and not later
+            ),
             # The pause a bare --resume still honours (run.json stop_after), and the one in place.
             stop_after=stop_after,
             paused=record(run_dir / "paused.json"),
@@ -452,6 +466,8 @@ def resume_check(run, config):
             differences=[f"could not compare: {type(error).__name__}: {error}"],
             parts=[],
             runner_only=False,
+            added_problems=[],
+            new_problems=False,
         )
     return resume
 

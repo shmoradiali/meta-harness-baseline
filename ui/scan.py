@@ -21,16 +21,40 @@ import re
 from stat import S_ISLNK, S_ISREG
 from urllib.parse import quote
 
-from ledger import RETRIED, final_failure, last_activity, read_json, read_text, refusal, stat
+import live as measures  # The module; `live` is the flag of a search running now.
+from ledger import (
+    RETRIED,
+    batch_ids,
+    book_mark,
+    current_book,
+    evaluation_tokens,
+    final_failure,
+    last_activity,
+    read_json,
+    read_text,
+    refusal,
+    solver_weights,
+    stat,
+)
 
 HARNESS = re.compile(r"harness[1-9][0-9]*")
 LOCK_FILE = ".lock"  # run.LOCK_FILE: held by the `run.py search` running in a run folder
+ADDED_LOCK_FILE = ".added.lock"  # run.ADDED_LOCK_FILE: held by `run.py add-problems` working there
+ADDED_FILE = "added_problems.json"  # run.ADDED_FILE: what add-problems did in a run folder
 SOFT_SEARCH_KEYS = ("iterations", "evaluation_workers")  # run.SOFT_SEARCH_KEYS
 # The folder run.py gives one evaluation: evaluation_<harness of the round>_<role>.
 EVALUATION = re.compile(r"evaluation_(harness[1-9][0-9]*)_(challenger|incumbent)")
 # What a harness run records when it was stopped (Stop, Ctrl-C) or cancelled with its round.
 STOPPED = ("Interrupted", "Evaluation cancelled")
-# A role's totals as run.summarize records them in a round's result.
+# The "type" of an error.json whose call was stopped, or interrupted by a pause
+# (runtime.Interruption).
+STOPPED_TYPES = ("KeyboardInterrupt", "Interruption", "RunInterrupted")
+# The most of a harness.log the evaluation detail carries; the page offers the file for the rest.
+LOG_LIMIT = 64 * 1024
+# A harness.log larger than this is not read through to count its lines.
+LOG_COUNT_LIMIT = 32 * 1024 * 1024
+# A role's totals as run.summarize records them in a round's result. Older rounds hold their cost in
+# dollars too (cost_usd), which is not read: harnesses are compared in weighted tokens.
 SCORES = (
     "problems",
     "solved",
@@ -38,16 +62,44 @@ SCORES = (
     "pass_with_fix",
     "reject",
     "harness_failures",
-    "cost_usd",
+    "limit_exceeded",
     "seconds",
-    "cost_usd_solved",
     "seconds_solved",
     "calls",
+    "tokens_total",
+    "tokens_weighted",
+    "tokens_total_solved",
+    "tokens_weighted_solved",
+    "memory_peak_mb",
+    "memory_peak_mb_max",
 )
+# What the newer rounds record and older ones lack: filled in from the evaluations themselves.
+BACKFILLED = (
+    "tokens_total",
+    "tokens_weighted",
+    "tokens_total_solved",
+    "tokens_weighted_solved",
+    "memory_peak_mb",
+    "memory_peak_mb_max",
+)
+SOLVER = re.compile(r"solver-[0-9]+")
+# The reason an older version of run.py gave when it compared cost in dollars, in words without the
+# amounts (the rule and the winner are what it decided).
+LEGACY_REASONS = {
+    "cost": "Both solved as many problems; this round was decided by an older version of run.py, "
+    "which compared cost instead of weighted tokens: the {winner} was lower by more than the cost "
+    "margin.",
+    "time": "Both solved as many problems; this round was decided by an older version of run.py, "
+    "which compared cost instead of weighted tokens: the cost was within its margin and the "
+    "{winner} was faster by more than the time margin.",
+    "tie": "Both solved as many problems; this round was decided by an older version of run.py, "
+    "which compared cost instead of weighted tokens: cost and time were within their margins, so "
+    "the incumbent stayed.",
+}
 # candidate folder and run folder -> (identity of the files it was read from, scanned round), for
 # finished rounds
 _complete = {}
-# student call folder -> (identity of its request.json, the model it asked for)
+# base model call folder -> (identity of its request.json, the model it asked for)
 _requested = {}
 
 
@@ -170,11 +222,14 @@ def source_files(directory, links=None):
 
 def stopped(record):
     """True for what run.py leaves behind when work was stopped rather than failed: Ctrl-C or
-    Stop (a call records a KeyboardInterrupt, a harness run 'Interrupted'), and the other
+    Stop (a call records a KeyboardInterrupt, a harness run 'Interrupted'), a pause (a call
+    records an Interruption: the usage limit, an outage that lasted, Stop), and the other
     evaluations of a parallel round, which run.py cancels as soon as one of them fails or the
     search is stopped ('Evaluation cancelled')."""
     return isinstance(record, dict) and (
-        record.get("type") == "KeyboardInterrupt" or record.get("error") in STOPPED
+        record.get("type") in STOPPED_TYPES
+        or record.get("error") in STOPPED
+        or record.get("status") == "paused"
     )
 
 
@@ -212,44 +267,124 @@ def _proposal(base, name, attempt, live, newest):
     }
 
 
-def _models(usage):
-    """Calls and cost per student model, from the usage a harness run recorded."""
-    found = {}
-    for name, entry in _object(usage).items():
+def _solver_of(folder, record):
+    """The harness run (solver-NNN) an evaluation's result or checkpoint names, else its newest."""
+    if not folder:
+        return None
+    name = record.get("solver_dir")
+    if isinstance(name, str) and SOLVER.fullmatch(name):
+        return os.path.join(str(folder), name)
+    found = _numbered(folder, "solver-")
+    return os.path.join(str(folder), found[-1]) if found else None
+
+
+def _spent(record, folder=None):
+    """What a harness run used: from an evaluation's result.json or its solver.json checkpoint.
+    tokens: the breakdown with weighted tokens (recorded by the new runtime, else backfilled from
+    the usage per model at the weights its calls carried); memory_peak_mb: the peak resident
+    memory of the episode (recorded, else its resources.json or samples)."""
+    solver = _solver_of(folder, record)
+    weights = solver_weights(solver) if solver and not current_book() else {}
+    tokens, by_model = evaluation_tokens(record, weights, current_book())
+    usage = _object(record.get("usage"))
+    models = {}
+    for name, entry in usage.items():
         if isinstance(name, str) and isinstance(entry, dict):
-            found[name] = {
-                "calls": _count(entry.get("calls")),
-                "cost_usd": _number(entry.get("cost_usd")),
-            }
-    return found
-
-
-def _spent(record):
-    """What a harness run cost: from an evaluation's result.json or its solver.json checkpoint."""
-    models = _models(record.get("usage"))
+            models[name] = {"calls": _count(entry.get("calls")), "tokens": by_model.get(name)}
     calls = _number(record.get("calls"))
+    memory = _number(record.get("memory_peak_mb"))
+    if memory is None and solver:
+        memory = measures.peak_of(solver)
     return {
-        "cost_usd": _number(record.get("cost_usd")),
+        "tokens": tokens,
         "seconds": _number(record.get("seconds")),
         "calls": sum(entry["calls"] for entry in models.values()) if calls is None else calls,
         "models": models,
+        "memory_peak_mb": memory,
+        "memory_late": _late_sampling(solver) if solver else None,
     }
 
 
-def _outcome(result):
-    """A finished evaluation (its result.json): the verdict and what the harness run cost."""
+def _waits(value):
+    """The waits of an episode's result.json: [{from, to, reason, calls}], checked."""
+    found = []
+    for item in value if isinstance(value, list) else []:
+        if isinstance(item, dict):
+            found.append(
+                {
+                    "from": _number(item.get("from")),
+                    "to": _number(item.get("to")),
+                    "reason": _text(item.get("reason")) or "",
+                    "calls": [str(call)[:80] for call in item.get("calls") or []][:20]
+                    if isinstance(item.get("calls"), list)
+                    else [],
+                }
+            )
+    return found[:200]
+
+
+def _late_sampling(solver):
+    """Seconds between an episode's start (its launch.json) and its first memory sample, when that
+    is more than a minute: its peak may then have come before the sampling began (a monitor that was
+    started after the run). None otherwise."""
+    rows = measures.resource_rows(solver)
+    summary = measures.read_object(os.path.join(str(solver), "resources.json")) or {}
+    first = _number(summary.get("first")) or (rows[0]["t"] if rows else None)
+    started = _mtime(os.path.join(str(solver), "launch.json"))
+    if first is None or started is None or first - started <= 60:
+        return None
+    return round(first - started)
+
+
+def _limit(record):
+    """The limit a problem was stopped at (result.json of an evaluation or of its harness run:
+    limit "time" or "tokens", the limit's value and what was used), or None."""
+    kind = record.get("limit")
+    if kind not in ("time", "tokens"):
+        return None
+    return {
+        "limit": kind,
+        "limit_value": _number(record.get("limit_value")),
+        "used": _number(record.get("used")),
+    }
+
+
+def _outcome(result, folder=None):
+    """A finished evaluation (its result.json): the verdict and what the harness run used."""
     score = _number(result.get("score"))
     return dict(
-        _spent(result),
+        _spent(result, folder),
         state="scored",
         score=score if score in (0, 1) else None,  # Older records with 0.5 are not a v2 score.
         category=_text(result.get("category")),
         error=_text(result.get("error")),
+        stopped_at=_limit(result),
     )
 
 
+def attempt_state(base):
+    """state.json of a harness run (solver-NNN), as run.py saves it: {status (running, paused,
+    done or limit), active_seconds, tokens_weighted, pause {kind, detail, at}, calls}; None when
+    there is none (an older run) or it is not such a record. Only what a page shows is kept."""
+    record = _record(base, "state.json")
+    if record is None or record.get("status") not in ("running", "paused", "done", "limit"):
+        return None
+    pause = _object(record.get("pause"))
+    calls = [item for item in record.get("calls") or [] if isinstance(item, dict)]
+    return {
+        "status": record["status"],
+        "active_seconds": _number(record.get("active_seconds")),
+        "tokens_weighted": _number(record.get("tokens_weighted")),
+        "pause": {key: _text(pause.get(key)) for key in ("kind", "detail", "at")}
+        if pause
+        else None,
+        "calls": len(calls),
+        "goal_calls": sum(bool(item.get("goal")) for item in calls),
+    }
+
+
 def _call_model(folder):
-    """The model a student call asked for (its request.json), read once per version of the file."""
+    """The model a base model call asked for (its request.json), read once per file version."""
     path = os.path.join(folder, "request.json")
     mark = _mark(path)
     cached = _requested.get(path)
@@ -296,13 +431,13 @@ def scan_cell(folder, problem, role, harness, judges, live):
         cell.update(judge_runs=len(reviews), judge_attempts=len(attempts))
     result = _record(folder, "result.json")
     if result is not None:
-        cell.update(_outcome(result))
+        cell.update(_outcome(result, folder))
         _retries(cell, folder, solvers)
         return cell
     checkpoint = _record(folder, "solver.json")
     if checkpoint is not None:
         # The harness has returned: run.py judges its proof now, or scores its failure 0.
-        cell.update(_spent(checkpoint), state="judging")
+        cell.update(_spent(checkpoint, folder), state="judging")
         _retries(cell, folder, solvers)
         if reviews:
             cell["judge_started"] = _mtime(os.path.join(latest, "schema.json")) or _mtime(latest)
@@ -321,7 +456,7 @@ def scan_cell(folder, problem, role, harness, judges, live):
         models = {}
         for call in calls:
             name = _call_model(os.path.join(latest, call))
-            models.setdefault(name, {"calls": 0, "cost_usd": None})["calls"] += 1
+            models.setdefault(name, {"calls": 0, "tokens": None})["calls"] += 1
         failures = [read_json(os.path.join(latest, call, "error.json")) for call in calls]
         failed = [error for error in failures if error is not None and not stopped(error)]
         cell.update(
@@ -329,16 +464,33 @@ def scan_cell(folder, problem, role, harness, judges, live):
             calls=len(calls),
             models=models,
             solver_started=_mtime(os.path.join(latest, "launch.json")),
+            solver_dir=latest,
         )
+        samples = measures.resource_rows(latest)
+        if samples:
+            # The episode's memory so far: its newest sample and its peak.
+            cell.update(
+                memory_mb=samples[-1]["total_mb"],
+                memory_peak_mb=max(row["total_mb"] for row in samples),
+            )
         if failed:
-            # Failed attempts of a request runtime tries again (up to 6 times): not yet a failure.
+            # Failed attempts of a request runtime tries again (for about 15 minutes): not yet a
+            # failure.
             cell["failed_calls"] = len(failed)
+        saved = attempt_state(latest)
+        if saved:
+            cell["active_seconds"] = saved["active_seconds"]
+            if saved["status"] == "paused" and not live:
+                # Saved by a pause: Resume goes on with this very attempt (a goal on its thread).
+                cell.update(interrupted=True, paused=saved["pause"] or {})
         outcome = _record(latest, "result.json")
         if outcome is not None:
             # The harness run ended and run.py did not take it further: it was stopped or
             # cancelled (Resume runs it again), or the infrastructure failed.
             if stopped(outcome):
                 cell["interrupted"] = True
+            elif outcome.get("status") == "limit":
+                cell["stopped_at"] = _limit(outcome)  # The evaluation's own result follows at once.
             elif outcome.get("status") == "infrastructure_error":
                 cell.update(state="solver_error", error=_text(outcome.get("error")))
         elif (
@@ -349,7 +501,7 @@ def scan_cell(folder, problem, role, harness, judges, live):
             and not _gives_up(os.path.join(latest, calls[-1]), failures[-1])
         ):
             # The newest call failed and nothing has started since: runtime waits to try it again
-            # (60 s to 30 min), unless the episode is about to end with that failure. A refusal, the
+            # (30 s to 5 min), unless the episode is about to end with that failure. A refusal, the
             # call's own time limit or a policy error is never tried again.
             cell["retrying"] = True
             cell["activity"] = f"waiting to retry after {calls[-1]} failed"
@@ -389,7 +541,7 @@ def _gives_up(call, error):
 
 
 def _retries(cell, folder, solvers):
-    """How many student calls the newest harness run tried again, from the warnings runtime
+    """How many base model calls the newest harness run tried again, from the warnings runtime
     records in its result.json ("call-NNN failed (attempt k of n); retrying in ...")."""
     if not solvers:
         return
@@ -436,18 +588,22 @@ def _reused_from(folder):
     return {"harness": match.group(1), "role": match.group(2)} if match else None
 
 
-def _summary(cells):
-    """What run.summarize records for one role, over the evaluations scored so far."""
+def _summary(cells, scope="solved"):
+    """What run.summarize records for one role, over the evaluations scored so far. The memory is
+    the mean over the problems in `scope` (search.cost_scope: solved or all) of each one's peak."""
     scored = [cell for cell in cells if cell["state"] == "scored"]
     solved = [cell for cell in scored if cell.get("score") == 1]
 
     def total(rows, key):
         return sum(cell.get(key) or 0 for cell in rows)
 
+    def tokens(rows, key):
+        return sum(_number(_object(cell.get("tokens")).get(key)) or 0 for cell in rows)
+
     def count(category):
         return sum(cell.get("category") == category for cell in scored)
 
-    return {
+    found = {
         "problems": len(cells),
         "scored": len(scored),
         "solved": len(solved),
@@ -455,30 +611,66 @@ def _summary(cells):
         "pass_with_fix": count("PASS_WITH_FIX"),
         "reject": count("REJECT"),
         "harness_failures": count("HARNESS_FAILURE"),
-        "cost_usd": total(scored, "cost_usd"),
+        "limit_exceeded": count("LIMIT_EXCEEDED"),
         "seconds": total(scored, "seconds"),
-        "cost_usd_solved": total(solved, "cost_usd"),
         "seconds_solved": total(solved, "seconds"),
         "calls": total(scored, "calls"),
+        "tokens_total": tokens(scored, "total"),
+        "tokens_weighted": tokens(scored, "weighted"),
+        "tokens_total_solved": tokens(solved, "total"),
+        "tokens_weighted_solved": tokens(solved, "weighted"),
         "recorded": False,
+    }
+    found.update(memory_figures(solved if scope == "solved" else scored, scored))
+    return found
+
+
+def memory_figures(cells, every=None):
+    """run.summarize's memory figures: memory_peak_mb, the mean of the evaluations' peaks in
+    `cells`, None unless every one of them has a figure; memory_peak_mb_max, the highest peak of
+    `every` evaluation (default: the same ones), None when none has a figure."""
+    peaks = [_number(cell.get("memory_peak_mb")) for cell in cells]
+    known = [_number(cell.get("memory_peak_mb")) for cell in (cells if every is None else every)]
+    known = [peak for peak in known if peak is not None]
+    return {
+        "memory_peak_mb": round(sum(peaks) / len(peaks), 1)
+        if peaks and all(peak is not None for peak in peaks)
+        else None,
+        "memory_peak_mb_max": max(known) if known else None,
     }
 
 
-def _scores(value):
-    """A role's totals as the round's result recorded them; None when there are none."""
+def _scores(value, computed=None):
+    """A role's totals as the round's result recorded them; None when there are none. What an older
+    round did not record (tokens, memory) is taken from `computed`, the sum over its evaluations."""
     if not isinstance(value, dict):
         return None
     found = {key: _number(value.get(key)) for key in SCORES}
+    for key in BACKFILLED:
+        if key not in value and computed:
+            found[key] = computed.get(key)
     found.update(scored=found["problems"], recorded=True)
     return found
 
 
 def _decision(result):
-    """The round's decision {winner, rule, reason}, as text; None when it has none."""
+    """The round's decision {winner, rule, reason}, as text; None when it has none. A reason an older
+    version of run.py wrote in dollars is replaced by the same decision in words (legacy: true)."""
     value = (result or {}).get("decision")
     if not isinstance(value, dict):
         return None
-    return {key: _text(value.get(key)) for key in ("winner", "rule", "reason")}
+    found = {key: _text(value.get(key)) for key in ("winner", "rule", "reason")}
+    reason = found.get("reason") or ""
+    if "$" in reason or "USD" in reason or "dollar" in reason.lower():
+        template = LEGACY_REASONS.get(found.get("rule") or "")
+        found["reason"] = (
+            template.format(winner=found.get("winner") or "incumbent")
+            if template
+            else "Decided by an older version of run.py, which compared cost instead of weighted "
+            "tokens."
+        )
+        found["legacy"] = True
+    return found
 
 
 def _seeded(candidate, result, seed):
@@ -492,14 +684,17 @@ def _seeded(candidate, result, seed):
     return False, None
 
 
-def scan_round(candidate, memory, incumbent, live, run_dir=None, reevaluate=False, seed=None):
+def scan_round(
+    candidate, memory, incumbent, live, run_dir=None, reevaluate=False, seed=None, scope="solved"
+):
     """One round: its problems, how its harness came about, its evaluations and, once it is over,
     the decision. `seed`: the seed folder this round copies (round 1 of a seeded run), if any.
     `reevaluate`: search.reevaluate_incumbent; unless it is set, the incumbent's earlier
-    evaluations are reused, and they are shown in place of new ones while the round runs."""
+    evaluations are reused, and they are shown in place of new ones while the round runs. `scope`:
+    search.cost_scope, the problems the memory figure is a mean over."""
     key = str(candidate)
     outcome, origin = os.path.join(key, "result.json"), os.path.join(key, "origin.json")
-    store = (key, str(run_dir or ""))
+    store = (key, str(run_dir or ""), scope, book_mark())
     cached = _complete.get(store)
     if cached is not None:
         behind = cached[1]["incumbent"]
@@ -597,9 +792,10 @@ def scan_round(candidate, memory, incumbent, live, run_dir=None, reevaluate=Fals
     # What the round recorded once it is over; until then, a sum over what is scored so far.
     totals = {}
     for role in ("challenger", "incumbent") if incumbent and not invalid else ("challenger",):
-        recorded_scores = _scores((result or {}).get(f"{role}_scores"))
+        computed = _summary(cells[role], scope)
+        recorded_scores = _scores((result or {}).get(f"{role}_scores"), computed)
         if recorded_scores or cells[role]:
-            totals[role] = recorded_scores or _summary(cells[role])
+            totals[role] = recorded_scores or computed
     data["totals"] = totals
 
     if result:
@@ -669,15 +865,38 @@ def _outline(name, folder, result, incumbent):
     }
 
 
+def _interruption(value):
+    """What an interrupted run records in paused.json: {kind (usage_limit, outage or stopped),
+    detail, at, paused: [ids of the problems that were saved mid-way]}; None for a pause on
+    request."""
+    record = _object(value)
+    if not record:
+        return None
+    return {
+        "kind": _text(record.get("kind")),
+        "detail": _text(record.get("detail")),
+        "at": _text(record.get("at")),
+        "paused": [str(item)[:200] for item in record.get("paused") or []][:200]
+        if isinstance(record.get("paused"), list)
+        else [],
+    }
+
+
 def paused(run_dir):
-    """paused.json, written when run.py paused on request (`search --stop-after N`) and deleted when
-    a search starts running rounds again: {after_round, next_round, iterations, at, reason}, or None
-    for a run that is not paused (or a file that does not hold such a record)."""
+    """paused.json, written when run.py paused on request (`search --stop-after N`) or because it
+    was interrupted (reason "interrupted": the usage limit, an outage that lasted, Stop), and
+    deleted when a search starts running rounds again: {after_round, next_round, iterations, at,
+    reason, interruption}, or None for a run that is not paused (or a file that does not hold such
+    a record). For an interrupted run `next_round` is the round that was in progress: resume goes
+    on with it."""
     record = _record(run_dir, "paused.json")
     if record is None:
         return None
     after, following = record.get("after_round"), record.get("next_round")
-    if not _count(after) or following != after + 1:
+    # A pause on request (--stop-after) follows a finished round. An interruption can come in the
+    # first round, and run.py then writes after_round 0: that round resumes from where it stopped.
+    first = record.get("reason") == "interrupted" and after == 0 and not isinstance(after, bool)
+    if not (_count(after) or first) or following != after + 1:
         return None
     return {
         "after_round": after,
@@ -685,19 +904,131 @@ def paused(run_dir):
         "iterations": _count(record.get("iterations")) or None,
         "at": record.get("at") if isinstance(record.get("at"), str) else None,
         "reason": record.get("reason") if isinstance(record.get("reason"), str) else None,
+        "interruption": _interruption(record.get("interruption")),
     }
 
 
-def lock_holder(run_dir):
+def pausing(run_dir):
+    """pausing.json, which run.py writes when it is asked to pause (Ctrl+C in a terminal, Stop, a
+    usage limit that a call met) and removes once paused.json is written: {kind, detail, at}, or
+    None when there is none, or the run is paused already (paused.json is there). A search that
+    was killed in the middle of a pause leaves one behind: the caller shows it only for a run that
+    is live."""
+    if os.path.isfile(os.path.join(str(run_dir), "paused.json")):
+        return None
+    record = _record(run_dir, "pausing.json")
+    if record is None:
+        return None
+    return {
+        "kind": _text(record.get("kind")),
+        "detail": _text(record.get("detail")),
+        "at": record.get("at") if isinstance(record.get("at"), str) else None,
+    }
+
+
+def lock_holder(run_dir, name=LOCK_FILE):
     """The process id in <run_dir>/.lock, which a running `run.py search` holds (an flock) and
     writes its pid into; None when there is none. The file stays after the search ends, so the
-    pid is only a hint: whether that process still runs a search is for the caller to check."""
+    pid is only a hint: whether that process still runs a search is for the caller to check.
+    `name` is another lock file kept the same way (ADDED_LOCK_FILE, of `run.py add-problems`)."""
     try:
-        with open(os.path.join(str(run_dir), LOCK_FILE), "rb") as stream:
+        with open(os.path.join(str(run_dir), name), "rb") as stream:
             text = stream.read(64).decode("ascii", "replace").strip()
     except (OSError, ValueError, TypeError):
         return None
     return int(text) if text.isdigit() and 0 < int(text) < 2**31 else None
+
+
+def lock_held(path):
+    """Whether a process holds an flock on this file now: asked as run.added_running asks (a lock
+    tried without waiting, let go of at once), but with a shared lock, so that two UIs looking at
+    once never take each other for the holder. A file that is not there is not held, and nothing
+    is ever created or changed. Without flock (Windows) the pid inside the file tells, and a file
+    another process has locked cannot be read at all."""
+    path = str(path)
+    if os.name == "nt":
+        try:
+            with open(path, "rb") as stream:
+                text = stream.read(64).decode("ascii", "replace").strip()
+        except PermissionError:
+            return True
+        except (OSError, ValueError):
+            return False
+        import jobs
+
+        return text.isdigit() and jobs.alive(int(text))
+    import fcntl
+
+    descriptor = None
+    for mode in (os.O_RDWR, os.O_RDONLY):  # flock needs neither, but some file systems do
+        try:
+            descriptor = os.open(path, mode)
+            break
+        except FileNotFoundError:
+            return False
+        except (OSError, ValueError):
+            continue
+    if descriptor is None:
+        return False
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(descriptor)  # Also lets go of the lock this call took.
+    return False
+
+
+def added_state(run_dir):
+    """What `run.py add-problems` is doing or did in a run folder, for the Overview: None when it
+    never ran there; else {status, problems, harness, pid, started, ended, error, scores, running}.
+
+    The record is added_problems.json ({pid, started, harness, problems, status running, done,
+    paused or failed, ended, error, interruption, scores}); a paused one was interrupted (the
+    usage limit, an outage that lasted, Stop) and saved what it had; `running` is true only while
+    a live process holds .added.lock. A record that says running while nothing holds the lock
+    belongs to a process that died or was killed: its status is "stopped" (start it again; what
+    it finished is kept). While a process holds the lock the status is "running", whatever an
+    earlier attempt left in the record (the new one rewrites it as soon as it has the lock).
+    `scores` is {problems, solved} of a finished evaluation."""
+    run_dir = str(run_dir)
+    held = lock_held(os.path.join(run_dir, ADDED_LOCK_FILE))
+    record = _record(run_dir, ADDED_FILE)
+    if record is not None and record.get("status") not in ("running", "done", "failed", "paused"):
+        record = None  # Not what run.py writes: nothing to say about it.
+    if record is None and not held:
+        return None
+    # An earlier attempt's record, while a new process already holds the lock but has not yet
+    # written its own: it describes nothing that is happening now.
+    current = record if record is not None and (record["status"] == "running" or not held) else None
+    record = current or {}
+    status = "running" if held else record.get("status")
+    if status == "running" and not held:
+        status = "stopped"
+    problems = record.get("problems")
+    pid = lock_holder(run_dir, ADDED_LOCK_FILE) if held else None
+    if pid is None:
+        pid = record.get("pid") if _count(record.get("pid")) else None
+    scores = _object(_object(record.get("scores")).get("challenger"))
+    scored = _count(scores.get("problems"))
+    return {
+        "status": status,
+        "running": held,
+        "problems": [item for item in problems if isinstance(item, str)]
+        if isinstance(problems, list)
+        else [],
+        "harness": record.get("harness") if _named(record.get("harness")) else None,
+        "pid": pid,
+        "started": record.get("started") if isinstance(record.get("started"), str) else None,
+        "ended": record.get("ended") if isinstance(record.get("ended"), str) else None,
+        "error": _text(record.get("error")) if status == "failed" else None,
+        "interruption": _interruption(record.get("interruption")) if status == "paused" else None,
+        "scores": {"problems": scored, "solved": _count(scores.get("solved"))}
+        if status == "done" and scored
+        else None,
+    }
 
 
 def _run_config(saved):
@@ -717,6 +1048,12 @@ def _run_config(saved):
         for key in SOFT_SEARCH_KEYS:
             if _count(soft.get(key)):
                 search[key] = soft[key]
+    # The base models' token weights (price_*), soft since they are always applied anew.
+    for role, prices in _object(soft.get("token_weights")).items():
+        if role in ("target", "target2") and isinstance(config.get(role), dict):
+            for key, value in _object(prices).items():
+                if key.startswith("price_") and _number(value) is not None:
+                    config[role][key] = value
     return config
 
 
@@ -733,8 +1070,11 @@ def scan_run(run_dir, memory_dir, iterations, live):
         "id": None,
         "config": None,
         "paused": None,
+        "pausing": None,
         "stop_after": None,
         "lock_pid": lock_holder(run_dir),
+        # What `run.py add-problems` does for the problems added after the run started (or None).
+        "added": added_state(run_dir),
         "unreadable": None,
     }
     if saved is None and os.path.isfile(os.path.join(run_dir, "run.json")):
@@ -750,6 +1090,7 @@ def scan_run(run_dir, memory_dir, iterations, live):
         # A pause asked for with --stop-after and not reached yet: a bare --resume still pauses there.
         run["stop_after"] = _count(saved.get("stop_after")) or None
         run["paused"] = paused(run_dir)
+        run["pausing"] = pausing(run_dir)
         if isinstance(config, dict):
             run["config"] = config
             search = _object(config.get("search"))
@@ -761,6 +1102,7 @@ def scan_run(run_dir, memory_dir, iterations, live):
     seed = search.get("seed_harness")
     run["seed_harness"] = seed if isinstance(seed, str) and seed else None
     run["reevaluate_incumbent"] = search.get("reevaluate_incumbent") is True
+    run["cost_scope"] = "all" if search.get("cost_scope") == "all" else "solved"
 
     rounds, incumbent = [], None
     recorded = _recorded(run_dir)
@@ -795,6 +1137,7 @@ def scan_run(run_dir, memory_dir, iterations, live):
                             run_dir=run_dir,
                             reevaluate=run["reevaluate_incumbent"],
                             seed=planted,
+                            scope=run["cost_scope"],
                         )
                     )
                 except Exception as error:  # noqa: BLE001 -- one folder must not blank the page.
@@ -888,15 +1231,18 @@ def _evaluation(folder, problem):
         "scored": outcome is not None,
     }
     if outcome is not None:
-        found = _outcome(outcome)
+        found = _outcome(outcome, folder)
         del found["state"]
         entry.update(found, fixed=os.path.isfile(os.path.join(folder, "judge-fixed-proof.md")))
     return entry
 
 
 def _evaluations(base, keep=None):
-    """Every evaluation of a harness folder. `keep(folder, entry)` may add to each row."""
-    found = []
+    """Every evaluation of a harness folder. `keep(folder, entry)` may add to each row. A row is
+    marked `outside_round` when its problem is not in the batch of the round it was made for (the
+    problems added after a run started, which add-problems evaluates in round 1's folder until the
+    run is continued with them)."""
+    found, batches = [], {}
     for problem in _folders(base, "problem_"):
         place = os.path.join(base, problem)
         identifier = _problem_id(place)
@@ -906,6 +1252,13 @@ def _evaluations(base, keep=None):
                 entry = _evaluation(folder, identifier)
                 if keep is not None:
                     keep(folder, entry)
+                round_of = entry["comparison"]
+                if HARNESS.fullmatch(round_of):
+                    if round_of not in batches:
+                        batches[round_of] = batch_ids(os.path.join(os.path.dirname(base), round_of))
+                    listed = batches[round_of]
+                    if listed is not None and entry["problem"] not in listed:
+                        entry["outside_round"] = True
             except Exception as error:  # noqa: BLE001 -- keep the other evaluations.
                 row = {"problem": identifier, "comparison": "", "role": "", "dir": folder}
                 entry = dict(row, scored=False, **_unreadable(error))
@@ -935,6 +1288,9 @@ def _stats(name, evaluations):
     def total(items, key):
         return sum(_number(item.get(key)) or 0 for item in items)
 
+    def tokens(items, key):
+        return sum(_number(_object(item.get("tokens")).get(key)) or 0 for item in items)
+
     def count(category):
         return sum(row.get("category") == category for row in rows)
 
@@ -946,11 +1302,18 @@ def _stats(name, evaluations):
         "pass_with_fix": count("PASS_WITH_FIX"),
         "reject": count("REJECT"),
         "failures": count("HARNESS_FAILURE"),
-        "cost_usd": total(rows, "cost_usd"),
+        "limit_exceeded": count("LIMIT_EXCEEDED"),
         "seconds": total(rows, "seconds"),
-        "cost_usd_solved": total(solved, "cost_usd"),
         "seconds_solved": total(solved, "seconds"),
         "calls": total(rows, "calls"),
+        "tokens_total": tokens(rows, "total"),
+        "tokens_weighted": tokens(rows, "weighted"),
+        "tokens_total_solved": tokens(solved, "total"),
+        "tokens_weighted_solved": tokens(solved, "weighted"),
+        # Mean peak memory over all problems and over the solved ones (a run's cost_scope picks one).
+        "memory_peak_mb": memory_figures(rows)["memory_peak_mb"],
+        "memory_peak_mb_max": memory_figures(rows)["memory_peak_mb_max"],
+        "memory_peak_mb_solved": memory_figures(solved, rows)["memory_peak_mb"],
     }
 
 
@@ -1208,14 +1571,58 @@ def _strings(value):
     return [str(item) for item in value] if isinstance(value, list) else []
 
 
+def _count_lines(path, size):
+    """How many lines a text file has, or None when it is too large to read through."""
+    if size > LOG_COUNT_LIMIT:
+        return None
+    lines, last = 0, b"\n"
+    try:
+        with open(path, "rb") as stream:
+            for chunk in iter(lambda: stream.read(1 << 20), b""):
+                lines += chunk.count(b"\n")
+                last = chunk[-1:]
+    except OSError:
+        return None
+    return lines + (0 if last == b"\n" else 1)
+
+
+def harness_log(base):
+    """What the harness printed (solver-NNN/harness.log), for the evaluation's Harness run tab: the
+    start of the text (at most LOG_LIMIT bytes) with whether it was cut, the file's size and line
+    count. A harness run without the file has `log_bytes` None (the page leaves the block out).
+    Read only."""
+    path = os.path.join(base, "harness.log")
+    if not os.path.isfile(path):
+        return {
+            "log": "",
+            "log_truncated": False,
+            "log_bytes": None,
+            "log_lines": None,
+            "log_path": path,
+        }
+    text, truncated, size = read_text(path, LOG_LIMIT)
+    return {
+        "log": text,
+        "log_truncated": truncated,
+        "log_bytes": size,
+        "log_lines": _count_lines(path, size),
+        "log_path": path,
+    }
+
+
 def evaluation_detail(folder, judges=None):
     """One evaluation: problem, proof, verdict, every harness run with its trajectory and calls,
     and the judge's reviews. `judges`: the folder of its judge-NNN runs, when the UI may read it."""
     folder = str(folder)
+    result = _record(folder, "result.json")
+    spent = _spent(result, folder) if result else None
     detail = {
         "dir": folder,
         "evaluation": _record(folder, "evaluation.json"),
-        "result": _record(folder, "result.json"),
+        "result": result,
+        "tokens": spent["tokens"] if spent else None,
+        "models": spent["models"] if spent else {},
+        "memory_peak_mb": spent["memory_peak_mb"] if spent else None,
         "verdict": _record(folder, "verdict.json"),
         "problem": read_text(os.path.join(folder, "problem.md"), 400_000)[0],
         "solution": read_text(os.path.join(folder, "solution.md"), 1_000_000)[0],
@@ -1228,7 +1635,6 @@ def evaluation_detail(folder, judges=None):
         base = os.path.join(folder, name)
         result = _record(base, "result.json")
         launch = _record(base, "launch.json") or {}
-        log, truncated, size = read_text(os.path.join(base, "harness.log"), 200_000)
         # A run that was stopped or cancelled runs again on resume. It is reported as interrupted,
         # without the error recorded for it: it is not a failure.
         halted = stopped(result)
@@ -1238,10 +1644,24 @@ def evaluation_detail(folder, judges=None):
                 students.append(
                     {key: _text(student.get(key)) for key in ("model", "backend", "effort")}
                 )
+        weights = {} if current_book() else solver_weights(base)
+        tokens, by_model = evaluation_tokens(result or {}, weights, current_book())
+        try:
+            memory = measures.episode_memory(base)
+        except Exception:  # noqa: BLE001 -- damaged samples must not hide the rest of the run.
+            memory = None
         detail["solvers"].append(
             {
                 "name": name,
                 "dir": base,
+                "tokens": tokens,
+                "model_tokens": by_model,
+                "memory": memory,
+                "memory_late": _late_sampling(base),
+                # Time the episode spent waiting for the usage limit or the provider (not counted in
+                # its seconds or against its time limit), and each wait.
+                "paused_seconds": _number((result or {}).get("paused_seconds")),
+                "waits": _waits((result or {}).get("waits")),
                 "result": None if halted else result,
                 "interrupted": halted,
                 "started": _mtime(os.path.join(base, "launch.json")),
@@ -1252,10 +1672,10 @@ def evaluation_detail(folder, judges=None):
                 },
                 "warnings": _strings((result or {}).get("warnings")),
                 "calls": [_call(base, call) for call in _numbered(base, "call-")],
-                "log": log,
-                "log_truncated": truncated,
-                "log_bytes": size,
-                "log_path": os.path.join(base, "harness.log"),
+                # What run.py saved when it paused this harness run; the limit it was stopped at.
+                "state": attempt_state(base),
+                "stopped_at": _limit(result or {}),
+                **harness_log(base),
                 "work": _work_files(os.path.join(base, "work")),
             }
         )
@@ -1289,3 +1709,4 @@ def evaluation_detail(folder, judges=None):
 def forget():
     _complete.clear()
     _requested.clear()
+    measures.forget()

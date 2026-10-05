@@ -400,10 +400,22 @@ export const fmt = {
     const two = (value) => String(value).padStart(2, '0');
     return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`;
   },
-  money(value) {
+  // Megabytes of resident memory: '123 MB', '1.2 GB'.
+  mb(value) {
     if (blank(value)) return '-';
-    const n = Math.abs(Number(value));
-    return (Number(value) < 0 ? '-$' : '$') + (n >= 100 ? n.toFixed(0) : n >= 1 ? n.toFixed(2) : n.toFixed(4));
+    const n = Number(value);
+    return n >= 1000 ? (n / 1024).toFixed(n >= 10240 ? 0 : 1) + ' GB' : Math.round(n) + ' MB';
+  },
+  // Points of a weekly limit (percent of the window): '12 points', '0.4 points'.
+  points(value) {
+    if (blank(value)) return '-';
+    const n = Number(value);
+    const text = Math.abs(n) >= 10 || Number.isInteger(n) ? String(Math.round(n)) : n.toFixed(1);
+    return text + (text === '1' ? ' point' : ' points');
+  },
+  // A token count with its unit: '1.2M tokens'.
+  tokens(value) {
+    return blank(value) ? '-' : fmt.compact(value) + ' tokens';
   },
   score(value) {
     return value === null || value === undefined ? '-' : Number(value).toFixed(2);
@@ -723,12 +735,13 @@ export function markdown(source) {
   return h('div', { class: 'prose' }, blocks(String(source || '').replace(/\r\n?/g, '\n').split('\n'), 0));
 }
 
-// Rendered text with a switch back to the exact source: proofs carry TeX that reads better raw.
-export function document_(text, { name = '', label = '' } = {}) {
+// Rendered text with a switch back to the exact source: proofs carry TeX that reads better raw. `raw` opens it
+// as the exact source, which the Rendered button then formats.
+export function document_(text, { name = '', label = '', raw: source = false } = {}) {
   const value = String(text || '');
   const holder = h('div');
   const large = value.length > SOURCE_FIRST;
-  let raw = large;
+  let raw = large || source;
   let failed = false;
   const draw = () => {
     let body = null;

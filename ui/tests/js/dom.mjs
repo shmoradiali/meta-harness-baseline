@@ -45,6 +45,21 @@ class Element extends Node {
     if (name === 'value') this.value = String(value);
   }
   getAttribute(name) { return name in this.attributes ? this.attributes[name] : null; }
+  get classList() {
+    const names = () => (this.attributes.class || '').split(/\s+/).filter(Boolean);
+    const set = (list) => this.setAttribute('class', list.join(' '));
+    return {
+      contains: (name) => names().includes(name),
+      add: (...list) => set([...new Set([...names(), ...list])]),
+      remove: (...list) => set(names().filter((name) => !list.includes(name))),
+      toggle: (name, force) => {
+        const has = names().includes(name);
+        const want = force === undefined ? !has : Boolean(force);
+        if (want !== has) set(want ? [...names(), name] : names().filter((other) => other !== name));
+        return want;
+      },
+    };
+  }
   removeAttribute(name) { delete this.attributes[name]; }
   get children() { return this.childNodes.filter((c) => c instanceof Element); }
   get lastChild() { return this.childNodes[this.childNodes.length - 1] || null; }

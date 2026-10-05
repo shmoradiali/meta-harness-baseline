@@ -56,7 +56,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn(f"Configuration OK: 2 problems in {self.root / 'jobs'}; whole set", output)
         self.assertIn("Proposer: gpt-6.1-sol (codex, effort max).", output)
-        self.assertIn("Students: fake (codex, effort max). Sandbox: off.", output)
+        self.assertIn("Base models: fake (codex, effort max). Sandbox: off.", output)
         self.assertIn("Round 1: written by the proposer.", output)
         self.assertIn("No model calls were made", output)
         sampled = self.workflow(lambda s: s["benchmark"].update(batch_size=1))
@@ -76,11 +76,11 @@ class CommandTests(unittest.TestCase):
             self.main("check", "--config", str(claude))[1],
         )
         seeded = self.workflow(
-            lambda s: s["search"].update(seed_harness=str(runtime.ROOT / "seeds" / "tcs_prover"))
+            lambda s: s["search"].update(seed_harness=str(runtime.ROOT / "seeds" / "goal"))
         )
         code, output, _ = self.main("check", "--config", str(seeded))
         self.assertEqual(code, 0)
-        self.assertIn(f"Round 1: the seed harness {runtime.ROOT / 'seeds' / 'tcs_prover'}.", output)
+        self.assertIn(f"Round 1: the seed harness {runtime.ROOT / 'seeds' / 'goal'}.", output)
 
     def test_private_folders_under_tmp_are_reported(self):
         config = run.load_config(self.workflow())

@@ -215,7 +215,8 @@ class SandboxTests(unittest.TestCase):
                     '<permission_profile type="managed"><file_system type="restricted">', context
                 )
                 self.assertIn('<entry access="read"><special>:minimal</special></entry>', context)
-                table = overrides(command)[f"permissions.mh_{role}.filesystem"]
+                name = "mh_base_model" if role == "student" else f"mh_{role}"
+                table = overrides(command)[f"permissions.{name}.filesystem"]
                 for path, mode in table.items():
                     if not path.startswith(":"):
                         self.assertIn(

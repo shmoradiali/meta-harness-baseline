@@ -32,6 +32,19 @@ answers "fake proof N", counting calls in counter.txt in its working folder.
 --fake-sleep=SECONDS    wait this long before answering
 --fake-record=DIR       write DIR/<pid>.json: {"pid", "child" (hang), "start", "end" (when done)}
 --fake-usage=JSON       the turn.completed usage (default USAGE below)
+--fake-limits=K         the first K runs in a working folder fail as Codex does when the account's
+                        usage limit is reached (an error event and turn.failed saying "You've hit
+                        your usage limit...", exit code 1, an empty --output-last-message file as
+                        the real CLI leaves it); counted in fake-limits.txt there
+--fake-stalls=K         the first K runs in a working folder print nothing and sleep 60 s (a
+                        startup stall); counted in fake-stalls.txt there
+--fake-child-mb=MB      start a child process holding about MB of memory while answering
+
+`codex app-server` stand-in (the word app-server among the arguments): JSON-RPC lines on stdio;
+answers initialize and account/rateLimits/read with a weekly window --fake-used=PERCENT (default
+12) used, plan "pro". --fake-app-server=silent never answers; =exit exits at once. With
+`--enable goals` among the arguments (a goal session) it is the goal-capable stand-in of
+tests/fake_appserver.py instead, which takes its own --fake-goal=... options.
 """
 
 import json
@@ -64,7 +77,52 @@ def emit(event):
     print(json.dumps(event), flush=True)
 
 
+def first_runs(name, limit):
+    """Whether this run is one of the first `limit` in the working folder (counted in name)."""
+    path = Path.cwd() / name
+    done = int(path.read_text()) if path.exists() else 0
+    if done >= limit:
+        return False
+    path.write_text(str(done + 1))
+    return True
+
+
 mode = option("fake-mode", "ok")
+if "app-server" in arguments:
+    if "goals" in arguments:  # `--enable goals`: a goal session, see fake_appserver.py
+        import fake_appserver
+
+        raise SystemExit(fake_appserver.main(arguments))
+    behaviour = option("fake-app-server", "ok")
+    if behaviour == "exit":
+        raise SystemExit(0)
+    for line in sys.stdin:
+        if behaviour == "silent":
+            continue
+        message = json.loads(line)
+        if message.get("method") == "initialize":
+            emit({"id": message["id"], "result": {"userAgent": "fake-codex"}})
+        elif message.get("method") == "account/rateLimits/read":
+            emit({"method": "account/updated", "params": {}})  # a notification comes first
+            window = {
+                "usedPercent": float(option("fake-used", "12")),
+                "windowDurationMins": 10080,
+                "resetsAt": 1791649763,
+            }
+            emit(
+                {
+                    "id": message["id"],
+                    "result": {
+                        "rateLimits": {
+                            "primary": window,
+                            "secondary": None,
+                            "credits": {"hasCredits": True, "unlimited": False, "balance": "10"},
+                            "planType": "pro",
+                        }
+                    },
+                }
+            )
+    raise SystemExit(0)
 assert "exec" in arguments and "--json" in arguments, "expected codex exec --json"
 config = {}
 for index, argument in enumerate(arguments[:-1]):
@@ -86,7 +144,30 @@ def note(**fields):
 
 note()
 
+if option("fake-stalls") and first_runs("fake-stalls.txt", int(option("fake-stalls"))):
+    time.sleep(60)
+    raise SystemExit(0)
+memory_child = None
+if option("fake-child-mb"):
+    # A tool process holding memory while the call runs (the sampler counts it as "tool").
+    megabytes = int(option("fake-child-mb"))
+    memory_child = subprocess.Popen(
+        [sys.executable, "-c", f"b = bytearray({megabytes} << 20); import time; time.sleep(60)"]
+    )
+    time.sleep(0.5)
 emit({"type": "thread.started", "thread_id": "fake-thread"})
+if option("fake-limits") and first_runs("fake-limits.txt", int(option("fake-limits"))):
+    words = (
+        "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit "
+        "https://chatgpt.com/codex/settings/usage to purchase more credits or try again in 3 days."
+    )
+    emit({"type": "turn.started"})
+    emit({"type": "error", "message": words})
+    emit({"type": "turn.failed", "error": {"message": words}})
+    # As the real CLI does on a failed turn: "no last agent message; wrote empty content".
+    output.write_text("", encoding="utf-8")
+    print(f"Warning: no last agent message; wrote empty content to {output}", file=sys.stderr)
+    raise SystemExit(1)
 emit({"type": "turn.started"})
 if "--fake-reasoning" in arguments and config.get("model_reasoning_summary") != '"none"':
     for event_type, text in (
@@ -123,8 +204,9 @@ if mode == "fail-then-ok":
             emit({"type": "turn.failed", "error": {"message": body}})
             note(end=time.time())
             raise SystemExit(1)
-        # Tokens were spent before the failure: the run's cost must include them.
+        # Tokens were spent before the failure: the run's tokens must include them.
         emit({"type": "turn.completed", "usage": USAGE})
+        output.write_text("", encoding="utf-8")  # as the real CLI leaves it on a failure
         print("fake transient provider failure", file=sys.stderr)
         note(end=time.time())
         raise SystemExit(7)
@@ -233,4 +315,6 @@ emit({"type": "item.completed", "item": {"type": "agent_message", "text": respon
 if mode != "no_completion":
     usage = json.loads(option("fake-usage")) if option("fake-usage") else USAGE
     emit({"type": "turn.completed", "usage": usage})
+if memory_child is not None:
+    memory_child.kill()
 note(end=time.time())

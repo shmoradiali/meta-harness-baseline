@@ -20,6 +20,8 @@ from pathlib import Path
 
 import yaml
 
+import ledger  # run.py's default token weights (ledger.DEFAULT_PRICES)
+
 UI_DIR = Path(__file__).resolve().parent
 ROOT = UI_DIR.parent
 # MH_UI_STATE moves the UI's own state (token, jobs, exports) elsewhere, e.g. for tests or a second instance.
@@ -34,28 +36,18 @@ CLAUDE_SUMMARIES = ["auto", "none"]
 BACKENDS = ["codex", "claude"]
 PRICES = ["price_input", "price_cached_input", "price_cache_write", "price_output"]
 STUDENTS = ("target", "target2")
-# The sections that choose a backend: the proposer picks one like the students do.
+# The sections that choose a backend: the proposer picks one like the base models do.
 MODELED = ("proposer", *STUDENTS)
 # What run.py fills in for a setting of these sections that the file leaves out, by backend
 # (run.DEFAULT_MODELS and run.DEFAULT_PRICES); the proposer takes only the command and model. The page
 # also offers these when the backend of a section is switched.
 STUDENT_DEFAULTS = {
-    "codex": {
-        "command": ["codex"],
-        "model": "gpt-6.1-sol",
-        "price_input": 10.0,
-        "price_cached_input": 1.0,
-        "price_cache_write": 12.5,
-        "price_output": 50.0,
-    },
-    "claude": {
-        "command": ["claude"],
-        "model": "claude-opus-5-5",
-        "price_input": 10.0,
-        "price_cached_input": 0.25,
-        "price_cache_write": 12.5,
-        "price_output": 50.0,
-    },
+    backend: {
+        "command": [backend],
+        "model": {"codex": "gpt-6.1-sol", "claude": "claude-opus-5-5"}[backend],
+        **dict(zip(PRICES, ledger.DEFAULT_PRICES[backend])),
+    }
+    for backend in ("codex", "claude")
 }
 MODELS = ["gpt-6.1-sol", "claude-opus-5-5"]
 # Names the page suggests for a model setting (any name the CLI accepts works): the code defaults and the
@@ -64,22 +56,29 @@ SUGGESTED = [*MODELS, "gpt-6.1-sol", "claude-opus-5-5"]
 INTEGER = re.compile(r"[+-]?[0-9]+")
 
 
+def _ratios(defaults):
+    """'1 : 0.05 : 1.25 : 5', the ratios of some price_* settings to price_input."""
+    base = defaults["price_input"] or 1.0
+    return " : ".join(f"{defaults[key] / base:g}" for key in PRICES)
+
+
 def _student(role):
-    """The fields of one student section. target defaults to Codex, target2 to Claude Code."""
+    """The fields of one base model's section. target defaults to Codex, target2 to Claude Code."""
     backend = "claude" if role == "target2" else "codex"
     defaults = STUDENT_DEFAULTS[backend]
     second = role == "target2"
     prices = {
-        "price_input": "USD per 1M uncached input tokens.",
-        "price_cached_input": "USD per 1M cached input tokens (cache reads).",
-        "price_cache_write": "USD per 1M tokens written to the prompt cache.",
-        "price_output": "USD per 1M output tokens, reasoning included.",
+        "price_input": "What one fresh input token (neither read from nor written to the cache) "
+        "counts: the base of the other three weights.",
+        "price_cached_input": "Weight of an input token read from the cache.",
+        "price_cache_write": "Weight of an input token written to the cache.",
+        "price_output": "Weight of an output token, reasoning included.",
     }
     labels = {
-        "price_input": "Price: input",
-        "price_cached_input": "Price: cached input",
-        "price_cache_write": "Price: cache write",
-        "price_output": "Price: output",
+        "price_input": "Token weight: input",
+        "price_cached_input": "Token weight: cached input",
+        "price_cache_write": "Token weight: cache write",
+        "price_output": "Token weight: output",
     }
     fields = [
         {
@@ -97,9 +96,9 @@ def _student(role):
             "type": "argv",
             "by_backend": True,
             "default": list(defaults["command"]),
-            "help": "The program that starts this student's CLI, one argument per line; by default "
-            "the backend's name. A first argument with a slash is a path, resolved against the "
-            "folder of this file; a bare name is looked up on PATH.",
+            "help": "The program that starts this base model's CLI, one argument per line; by "
+            "default the backend's name. A first argument with a slash is a path, resolved against "
+            "the folder of this file; a bare name is looked up on PATH.",
         },
         {
             "key": "model",
@@ -110,12 +109,13 @@ def _student(role):
             "default": defaults["model"],
             "suggest": SUGGESTED,
             "help": (
-                "The model this student runs. A harness calls it with llm(prompt, model=<this "
-                "name>), so it must differ from the default student's model. Blank turns the second "
-                "student off, as does leaving the whole section out."
+                "The model this base model runs. A harness calls it with llm(prompt, model=<this "
+                "name>), so it must differ from the default base model's model. Blank turns the "
+                "second base model off, as does leaving the whole section out."
                 if second
-                else "The model this student runs; a harness calls it with llm(prompt). A second "
-                "student, when on, is reached by its own model name, so the two must differ."
+                else "The model this base model runs; a harness calls it with llm(prompt). A "
+                "second base model, when on, is reached by its own model name, so the two must "
+                "differ."
             ),
         },
         {
@@ -144,9 +144,10 @@ def _student(role):
             "default": 0,
             "help": "Wall-clock limit of one llm() call; 0 = unlimited. A timeout is an "
             "infrastructure failure and is not retried: that evaluation stays unscored, the other "
-            "evaluations of the round finish, the run stops, and Resume repeats it. (Other failed "
-            "calls are tried again up to 6 times, 1 to 30 minutes apart, unless the provider refused "
-            "the request.)",
+            "evaluations of the round finish, the run stops, and Resume repeats it. It does not "
+            "bound a goal session (goal=True): the per-problem limits below do. (A call that "
+            "fails for a transient reason is tried again for up to 15 minutes; after that, or when "
+            "the usage limit is reached, the whole run is paused with everything saved.)",
         },
         {
             "key": "windows_sandbox",
@@ -171,8 +172,8 @@ def _student(role):
             "type": "bool",
             "default": False,
             "when": {"backend": "claude"},
-            "help": "Claude Code only: also allow the Bash tool, so this student can run code. Off "
-            "by default. Needs Tools.",
+            "help": "Claude Code only: also allow the Bash tool, so this base model can run code. "
+            "Off by default. Needs Tools.",
         },
         {
             "key": "web_search",
@@ -180,8 +181,8 @@ def _student(role):
             "type": "choice",
             "default": "live",
             "choices": ["disabled", "live"],
-            "help": "live lets this student use the provider's hosted web search. Search queries "
-            "leave your machine.",
+            "help": "live lets this base model use the provider's hosted web search. Search "
+            "queries leave your machine.",
         },
         {
             "key": "compact_tokens",
@@ -191,7 +192,7 @@ def _student(role):
             "default": 150000,
             "when": {"backend": "codex"},
             "help": "Codex only: the session's context is compacted automatically once it holds "
-            "this many tokens, as tcs-prover does. 0 = Codex's own default.",
+            "this many tokens (a goal session too). 0 = Codex's own default.",
         },
     ]
     for key in PRICES:
@@ -204,12 +205,12 @@ def _student(role):
                 "by_backend": True,
                 "default": defaults[key],
                 "help": prices[key]
-                + " Used for each call's cost_usd, which the selection rule compares."
-                + (
-                    " Claude Code's own reported total_cost_usd wins when it reports one."
-                    if backend == "claude"
-                    else ""
-                ),
+                + " Only the ratios matter: what one cached, cache-write or output token counts "
+                "compared with one fresh input token. Each call's tokens are added up with these "
+                "weights into its weighted tokens, which the selection rule compares. run.py's "
+                f"defaults for this backend count {_ratios(defaults)}; with an input "
+                "weight of 0, 1 : 0.1 : 1.25 : 5 apply. The pages weigh every call, earlier ones "
+                "too, with the values in this file now.",
             }
         )
     return fields
@@ -235,8 +236,9 @@ SCHEMA = [
                 "files, names starting with ., _ or #, names ending in ~, other extensions and "
                 "subfolders are skipped. Or a CSV or JSONL file with one problem per row. Relative "
                 "paths are resolved against the folder of this file. The problems are part of a run's "
-                "identity: adding, changing or removing one blocks Continue (Resume) of a run that "
-                "has already started.",
+                "identity: changing or removing one blocks Continue (Resume) of a run that has "
+                "already started; a problem added before round 2 starts can be included (Continue "
+                "asks first).",
             },
             {
                 "key": "id_column",
@@ -324,14 +326,14 @@ SCHEMA = [
                 "type": "path",
                 "pick": "dir",
                 "default": "",
-                "placeholder": "../seeds/tcs_prover",
+                "placeholder": "../seeds/goal",
                 "help": "Round 1 runs this harness without a proposer call: its harness.py and its .md "
                 "and .txt files are copied into the first candidate (with seed.json and the rationale "
                 "'Seeded from ...'), evaluated, and it becomes the first incumbent, so every later "
                 "proposal has to beat it. A folder that holds harness.py, or the harness.py file "
-                "itself: the shipped seed is ../seeds/tcs_prover, and the best/ folder of an earlier "
-                "run works too. Blank = the proposer writes round 1 as well. The seed's files are part "
-                "of a run's identity.",
+                "itself: the shipped seed is ../seeds/goal (one goal run of the problem), and the "
+                "best/ folder of an earlier run works too. Blank = the proposer writes round 1 as "
+                "well. The seed's files are part of a run's identity.",
             },
             {
                 "key": "reevaluate_incumbent",
@@ -340,31 +342,34 @@ SCHEMA = [
                 "default": False,
                 "help": "Off: the incumbent's earlier scored evaluation of each problem is reused, so "
                 "a round runs and judges only the challenger. On: the incumbent is run and judged "
-                "again on every problem of the round, which costs about twice as much but measures "
+                "again on every problem of the round, which uses about twice as many tokens but measures "
                 "both harnesses under the same conditions.",
             },
             {
                 "key": "cost_scope",
-                "label": "Cost and time counted on",
+                "label": "Tokens, time and memory counted on",
                 "type": "choice",
                 "default": "solved",
                 "choices": ["solved", "all"],
                 "help": "The selection rule: the harness that solves more problems wins. With equally "
-                "many solved (more than zero), the challenger wins if its cost is lower by more than "
-                "the cost margin, or, with costs within that margin, if its time is lower by more than "
-                "the time margin; otherwise the incumbent stays. solved: each harness's cost and time "
-                "are summed over the problems it solved. all: over every problem of the round.",
+                "many solved (more than zero), the challenger wins if its weighted tokens are lower by "
+                "more than the cost margin; with tokens within that margin, if its time is lower by "
+                "more than the time margin; with both within their margins, if its memory (RAM) is "
+                "lower by more than the memory margin; otherwise the incumbent stays. solved: each "
+                "harness's tokens, time and memory are counted over the problems it solved. all: "
+                "over every problem of the round.",
             },
             {
                 "key": "cost_margin",
-                "label": "Cost margin",
+                "label": "Token margin (cost_margin)",
                 "type": "number",
                 "min": 0,
                 "below": 1,
                 "default": 0.1,
-                "help": "Relative cost difference that counts as a tie: 0.1 means a harness must cost "
-                "more than 10% less to win on cost; within the margin, time decides. Cost is what the "
-                "students' tokens cost at the prices below, in USD.",
+                "help": "Relative difference in weighted tokens that counts as a tie: 0.1 means a "
+                "harness must use more than 10% fewer weighted tokens to win on them; within the "
+                "margin, time decides. Weighted tokens: the base models' tokens of every kind, "
+                "each counted with its base model's token weights (below).",
             },
             {
                 "key": "time_margin",
@@ -373,23 +378,41 @@ SCHEMA = [
                 "min": 0,
                 "below": 1,
                 "default": 0.1,
-                "help": "Relative time difference that counts as a tie when the costs are within their "
-                "margin: 0.1 means more than 10% faster wins; within the margin the incumbent stays. "
-                "Time is the wall clock of each harness run.",
+                "help": "Relative time difference that counts as a tie when the weighted tokens are "
+                "within their margin: 0.1 means more than 10% faster wins; within the margin, memory "
+                "decides. Time is the wall clock of each harness run.",
+            },
+            {
+                "key": "memory_margin",
+                "label": "Memory margin",
+                "type": "number",
+                "min": 0,
+                "below": 1,
+                "default": 0.1,
+                # Written to the file only when it differs from run.py's default, so that a file saved
+                # here stays readable by a run.py that predates the setting.
+                "omit_default": True,
+                "help": "The last tie-breaker: relative difference in memory (RAM) that counts as a "
+                "tie when weighted tokens and time are both within their margins. 0.1 means a harness "
+                "must use more than 10% less memory to win on it; within the margin the incumbent "
+                "stays. Memory is each problem's peak resident memory of the harness run (its "
+                "program, its sandbox and the base model CLIs), averaged over the problems; when "
+                "either side has no memory figure this step is skipped.",
             },
             {
                 "key": "sandbox",
                 "label": "OS sandboxes",
                 "type": "bool",
                 "default": True,
-                "help": "On: the proposer, the students, the judge and the harness code run in OS "
-                "sandboxes (Codex permission profiles and codex sandbox; needs the codex command on "
-                "PATH, tested on macOS, not available on native Windows). The proposer reads memory, "
-                "answers and the problem set and writes only its workspace and the papers folder; a "
-                "harness and its students see only their own episode folder; the judge sees nothing "
-                "but an empty scratch folder. Off: only Codex's own sandbox modes and the prompts' "
-                "rules apply. A Claude Code proposer or student keeps its own sandbox and permission "
-                "settings (judge files denied, network by the proposer's Shell network) either way.",
+                "help": "On: the proposer, the base models, the judge and the harness code run in "
+                "OS sandboxes (Codex permission profiles and codex sandbox; needs the codex "
+                "command on PATH, tested on macOS, not available on native Windows). The proposer "
+                "reads memory, answers and the problem set and writes only its workspace and the "
+                "papers folder; a harness and its base models see only their own episode folder; "
+                "the judge sees nothing but an empty scratch folder. Off: only Codex's own sandbox "
+                "modes and the prompts' rules apply. A Claude Code proposer or base model keeps "
+                "its own sandbox and permission settings (judge files denied, network by the "
+                "proposer's Shell network) either way.",
             },
         ],
     },
@@ -407,7 +430,7 @@ SCHEMA = [
                 "default": "../memory",
                 "help": "Kept across runs and never cleared automatically: every harness (source, "
                 "rationale, proposals) and every evaluation (trajectory, proof, verdict.json, "
-                "judge-fixed-proof.md, cost and time). The proposer reads all of it. Let only one "
+                "judge-fixed-proof.md, tokens, time and memory). The proposer reads all of it. Let only one "
                 "search write to a memory folder at a time.",
             },
             {
@@ -419,8 +442,9 @@ SCHEMA = [
                 "default": "../answers",
                 "help": "Your reference answers, all optional: answers/<id>.md, .txt, .tex (any "
                 "extension works), answers/<id> without an extension, or files under answers/<id>/. "
-                "Only the proposer reads them; harnesses, students and the judge never see them. They "
-                "may change between rounds: the proposer reads them as they are at each proposal.",
+                "Only the proposer reads them; harnesses, base models and the judge never see "
+                "them. They may change between rounds: the proposer reads them as they are at "
+                "each proposal.",
             },
         ],
     },
@@ -482,7 +506,7 @@ SCHEMA = [
                 "proposer orchestrate sub-agents with the Agent and Workflow tools. Not tried against "
                 "the real CLI here: the run uses --safe-mode, which the CLI says disables workflows, "
                 "so check the proposal's warnings.json (ultracode_unavailable, ultracode_unused) "
-                "after a first cheap run. It can multiply the cost and time of every proposal. Off = "
+                "after a first short run. It can multiply the tokens and time of every proposal. Off = "
                 "one agent.",
             },
             {
@@ -548,14 +572,14 @@ SCHEMA = [
     },
     {
         "section": "target",
-        "title": "Student (default model)",
+        "title": "Base model (default model)",
         "summary": "The model a harness calls with llm(prompt). Each call is a fresh CLI session in "
         "the episode's working folder.",
         "fields": _student("target"),
     },
     {
         "section": "target2",
-        "title": "Second student (optional)",
+        "title": "Second base model (optional)",
         "summary": "A second model a harness can call with llm(prompt, model=<its model>). It is off "
         "while its model is blank.",
         "fields": _student("target2"),
@@ -563,7 +587,9 @@ SCHEMA = [
     {
         "section": "limits",
         "title": "Per-problem limits",
-        "summary": "Budgets for one harness run on one problem. The proposer is told them too.",
+        "summary": "Budgets for one harness run on one problem. The proposer is told them too. The "
+        "time and token limits are the workflow's, not the harness's: a problem over one is "
+        "stopped at once with no output, scored 0 (LIMIT_EXCEEDED) and never shown to the judge.",
         "fields": [
             {
                 "key": "max_calls",
@@ -571,18 +597,33 @@ SCHEMA = [
                 "type": "int",
                 "min": 0,
                 "default": 0,
-                "help": "Both students together; 0 = unlimited. The call after the limit raises an "
-                "error inside the harness; unless the harness handles it, the problem scores 0 "
-                "(HARNESS_FAILURE).",
+                "help": "Both base models together; 0 = unlimited. A goal session is one call. The "
+                "call after the limit raises an error inside the harness; unless the harness "
+                "handles it, the problem scores 0 (HARNESS_FAILURE).",
             },
             {
                 "key": "problem_timeout_seconds",
-                "label": "Timeout per problem (s)",
+                "label": "Time limit per problem (s)",
                 "type": "number",
                 "min": 0,
                 "default": 0,
-                "help": "Wall-clock limit of one whole harness run on one problem; 0 = unlimited. A "
-                "timeout scores 0 (HARNESS_FAILURE) and the search goes on.",
+                "help": "Active time of one whole harness run on one problem (time spent paused or "
+                "waiting to retry a call does not count); 0 = no limit. Over it, the problem is "
+                "stopped with no output and rejected without the judge (LIMIT_EXCEEDED, score 0), "
+                "and the search goes on.",
+            },
+            {
+                "key": "problem_token_limit",
+                "label": "Token limit per problem (weighted tokens)",
+                "type": "int",
+                "min": 0,
+                "default": 0,
+                "help": "Weighted tokens (the number the Overview shows: each kind of token "
+                "counted with the base model's token weight) of all the base model calls of one "
+                "harness run on one problem; 0 = no limit. Over it, the problem is stopped with no "
+                "output and rejected without the judge (LIMIT_EXCEEDED, score 0), and the search "
+                "goes on. A goal session reports its tokens as it goes, so it is stopped at the "
+                "limit.",
             },
             {
                 "key": "max_parallel_calls",
@@ -599,8 +640,8 @@ SCHEMA = [
         "section": "judge",
         "title": "Judge (critic)",
         "summary": "One Codex call per proof with tcs-prover's critic prompt (judge/prompts/): PASS "
-        "and PASS_WITH_FIX score 1, REJECT scores 0. A harness that fails scores 0 without a "
-        "judge call.",
+        "and PASS_WITH_FIX score 1, REJECT scores 0. A harness that fails, or a problem over a "
+        "limit, scores 0 without a judge call.",
         "fields": [
             {
                 "key": "command",
@@ -671,8 +712,8 @@ PROMPT_FILES = [
         "title": "Proposer instructions",
         "identity": "proposer",
         "help": "Sent at the start of every proposer call, followed by the research instructions "
-        "(when the library or web search is on), the student settings and the per-problem limits. "
-        "The main lever for what kind of harness gets designed.",
+        "(when the library or web search is on), the base model settings and the per-problem "
+        "limits. The main lever for what kind of harness gets designed.",
     },
     {
         "path": "prompts/research.md",
@@ -745,7 +786,7 @@ def field_defaults():
 
 
 def target2_on(form):
-    """Whether the second student is on: its section is there and its model is not blank."""
+    """Whether the second base model is on: its section is there and its model is not blank."""
     data = form.get("target2") if isinstance(form, dict) else None
     return isinstance(data, dict) and data.get("model") != ""
 
@@ -753,8 +794,9 @@ def target2_on(form):
 def to_form(values):
     """Raw YAML mapping -> a fully explicit form (every key of every section present).
 
-    A key the file leaves out gets what run.py would use: a student's model, command and prices
-    follow its backend. A missing or empty target2 section is the second student switched off.
+    A key the file leaves out gets what run.py would use: the model, command and token weights of a
+    base model follow its backend. A missing or empty target2 section is the second base model
+    switched off.
     """
     values = values if isinstance(values, dict) else {}
     form, unknown = {}, []
@@ -772,7 +814,7 @@ def to_form(values):
         }
         unknown += [f"{section}.{key}" for key in raw if key not in known]
     if not isinstance(values.get("target2"), dict):
-        form["target2"]["model"] = ""  # Absent or null: run.py runs without a second student.
+        form["target2"]["model"] = ""  # Absent or null: run.py runs without a second base model.
     for section in values:
         if section != "workflow" and section not in SECTIONS:
             unknown.append(str(section))  # YAML keys can be numbers, dates or null.
@@ -844,7 +886,8 @@ def from_form(form):
     """Form -> typed values in YAML order. Returns (values, errors); errors maps 'section.key' -> text.
 
     Only the keys run.py accepts for each section's backend are written. The settings of a second
-    student that is off are written as they are, without field errors: run.py does not read them.
+    base model that is off are written as they are, without field errors: run.py does not read
+    them.
     """
     values, errors = {}, {}
     form = form if isinstance(form, dict) else {}
@@ -881,11 +924,11 @@ def from_form(form):
         for key in [key for key in errors if key.startswith("target2.")]:
             del errors[key]
     elif not str(second.get("model", "")).strip():
-        errors["target2.model"] = "blank; leave it empty to turn the second student off"
+        errors["target2.model"] = "blank; leave it empty to turn the second base model off"
     elif second.get("model") == values["target"].get("model"):
         errors.setdefault(
             "target2.model",
-            "must differ from the default student's model: a harness picks a student by its "
+            "must differ from the default base model's model: a harness picks a base model by its "
             "model name",
         )
     return values, errors
@@ -925,6 +968,8 @@ def emit_workflow_yaml(values, *, note=""):
             if key not in data:
                 continue
             value = data[key]
+            if field.get("omit_default") and value == field["default"]:
+                continue  # run.py fills in its default for a key the file leaves out.
             if field["type"] == "argv":
                 # A value that failed its field check can still reach a preview: show it, do not fail.
                 items = value if isinstance(value, list) else [value]
@@ -932,7 +977,7 @@ def emit_workflow_yaml(values, *, note=""):
             else:
                 rendered = _scalar(value)
             if section == "target2" and key == "model" and value == "":
-                rendered += "  # blank: the second student is off"
+                rendered += "  # blank: the second base model is off"
             lines.append(f"  {key}: {rendered}")
     return "\n".join(lines) + "\n"
 
@@ -1048,7 +1093,7 @@ def rebase_paths(values, old_base, new_base):
 
     Every relative path run.py resolves against the workflow file's folder is rewritten so that, read
     from `new_base`, it reaches the place it reached from `old_base`: the settings in RESOLVED, and
-    the first element of every role's command (proposer, both students, judge) when it contains a
+    the first element of every role's command (proposer, both base models, judge) when it contains a
     slash (a bare name is looked up on PATH and stays). Absolute and blank values are left alone.
     Each base may be the folder or the workflow file in it.
     """
@@ -1218,7 +1263,7 @@ def writable_config(path, recent=()):
 
 
 class Preferences:
-    """The UI's own small state: access token, chosen interpreter, recent files, optional price table."""
+    """The UI's own small state: access token, chosen interpreter, recent files."""
 
     def __init__(self, directory=STATE_DIR):
         self.directory = Path(directory)

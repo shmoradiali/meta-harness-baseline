@@ -18,9 +18,15 @@ import shutil
 import sys
 import tempfile
 import threading
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
+
+try:
+    import fcntl
+except ImportError:  # Windows has no flock; the tests that hold one are skipped there.
+    fcntl = None
 
 UI = Path(__file__).resolve().parents[1]
 ROOT = UI.parent
@@ -29,6 +35,7 @@ sys.path.append(str(UI))
 
 import yaml
 
+import ledger
 import scan
 
 try:
@@ -39,12 +46,18 @@ except Exception:  # noqa: BLE001 -- an interpreter older than run.py supports.
     run = runtime = storage = None
 
 needs_runner = unittest.skipUnless(run, "needs the Python that can import run.py (3.11+)")
+needs_flock = unittest.skipUnless(fcntl, "holds an flock, which Windows does not have")
 
 CODE = "def solve(problem, llm):\n    return llm(problem)\n"
+SEED_CODE = (
+    "def solve(problem, llm):\n"
+    "    draft = llm('Draft a proof of: ' + problem.strip())\n"
+    "    return llm('Check the proof below and finish it.\\n\\n' + draft)\n"
+)
 INTERRUPTED = {"type": "KeyboardInterrupt", "error": ""}  # A call's error.json after Ctrl-C.
 CANCELLED = "Evaluation cancelled"  # run.py's text for the other evaluations of a parallel round.
 STUDENTS = ("gpt-6.1-sol", "claude-opus-5-5")
-SEED = "/seeds/tcs_prover"
+SEED = "/seeds/goal"
 FAKE = ROOT / "tests" / "fake_codex.py"
 FAKE_JUDGE = ROOT / "tests" / "fake_codex_judge.py"
 
@@ -73,7 +86,7 @@ def digest(text):
 
 
 def usage(calls, second=0):
-    """A harness run's usage as runtime records it: every configured student, each with its calls."""
+    """A harness run's usage as runtime records it: every configured base model, each with its calls."""
     found = {}
     for name, count, backend in ((STUDENTS[0], calls, "codex"), (STUDENTS[1], second, "claude")):
         found[name] = {
@@ -416,7 +429,12 @@ class RoundTests(Layout):
             totals = second["totals"][role]
             self.assertTrue(totals["recorded"])
             for key in scan.SCORES:
-                self.assertEqual(totals[key], recorded[f"{role}_scores"][key], (role, key))
+                if key in recorded[f"{role}_scores"]:
+                    self.assertEqual(totals[key], recorded[f"{role}_scores"][key], (role, key))
+            # What this (older) record lacks is taken from its evaluations: tokens, memory.
+            self.assertGreater(totals["tokens_weighted"], 0)
+            self.assertIn("memory_peak_mb", totals)
+            self.assertNotIn("cost_usd", totals)
         self.assertEqual(second["decision"], recorded["decision"])
         self.assertEqual(
             (state["incumbent"], state["current"], state["completed_rounds"]),
@@ -441,12 +459,17 @@ class RoundTests(Layout):
             (judging["state"], judging["calls"], judging["judge_runs"], judging["judge_attempts"]),
             ("judging", 5, 1, 2),
         )
+        spent = usage(3, 2)
         self.assertEqual(
             judging["models"],
             {
-                STUDENTS[0]: {"calls": 3, "cost_usd": 0.06},
-                STUDENTS[1]: {"calls": 2, "cost_usd": 0.04},
+                STUDENTS[0]: {"calls": 3, "tokens": ledger.breakdown(spent[STUDENTS[0]], ledger.default_weights("codex"))},
+                STUDENTS[1]: {"calls": 2, "tokens": ledger.breakdown(spent[STUDENTS[1]], ledger.default_weights("claude"))},
             },
+        )  # fmt: skip
+        self.assertAlmostEqual(
+            judging["tokens"]["weighted"],
+            sum(entry["tokens"]["weighted"] for entry in judging["models"].values()),
         )
         self.assertEqual(
             (failed["state"], failed["score"], failed["category"], failed["error"]),
@@ -949,14 +972,17 @@ class StoppedTests(Layout):
 
     def interrupt(self, command, directory):
         """Ctrl-C while run.py waits for a process: runtime.execute records it and passes it on."""
+        wait, cut = runtime.subprocess.Popen.wait, []
 
-        def cut(process, *arguments, **named):
-            process.stdin.close()
-            raise KeyboardInterrupt
+        def waiting(process, *arguments, **named):
+            if not cut:  # Only the wait of the poll loop is cut short, not the one that cleans up.
+                cut.append(process)
+                raise KeyboardInterrupt
+            return wait(process, *arguments, **named)
 
-        waiting = mock.patch.object(runtime.subprocess.Popen, "communicate", cut)
-        with waiting, self.assertRaises(KeyboardInterrupt):
-            runtime.execute(command, directory, cwd=self.root)
+        with mock.patch.object(runtime.subprocess.Popen, "wait", waiting):
+            with self.assertRaises(KeyboardInterrupt):
+                runtime.execute(command, directory, cwd=self.root)
 
     @needs_runner
     def test_what_run_py_writes_when_stopped_or_cancelled_is_recognised(self):
@@ -1015,14 +1041,312 @@ class StoppedTests(Layout):
         self.assert_interrupted("judging")
         self.assertTrue(scan.evaluation_detail(cell, judges)["judges"][0]["interrupted"])
 
-        # 4. A judge that really fails twice is not mistaken for a stopped one.
+        # 4. A judge that really fails twice is not mistaken for a stopped one. Two answers it
+        # cannot use: a CLI that exits with an error is waited for and tried again without end
+        # by a runner that waits for the provider, so that would not fail.
+        unusable = dict(
+            settings, command=[sys.executable, "-B", str(FAKE_JUDGE), "--fake-judge=invalid"]
+        )
         with self.assertRaisesRegex(runtime.InfrastructureError, "Judge failed"):
-            run.judge_proof(settings, "Prove p1.", "QED", judges, sandbox=False)
+            run.judge_proof(unusable, "Prove p1.", "QED", judges, sandbox=False)
         self.assertFalse(scan.stopped(read(judges / "judge-002" / "error.json")))
         found = self.the_cell(True)
         self.assertEqual(
             (found["state"], found["judge_runs"], found["judge_attempts"]), ("judge_error", 2, 2)
         )
+
+    @needs_runner
+    def test_what_runtime_writes_when_the_run_pauses_is_recognised(self):
+        """The usage limit, an outage that lasted or Stop: a call that is cut short by the pause
+        records an Interruption, which is no failure of the proposal, the harness run or the
+        judge."""
+        candidate, cell = self.round_in_evaluation()
+        runtime.INTERRUPT.clear()
+        self.addCleanup(runtime.INTERRUPT.clear)
+        sleeper = [sys.executable, "-c", "import time; time.sleep(30)"]
+        asked = threading.Timer(
+            0.5, runtime.INTERRUPT.request, ("usage_limit", "You've hit your limit")
+        )
+        asked.start()
+        self.addCleanup(asked.cancel)
+        with self.assertRaises(runtime.Interruption) as raised:
+            runtime.execute(sleeper, candidate / "proposal-002", cwd=self.root)
+        self.assertEqual(
+            (raised.exception.kind, raised.exception.detail),
+            ("usage_limit", "You've hit your limit"),
+        )
+        error = read(candidate / "proposal-002" / "error.json")
+        self.assertEqual(error["type"], "Interruption")
+        self.assertTrue(scan.stopped(error))
+        self.assertEqual(scan.proposal_state(candidate / "proposal-002", True), "interrupted")
+        self.assertEqual(scan.proposal_state(candidate / "proposal-002", False), "interrupted")
+        # A review that the pause cut short is a stopped one, whichever the way it was recorded.
+        self.solved(cell)
+        self.judge(cell, ended=False, error=error)
+        self.assert_interrupted("judging")
+
+
+class PausedAndLimitTests(Layout):
+    """What a pause and a limit leave in an evaluation: state.json beside the harness run, the
+    attempt's result.json with status "limit", the evaluation's LIMIT_EXCEEDED, and the harness's
+    own log."""
+
+    PAUSE = {
+        "kind": "usage_limit",
+        "detail": "You've hit your usage limit",
+        "at": "2026-10-05T10:00:00+00:00",
+    }
+
+    def round_in_evaluation(self):
+        self.begin()
+        candidate = self.allocate(1)
+        self.sample(candidate, ("p1",))
+        self.proposal(candidate)
+        self.source(candidate)
+        return candidate, self.cell(candidate, "harness1", "challenger", "p1")
+
+    def state(self, folder, **fields):
+        base = {
+            "version": 1,
+            "status": "paused",
+            "work": str(self.root / "episode" / "work"),
+            "launched_at": 1791000000.0,
+            "active_seconds": 3725.0,
+            "tokens_weighted": 987654.0,
+            "calls": [
+                {"number": 1, "dir": "call-001", "goal": True, "state": "running"},
+                {"number": 2, "dir": "call-002", "goal": False, "state": "done"},
+            ],
+            "pause": dict(self.PAUSE),
+        }
+        return write_json(folder / "state.json", dict(base, **fields))
+
+    def the_cell(self, live=False):
+        state = scan.scan_run(self.run_dir, self.memory, 2, live)
+        return state["rounds"][0]["cells"]["challenger"][0]
+
+    def test_a_harness_run_that_a_pause_saved_is_paused_not_interrupted_or_failed(self):
+        _, cell = self.round_in_evaluation()
+        folder = self.solver(cell, calls=2)
+        self.state(folder)
+        found = self.the_cell()
+        self.assertEqual(
+            (found["state"], found.get("interrupted"), found.get("error")), ("solving", True, None)
+        )
+        self.assertEqual(found["paused"], self.PAUSE)
+        self.assertEqual(found["active_seconds"], 3725.0)
+        # A search that works on it now has resumed it: nothing is paused any more.
+        working = self.the_cell(True)
+        self.assertIsNone(working.get("paused"))
+        self.assertIsNone(working.get("interrupted"))
+        # A run that never wrote state.json (an older run) shows as before.
+        (folder / "state.json").unlink()
+        older = self.the_cell()
+        self.assertEqual((older.get("paused"), older.get("interrupted")), (None, True))
+        self.assertNotIn("active_seconds", older)
+        # A run that is going on says how long it has been active.
+        self.state(folder, status="running", pause=None)
+        self.assertEqual(self.the_cell(True)["active_seconds"], 3725.0)
+        self.assertIsNone(self.the_cell(True).get("paused"))
+
+    def test_the_calls_an_interruption_stopped_are_interrupted_not_failed(self):
+        _, cell = self.round_in_evaluation()
+        folder = self.solver(cell, calls=2)
+        for number in (1, 2):
+            write_json(folder / f"call-{number:03d}" / "process.json", {"elapsed_seconds": 1.0})
+        write_json(
+            folder / "call-001" / "error.json",
+            {"type": "Interruption", "error": "usage_limit: You've hit your usage limit"},
+        )
+        write_json(folder / "call-002" / "error.json", {"type": "RuntimeError", "error": "x"})
+        self.assertEqual(
+            scan.evaluation_detail(cell)["solvers"][0]["calls"][0]["state"], "interrupted"
+        )
+        self.assertEqual(scan.evaluation_detail(cell)["solvers"][0]["calls"][1]["state"], "error")
+        # A paused review is not a failed one either.
+        self.solved(cell, 2)
+        self.judge(cell, ended=False, error={"type": "Interruption", "error": "outage: down"})
+        self.assertEqual(self.the_cell()["state"], "judging")
+        self.assertTrue(self.the_cell().get("interrupted"))
+        self.assertIsNone(self.the_cell().get("error"))
+        for record, expected in (
+            ({"type": "RunInterrupted"}, True),
+            ({"status": "paused"}, True),
+            ({"type": "Interruption"}, True),
+            ({"error": "Interrupted"}, True),
+            ({"type": "RuntimeError", "error": "Interruption"}, False),
+            ({"status": "ok"}, False),
+            (None, False),
+            ([], False),
+        ):
+            with self.subTest(record=record):
+                self.assertEqual(scan.stopped(record), expected)
+
+    def test_a_problem_stopped_at_a_limit_is_a_scored_zero_that_says_which_limit(self):
+        candidate, cell = self.round_in_evaluation()
+        limit = {"limit": "time", "limit_value": 43200, "used": 43200.5}
+        folder = self.solver(
+            cell, result={"status": "limit", "error": "Whole-problem time limit exceeded", **limit}
+        )
+        self.state(folder, status="limit", pause=None)
+        # The attempt has ended and the evaluation has no result yet: the page already says why.
+        found = self.the_cell()
+        self.assertEqual(found["state"], "solving")
+        self.assertEqual(
+            found["stopped_at"], {"limit": "time", "limit_value": 43200, "used": 43200.5}
+        )
+        self.assertEqual(
+            scan.evaluation_detail(cell)["solvers"][0]["stopped_at"],
+            {"limit": "time", "limit_value": 43200, "used": 43200.5},
+        )
+        # run.py then scores it 0, without a judge call: no verdict, no solution.
+        write_json(
+            cell / "result.json",
+            {"id": "p1", "score": 0, "category": "LIMIT_EXCEEDED", "calls": 1, "seconds": 43200.5,
+             "usage": usage(1), **limit},
+        )  # fmt: skip
+        found = self.the_cell()
+        self.assertEqual(
+            (found["state"], found["score"], found["category"]), ("scored", 0, "LIMIT_EXCEEDED")
+        )
+        self.assertEqual(found["stopped_at"]["limit"], "time")
+        detail = scan.evaluation_detail(cell, self.judges(cell))
+        self.assertEqual(detail["result"]["category"], "LIMIT_EXCEEDED")
+        self.assertEqual((detail["verdict"], detail["solution"], detail["judges"]), (None, "", []))
+        # A limit that is not time or tokens is not trusted.
+        write_json(
+            cell / "result.json",
+            {"id": "p1", "score": 0, "category": "LIMIT_EXCEEDED", "limit": "money"},
+        )
+        self.assertIsNone(self.the_cell()["stopped_at"])
+
+    def test_the_totals_count_the_problems_stopped_at_a_limit(self):
+        candidate, cell = self.round_in_evaluation()
+        self.solver(
+            cell, result={"status": "limit", "limit": "tokens", "limit_value": 5, "used": 6}
+        )
+        write_json(
+            cell / "result.json",
+            {"id": "p1", "score": 0, "category": "LIMIT_EXCEEDED", "calls": 1, "seconds": 3.0,
+             "usage": usage(1), "limit": "tokens", "limit_value": 5, "used": 6},
+        )  # fmt: skip
+        entry = scan.scan_run(self.run_dir, self.memory, 2, False)["rounds"][0]
+        totals = entry["totals"]["challenger"]
+        self.assertEqual(
+            (
+                totals["problems"],
+                totals["solved"],
+                totals["limit_exceeded"],
+                totals["harness_failures"],
+            ),
+            (1, 0, 1, 0),
+        )
+        stats = scan.harness_detail(self.memory, "harness1", run_dir=self.run_dir)["stats"]
+        self.assertEqual((stats["problems"], stats["limit_exceeded"], stats["failures"]), (1, 1, 0))
+        # A round result that run.summarize wrote carries its own counter.
+        write_json(
+            candidate / "result.json",
+            {
+                "incumbent_harness": None,
+                "challenger_scores": {"problems": 1, "solved": 0, "limit_exceeded": 1},
+            },
+        )
+        scan.forget()
+        recorded = scan.scan_run(self.run_dir, self.memory, 2, False)["rounds"][0]["totals"][
+            "challenger"
+        ]
+        self.assertEqual(recorded["limit_exceeded"], 1)
+
+    def test_the_state_of_a_harness_run_is_read_defensively(self):
+        _, cell = self.round_in_evaluation()
+        folder = self.solver(cell)
+        self.state(folder)
+        saved = scan.attempt_state(folder)
+        self.assertEqual(
+            saved,
+            {
+                "status": "paused",
+                "active_seconds": 3725.0,
+                "tokens_weighted": 987654.0,
+                "pause": self.PAUSE,
+                "calls": 2,
+                "goal_calls": 1,
+            },
+        )
+        self.assertEqual(scan.evaluation_detail(cell)["solvers"][0]["state"], saved)
+        for odd in ([], "paused", {"status": "sleeping"}, {"status": None}, {"version": 1}):
+            with self.subTest(odd=odd):
+                write_json(folder / "state.json", odd)
+                self.assertIsNone(scan.attempt_state(folder))
+        # Odd values inside a sound record are left out, not trusted.
+        self.state(
+            folder,
+            active_seconds="soon",
+            tokens_weighted=None,
+            calls="x",
+            pause=[1],
+            status="running",
+        )
+        found = scan.attempt_state(folder)
+        self.assertEqual(
+            (found["active_seconds"], found["tokens_weighted"], found["pause"], found["calls"]),
+            (None, None, None, 0),
+        )
+        write(folder / "state.json", "{not json")
+        self.assertIsNone(scan.attempt_state(folder))
+        (folder / "state.json").unlink()
+        self.assertIsNone(scan.attempt_state(folder))
+
+    def test_the_harness_log_comes_cut_at_64_kb_with_its_size_and_line_count(self):
+        _, cell = self.round_in_evaluation()
+        folder = self.solver(cell, result={"status": "ok"})
+        log = folder / "harness.log"
+
+        def logged():
+            solver = scan.evaluation_detail(cell)["solvers"][0]
+            return (
+                solver["log"],
+                solver["log_truncated"],
+                solver["log_bytes"],
+                solver["log_lines"],
+                solver["log_path"],
+            )
+
+        # Missing: the page leaves the block out, and nothing is created by looking.
+        log.unlink()
+        self.assertEqual(logged(), ("", False, None, None, str(log)))
+        self.assertFalse(log.exists())
+        # Empty: a block that says the harness printed nothing.
+        write(log, "")
+        self.assertEqual(logged(), ("", False, 0, 0, str(log)))
+        # A few lines, with and without the last line ending.
+        write(log, "author turn 1\nsecond line\n")
+        self.assertEqual(logged(), ("author turn 1\nsecond line\n", False, 26, 2, str(log)))
+        write(log, "one\ntwo")
+        self.assertEqual(logged()[:4], ("one\ntwo", False, 7, 2))
+        write(log, "\n\n")
+        self.assertEqual(logged()[2:4], (2, 2))
+        # Longer than 64 KB: the first 64 KB, said to be cut, with the whole file's size and lines.
+        lines = [f"line {number:05d} " + "x" * 40 for number in range(3000)]
+        write(log, "\n".join(lines) + "\n")
+        text, truncated, size, count, _ = logged()
+        self.assertEqual((truncated, count), (True, 3000))
+        self.assertEqual(len(text.encode("utf-8")), 64 * 1024)
+        self.assertEqual(size, log.stat().st_size)
+        self.assertTrue("\n".join(lines).startswith(text))
+        # Exactly 64 KB is not cut.
+        write(log, "y" * (64 * 1024))
+        found = logged()
+        self.assertEqual(
+            (len(found[0]), found[1], found[2], found[3]), (64 * 1024, False, 64 * 1024, 1)
+        )
+        # A log too large to read through is not counted: the size says how big it is.
+        write(log, "z" * 50)
+        with mock.patch.object(scan, "LOG_COUNT_LIMIT", 10):
+            self.assertEqual(logged()[2:4], (50, None))
+        # Bytes that are not UTF-8 do not stop the page.
+        log.write_bytes(b"ok \xff\xfe broken\n")
+        self.assertEqual(logged()[0], "ok \ufffd\ufffd broken\n")
 
 
 class SourceTests(Layout):
@@ -1133,7 +1457,13 @@ class HarnessTests(Layout):
             (4, 3, 2, 1),
         )
         self.assertEqual((stats["pass"], stats["pass_with_fix"], stats["reject"]), (1, 1, 0))
-        self.assertAlmostEqual(stats["cost_usd_solved"], 0.04)
+        solved = [
+            row for row in first["evaluations"] if row.get("counted") and row.get("score") == 1
+        ]
+        self.assertAlmostEqual(
+            stats["tokens_weighted_solved"], sum(row["tokens"]["weighted"] for row in solved)
+        )
+        self.assertGreater(stats["tokens_weighted_solved"], 0)
         counted = [
             (row["problem"], row["role"]) for row in first["evaluations"] if row.get("counted")
         ]
@@ -1218,7 +1548,9 @@ class PauseTests(unittest.TestCase):
             "at": "2026-10-03T20:38:31+00:00",
         }
         write(self.run_dir / "paused.json", json.dumps(dict(good, reason="requested")))
-        self.assertEqual(scan.paused(self.run_dir), dict(good, reason="requested"))
+        self.assertEqual(
+            scan.paused(self.run_dir), dict(good, reason="requested", interruption=None)
+        )
         for odd in (
             {"after_round": 0, "next_round": 1},
             {"after_round": 1, "next_round": 3},
@@ -1234,10 +1566,108 @@ class PauseTests(unittest.TestCase):
         )
         self.assertEqual(
             scan.paused(self.run_dir),
-            {"after_round": 2, "next_round": 3, "iterations": None, "at": None, "reason": None},
+            {
+                "after_round": 2,
+                "next_round": 3,
+                "iterations": None,
+                "at": None,
+                "reason": None,
+                "interruption": None,
+            },
         )
         (self.run_dir / "paused.json").unlink()
         self.assertIsNone(scan.paused(self.run_dir))
+
+    def test_an_interruption_in_the_first_round_is_a_pause_too(self):
+        """run.py writes after_round 0 when a usage limit, an outage or Stop interrupts round 1:
+        that round resumes where it stopped. A pause on request never comes before round 1 ends."""
+        record = {
+            "after_round": 0,
+            "next_round": 1,
+            "iterations": 3,
+            "at": "2026-10-05T10:00:00+00:00",
+            "reason": "interrupted",
+            "interruption": {
+                "kind": "stopped",
+                "detail": "you stopped it",
+                "at": None,
+                "paused": [],
+            },
+        }
+        write(self.run_dir / "paused.json", json.dumps(record))
+        found = scan.paused(self.run_dir)
+        self.assertEqual((found["after_round"], found["next_round"]), (0, 1))
+        self.assertEqual(found["reason"], "interrupted")
+        self.assertEqual(found["interruption"]["kind"], "stopped")
+        for odd in (dict(record, reason="requested"), dict(record, after_round=False)):
+            with self.subTest(odd=odd):
+                write(self.run_dir / "paused.json", json.dumps(odd))
+                self.assertIsNone(scan.paused(self.run_dir))
+
+    def test_an_interrupted_run_says_why_and_which_problems_were_saved_mid_way(self):
+        record = {
+            "after_round": 1,
+            "next_round": 2,
+            "iterations": 3,
+            "at": "2026-10-05T10:00:00+00:00",
+            "reason": "interrupted",
+            "interruption": {
+                "kind": "usage_limit",
+                "detail": "You've hit your usage limit",
+                "at": "2026-10-05T09:59:58+00:00",
+                "paused": ["01_a", "03_c"],
+            },
+        }
+        write(self.run_dir / "paused.json", json.dumps(record))
+        self.assertEqual(scan.paused(self.run_dir), record)
+        # The state of the run carries it, for the Overview.
+        write(self.run_dir / "run.json", json.dumps({"id": "r1", "identity": {"config": {}}}))
+        self.assertEqual(scan.scan_run(self.run_dir, "", 3, False)["paused"], record)
+        # What is not shaped like that is left out, never trusted.
+        odd = dict(record, interruption={"kind": 7, "detail": None, "paused": "01_a"})
+        write(self.run_dir / "paused.json", json.dumps(odd))
+        found = scan.paused(self.run_dir)["interruption"]
+        self.assertEqual(found, {"kind": "7", "detail": None, "at": None, "paused": []})
+        for value in ([], "usage_limit", 5):
+            with self.subTest(interruption=value):
+                write(self.run_dir / "paused.json", json.dumps(dict(record, interruption=value)))
+                self.assertIsNone(scan.paused(self.run_dir)["interruption"])
+
+    def test_a_pause_that_has_begun_is_read_from_pausing_json_until_paused_json_is_there(self):
+        """run.py writes pausing.json at the first request to pause (a Ctrl+C in a terminal, a usage
+        limit that a call met) and removes it when it writes paused.json."""
+        write(self.run_dir / "run.json", json.dumps({"id": "r1", "identity": {"config": {}}}))
+        self.assertIsNone(scan.pausing(self.run_dir))
+        self.assertIsNone(scan.scan_run(self.run_dir, "", 3, True)["pausing"])
+        record = {
+            "kind": "usage_limit",
+            "detail": "You've hit your usage limit",
+            "at": "2026-10-05T10:00:00+00:00",
+        }
+        write(self.run_dir / "pausing.json", json.dumps(record))
+        self.assertEqual(scan.pausing(self.run_dir), record)
+        self.assertEqual(scan.scan_run(self.run_dir, "", 3, True)["pausing"], record)
+        # Once paused.json is there the pause is over, whatever pausing.json still says.
+        write(
+            self.run_dir / "paused.json",
+            json.dumps({"after_round": 0, "next_round": 1, "reason": "interrupted"}),
+        )
+        self.assertIsNone(scan.pausing(self.run_dir))
+        state = scan.scan_run(self.run_dir, "", 3, True)
+        self.assertIsNone(state["pausing"])
+        self.assertEqual(state["paused"]["reason"], "interrupted")
+        (self.run_dir / "paused.json").unlink()
+        # What is not shaped like that is left out, never trusted.
+        for odd in ([], "stopped", 5, None):
+            with self.subTest(odd=odd):
+                write(self.run_dir / "pausing.json", json.dumps(odd))
+                self.assertIsNone(scan.pausing(self.run_dir))
+        write(self.run_dir / "pausing.json", json.dumps({"kind": 7, "detail": None, "at": 3}))
+        self.assertEqual(
+            scan.pausing(self.run_dir), {"kind": "7", "detail": None, "at": None}
+        )
+        write(self.run_dir / "pausing.json", '{"kind": "stopp')  # cut short: not a record
+        self.assertIsNone(scan.pausing(self.run_dir))
 
     def test_an_unreadable_run_record_is_reported_not_hidden(self):
         state = scan.scan_run(self.run_dir, "", 3, False)
@@ -1286,8 +1716,223 @@ class PauseTests(unittest.TestCase):
         self.assertEqual((state["iterations"], state["stop_after"]), (9, None))
 
 
+class AddedStateTests(Layout):
+    """What `run.py add-problems` leaves in a run folder (added_problems.json, .added.lock) as
+    scan_run reports it for /api/state, and which evaluations were made outside their round."""
+
+    def hold(self, text=None):
+        """Hold <run_dir>/.added.lock as add-problems does (an flock, its pid inside) until the
+        test ends."""
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        handle = open(self.run_dir / ".added.lock", "a+", encoding="utf-8")
+        self.addCleanup(handle.close)
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        handle.seek(0)
+        handle.truncate()
+        handle.write(f"{os.getpid() if text is None else text}\n")
+        handle.flush()
+        return handle
+
+    def record(self, **fields):
+        base = {
+            "pid": 4242,
+            "started": "2026-10-04T18:46:48+00:00",
+            "harness": "harness1",
+            "problems": ["07_a", "08_b"],
+            "status": "running",
+        }
+        return write_json(self.run_dir / "added_problems.json", dict(base, **fields))
+
+    def test_nothing_is_reported_before_add_problems_ran(self):
+        self.run_dir.mkdir()
+        self.assertIsNone(scan.added_state(self.run_dir))
+        self.assertIsNone(scan.scan_run(self.run_dir, self.memory, 2, False)["added"])
+        self.assertFalse(scan.lock_held(self.run_dir / ".added.lock"))
+        self.assertFalse((self.run_dir / ".added.lock").exists(), "looking never creates it")
+
+    def test_a_record_says_what_add_problems_did(self):
+        done = {
+            "status": "done",
+            "ended": "2026-10-04T19:10:00+00:00",
+            "scores": {"challenger": {"problems": 2, "solved": 1, "tokens_weighted": 5}},
+        }
+        self.record(**done)
+        self.assertEqual(
+            scan.added_state(self.run_dir),
+            {
+                "status": "done",
+                "running": False,
+                "problems": ["07_a", "08_b"],
+                "harness": "harness1",
+                "pid": 4242,
+                "started": "2026-10-04T18:46:48+00:00",
+                "ended": "2026-10-04T19:10:00+00:00",
+                "error": None,
+                "interruption": None,
+                "scores": {"problems": 2, "solved": 1},
+            },
+        )
+        self.record(status="failed", ended="2026-10-04T19:10:00+00:00", error="Target failed")
+        failed = scan.added_state(self.run_dir)
+        self.assertEqual(
+            (failed["status"], failed["error"], failed["scores"]), ("failed", "Target failed", None)
+        )
+        # An interrupt leaves an empty error: the page words it.
+        self.record(status="failed", error="")
+        self.assertEqual(scan.added_state(self.run_dir)["error"], "")
+        # An interrupted evaluation (the usage limit, an outage that lasted, Stop) saved what it
+        # had.
+        self.record(
+            status="paused",
+            ended="2026-10-04T19:10:00+00:00",
+            interruption={"kind": "stopped", "detail": "Pause", "paused": ["07_a"]},
+        )
+        paused = scan.added_state(self.run_dir)
+        self.assertEqual(
+            (paused["status"], paused["running"], paused["error"]), ("paused", False, None)
+        )
+        self.assertEqual(
+            paused["interruption"],
+            {"kind": "stopped", "detail": "Pause", "at": None, "paused": ["07_a"]},
+        )
+        # What is not a record run.py writes says nothing; odd values are left out, not trusted.
+        for odd in ({"status": "sleeping"}, {"status": 3}, {"status": None}):
+            with self.subTest(odd=odd):
+                self.record(**odd)
+                self.assertIsNone(scan.added_state(self.run_dir))
+        self.record(problems=["a", 5, None], pid="x", started=7, harness="../x", status="done")
+        state = scan.added_state(self.run_dir)
+        self.assertEqual(
+            (state["problems"], state["pid"], state["started"], state["harness"]),
+            (["a"], None, None, None),
+        )
+        write(self.run_dir / "added_problems.json", "[1, 2]")
+        self.assertIsNone(scan.added_state(self.run_dir))
+        write(self.run_dir / "added_problems.json", '{"status": "run')
+        self.assertIsNone(scan.added_state(self.run_dir))
+
+    def test_a_record_that_says_running_is_running_only_while_the_lock_is_held(self):
+        self.record()
+        state = scan.added_state(self.run_dir)
+        self.assertEqual(
+            (state["status"], state["running"], state["pid"]), ("stopped", False, 4242)
+        )
+        self.assertEqual(scan.scan_run(self.run_dir, self.memory, 2, False)["added"], state)
+        # A lock file left behind by a process that has ended holds nothing.
+        write(self.run_dir / ".added.lock", "4242\n")
+        self.assertEqual(scan.added_state(self.run_dir)["status"], "stopped")
+
+    @needs_flock
+    def test_a_held_lock_is_a_running_evaluation_whatever_the_record_says(self):
+        lock = self.hold()
+        before = os.stat(lock.name)
+        state = scan.added_state(self.run_dir)  # The process has the lock, no record yet.
+        self.assertEqual(
+            (state["status"], state["running"], state["pid"], state["problems"], state["started"]),
+            ("running", True, os.getpid(), [], None),
+        )
+        self.record(pid=os.getpid())
+        state = scan.added_state(self.run_dir)
+        self.assertEqual(
+            (state["status"], state["problems"], state["started"]),
+            ("running", ["07_a", "08_b"], "2026-10-04T18:46:48+00:00"),
+        )
+        # An earlier attempt's record while a new process holds the lock: not what happens now.
+        self.record(status="failed", error="old", ended="2026-10-04T19:00:00+00:00")
+        state = scan.added_state(self.run_dir)
+        self.assertEqual(
+            (state["status"], state["running"], state["error"], state["ended"], state["problems"]),
+            ("running", True, None, None, []),
+        )
+        # Looking changed nothing about the lock file, and let go of it at once.
+        after = os.stat(lock.name)
+        self.assertEqual((before.st_mtime_ns, before.st_size), (after.st_mtime_ns, after.st_size))
+        lock.close()
+        self.assertFalse(scan.lock_held(self.run_dir / ".added.lock"))
+        self.assertEqual(scan.added_state(self.run_dir)["status"], "failed")
+
+    @needs_flock
+    def test_looking_never_takes_the_lock_from_the_one_who_holds_it_or_blocks_another_look(self):
+        holder = self.hold()
+        results = []
+
+        def look():
+            for _ in range(50):
+                results.append(scan.lock_held(self.run_dir / ".added.lock"))
+
+        threads = [threading.Thread(target=look) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(set(results), {True})
+        # While nobody holds it, looks at the same time never take each other for the holder.
+        holder.close()
+        results.clear()
+        threads = [threading.Thread(target=look) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(set(results), {False})
+
+    def marks(self):
+        """{problem: whether its evaluation was made outside its round} of the first harness."""
+        rows = scan.scan_harnesses(self.memory)[0]["evaluations"]
+        return {row["problem"]: bool(row.get("outside_round")) for row in rows}
+
+    def test_without_flock_the_pid_in_the_file_tells(self):
+        """What Windows does (it has no flock; run.py holds a byte-range lock there): a file another
+        process has locked cannot be read at all, else the pid inside says whether it still runs."""
+        windows = types.SimpleNamespace(name="nt")
+        lock = write(self.run_dir / ".added.lock", f"{os.getpid()}\n")
+        with mock.patch.object(scan, "os", windows):
+            self.assertTrue(scan.lock_held(lock))  # A process with that pid runs.
+        write(lock, "999999999\n")
+        with mock.patch.object(scan, "os", windows):
+            self.assertFalse(scan.lock_held(lock))  # None does.
+        write(lock, "not a pid")
+        with mock.patch.object(scan, "os", windows):
+            self.assertFalse(scan.lock_held(lock))
+            self.assertFalse(scan.lock_held(self.run_dir / "missing.lock"))
+        with mock.patch.object(scan, "os", windows):
+            with mock.patch("builtins.open", side_effect=PermissionError("locked")):
+                self.assertTrue(scan.lock_held(lock))
+            with mock.patch("builtins.open", side_effect=OSError("odd")):
+                self.assertFalse(scan.lock_held(lock))
+
+    def test_an_evaluation_outside_its_rounds_batch_is_marked(self):
+        self.begin()
+        first = self.allocate(1)
+        self.sample(first, ("p1", "p2"))
+        self.source(first)
+        for name in ("p1", "p2", "p9"):  # p9 was added after the run started
+            cell = self.cell(first, "harness1", "challenger", name)
+            write_json(
+                cell / "result.json", {"score": 1, "category": "PASS", "calls": 1, "seconds": 2.0}
+            )
+        self.assertEqual(self.marks(), {"p1": False, "p2": False, "p9": True})
+        detail = scan.harness_detail(self.memory, "harness1")["evaluations"]
+        marks = {row["problem"]: row.get("outside_round", False) for row in detail}
+        self.assertEqual(marks, {"p1": False, "p2": False, "p9": True})
+        # A round's cells are the batch's: the added problem is not among them (and nothing breaks).
+        entry = scan.scan_run(self.run_dir, self.memory, 2, False)["rounds"][0]
+        self.assertEqual([cell["problem"] for cell in entry["cells"]["challenger"]], ["p1", "p2"])
+        # Once the batch lists it (the run was continued with it), it is part of the round.
+        self.sample(first, ("p1", "p2", "p9"))
+        self.assertFalse(any(self.marks().values()))
+        # Nothing is known about a round whose batch is missing or unreadable: nothing is marked.
+        write(first / "batch.json", "not json")
+        self.assertFalse(any(self.marks().values()))
+        (first / "batch.json").unlink()
+        self.assertFalse(any(self.marks().values()))
+        # Not a harness a round can be named after: left alone.
+        write_json(self.cell(first, "../x", "challenger", "p3") / "result.json", {"score": 1})
+        self.assertFalse(any(self.marks().values()))
+
+
 class RetryCellTests(unittest.TestCase):
-    """A failed student call that runtime tries again, as an evaluation cell of the Overview shows it."""
+    """A failed base model call that runtime tries again, as an evaluation cell of the Overview shows it."""
 
     def test_failed_attempts_waits_and_retries_are_counted(self):
         holder = tempfile.TemporaryDirectory(prefix="mh-ui-scan-")
@@ -1608,6 +2253,9 @@ class RunnerTests(unittest.TestCase):
         write(self.root / "jobs" / "edges.md", "Prove that a connected graph has n - 1 edges.\n")
         write(self.root / "jobs" / "halting.txt", "Prove that halting is undecidable.\n")
         write(self.root / "jobs" / "README.md", "Not a problem.\n")
+        # A seed of plain calls (two per problem): these tests read what run.py records, and the
+        # stand-ins of tests/ answer plain calls. Goal sessions have their own tests.
+        write(self.root / "seed" / "harness.py", SEED_CODE)
         fake = [sys.executable, "-B", str(FAKE)]
         workflow = {
             "workflow": ["sample", "propose", "evaluate", "select"],
@@ -1615,7 +2263,7 @@ class RunnerTests(unittest.TestCase):
             "search": {
                 "iterations": rounds,
                 "run_dir": "run",
-                "seed_harness": str(ROOT / "seeds" / "tcs_prover") if seed else "",
+                "seed_harness": str(self.root / "seed") if seed else "",
                 "reevaluate_incumbent": reevaluate,
                 "sandbox": False,
             },
@@ -1628,7 +2276,7 @@ class RunnerTests(unittest.TestCase):
                 "web_search": "disabled",
                 "network": False,
             },
-            "target": {"command": fake, "model": "fake-student", "timeout_seconds": 30},
+            "target": {"command": fake, "model": "fake-base-model", "timeout_seconds": 30},
             "limits": {"max_calls": 14},
             "judge": {
                 "command": [sys.executable, "-B", str(FAKE_JUDGE), f"--fake-judge={verdict}"],
@@ -1651,7 +2299,7 @@ class RunnerTests(unittest.TestCase):
         recorded = read(self.run_dir / "rounds.json")
         state = scan.scan_run(self.run_dir, self.memory, 9, False)
         self.assertEqual((state["iterations"], state["current"]["stage"]), (2, "done"))
-        self.assertEqual(state["seed_harness"], str(ROOT / "seeds" / "tcs_prover"))
+        self.assertEqual(state["seed_harness"], str(self.root / "seed"))
         first, second = state["rounds"]
         for entry, result in zip(state["rounds"], recorded):
             self.assertEqual((entry["state"], entry["decision"]), ("complete", result["decision"]))
@@ -1680,12 +2328,15 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(
             [cell.get("reused") for cell in second["cells"]["incumbent"]], [True, True]
         )
-        # Calls and cost per student, priced at the default prices of the Codex backend.
+        # Calls and tokens per base model, weighted at the weights its calls carried.
         newest = second["cells"]["challenger"][0]
-        self.assertEqual(list(newest["models"]), ["fake-student"])
-        self.assertEqual(newest["models"]["fake-student"]["calls"], 2)
-        self.assertAlmostEqual(newest["models"]["fake-student"]["cost_usd"], newest["cost_usd"])
-        self.assertGreater(newest["cost_usd"], 0)
+        self.assertEqual(list(newest["models"]), ["fake-base-model"])
+        self.assertEqual(newest["models"]["fake-base-model"]["calls"], 2)
+        self.assertAlmostEqual(
+            newest["models"]["fake-base-model"]["tokens"]["weighted"], newest["tokens"]["weighted"]
+        )
+        self.assertGreater(newest["tokens"]["weighted"], 0)
+        self.assertNotIn("cost_usd", newest)
 
         cell = Path(second["cells"]["challenger"][0]["dir"])
         detail = scan.evaluation_detail(cell, scan.judge_folder(self.run_dir, cell))
@@ -1723,8 +2374,11 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(
             state["paused"],
             {
-                key: record[key]
-                for key in ("after_round", "next_round", "iterations", "at", "reason")
+                **{
+                    key: record[key]
+                    for key in ("after_round", "next_round", "iterations", "at", "reason")
+                },
+                "interruption": None,
             },
         )
         self.assertEqual((state["paused"]["after_round"], state["paused"]["next_round"]), (1, 2))
@@ -1749,6 +2403,50 @@ class RunnerTests(unittest.TestCase):
             run.search(config, resume=True)
         state = scan.scan_run(self.run_dir, self.memory, 9, False)
         self.assertEqual((state["paused"], state["current"]["stage"]), (None, "done"))
+
+    def test_added_problems_read_back_as_run_py_recorded_them(self):
+        """`run.py add-problems` on a paused run, then `--resume --accept-new-problems`: what the
+        page reads."""
+        config = self.search(rounds=3, stop_after=1)
+        self.assertIsNone(scan.scan_run(self.run_dir, self.memory, 9, False)["added"])
+        write(self.root / "jobs" / "extra.md", "Prove that every tree has a leaf.\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run.add_problems(config), ["extra"])
+        state = scan.scan_run(self.run_dir, self.memory, 9, False)
+        record = read(self.run_dir / run.ADDED_FILE)
+        self.assertEqual(record["status"], "done")
+        self.assertEqual(
+            state["added"],
+            {
+                "status": "done",
+                "running": False,
+                "problems": ["extra"],
+                "harness": "harness1",
+                "pid": os.getpid(),
+                "started": record["started"],
+                "ended": record["ended"],
+                "error": None,
+                "interruption": None,
+                "scores": {"problems": 1, "solved": 1},
+            },
+        )
+        # Round 1 lists the two problems it started with; the evaluation of the third is marked.
+        self.assertEqual([item["id"] for item in state["rounds"][0]["batch"]], ["edges", "halting"])
+        rows = scan.scan_harnesses(self.memory)[0]["evaluations"]
+        marks = {row["problem"]: row.get("outside_round", False) for row in rows}
+        self.assertEqual(marks, {"edges": False, "halting": False, "extra": True})
+        with contextlib.redirect_stdout(io.StringIO()):
+            run.search(config, resume=True, accept_new_problems=True, stop_after=1)
+        state = scan.scan_run(self.run_dir, self.memory, 9, False)
+        self.assertEqual(
+            [item["id"] for item in state["rounds"][0]["batch"]], ["edges", "extra", "halting"]
+        )
+        self.assertEqual(state["rounds"][0]["totals"]["challenger"]["problems"], 3)
+        rows = scan.scan_harnesses(self.memory)[0]["evaluations"]
+        marks = {row["problem"]: row.get("outside_round", False) for row in rows}
+        self.assertEqual(marks, {"edges": False, "halting": False, "extra": False})
+        # The record stays: the page tells history from news by what round 1 lists.
+        self.assertEqual(state["added"]["status"], "done")
 
     def test_with_reevaluate_incumbent_nothing_is_reused(self):
         self.search(seed=False, reevaluate=True)

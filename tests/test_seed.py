@@ -1,4 +1,9 @@
-"""The tcs_prover seed harness, driven offline by scripted llm stand-ins in a temporary folder."""
+"""The goal seed harness (seeds/goal), driven offline by a scripted llm stand-in.
+
+The seed is one prompt and one llm(prompt, goal=True) call, so most of what is checked here is
+what it must not do: loop, parse the reply, pass other options or touch a file. Offline; no model
+call.
+"""
 
 import ast
 import contextlib
@@ -11,14 +16,24 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SEED = Path(__file__).resolve().parent.parent / "seeds" / "tcs_prover"
-# Braces and the template markers inside a statement must reach the prompts unchanged.
-STATEMENT = "Every tournament has a Hamiltonian path. {statement} [STATEMENT] [BRIEF] $\\{v_i\\}$"
+ROOT = Path(__file__).resolve().parent.parent
+SEED = ROOT / "seeds" / "goal"
+# Braces and template markers inside a statement must reach the prompt unchanged.
+STATEMENT = "Every tournament has a Hamiltonian path. {problem} {} [STATEMENT] $\\{v_i\\}$"
+# The prompt as the user specified it: a first-year undergraduate should be able to read it.
+PROMPT = (
+    "Solve the following problem with a complete, rigorous solution.\n"
+    "When the solution is complete, mark the goal complete and give the full solution as your "
+    "final message.\n"
+    "\n"
+    "PROBLEM:\n"
+    "{problem}"
+)
 
 
 def load_harness():
     """Import harness.py from its file without leaving bytecode in the seed folder."""
-    spec = importlib.util.spec_from_file_location("tcs_prover_seed", SEED / "harness.py")
+    spec = importlib.util.spec_from_file_location("goal_seed", SEED / "harness.py")
     module = importlib.util.module_from_spec(spec)
     previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True
     try:
@@ -31,10 +46,6 @@ def load_harness():
 harness = load_harness()
 
 
-def text(name):
-    return (SEED / name).read_text(encoding="utf-8").strip()
-
-
 def seed_hashes():
     return {
         path.relative_to(SEED).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
@@ -43,27 +54,18 @@ def seed_hashes():
     }
 
 
-def limit():
-    return RuntimeError("Target call limit exceeded")
-
-
 class Script:
-    """An llm(prompt) stand-in: records each prompt and answers with the next scripted reply.
+    """An llm stand-in: records every call (prompt and options) and answers with one reply."""
 
-    A reply is a string, a function of the prompt (to act in the working folder first), or an
-    exception to raise. Taking only `prompt` also checks that the seed passes no model or effort.
-    """
+    def __init__(self, reply="The solution."):
+        self.reply = reply
+        self.calls = []
 
-    def __init__(self, replies):
-        self.replies = list(replies)
-        self.prompts = []
-
-    def __call__(self, prompt):
-        self.prompts.append(prompt)
-        reply = self.replies.pop(0)
-        if isinstance(reply, BaseException):
-            raise reply
-        return reply(prompt) if callable(reply) else reply
+    def __call__(self, prompt, **options):
+        self.calls.append((prompt, options))
+        if isinstance(self.reply, BaseException):
+            raise self.reply
+        return self.reply
 
 
 class SeedHarnessTests(unittest.TestCase):
@@ -74,198 +76,86 @@ class SeedHarnessTests(unittest.TestCase):
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.work)
 
-    def solve(self, *replies):
-        llm = Script(replies)
-        with contextlib.redirect_stdout(io.StringIO()):
-            proof = harness.solve(STATEMENT, llm)
-        self.assertEqual(llm.replies, [], "every scripted reply is used")
-        self.assertIsInstance(proof, str)
-        self.assertTrue(proof.strip())
-        return proof, llm.prompts
+    def solve(self, problem=STATEMENT, reply="The solution."):
+        llm = Script(reply)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            answer = harness.solve(problem, llm)
+        self.assertEqual(printed.getvalue(), "", "the seed prints nothing")
+        return answer, llm.calls
 
-    def brief(self, content="Brief: prove L3 (each tournament has a king) or find an obstruction."):
-        """A scripted author turn that writes a subagent brief and asks for a subagent."""
+    def test_one_goal_call_with_the_prompt_and_nothing_else(self):
+        answer, calls = self.solve()
+        # No model, no effort and no other option: exactly goal=True.
+        self.assertEqual(calls, [(PROMPT.format(problem=STATEMENT), {"goal": True})])
+        self.assertEqual(calls[0][0].count(STATEMENT), 1)
+        self.assertTrue(calls[0][0].endswith("\n\nPROBLEM:\n" + STATEMENT))
+        self.assertEqual(answer, "The solution.")
 
-        def request(prompt):
-            (self.work / "SUBAGENT_BRIEF.md").write_text(content + "\n", encoding="utf-8")
-            return "STATUS: SUBAGENT"
+    def test_the_prompt_is_the_one_in_the_specification(self):
+        self.assertEqual(harness.PROMPT, PROMPT)
+        self.assertEqual(harness.PROMPT.count("{problem}"), 1)
+        # The words that make the goal end: the model marks it complete, then answers.
+        self.assertIn("mark the goal complete", harness.PROMPT)
+        self.assertIn("final message", harness.PROMPT)
 
-        return request
+    def test_the_problem_is_stripped_and_inserted_whole(self):
+        _, calls = self.solve("\n\n  Prove that P != NP.  \n")
+        self.assertTrue(calls[0][0].endswith("PROBLEM:\nProve that P != NP."))
+        _, calls = self.solve("{problem} and {0} and {x}")
+        self.assertTrue(calls[0][0].endswith("PROBLEM:\n{problem} and {0} and {x}"))
 
-    def later_prompt(self):
-        rules = text("author.md").split("\n\nSTATEMENT:\n")[0]
-        compaction = text("compaction.md").replace("{statement}", STATEMENT)
-        return "\n\n".join([rules, compaction, text("continuation.md")])
+    def test_the_reply_is_returned_as_it_is(self):
+        # No parsing, no stripping and no status line: whatever llm returns is the solution.
+        reply = "  \nLemma 1.\n\nSTATUS: CONTINUE\n\nProof. QED.\n  "
+        answer, calls = self.solve(reply=reply)
+        self.assertEqual(answer, reply)
+        self.assertEqual(len(calls), 1)
 
-    def test_complete_on_the_first_turn(self):
-        proof, prompts = self.solve("STATUS: COMPLETE\n\nProof. Induct on n.\n")
-        self.assertEqual(proof, "Proof. Induct on n.")
-        self.assertEqual(prompts, [text("author.md").replace("[STATEMENT]", STATEMENT, 1)])
-        # tcs-prover puts the statement at the author prompt's [STATEMENT] marker, its last line.
-        self.assertTrue(prompts[0].endswith("\n\nSTATEMENT:\n" + STATEMENT))
-        self.assertEqual(prompts[0].count(STATEMENT), 1)
-        self.assertNotIn("Your context was compacted", prompts[0])
-        self.assertEqual((self.work / "saved-candidate.md").read_text(), "Proof. Induct on n.\n")
+    def test_a_failure_of_the_call_is_not_caught(self):
+        # A limit, an interruption or a failure is the meta-harness's business: the seed has no
+        # loop to retry in and nothing to return instead.
+        for error in (RuntimeError("Target call limit exceeded"), ValueError("goal mode")):
+            with self.subTest(error=error), self.assertRaises(type(error)):
+                self.solve(reply=error)
 
-    def test_continue_then_complete(self):
-        proof, prompts = self.solve(
-            "STATUS: CONTINUE\nMissing: L2 for odd n. Next: brute force n <= 7.",
-            "STATUS: COMPLETE\nThe proof.",
-        )
-        self.assertEqual(proof, "The proof.")
-        self.assertEqual(len(prompts), 2)
-        self.assertEqual(prompts[1], self.later_prompt())
-        # The author rules come first, as on turn 1; the statement comes once, where tcs-prover's
-        # compaction message puts it, and the author prompt's own STATEMENT block is left out.
-        self.assertTrue(prompts[1].startswith(prompts[0].split("\n\nSTATEMENT:\n")[0] + "\n\n"))
-        self.assertEqual(prompts[1].count(STATEMENT), 1)
-        self.assertIn(
-            "The exact statement is:\n" + STATEMENT + "\n\n" + text("continuation.md"), prompts[1]
-        )
-        self.assertNotIn("\nSTATEMENT:\n", prompts[1])
-        self.assertIn(text("compaction.md").split("{statement}")[0], prompts[1])
-
-    def test_subagent_then_complete(self):
+    def test_it_writes_no_file(self):
         before = seed_hashes()
-        proof, prompts = self.solve(
-            self.brief("Brief: prove L3."),
-            "Report: L3 holds by induction.",
-            "STATUS: COMPLETE\nDone.",
-        )
-        self.assertEqual(proof, "Done.")
-        self.assertEqual(len(prompts), 3)
-        # One subagent call: the subagent framing around the brief alone.
-        self.assertEqual(prompts[1], text("subagent.md").replace("[BRIEF]", "Brief: prove L3.", 1))
-        self.assertNotIn(STATEMENT, prompts[1])
-        report = self.work / "SUBAGENT_REPORT.md"
-        self.assertEqual(report.read_text(), "Report: L3 holds by induction.\n")
-        self.assertFalse((self.work / "SUBAGENT_BRIEF.md").exists())
-        self.assertEqual(prompts[2], self.later_prompt() + "\n\n" + harness.REPORTED)
-        self.assertIn("SUBAGENT_REPORT.md", harness.REPORTED)
-        self.assertEqual(prompts[2].count(STATEMENT), 1)
-        # The harness wrote only in the working folder; its own bundle is unchanged.
+        self.solve()
+        self.assertEqual(list(self.work.iterdir()), [])
         self.assertEqual(seed_hashes(), before)
-        self.assertEqual(
-            sorted(path.name for path in self.work.iterdir()),
-            ["SUBAGENT_REPORT.md", "saved-candidate.md"],
-        )
 
-    def test_subagent_budget_and_missing_brief(self):
-        n = harness.MAX_SUBAGENTS
-        replies = ["STATUS: SUBAGENT"]  # no brief written
-        for index in range(n):
-            replies += [self.brief(f"brief {index}"), f"report {index}"]
-        replies += [self.brief("one too many"), "STATUS: COMPLETE\nP."]
-        proof, prompts = self.solve(*replies)
-        self.assertEqual(proof, "P.")
-        no_brief = harness.NO_SUBAGENT.format(reason=harness.NO_BRIEF)
-        spent = harness.NO_SUBAGENT.format(reason=harness.SPENT)
-        self.assertEqual(prompts[1], self.later_prompt() + "\n\n" + no_brief)
-        framing = text("subagent.md").split("[BRIEF]")[0]
-        subagent_prompts = [prompt for prompt in prompts if prompt.startswith(framing)]
-        self.assertEqual(subagent_prompts, [framing + f"brief {index}" for index in range(n)])
-        self.assertEqual(prompts[-1], self.later_prompt() + "\n\n" + spent)
-        self.assertEqual((self.work / "SUBAGENT_REPORT.md").read_text(), f"report {n - 1}\n")
-
-    def test_reply_without_status_line_continues(self):
-        proof, prompts = self.solve(
-            "Lemma 2 is proved; the odd case remains.", "STATUS: COMPLETE", "STATUS: COMPLETE\nP."
-        )
-        # Neither a missing marker nor a COMPLETE without a proof ends the loop.
-        self.assertEqual(proof, "P.")
-        self.assertEqual(prompts[1:], [self.later_prompt()] * 2)
-
-    def test_turn_budget_returns_the_last_reply(self):
-        turns = harness.MAX_AUTHOR_TURNS
-        replies = [f"STATUS: CONTINUE\nmissing step {turn}" for turn in range(1, turns)]
-        # A subagent request on the last turn runs nothing: no author turn would read the report.
-        proof, prompts = self.solve(*replies, self.brief())
-        self.assertEqual(len(prompts), turns)
-        self.assertEqual(proof, f"missing step {turns - 1}")
-
-    def test_turn_budget_returns_the_last_reply_without_status_line(self):
-        replies = [f"Unfinished proof, draft {turn}." for turn in range(harness.MAX_AUTHOR_TURNS)]
-        proof, _ = self.solve(*replies)
-        self.assertEqual(proof, replies[-1])
-
-    def test_turn_budget_returns_saved_candidate(self):
-        (self.work / "saved-candidate.md").write_text("\nSaved proof.\n", encoding="utf-8")
-        proof, _ = self.solve(*["STATUS: CONTINUE\nmissing L5"] * harness.MAX_AUTHOR_TURNS)
-        self.assertEqual(proof, "Saved proof.")
-
-    def test_call_limit_returns_the_last_reply(self):
-        proof, prompts = self.solve("STATUS: CONTINUE\nmissing L4", "STATUS: CONTINUE", limit())
-        self.assertEqual(proof, "missing L4")
-        self.assertEqual(len(prompts), 3)
-
-    def test_call_limit_during_a_subagent_returns_saved_candidate(self):
-        (self.work / "saved-candidate.md").write_text("Best proof so far.", encoding="utf-8")
-        proof, prompts = self.solve("Draft without status.", self.brief(), limit())
-        self.assertEqual(proof, "Best proof so far.")
-        self.assertTrue(prompts[2].startswith(text("subagent.md").split("[BRIEF]")[0]))
-
-    def test_call_limit_before_any_reply_still_returns_text(self):
-        proof, _ = self.solve(limit())
-        self.assertEqual(proof, harness.NO_PROOF)
-
-    def test_status_line_parsing(self):
-        cases = [
-            ("STATUS: COMPLETE\nProof.", ("COMPLETE", "Proof.")),
-            ("   STATUS: COMPLETE\n\n  Proof.\n", ("COMPLETE", "Proof.")),
-            ("\n\n  **STATUS: COMPLETE**\r\nProof.", ("COMPLETE", "Proof.")),
-            ("## STATUS: CONTINUE\nmissing L2", ("CONTINUE", "missing L2")),
-            ("> `STATUS: SUBAGENT`", ("SUBAGENT", "")),
-            ("**Status:** complete\nProof.", ("COMPLETE", "Proof.")),
-            ("- status:continue (missing L2)", ("CONTINUE", "")),
-            ("---\n__STATUS: COMPLETE__\nProof.", ("COMPLETE", "Proof.")),
-            ("Proof. STATUS: COMPLETE", (None, "Proof. STATUS: COMPLETE")),
-            (
-                "Here it is.\nSTATUS: COMPLETE\nProof.",
-                (None, "Here it is.\nSTATUS: COMPLETE\nProof."),
-            ),
-            ("STATUS: COMPLETED\nProof.", (None, "STATUS: COMPLETED\nProof.")),
-            ("STATUS: DONE\nProof.", (None, "STATUS: DONE\nProof.")),
-            ("", (None, "")),
-        ]
-        for reply, expected in cases:
-            with self.subTest(reply=reply):
-                self.assertEqual(harness.parse_status(reply), expected)
-
-    def test_prompt_files(self):
-        author = text("author.md")
-        self.assertEqual(author.count("[STATEMENT]"), 1)
-        self.assertTrue(author.endswith("\n\nSTATEMENT:\n[STATEMENT]"))
-        for status in ("STATUS: COMPLETE", "STATUS: CONTINUE", "STATUS: SUBAGENT"):
-            self.assertIn(status, author)
-        self.assertEqual(text("compaction.md").count("{statement}"), 1)
-        self.assertEqual(text("subagent.md").count("[BRIEF]"), 1)
-        self.assertEqual(text("repair.md").count("{bugs}"), 1)
-        # Codex goal-mode and multi-agent tools do not exist in a fresh llm() session.
-        for name in ("author.md", "compaction.md", "continuation.md", "subagent.md", "repair.md"):
-            for word in ("update_goal", "spawn_agent", "wait_agent", "fork_turns", "{candidate"):
-                self.assertNotIn(word, text(name), name)
-
-    def test_harness_imports_only_the_standard_library(self):
+    def test_harness_imports_nothing_and_has_one_function(self):
         tree = ast.parse((SEED / "harness.py").read_text(encoding="utf-8"))
-        modules = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                modules.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom):
-                self.assertEqual(node.level, 0)
-                modules.add(node.module.split(".")[0])
-        self.assertTrue(modules)
-        self.assertEqual(modules - sys.stdlib_module_names, set())
+        imports = [n for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))]
+        self.assertEqual(imports, [])
+        functions = [node.name for node in tree.body if isinstance(node, ast.FunctionDef)]
+        self.assertEqual(functions, ["solve"])
+        self.assertFalse([n for n in ast.walk(tree) if isinstance(n, (ast.For, ast.While))])
+        self.assertIsNotNone(ast.get_docstring(tree), "the module says what it does")
 
-    def test_bundle_passes_the_candidate_check(self):
+    def test_the_folder_holds_the_harness_and_a_short_readme_only(self):
+        self.assertEqual(sorted(seed_hashes()), ["README.md", "harness.py"])
+        lines = (SEED / "README.md").read_text(encoding="utf-8").splitlines()
+        self.assertLessEqual(len(lines), 25)
+        text = "\n".join(lines)
+        settings = ("goal=True", "problem_timeout_seconds", "problem_token_limit", "LIMIT_EXCEEDED")
+        for name in settings:
+            self.assertIn(name, text)
+        # Nothing about the earlier seed's author prompt, status lines or subagents.
+        for word in ("tcs-prover", "STATUS", "subagent", "author", "turn budget"):
+            self.assertNotIn(word, text)
+
+    def test_the_readme_of_the_repository_carries_the_seed_code(self):
+        # The seeds folder is git-ignored, so the top-level README must let a reader recreate it.
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        code = (SEED / "harness.py").read_text(encoding="utf-8")
+        self.assertIn("```python\n" + code + "```", readme)
+
+    def test_the_bundle_passes_the_candidate_check(self):
         import run
 
-        names = set(seed_hashes())
-        expected = {"harness.py", "README.md", "author.md", "compaction.md", "continuation.md"}
-        self.assertLessEqual(expected | {"subagent.md", "repair.md"}, names)
-        for name in names:
-            self.assertTrue(name == "harness.py" or name.endswith((".md", ".txt")), name)
         run.validate_candidate(SEED / "harness.py", bundle=True)
+        self.assertEqual(sorted(run.check_seed(SEED)), ["README.md", "harness.py"])
 
 
 if __name__ == "__main__":

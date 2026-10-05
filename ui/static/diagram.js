@@ -13,7 +13,7 @@ const EVALUATE = [536, 440];
 const SELECT = [1042, 160];
 const STAGE_Y = 150;
 const STAGE_H = 112;
-// The two boxes inside Evaluate: the students solve, then the critic scores each proof.
+// The two boxes inside Evaluate: the base models solve, then the critic scores each proof.
 const INNER_Y = STAGE_Y + 30;
 const INNER_H = 76;
 
@@ -167,7 +167,7 @@ export function workflowFigure(model) {
       lines: [{ text: t.propose.what }, { text: a.proposer, cls: 'wf-actor' }, { text: a.proposerRoute, cls: 'wf-actor' }, { text: n.propose.live, cls: 'wf-live' }] }),
     node({ x: EVALUATE[0], y: STAGE_Y, width: EVALUATE[1], height: STAGE_H, title: '3  Evaluate', state: n.evaluate.state, lines: [] }),
     textLine({ class: n.evaluate.live ? 'wf-live' : 'wf-sub', x: EVALUATE[0] + 100, y: STAGE_Y + 23 }, n.evaluate.live || t.evaluate, 50),
-    node({ x: student[0], y: INNER_Y, width: student[1], height: INNER_H, title: students.length > 1 ? 'Students solve' : 'Student solves', state: n.student.state, inner: true,
+    node({ x: student[0], y: INNER_Y, width: student[1], height: INNER_H, title: students.length > 1 ? 'Base models solve' : 'Base model solves', state: n.student.state, inner: true,
       lines: [...students.slice(0, 2), { text: n.student.live || a.studentRoute, cls: n.student.live ? 'wf-live' : 'wf-actor' }] }),
     arrow(student[0] + student[1], INNER_Y + INNER_H / 2, judge[0], INNER_Y + INNER_H / 2, 'proof'),
     node({ x: judge[0], y: INNER_Y, width: judge[1], height: INNER_H, title: 'Critic scores', state: n.judge.state, inner: true,

@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import jobs
 import ledger
+import live as measures
 import problems
 import scan
 import settings
@@ -49,13 +50,27 @@ MIME = {
 SEARCH_KINDS = ("search", "resume", "demo")
 # The offline demo's problems (ui/demo/jobs), in the order a smaller demo keeps them.
 DEMO_PROBLEMS = ("tournament-path", "tree-edges", "pigeonhole-divisors", "nonregular-language")
-STOPPED = "The run was stopped. Completed evaluations are kept; Resume (Continue) goes on from the last checkpoint."
+STOPPED = (
+    "The run was paused or stopped. Completed evaluations are kept, and so is the work that was in "
+    "flight when run.py could save it; Resume (Continue) goes on from the last saved state."
+)
+STOPPED_ADDED = (
+    "The evaluation of the added problems was paused or stopped. Finished evaluations are kept; "
+    "start it again to evaluate the rest (only what is missing is redone). The run's own search is "
+    "not affected."
+)
 FROZEN = (
     "A harness this run had already frozen was changed afterwards: a file in its src folder in the memory "
     "folder was edited, added or removed (a stray file such as .DS_Store counts). Put that folder back as it "
     "was, or start a new run in a new run folder."
 )
 
+NEW_PROBLEMS = (
+    "Problems were added to the problem folder after this run started, and nothing else (but "
+    "possibly the runner code) changed. Continue on the Overview offers to include them after a "
+    "confirmation: round 1 then also evaluates them, and every evaluation that exists is reused. "
+    "Evaluate the added problems now (Overview) does that work meanwhile, in a process of its own."
+)
 PROBLEM_SET = (
     "run.py refuses a file of the problem set. The Problems page marks it and says why; fix or delete it there "
     "(a leading _ parks a problem file without deleting it)."
@@ -80,14 +95,78 @@ HINTS = [
             "the runner code (run.py, runtime.py, storage.py). Settings > Validate lists exactly what differs, and the "
             "Problems page what changed in the problems. Undo that change, or start a new run in a new run folder "
             "(search.run_dir). The proposer's settings and prompts, the answers, the number of rounds and the "
-            "parallelism may change between rounds."
+            "parallelism may change between rounds. Problems added to the problem folder since "
+            "the run started can be included before round 2 starts (Continue asks first; "
+            "--accept-new-problems), but an edited or removed problem cannot."
         ),
     ),
     (
         "add --accept-runner-changes",
         (
-            "Only the runner code (run.py, runtime.py, storage.py) changed. Continue on the Overview offers to accept "
-            "that after a confirmation; the earlier rounds stay as the old code evaluated them."
+            "The runner code (run.py, runtime.py, storage.py) changed. Continue on the Overview "
+            "offers to accept that after a confirmation; the earlier rounds stay as the old code "
+            "evaluated them."
+        ),
+    ),
+    ("add --accept-new-problems", NEW_PROBLEMS),
+    ("and --accept-new-problems", NEW_PROBLEMS),
+    (
+        "add-problems is running in",
+        (
+            "The evaluation of the added problems (`run.py add-problems`) is still working on this "
+            "run folder (it holds .added.lock): a search cannot start until it ends. Wait for it, "
+            "or stop it (the Overview shows it with a Stop button, also when it was started "
+            "outside the UI). It saves what it finished; Continue is available afterwards."
+        ),
+    ),
+    (
+        "add-problems is already running",
+        (
+            "Another `run.py add-problems` is already working on this run folder: one started from "
+            "a terminal, another UI, or the button pressed twice. Wait for it to end or stop it, "
+            "then start it again if something is missing: it redoes only what is missing."
+        ),
+    ),
+    (
+        "Problems can be added only before round 2 starts",
+        (
+            "Round 2 already exists, and its candidate was written for the problem set of round 1, "
+            "so problems added to the problem folder since cannot be included in this run. Take "
+            "the added files out of the problem folder to go on with this run, or start a new run "
+            "in a new run folder (search.run_dir)."
+        ),
+    ),
+    (
+        "No run to add problems to",
+        "There is no run in this run folder yet: the problems of the folder are all evaluated when "
+        "a search starts.",
+    ),
+    (
+        "has not started round 1",
+        "Round 1 has no harness yet. Wait until it has started: the added problems join its "
+        "evaluations then, or Continue includes them.",
+    ),
+    (
+        "needs benchmark.batch_size: 0",
+        (
+            "With a random sample per round (benchmark.batch_size above 0) there is nothing to "
+            "evaluate ahead: the added problems simply enter the draws of the later rounds."
+        ),
+    ),
+    (
+        "would not be comparable",
+        (
+            "A setting, the judge or the seed harness changed since the run started, so "
+            "evaluations made now would not be comparable with the run's own. Undo that change "
+            "(Settings > Validate lists it), or start a new run in a new run folder."
+        ),
+    ),
+    (
+        "No problem was added",
+        (
+            "The problem folder holds no problem the run does not list, or its problem set differs "
+            "in another way (a problem was edited or removed): only added files can be evaluated "
+            "this way. The Problems page lists what changed."
         ),
     ),
     (
@@ -191,8 +270,8 @@ HINTS = [
     (
         "target2.model must differ",
         (
-            "The two students need different model names, because llm(prompt, model=...) picks a student by name. "
-            "Change target2.model in Settings, or set it to '' to turn the second student off."
+            "The two base models need different model names, because llm(prompt, model=...) picks a base model by name. "
+            "Change target2.model in Settings, or set it to '' to turn the second base model off."
         ),
     ),
     (
@@ -206,7 +285,7 @@ HINTS = [
     (
         "Executable not found",
         (
-            "A CLI named in a command setting (proposer, student or judge) is not on PATH. Install it and sign in, or "
+            "A CLI named in a command setting (proposer, base model or judge) is not on PATH. Install it and sign in, or "
             "fix the command in Settings."
         ),
     ),
@@ -238,7 +317,7 @@ HINTS = [
         (
             "The provider refused the request itself (its own words are in the error above): usually a model "
             "this account or CLI version cannot use, or a setting the model does not accept. Sending the same "
-            "request again would not help (a student call is not retried; the judge asks once more at "
+            "request again would not help (a base model call is not retried; the judge asks once more at "
             "most). Fix the setting in Settings (or update the CLI), then continue: finished work is kept."
         ),
     ),
@@ -297,10 +376,12 @@ HINTS = [
     (
         "Target failed",
         (
-            "A student call still failed after its retries (up to 6 more attempts, 1 to 30 minutes apart, unless the "
-            "provider refused the request), or the harness process could not start, so that evaluation was not "
-            "scored. The other evaluations of the round were allowed to finish and are kept; Resume repeats only "
-            "the failed ones. The failed calls are in the LLM ledger."
+            "A base model call failed for good (a configuration problem, or the provider refused "
+            "the request), or the harness process could not start, so that evaluation was not "
+            "scored. The other evaluations of the round were allowed to finish and are kept; "
+            "Resume repeats only the failed ones. The failed calls are in the LLM ledger. (A "
+            "failure that may pass, such as an outage or the usage limit, does not end up here: "
+            "it pauses the whole run, and Continue resumes it.)"
         ),
     ),
     ("Interrupted.", STOPPED),
@@ -483,6 +564,12 @@ class App:
         # template chosen this way is not replaced by workflow.local.yaml on the next bootstrap.
         self.explicit_config = None
         threading.Thread(target=self._warm, name="warm-up", daemon=True).start()
+        # A "Create .venv" job that outlived the last UI: its result is applied here instead.
+        for job in self.jobs.list(200):
+            if job["kind"] == "setup" and (
+                job["status"] in ("running", "stopping") or job["id"] in self.jobs.ended_unseen
+            ):
+                threading.Thread(target=self._adopt_setup, args=(job["id"],), daemon=True).start()
 
     # ------------------------------------------------------------------ interpreters
     def _warm(self):
@@ -684,6 +771,9 @@ class App:
         for folder in (paths["benchmark"], self._seed_folder(paths["seed_harness"])):
             if folder and os.path.isdir(folder):
                 self.allow(folder)
+        # Every figure this request weighs is weighed with this workflow file's token weights as they
+        # are now (each request has a thread of its own).
+        ledger.use_workflow(cached[1].get("text"))
         return dict(cached[1], benchmark_kind=settings.benchmark_kind(paths["benchmark"]))
 
     def _read_context(self, path):
@@ -699,7 +789,7 @@ class App:
         recent = self.prefs.get("recent_configs", [])
         second = settings.target2_on(form)
         # Which roles are offline stand-in programs, by the program each command starts. Each role is judged
-        # on its own: one stand-in does not make the other calls free. A second student that is off is
+        # on its own: one stand-in does not make the other calls free. A second base model that is off is
         # never called, so it is no stand-in and does not stop the rest from being the offline demo.
         stand_ins = {
             role: isinstance(form[role].get("command"), list)
@@ -804,6 +894,27 @@ class App:
                 return True
         return bool(self.outside(context) if outside is None else outside)
 
+    def adding(self, context):
+        """True while the evaluation of added problems works on this run folder: a job of this UI,
+        or a process that holds <run_dir>/.added.lock (a terminal, another UI). It is no search, so
+        it does not make the run live, but its calls are in flight and its waits are the run's."""
+        run_dir = context["paths"]["run_dir"]
+        if not run_dir:
+            return False
+        for job in self.jobs.running(("add_problems",)):
+            if job.get("run_dir") == run_dir:
+                return True
+        return scan.lock_held(os.path.join(run_dir, scan.ADDED_LOCK_FILE))
+
+    def outside_added(self, context):
+        """The add-problems processes started outside the UI that work on this run (the process
+        table is read now: one that has not yet taken the lock is found here, not by adding())."""
+        return [
+            entry
+            for entry in self.jobs.external_added()
+            if self.ours(entry, context, scan.ADDED_LOCK_FILE)
+        ]
+
     def outside(self, context, entries=None):
         """Searches started outside the UI (a terminal, another UI) that work on this run: they use this very
         workflow file, or another file whose run folder is this one (Save as writes such copies). A search on
@@ -811,13 +922,15 @@ class App:
         found = self.jobs.external_searches() if entries is None else entries
         return [entry for entry in found if self.ours(entry, context)]
 
-    def ours(self, entry, context):
+    def ours(self, entry, context, lock=scan.LOCK_FILE):
+        """Whether an outside process (an entry of Jobs.external_searches, or of external_added with
+        the lock file of add-problems) works on this workflow's run."""
         if jobs.same_workflow(entry, context["path"]):
             return True
         run_dir = context["paths"]["run_dir"]
         if not run_dir:
             return False
-        if self.holds_lock(entry, run_dir):
+        if self.holds_lock(entry, run_dir, lock):
             return True
         for candidate in jobs.workflow_candidates(entry):
             other = self.run_folder_of(candidate)
@@ -826,16 +939,17 @@ class App:
         return False
 
     @staticmethod
-    def holds_lock(entry, run_dir):
+    def holds_lock(entry, run_dir, lock=scan.LOCK_FILE):
         """Whether an outside search (one entry of Jobs.external_searches) is the one holding <run_dir>/.lock,
         whatever workflow file it names: run.py writes its pid there once it has the lock. The file stays when
         the search ends, so a later process that got the same pid does not count: the holder started before
-        the file was last written."""
-        pid = scan.lock_holder(run_dir)
+        the file was last written. The same for an add-problems process and <run_dir>/.added.lock
+        (`lock`)."""
+        pid = scan.lock_holder(run_dir, lock)
         if pid is None or entry.get("pid") != pid:
             return False
         try:
-            written = os.stat(os.path.join(run_dir, scan.LOCK_FILE)).st_mtime
+            written = os.stat(os.path.join(run_dir, lock)).st_mtime
             started = calendar.timegm(
                 time.strptime(" ".join(str(entry.get("started")).split()), "%a %b %d %H:%M:%S %Y")
             )
@@ -899,7 +1013,6 @@ class App:
             "efforts": settings.EFFORTS,
             "configs": configs,
             "selected": selected,
-            "prices": self.prefs.get("prices", {}),
             "pid": os.getpid(),
         }
 
@@ -935,11 +1048,20 @@ class App:
             for entry in self.jobs.external_searches()
         ]
         live = self.live(context, [entry for entry in external if entry["here"]])
-        job = None
+        # The same for the processes that evaluate problems added to the run (`run.py
+        # add-problems`): not searches, so they never make the run live; the page has a card.
+        external_added = [
+            dict(entry, here=bool(self.ours(entry, context, scan.ADDED_LOCK_FILE)))
+            for entry in self.jobs.external_added()
+        ]
+        job = added_job = None
         for candidate in self.jobs.list(200):
-            if candidate["kind"] in SEARCH_KINDS and candidate.get("run_dir") == paths["run_dir"]:
+            if candidate.get("run_dir") != paths["run_dir"]:
+                continue
+            if job is None and candidate["kind"] in SEARCH_KINDS:
                 job = candidate
-                break
+            elif added_job is None and candidate["kind"] == "add_problems":
+                added_job = candidate
         run = None
         memory = paths["memory_dir"]
         if paths["run_dir"]:
@@ -956,15 +1078,44 @@ class App:
             "job": job,
             "running": self.jobs.running(),
             "external": external,
+            # What add-problems did in the run folder and whether it works now (the same as
+            # run.added), the newest job of this UI for it, and the processes started outside the UI.
+            "added": (run or {}).get("added"),
+            "added_job": added_job,
+            "external_added": external_added,
             "run": run,
             "memory_harnesses": self.harness_count(memory),
             "config_modified": context["modified"],
             # Read on every request, so the page follows edits made to the files after it selected them.
             "stand_ins": context.get("stand_ins"),
         }
-        if job and job["status"] in ("failed", "lost", "ended", "stopped"):
+        # A search that paused or completed while no UI watched it ended with an unknown exit code:
+        # that is no failure to explain.
+        settled = bool(
+            run and (run.get("paused") or (run.get("current") or {}).get("stage") == "done")
+        )
+        ended = job and job["status"] in ("failed", "lost", "ended", "stopped")
+        if ended and not (job["status"] == "ended" and settled):
             state["diagnosis"] = self.diagnose(job, context)
+        # An add-problems job that ended without leaving a record of its own (run.py refused it):
+        # the record explains every other end.
+        if added_job and added_job["status"] in ("failed", "lost", "ended", "stopped"):
+            if not self.described(added_job, (run or {}).get("added")):
+                state["added_diagnosis"] = self.diagnose(added_job, context)
         return state
+
+    @staticmethod
+    def described(job, record):
+        """Whether the record add-problems kept (run.added) says how this job ended: it is the job's
+        own (it began after the job did) and it was finished (done or failed), not left at running by
+        a process that was killed."""
+        try:
+            began = calendar.timegm(time.strptime(str(record["started"])[:19], "%Y-%m-%dT%H:%M:%S"))
+            finished = record["status"] in ("done", "failed")
+        except (TypeError, KeyError, ValueError, OverflowError):
+            return False
+        # The record's clock has whole seconds; the process starts a moment after the job does.
+        return finished and began + 1 >= (job.get("started_at") or 0)
 
     @staticmethod
     def harness_count(memory):
@@ -982,10 +1133,14 @@ class App:
 
     def diagnose(self, job, context=None):
         """Turn the end of a failed job's console into a plain explanation and a next step."""
+        stopped = STOPPED_ADDED if job.get("kind") == "add_problems" else STOPPED
         if job.get("stop_requested"):
+            # A search that was force-stopped (the user's click, after a pause that took too
+            # long) saved nothing more: Continue goes on from what was last saved.
+            killed = [jobs.FORCED] if job.get("forced") else []
             return {
                 "summary": "Stopped on request.",
-                "hints": [STOPPED],
+                "hints": [stopped, *killed],
                 "exit_code": job.get("exit_code"),
             }
         tail = self.jobs.tail(job["id"], 0)["text"]
@@ -1002,6 +1157,8 @@ class App:
                 continue
             if "{python}" in hint:
                 hint = self._python_hint(hint, job, recent)
+            if hint is STOPPED:
+                hint = stopped
             if hint not in hints:
                 hints.append(hint)
         if not summary:
@@ -1013,11 +1170,11 @@ class App:
                 except ValueError:
                     name = f"signal {-code}"
                 summary = f"The process was ended from outside ({name}) and printed no error."
-                hints = hints or [STOPPED]
+                hints = hints or [stopped]
             elif code is None:
                 summary = (
-                    "Its exit status is unknown: the UI found it already running after a restart and can see "
-                    "that it ended, but not how."
+                    "Its exit status is unknown: it was started by an earlier run of the UI, and this one can "
+                    "see that it ended, but not how."
                     if job.get("status") == "ended"
                     else "How the process ended was not recorded: the UI was not watching it then."
                 )
@@ -1058,9 +1215,15 @@ class App:
         }
         # The memory folder may be shared: a search of another workflow that writes it keeps its calls running.
         key = self._memory_key(memory)
-        writing = live or bool(
-            key
-            and any(jobs.same_key(job.get("key"), key) for job in self.jobs.running(SEARCH_KINDS))
+        writing = (
+            live
+            or bool(
+                key
+                and any(
+                    jobs.same_key(job.get("key"), key) for job in self.jobs.running(SEARCH_KINDS)
+                )
+            )
+            or self.adding(context)  # Added problems are evaluated by a process of their own.
         )
         result = []
         for call in calls:
@@ -1074,11 +1237,16 @@ class App:
                     # Nothing that could still record this call runs any more (run.py itself was killed):
                     # the ledger reads what its event stream holds instead.
                     call = ledger.interrupted(call)
-                elif call.get("stream_bytes"):
+                else:
+                    # In flight: what its event stream says so far (a lower bound, never a bare 0).
+                    stream = os.path.join(call["path"], "stdout.jsonl")
                     call = dict(
                         call,
-                        activity=ledger.last_activity(
-                            os.path.join(call["path"], "stdout.jsonl"), call["backend"]
+                        activity=ledger.last_activity(stream, call["backend"])
+                        if call.get("stream_bytes")
+                        else "",
+                        live=ledger.live_estimate(
+                            stream, call["backend"], call.get("prompt_bytes") or 0
                         ),
                     )
             result.append(call)
@@ -1088,11 +1256,11 @@ class App:
 
     @staticmethod
     def ledger_students(context):
-        """The students whose prices the ledger applies: the run's own (run.json), or the workflow file's
-        while its run has not started."""
+        """The base models whose weights the ledger applies: the workflow file's as it is now (see
+        ledger.weights_for), or the run's saved ones (run.json) when the file names none."""
         run_dir = context["paths"]["run_dir"]
-        found = ledger.run_students(run_dir) if run_dir else []
-        return found or ledger.workflow_students(context.get("text"))
+        found = ledger.workflow_students(context.get("text"))
+        return found or (ledger.run_students(run_dir) if run_dir else [])
 
     def record(self, query, fresh=False):
         context = self.context(one(query, "config"))
@@ -1120,26 +1288,205 @@ class App:
             "current_run": saved.get("id") if isinstance(saved, dict) else None,
             "memory_dir": self.memory_for(context),
             "students": self.ledger_students(context),
-            "default_prices": {name: ledger.default_prices(name) for name in ledger.DEFAULT_PRICES},
+            "default_weights": {
+                name: ledger.default_weights(name) for name in ledger.DEFAULT_PRICES
+            },
             "now": time.time(),
         }
 
-    def api_spend(self, query):
-        """What the selected run has used so far, small enough to poll from the Overview: `total`, and the
-        same figures by role (`roles`: proposer, student, judge) and by model (`models`). Every row is one
-        model call; `unreported` counts calls that ended with no usage on record, `partial` those whose
-        figures were read from their event stream and `lower_bound` those whose figures are only a lower
-        bound, so the page can say when the totals are known to be too low. `cost` is in US dollars, at the
-        workflow's prices (Claude Code's own reported cost where it gave one)."""
-        context = self.context(one(query, "config"))
-        calls, _ = self.records(context)
+    def run_calls(self, context):
+        """(the calls of the selected run, run id, run folder, live): the ledger's rows of this run only."""
+        calls, live = self.records(context)
         run_dir = context["paths"]["run_dir"]
         saved = ledger.read_json(os.path.join(run_dir, "run.json")) if run_dir else None
         run_id = saved.get("id") if isinstance(saved, dict) else None
-        totals = ledger.spend(
-            [call for call in calls if run_id is not None and call.get("run_id") == run_id]
+        mine = [call for call in calls if run_id is not None and call.get("run_id") == run_id]
+        return mine, run_id, run_dir, live
+
+    @staticmethod
+    def episodes_of(calls):
+        """{solver folder: launch.json} of the harness runs the base model calls belong to."""
+        found = {}
+        for call in calls:
+            if call.get("kind") != "student" or not call.get("path"):
+                continue
+            solver = os.path.dirname(str(call["path"]))
+            if solver not in found:
+                found[solver] = ledger.read_object(os.path.join(solver, "launch.json"))
+        return found
+
+    @staticmethod
+    def deadlines(calls, episodes):
+        """When each harness run that has not ended reaches its whole-problem time limit (epoch
+        seconds): the limit is on active time, so run.py's state.json (its active seconds as of its
+        last write) says how much is left, and a run that is paused or ended has no deadline. A run
+        without a state.json (an older one) counts from its launch.json's start. Runs without a
+        limit are left out."""
+        found = []
+        for solver, launch in episodes.items():
+            if os.path.isfile(os.path.join(solver, "result.json")):
+                continue
+            limit = ledger.measure((launch.get("limits") or {}).get("problem_timeout_seconds"))
+            if not limit:
+                continue
+            state = ledger.read_object(os.path.join(solver, "state.json"))
+            if state.get("status") in ("paused", "done", "limit"):
+                continue
+            written = (ledger.stat(os.path.join(solver, "state.json")) or (0, None))[1]
+            active = ledger.measure(state.get("active_seconds"))
+            if written and active is not None:
+                found.append(written + max(0.0, limit - active))
+                continue
+            started = (ledger.stat(os.path.join(solver, "launch.json")) or (0, None))[1]
+            if started:
+                found.append(started + limit)
+        return found
+
+    @staticmethod
+    def episode_names(calls, episodes):
+        """{episode folder name (monitor.jsonl's key): "problem, role of harness"} for the run's harness runs."""
+        names = {}
+        rows = {os.path.dirname(str(call.get("path") or "")): call for call in calls}
+        for solver, launch in episodes.items():
+            folder = launch.get("episode")
+            call = rows.get(solver) or {}
+            if isinstance(folder, str) and folder:
+                label = f"{call.get('problem') or '?'} · {call.get('harness') or ''} {call.get('role') or ''}".strip()
+                names[os.path.basename(folder.rstrip("/\\"))] = {"label": label, "solver": solver}
+        return names
+
+    def limits_of(self, calls, run_dir, episodes, live, wait=0.0):
+        """The weekly-limit panel: the Codex reading with its history and projection, and the 7-day
+        utilization Claude Code reported last in one of the run's Claude Code calls. The running
+        problems' time limits count only while a search (or add-problems) runs."""
+        deadlines = self.deadlines(calls, episodes) if live else []
+        found = measures.weekly(run_dir, deadlines, wait=wait)
+        streams = [
+            os.path.join(str(call["path"]), "stdout.jsonl")
+            for call in sorted(calls, key=lambda c: c.get("started") or 0, reverse=True)
+            if call.get("backend") == "claude" and call.get("path")
+        ]
+        found["claude"] = measures.claude_limits(streams[:40])
+        # What used the window since the run started: this run, the account's other Codex sessions,
+        # and what neither explains (estimates at the rate card of limits.py).
+        measures.attribute(found, calls)
+        found["pauses_supported"] = measures.pauses_supported(run_dir)
+        return found
+
+    def memory_of(self, run_dir, names):
+        found = measures.run_memory(
+            run_dir, {name: entry["label"] for name, entry in names.items()}
         )
-        return dict(totals, run_id=run_id, students=self.ledger_students(context))
+        if found:
+            for entry in found["current"] + found["episodes"]:
+                known = names.get(entry["name"])
+                entry["solver"] = known["solver"] if known else None
+        return found
+
+    def api_usage(self, query):
+        """What the selected run has used so far, small enough to poll from the Overview every ~10 s:
+        `totals` (overall, by role, by model, by harness and by problem: exact tokens by kind of the calls
+        that have figures, and apart from them `in_flight`, the live estimate of the calls still running),
+        the calls in flight one by one, the weekly limit (see api_limits) and the memory (RAM) of the run.
+        `unreported` counts calls that ended with no usage on record, `partial` those whose figures were
+        read from their event stream and `lower_bound` those whose figures are only a lower bound."""
+        context = self.context(one(query, "config"))
+        calls, run_id, run_dir, live = self.run_calls(context)
+        episodes = self.episodes_of(calls)
+        names = self.episode_names(calls, episodes)
+        flying = []
+        now = time.time()
+        for call in calls:
+            if call.get("status") != "running":
+                continue
+            flying.append(
+                {
+                    key: call.get(key)
+                    for key in (
+                        "id",
+                        "kind",
+                        "sub",
+                        "model",
+                        "backend",
+                        "student",
+                        "harness",
+                        "role",
+                        "problem",
+                        "iteration",
+                        "started",
+                        "activity",
+                        "live",
+                    )
+                }
+            )
+            flying[-1]["elapsed"] = max(0.0, now - call["started"]) if call.get("started") else None
+        # A search, or the evaluation of added problems, makes calls that wait and have time limits.
+        working = live or self.adding(context)
+        limits = self.limits_of(calls, run_dir, episodes, working)
+        memory = self.memory_of(run_dir, names)
+        # The series of the charts change little between two polls: `series=0` leaves them out (the
+        # page asks for them about once a minute).
+        trimmed = one(query, "series", "1") == "0"
+        if trimmed:
+            limits["history"] = None
+            if memory:
+                memory["series"] = None
+        return {
+            "run_id": run_id,
+            "live": live,
+            "totals": ledger.usage_totals(calls),
+            "in_flight": sorted(flying, key=lambda item: item.get("started") or 0),
+            "limits": limits,
+            "memory": memory,
+            # Calls waiting for the usage limit or the provider (the runner's waiting.json); only a
+            # search (or add-problems) that runs now can have them.
+            "waiting": measures.waiting(run_dir) if working else None,
+            "students": self.ledger_students(context),
+            "series": not trimmed,
+            "now": now,
+        }
+
+    def post_retry_now(self, body):
+        """Ask the search that runs a workflow file to try every waiting call again at once: create
+        <run_dir>/retry-now, which the runner looks for while calls wait (and deletes)."""
+        context = self.context(body.get("config") if isinstance(body, dict) else None)
+        run_dir = context["paths"]["run_dir"]
+        if not run_dir or not os.path.isfile(os.path.join(run_dir, "run.json")):
+            raise ApiError(404, "This workflow file has no run yet.")
+        if not (self.live(context) or self.adding(context)):
+            raise ApiError(409, "No search of this run is running now: nothing waits.")
+        if measures.waiting(run_dir) is None:
+            raise ApiError(409, "No call of this run is waiting now.")
+        path = os.path.join(run_dir, "retry-now")
+        with open(path, "a", encoding="utf-8"):
+            pass
+        return {"created": path}
+
+    def api_limits(self, query):
+        """The weekly limit: the Codex account's reading (`codex app-server`, cached for 30 s and taken in the
+        background; `wait=1` waits up to 25 s for a fresh one), the run's history of readings (monitor.jsonl)
+        and the reading before it started (limits_baseline.json), the points spent since, the burn rate, when
+        the limit would be reached at that rate, and Claude Code's own 7-day utilization. Account-wide."""
+        context = self.context(one(query, "config"))
+        calls, _, run_dir, live = self.run_calls(context)
+        wait = 25.0 if one(query, "wait") == "1" else 0.0
+        episodes = self.episodes_of(calls)
+        return self.limits_of(calls, run_dir, episodes, live or self.adding(context), wait=wait)
+
+    def api_memory(self, query):
+        """The memory (RAM) of the run (monitor.jsonl: total, each episode, peak so far, series), or with
+        `episode` (a solver-NNN folder) that episode's samples by role and its summary."""
+        context = self.context(one(query, "config"))
+        episode = one(query, "episode", "")
+        if episode:
+            folder = self.allowed(episode)
+            found = measures.episode_memory(folder)
+            if found is None:
+                raise ApiError(404, "No memory sample is recorded for that harness run.")
+            return found
+        calls, _, run_dir, _ = self.run_calls(context)
+        episodes = self.episodes_of(calls)
+        return {"memory": self.memory_of(run_dir, self.episode_names(calls, episodes))}
 
     def api_call(self, query):
         # Opened from any page: read the rows again so the header is not an earlier poll's.
@@ -1674,6 +2021,16 @@ class App:
             }
             if entry["result"] is None and not entry["running"]:
                 entry["ended"] = self._ended_without("solve_dir", str(base))
+            # Tokens by kind and weighted, per base model: at the workflow file's weights now,
+            # else at those its calls carried.
+            tokens, by_model = ledger.evaluation_tokens(
+                entry["result"], ledger.solver_weights(base / "out"), ledger.current_book()
+            )
+            entry.update(tokens=tokens, model_tokens=by_model)
+            try:
+                entry["memory"] = measures.episode_memory(base / "out", series=False)
+            except Exception:  # noqa: BLE001 -- damaged samples must not hide the solve.
+                entry["memory"] = None
             solves.append(entry)
         return {"solves": solves}
 
@@ -1777,7 +2134,8 @@ class App:
         listed = self.jobs.list()
         for job in list(self.jobs.jobs.values()):
             self.jobs.refresh_strays(job)
-        return {"jobs": listed, "external": self.jobs.external_searches()}
+        # `now` is the clock the jobs' times are on: the page compares it with pausing_until.
+        return {"jobs": listed, "external": self.jobs.external_searches(), "now": time.time()}
 
     def api_job_log(self, query):
         return self.jobs.tail(
@@ -1989,6 +2347,43 @@ class App:
         case, a link or a path through `..` is the same folder and gets the same key."""
         return "memory:" + jobs.folder_key(memory) if memory else None
 
+    @staticmethod
+    def _added_key(run_dir):
+        """The key under which the job manager lets only one add-problems job work on a run folder.
+        It has a label of its own, so it never collides with the memory key of a search: they are
+        meant to run side by side."""
+        return "added:" + jobs.folder_key(run_dir)
+
+    def _start_added(self, python, context, meta):
+        """`run.py add-problems`: evaluate round 1's harness on the problems added to the problem
+        folder since the run started, in a process of its own, while the run's search goes on, is
+        paused or stopped. run.py checks the rest (round 1, round 2, batch_size, what changed) and
+        says why not."""
+        run_dir = context["paths"]["run_dir"]
+        if not run_dir or not os.path.isfile(os.path.join(run_dir, "run.json")):
+            raise ApiError(
+                409,
+                "No run to add problems to: this run folder holds no run.json. Start a search "
+                "instead.",
+            )
+        jobs.process_table(fresh=True)  # One started a moment ago must be seen.
+        if self.adding(context) or self.outside_added(context):
+            raise ApiError(
+                409,
+                "The evaluation of the added problems is already running on this run (add-problems "
+                "is already running). Wait for it to end or stop it; it saves what it finished.",
+            )
+        argv = [python, "-B", "run.py", "add-problems", "--config", context["path"]]
+        return self._start(
+            "add_problems",
+            argv,
+            title="Evaluate added problems " + os.path.basename(run_dir.rstrip("/\\")),
+            cwd=ROOT,
+            meta=meta,
+            env=self._stand_in_env(context, "target", "target2", "judge"),
+            key=self._added_key(run_dir),
+        )
+
     def post_job_start(self, body):
         kind = body.get("kind")
         if kind == "setup":
@@ -2017,6 +2412,8 @@ class App:
         if kind == "check":
             argv = [python, "-B", "run.py", "check", "--config", context["path"]]
             return self._start(kind, argv, title=f"Check {context['label']}", cwd=ROOT, meta=meta)
+        if kind == "add_problems":
+            return self._start_added(python, context, meta)
         if kind in ("search", "resume"):
             argv = [python, "-B", "run.py", "search", "--config", context["path"]]
             if kind == "resume":
@@ -2027,6 +2424,9 @@ class App:
             accept = body.get("accept_runner_changes")
             if accept is not None and not isinstance(accept, bool):
                 raise ApiError(400, "'accept_runner_changes' must be true or false.")
+            accept_new = body.get("accept_new_problems")
+            if accept_new is not None and not isinstance(accept_new, bool):
+                raise ApiError(400, "'accept_new_problems' must be true or false.")
             if stop_after not in (None, ""):
                 # Pause once round N has completed (run.py search --stop-after N). On a resume, N at or above
                 # search.iterations cancels a pause asked for earlier.
@@ -2040,6 +2440,12 @@ class App:
                         400, "Runner changes can only be accepted when a run is continued."
                     )
                 argv.append("--accept-runner-changes")
+            if accept_new:
+                if kind != "resume":
+                    raise ApiError(
+                        400, "New problems can only be accepted when a run is continued."
+                    )
+                argv.append("--accept-new-problems")
             saved = bool(paths["run_dir"]) and os.path.isfile(
                 os.path.join(paths["run_dir"], "run.json")
             )
@@ -2061,6 +2467,14 @@ class App:
                 raise ApiError(
                     409,
                     "A 'run.py search' started outside the UI is still running on this run. Stop it first.",
+                )
+            if self.adding(context) or self.outside_added(context):
+                # run.py refuses it too: add-problems and a search would share the round's folders.
+                raise ApiError(
+                    409,
+                    "The evaluation of the added problems (run.py add-problems) is still running "
+                    "on this run: a search cannot start until it ends. It saves what it finished; "
+                    "stop it on the Overview or wait.",
                 )
             return self._start(
                 kind,
@@ -2119,17 +2533,27 @@ class App:
                 cwd=ROOT,
             )
 
-        def adopt():
-            while (self.jobs.get(job["id"]) or {}).get("status") in ("running", "stopping"):
-                time.sleep(0.5)
-            if (self.jobs.get(job["id"]) or {}).get("exit_code") == 0:
-                self.prefs.set("runner", str(target / inner))
-                with self.lock:
-                    self.probes.clear()
-                    self.plans.clear()
-
-        threading.Thread(target=adopt, daemon=True).start()
+        threading.Thread(target=self._adopt_setup, args=(job["id"],), daemon=True).start()
         return job
+
+    def _adopt_setup(self, job_id):
+        """Make the new .venv the runner once the job creating it has succeeded. A job that outlived
+        an earlier UI has no exit code here: its last line of output tells instead."""
+        while (self.jobs.get(job_id) or {}).get("status") in ("running", "stopping"):
+            time.sleep(0.5)
+        job = self.jobs.get(job_id) or {}
+        lines = [line for line in self.jobs.tail(job_id, 0)["text"].splitlines() if line.strip()]
+        if job.get("exit_code") == 0 or (
+            job.get("status") == "ended"
+            and job.get("exit_code") is None
+            and lines[-1:]
+            and lines[-1].startswith("Done. The UI now uses")
+        ):
+            inner = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+            self.prefs.set("runner", str(ROOT / ".venv" / inner))
+            with self.lock:
+                self.probes.clear()
+                self.plans.clear()
 
     @staticmethod
     def _demo_folder():
@@ -2152,11 +2576,12 @@ class App:
         """Write the offline demo into the folder `base` and return its workflow file.
 
         Next to workflow.yaml: its own problem set (jobs/, the first `problems` of ui/demo/jobs in
-        DEMO_PROBLEMS order), one reference answer, and the folders for memory and papers. Every model is a
-        stand-in from ui/demo: fake_claude.py for the proposer (a Claude Code proposer with ultracode) and for
-        the second student, fake_codex.py for the first student and the judge. Round 1 runs the real seed
-        harness (seeds/tcs_prover). The OS sandbox is on when the codex CLI is on PATH (sandbox=None):
-        `codex sandbox` itself calls no model."""
+        DEMO_PROBLEMS order), one reference answer, and the folders for memory and papers. Every
+        model is a stand-in from ui/demo: fake_claude.py for the proposer (a Claude Code proposer
+        with ultracode) and for the second base model, fake_codex.py for the first base model (a
+        goal session of the seed talks to its app-server stand-in, fake_appserver.py) and the
+        judge. Round 1 runs the real seed harness (seeds/goal). The OS sandbox is on when the codex
+        CLI is on PATH (sandbox=None): `codex sandbox` itself calls no model."""
         base = Path(base)
         demo = UI_DIR / "demo"
         (base / "jobs").mkdir(parents=True, exist_ok=True)
@@ -2185,7 +2610,7 @@ search:
   iterations: {int(rounds)}
   run_dir: run
   evaluation_workers: {int(workers)}
-  seed_harness: {json.dumps(str(ROOT / "seeds" / "tcs_prover"))}
+  seed_harness: {json.dumps(str(ROOT / "seeds" / "goal"))}
   sandbox: {"true " if sandbox else "false"}             # on when codex is on PATH; `codex sandbox` calls no model
 
 storage:
@@ -2340,7 +2765,7 @@ judge:
         return text, "typed statement"
 
     def _start_solve(self, python, context, body, meta):
-        """`run.py solve`: one harness on one problem with the workflow's students, limits and sandbox. The
+        """`run.py solve`: one harness on one problem with the workflow's base models, limits and sandbox. The
         harness runs from a private copy, because run.py refuses an output folder inside the harness's own."""
         source = self._harness_source(context, body.get("harness"))
         statement, label = self._problem_text(context, body.get("problem"))
@@ -2434,7 +2859,17 @@ judge:
         return dict(job, judge_dir=str(base))
 
     def post_job_stop(self, body):
+        """Pause a search or an add-problems run (one SIGINT, which it answers by saving everything
+        and exiting by itself); stop any other job and what it started."""
         job = self._managed(self.jobs.stop, str(body.get("id") or ""))
+        if not job:
+            raise ApiError(404, "Unknown job.")
+        return job
+
+    def post_job_force_stop(self, body):
+        """Kill a search or an add-problems run that was asked to pause and has not finished: the
+        user's own decision, taken in a dialog on the page. The UI does not take it by itself."""
+        job = self._managed(self.jobs.force_stop, str(body.get("id") or ""))
         if not job:
             raise ApiError(404, "Unknown job.")
         return job
@@ -2445,9 +2880,10 @@ judge:
             raise ApiError(404, "Unknown job.")
         return job
 
-    def post_external_stop(self, body):
-        """Interrupt a search that was started outside the UI. `config` names the workflow whose page asked:
-        a process that is not a search on that workflow file is refused and not signalled."""
+    def outside_target(self, body):
+        """(pid, start time) of the search or add-problems process of a request to pause or force
+        stop a process started outside the UI. `config` names the workflow whose page asked: a
+        process that is not one on that workflow file is refused and not signalled."""
         pid = number(body.get("pid"), "pid", None)
         if pid is None:
             raise ApiError(400, "'pid' is missing.")
@@ -2457,25 +2893,39 @@ judge:
             entry = next(
                 (
                     found
-                    for found in self.jobs.external_searches()
+                    for found in self.jobs.external_searches() + self.jobs.external_added()
                     if found.get("pid") == pid and found.get("started") == started
                 ),
                 None,
             )
             if entry is None:
                 raise ApiError(400, "That process is no longer running.")
-            if not self.ours(entry, self.context(str(path))):
+            adding = bool(jobs.ADDING.search(entry.get("command") or ""))
+            lock = scan.ADDED_LOCK_FILE if adding else scan.LOCK_FILE
+            if not self.ours(entry, self.context(str(path)), lock):
+                what = "an add-problems process" if adding else "a search"
                 raise ApiError(
                     409,
-                    f"Process {pid} is a search on another workflow file, not on {path.name} in "
+                    f"Process {pid} is {what} on another workflow file, not on {path.name} in "
                     f"{path.parent}. It was not stopped.",
                 )
-        self._managed(self.jobs.stop_external, pid, started)
+        return pid, started
+
+    def post_external_stop(self, body):
+        """Pause a search (or an add-problems process) that was started outside the UI: the same
+        one SIGINT as for a job of the UI, which it answers by saving everything and exiting."""
+        self._managed(self.jobs.stop_external, *self.outside_target(body))
+        return {"ok": True}
+
+    def post_external_force_stop(self, body):
+        """Kill a search (or an add-problems process) started outside the UI that was asked to
+        pause (post_external_stop) and has not finished: the user's own decision, never the UI's."""
+        self._managed(self.jobs.force_stop_external, *self.outside_target(body))
         return {"ok": True}
 
     def post_export(self, body):
         """Write the ledger to a file in the UI's state folder. CSV: one row per call, with where it belongs,
-        its tokens, the prices applied and its cost (ledger.EXPORT_COLUMNS). JSONL: the same row and, with
+        its tokens by kind, its weighted tokens and the weights applied (ledger.EXPORT_COLUMNS). JSONL: the same row and, with
         `content`, what was sent for the call and the reply (ledger.quoted): the prompt, its settings and
         sandbox, and every tool result in the session's event stream. Not in either: what the CLIs add
         themselves (system prompt, tool definitions), which never reaches disk, and what a hosted web
@@ -2522,7 +2972,9 @@ GET_ROUTES = {
     "/api/plan": App.api_plan,
     "/api/state": App.api_state,
     "/api/ledger": App.api_ledger,
-    "/api/spend": App.api_spend,
+    "/api/usage": App.api_usage,
+    "/api/limits": App.api_limits,
+    "/api/memory": App.api_memory,
     "/api/call": App.api_call,
     "/api/call/timeline": App.api_call_timeline,
     "/api/call/line": App.api_call_line,
@@ -2549,8 +3001,10 @@ POST_ROUTES = {
     "/api/runner": App.post_runner,
     "/api/job/start": App.post_job_start,
     "/api/job/stop": App.post_job_stop,
+    "/api/job/force-stop": App.post_job_force_stop,
     "/api/job/kill-strays": App.post_job_kill_strays,
     "/api/external/stop": App.post_external_stop,
+    "/api/external/force-stop": App.post_external_force_stop,
     "/api/problem/add": App.post_problem_add,
     "/api/problem/save": App.post_problem_save,
     "/api/problem/rename": App.post_problem_rename,
@@ -2558,6 +3012,7 @@ POST_ROUTES = {
     "/api/answer/save": App.post_answer_save,
     "/api/answer/delete": App.post_answer_delete,
     "/api/export": App.post_export,
+    "/api/run/retry-now": App.post_retry_now,
 }
 
 
@@ -2653,6 +3108,8 @@ class Handler(BaseHTTPRequestHandler):
                 },
                 close=True,
             )
+        # A kept-alive connection serves several requests in one thread: no weights carry over.
+        ledger.use_workflow(None)
         try:
             status, text = 200, dump(route(self.app, argument))
         except ApiError as error:

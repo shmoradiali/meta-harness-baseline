@@ -6,6 +6,7 @@ Offline: every model call goes to tests/fake_codex.py or tests/fake_claude.py. E
 
 import _thread
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -96,13 +97,20 @@ def gone(pids, seconds=5):
     return not any(alive(pid) for pid in pids)
 
 
-def fast_retries(case, delays=(0, 0), retries=2):
-    """Student-call retries without their real waits (runtime.RETRY_DELAYS) and with two retries
-    (three attempts) instead of the shipped six, for one test."""
-    for name, value in (("RETRY_DELAYS", delays), ("CALL_RETRIES", retries)):
-        patcher = patch.object(runtime, name, value)
+def fast_retries(case, delays=(0, 0), window=None):
+    """Retries without their real waits (runtime.RETRY_DELAYS) for one test (`window`: another
+    runtime.TRANSIENT_WINDOW_SECONDS), no run folder for waiting.json left configured by another
+    test, and no pause left requested (runtime.INTERRUPT) by another one."""
+    patcher = patch.object(runtime, "RETRY_DELAYS", delays)
+    patcher.start()
+    case.addCleanup(patcher.stop)
+    if window is not None:
+        patcher = patch.object(runtime, "TRANSIENT_WINDOW_SECONDS", window)
         patcher.start()
         case.addCleanup(patcher.stop)
+    runtime.WAITS.configure(None)
+    runtime.INTERRUPT.clear()
+    case.addCleanup(runtime.INTERRUPT.clear)
 
 
 class Folder(unittest.TestCase):
@@ -164,7 +172,12 @@ class Folder(unittest.TestCase):
         return thread
 
 
-LIMITS = {"max_calls": 0, "problem_timeout_seconds": 60, "max_parallel_calls": 2}
+LIMITS = {
+    "max_calls": 0,
+    "problem_timeout_seconds": 60,
+    "problem_token_limit": 0,
+    "max_parallel_calls": 2,
+}
 
 
 class CodexCallTests(Folder):
@@ -193,7 +206,10 @@ class CodexCallTests(Folder):
             with self.subTest(role=role):
                 options = {"output_schema": schema} if role == "judge" else {}
                 self.call(codex_student(), role, role=role, access=access, **options)
-                command, name = self.command(role), f"mh_{role}"
+                # The base model's profile is named for what a person calls it (the role is
+                # "student" in the records); the others are mh_<role>.
+                command = self.command(role)
+                name = "mh_base_model" if role == "student" else f"mh_{role}"
                 values = overrides(command)
                 for flag in ("--ephemeral", "--ignore-user-config", "--ignore-rules", "--json"):
                     self.assertIn(flag, command)
@@ -251,7 +267,7 @@ class CodexCallTests(Folder):
         link.symlink_to(odd)
         access = runtime.Access(read=(link, self.root / "missing"), write=(self.root / "new",))
         self.call(codex_student(), access=access)
-        table = overrides(self.command())["permissions.mh_student.filesystem"]
+        table = overrides(self.command())["permissions.mh_base_model.filesystem"]
         self.assertEqual(table[str(odd)], "read")
         self.assertNotIn(str(link), table)
         self.assertNotIn(str(self.root / "missing"), table)
@@ -260,7 +276,7 @@ class CodexCallTests(Folder):
     def test_disabled_paths_grant_nothing_and_relative_paths_are_refused(self):
         access = runtime.Access(read=("", Path("")), write=("",))
         self.call(codex_student(), access=access)
-        table = overrides(self.command())["permissions.mh_student.filesystem"]
+        table = overrides(self.command())["permissions.mh_base_model.filesystem"]
         self.assertNotIn(str(Path.cwd()), table)
         self.assertNotIn(str(runtime.ROOT), table)
         with self.assertRaisesRegex(ValueError, "absolute"):
@@ -652,21 +668,17 @@ class EpisodeTests(Folder):
                         messages.append(str(error))
                 return "recovered: " + " | ".join(messages)
             """,
-            [codex_student("exit")],
+            [codex_student("fail-then-ok", "--fake-status=400", "--fake-failures=9")],
         )
-        # The first llm() call is tried three times (CALL_RETRIES 2), then the episode fails.
+        # A permanent failure (the provider's 400) ends the request at once; the episode fails.
         self.assertEqual(result["status"], "infrastructure_error")
-        self.assertTrue(result["error"].startswith("call-003 failed: InfrastructureError"))
-        self.assertTrue(result["error"].endswith("(after 3 attempts)"))
-        self.assertEqual(result["calls"], 3)
-        self.assertFalse(self.solver("call-004").exists())
+        self.assertTrue(result["error"].startswith("call-001 failed: InfrastructureError"))
+        self.assertIn("the provider refused the request", result["error"])
+        self.assertEqual(result["calls"], 1)
+        self.assertFalse(self.solver("call-002").exists())
         self.assertFalse(self.solver("proof.md").exists())
-        for call in ("call-001", "call-002", "call-003"):
-            self.assertTrue(self.solver(call, "error.json").is_file())
-        self.assertEqual(
-            [warning.split(";")[0] for warning in result["warnings"][-2:]],
-            ["call-001 failed (attempt 1 of 3)", "call-002 failed (attempt 2 of 3)"],
-        )
+        self.assertTrue(self.solver("call-001", "error.json").is_file())
+        self.assertFalse(any("retrying" in warning for warning in result.get("warnings", [])))
 
     def test_failed_call_is_retried_in_a_new_folder_and_the_harness_sees_one_call(self):
         result = self.harness(
@@ -682,7 +694,8 @@ class EpisodeTests(Folder):
         self.assertEqual(result["status"], "ok")
         self.assertEqual(self.solver("proof.md").read_text(), "fake proof 1 | fake proof 2")
         self.assertTrue(self.solver("call-001", "error.json").is_file())
-        self.assertFalse(self.solver("call-001", "response.txt").exists())
+        # The failed attempt left an empty response.txt, as `codex exec` does on a failure.
+        self.assertEqual(self.solver("call-001", "response.txt").read_text(), "")
         self.assertEqual(self.solver("call-002", "response.txt").read_text(), "fake proof 1")
         self.assertEqual(self.solver("call-003", "response.txt").read_text(), "fake proof 2")
         self.assertIn("Revise: fake proof 1", self.solver("call-003", "prompt.txt").read_text())
@@ -697,7 +710,8 @@ class EpisodeTests(Folder):
         self.assertAlmostEqual(result["cost_usd"], 3 * CODEX_COST)
         retries = [warning for warning in result["warnings"] if "retrying" in warning]
         self.assertEqual(len(retries), 1)
-        self.assertIn("call-001 failed (attempt 1 of 3); retrying in 0 s", retries[0])
+        self.assertIn("call-001 failed (attempt 1); retrying in 0 s", retries[0])
+        self.assertEqual((result["paused_seconds"] >= 0, len(result["waits"])), (True, 1))
 
     def test_a_provider_refusal_is_not_retried_but_a_rate_limit_is(self):
         # A 400 (here: what Codex answers for a model the account cannot use) fails at once with
@@ -780,16 +794,61 @@ class EpisodeTests(Folder):
         self.assertEqual(result["calls"], 3)
         self.assertEqual(sorted(p.name for p in self.solver().glob("call-*")), [
             "call-001", "call-002", "call-003"])  # fmt: skip
-        self.assertIn("retrying in 0.8 s", result["warnings"][-1])
+        self.assertIn("retrying in 0.8 s", result["warnings"][-2])
 
-    def test_retry_constants_are_read_at_call_time(self):
-        with patch.object(runtime, "CALL_RETRIES", 0):
-            result = self.harness(
-                "def solve(p, llm):\n    return llm(p)\n", [codex_student("exit")]
-            )
-        self.assertEqual((result["status"], result["calls"]), ("infrastructure_error", 1))
-        self.assertTrue(result["error"].startswith("call-001 failed: "))
-        self.assertNotIn("attempts", result["error"])
+    def test_transient_failures_are_retried_while_the_window_allows(self):
+        # Eight transient failures in a row, all within the window (the waits are 0 s here), then
+        # the call succeeds: the harness sees one call.
+        result = self.harness(
+            "def solve(p, llm):\n    return llm(p)\n",
+            [codex_student("fail-then-ok", "--fake-failures=8")],
+            max_calls=1,
+        )
+        self.assertEqual((result["status"], result["calls"]), ("ok", 9), result)
+        self.assertEqual(self.solver("proof.md").read_text(), "fake proof 1")
+        self.assertIn("call-008 failed (attempt 8); retrying in 0 s", result["warnings"][-2])
+        self.assertIn("succeeded after waiting out transient failures", result["warnings"][-1])
+
+    def test_an_outage_that_outlasts_the_window_pauses_the_episode(self):
+        # Retries wait 0.1 s, 0.2 s and 0.3 s (0.6 s in all would pass the 0.35 s window): the
+        # fourth failure is an outage, and the episode is paused, not failed.
+        fast_retries(self, delays=(0.1,), window=0.35)
+        result = self.harness(
+            "def solve(p, llm):\n    return llm(p)\n",
+            [codex_student("fail-then-ok", "--fake-failures=99")],
+        )
+        self.assertEqual((result["status"], result["calls"]), ("paused", 4), result)
+        pause = result["pause"]
+        self.assertEqual(pause["kind"], "outage")
+        self.assertIn("still failing after 3 retries", pause["detail"])
+        self.assertTrue(runtime.INTERRUPT.is_set())
+        self.assertEqual(runtime.INTERRUPT.reason()["kind"], "outage")
+        # No result.json: an unfinished attempt keeps its state, and its sandbox folder.
+        self.assertFalse(self.solver("result.json").exists())
+        state = runtime.read_json(self.solver("state.json"))
+        self.assertEqual(state["status"], "paused")
+        self.assertEqual(state["pause"], pause)
+        self.assertEqual(
+            [call["state"] for call in state["calls"]], ["replaced"] * 3 + ["running"]
+        )
+        self.assertTrue(Path(state["work"]).is_dir())
+        self.assertEqual(len(list((self.root / "sandbox").iterdir())), 1)
+        self.assertFalse(self.solver("work").exists())  # Copied only when the episode ends.
+
+    def test_a_reached_usage_limit_pauses_at_once_and_is_not_retried(self):
+        result = self.harness(
+            "def solve(p, llm):\n    return llm(p)\n",
+            [codex_student("ok", "--fake-limits=1")],
+        )
+        self.assertEqual((result["status"], result["calls"]), ("paused", 1), result)
+        self.assertEqual(result["pause"]["kind"], "usage_limit")
+        self.assertIn("You've hit your usage limit", result["pause"]["detail"])
+        self.assertFalse(self.solver("call-002").exists())  # nothing tried again
+        self.assertEqual(
+            [call["state"] for call in runtime.read_json(self.solver("state.json"))["calls"]],
+            ["running"],
+        )
+        self.assertEqual(runtime.INTERRUPT.reason()["kind"], "usage_limit")
 
     def test_cancel_during_the_retry_wait_ends_promptly(self):
         cancel = threading.Event()
@@ -821,25 +880,21 @@ class EpisodeTests(Folder):
         self.assertFalse(self.solver("call-002").exists())
         self.assertEqual(threading.active_count(), threads)  # No call thread is left behind.
 
-    def test_deadline_during_the_retry_wait_is_unscored_and_ends_promptly(self):
+    def test_a_wait_past_the_deadline_does_not_end_the_episode(self):
+        # The wait moves the deadline and is not part of the episode's time.
         threads = threading.active_count()
-        started = time.monotonic()
-        with patch.object(runtime, "RETRY_DELAYS", (60,)):
+        with patch.object(runtime, "RETRY_DELAYS", (4,)):
             result = self.harness(
                 "def solve(p, llm):\n    return llm(p)\n",
-                [codex_student("exit")],
+                [codex_student("fail-then-ok")],
                 problem_timeout_seconds=3,
             )
-        self.assertLess(time.monotonic() - started, 15)
-        self.assertEqual(result["status"], "infrastructure_error")
-        self.assertTrue(
-            result["error"].startswith(
-                "Whole-problem time limit exceeded while call-001 was waiting to retry after: "
-                "InfrastructureError: Process exited 7"
-            ),
-            result["error"],
-        )
-        self.assertEqual(result["calls"], 1)
+        self.assertEqual((result["status"], result["calls"]), ("ok", 2), result)
+        self.assertGreaterEqual(result["paused_seconds"], 3.5)
+        self.assertLess(result["seconds"], 3)
+        (wait,) = result["waits"]
+        self.assertEqual((wait["reason"], wait["calls"]), ("unknown", ["call-001"]))
+        self.assertGreaterEqual(wait["to"] - wait["from"], 3.5)
         self.assertEqual(threading.active_count(), threads)
 
     def test_interrupt_during_the_retry_wait_stops_everything(self):
@@ -868,14 +923,24 @@ class EpisodeTests(Folder):
         self.assertEqual(result["calls"], 1)
         self.assertEqual(threading.active_count(), threads)
 
-    def test_shipped_retry_budget_covers_a_long_outage(self):
+    def test_shipped_retry_schedule_is_a_bounded_window(self):
         # Read from the module's source: setUp patches the live values for speed.
         text = Path(runtime.__file__).read_text(encoding="utf-8")
-        self.assertIn("\nCALL_RETRIES = 6\n", text)
-        self.assertIn("\nRETRY_DELAYS = (60, 300, 900, 1800)\n", text)
-        delays = (60, 300, 900, 1800)
-        waits = [delays[min(attempt, len(delays) - 1)] for attempt in range(6)]
-        self.assertEqual(sum(waits), 6660)  # About 1.85 h before an episode gives up.
+        self.assertIn("\nRETRY_DELAYS = (30, 60, 120, 300)\n", text)
+        self.assertIn("\nTRANSIENT_WINDOW_SECONDS = 900\n", text)
+        self.assertNotIn("USAGE_LIMIT_POLL", text)  # the usage limit is not polled any more
+        waits, waited = [], 0.0
+        with patch.object(runtime, "RETRY_DELAYS", (30, 60, 120, 300)):
+            for failures in range(1, 30):
+                delay = runtime.retry_delay(failures, waited)
+                if delay is None:
+                    break
+                waits.append(delay)
+                waited += delay
+            self.assertIsNone(runtime.retry_delay(1, runtime.TRANSIENT_WINDOW_SECONDS))
+        # 30, 60, 120, then 300 again, while all the waiting stays within the 900 s of the window.
+        self.assertEqual(waits, [30, 60, 120, 300, 300])
+        self.assertLessEqual(sum(waits), runtime.TRANSIENT_WINDOW_SECONDS)
 
     def test_deadline_during_a_retry_attempt_is_unscored_too(self):
         # The first attempt fails at once; the retry is still running when the deadline passes.
@@ -923,6 +988,60 @@ class EpisodeTests(Folder):
             command, self.root / "call-2", cwd=self.root, cancel_event=threading.Event()
         )
         self.assertTrue(gone([int(pid_file.read_text())]))
+
+    def test_a_prompt_larger_than_the_pipe_buffer_reaches_a_child_that_starts_slowly(self):
+        # `codex exec` reads its prompt from stdin once it has started, and the pipe holds only
+        # 16-64 KB. The polling branch of execute() used communicate(), which cannot resume
+        # writing after a timeout: a judge's 20 KB prompt was never delivered in full and the CLI
+        # waited for the end of its input for the whole deadline (seen in the live run).
+        reader = textwrap.dedent(
+            """
+            import hashlib, sys, time
+            time.sleep(1.2)
+            data = sys.stdin.buffer.read()
+            print(len(data), hashlib.sha256(data).hexdigest())
+            """
+        )
+        command = [sys.executable, "-B", "-c", reader]
+        prompt = "".join(f"line {i:06d} \u00e9\u2211 " + "x" * 70 + "\n" for i in range(1500))
+        data = prompt.encode("utf-8")
+        wanted = f"{len(data)} {hashlib.sha256(data).hexdigest()}\n"
+        self.assertGreater(len(data), 100_000)
+        for name, options in (
+            ("cancel event", {"cancel_event": threading.Event(), "timeout": 20}),
+            ("cancel event, no deadline", {"cancel_event": threading.Event()}),
+            ("startup watchdog", {"startup_timeout": 30, "timeout": 20}),
+            ("no polling", {"timeout": 20}),
+        ):
+            with self.subTest(name):
+                folder = self.root / ("call-" + name.replace(" ", "-").replace(",", ""))
+                started = time.monotonic()
+                runtime.execute(command, folder, cwd=self.root, stdin=prompt, **options)
+                self.assertLess(time.monotonic() - started, 15)
+                self.assertEqual((folder / "stdout.jsonl").read_text(encoding="utf-8"), wanted)
+
+    def test_a_child_that_never_reads_its_prompt_neither_hangs_nor_fails_the_call(self):
+        prompt = "x" * 1_000_000
+        # It exits at once: the write ends on the broken pipe, and the call is a success.
+        runtime.execute(
+            [sys.executable, "-B", "-c", "pass"],
+            self.root / "call-exits",
+            cwd=self.root,
+            stdin=prompt,
+            cancel_event=threading.Event(),
+        )
+        # It stays alive without reading: the deadline ends it, and the stuck write goes with it.
+        started = time.monotonic()
+        with self.assertRaises(runtime.subprocess.TimeoutExpired):
+            runtime.execute(
+                [sys.executable, "-B", "-c", "import time; time.sleep(60)"],
+                self.root / "call-stays",
+                cwd=self.root,
+                stdin=prompt,
+                cancel_event=threading.Event(),
+                timeout=1,
+            )
+        self.assertLess(time.monotonic() - started, 15)
 
     def test_failure_names_the_call_folder_once(self):
         folder = Path("/x/call-001")
@@ -981,10 +1100,10 @@ class EpisodeTests(Folder):
                         except RuntimeError:
                             pass
                 """,
-                [codex_student("exit")],
+                [codex_student("fail-then-ok", "--fake-status=400", "--fake-failures=99")],
             )
         self.assertEqual(result["status"], "infrastructure_error")
-        self.assertEqual(result["calls"], 3)  # One llm() call: its first attempt and two retries.
+        self.assertEqual(result["calls"], 1)  # One llm() call, failed permanently.
 
     def test_timeout_kills_the_harness_and_every_in_flight_student(self):
         record = f"--fake-record={self.records}"
@@ -1013,19 +1132,80 @@ class EpisodeTests(Folder):
             problem_timeout_seconds=4,
         )
         self.assertLess(time.monotonic() - started, 20)
-        self.assertEqual(result["status"], "timeout")
+        self.assertEqual(result["status"], "limit")
         self.assertEqual(result["error"], "Whole-problem time limit exceeded")
+        self.assertEqual((result["limit"], result["limit_value"]), ("time", 4))
+        self.assertGreaterEqual(result["used"], 4)
         self.assertEqual(result["calls"], 2)
         records = self.recorded()
         self.assertEqual(len(records), 2)
         pids = [r["pid"] for r in records] + [r["child"] for r in records]
         pids.append(int(self.solver("work", "harness-pid.txt").read_text()))
-        self.assertTrue(gone(pids), "a harness or student process survived the episode")
+        self.assertTrue(gone(pids), "a harness or base model process survived the episode")
         for call in ("call-001", "call-002"):
             self.assertIn("cancelled", runtime.read_json(self.solver(call, "error.json"))["error"])
             self.assertTrue(self.solver(call, "reasoning.json").is_file())
         self.assertTrue(result["usage"]["fake-codex"]["partial"])
         self.assertFalse(self.solver("proof.md").exists())
+
+    def test_token_limit_stops_the_episode_after_the_call_that_reaches_it(self):
+        # One fake Codex call is 1,500 tokens, 2,005 weighted at PRICES (see CODEX_WEIGHTED in
+        # test_usage): the limit of 2,500 is reached by the second call, not by the first.
+        started = time.monotonic()
+        result = self.harness(
+            """
+            def solve(problem, llm):
+                for _ in range(5):
+                    answer = llm(problem)
+                open("reached-the-end.txt", "w").write("no")
+                return answer
+            """,
+            problem_token_limit=2500,
+        )
+        self.assertLess(time.monotonic() - started, 20)
+        self.assertEqual(result["status"], "limit", result)
+        self.assertEqual(result["error"], "Whole-problem token limit exceeded")
+        self.assertEqual(
+            (result["limit"], result["limit_value"], result["used"]), ("tokens", 2500, 4010.0)
+        )
+        self.assertEqual(result["calls"], 2)  # the third call never started
+        self.assertEqual(result["tokens"]["weighted"], 4010.0)
+        self.assertEqual(result["usage"]["fake-codex"]["calls"], 2)
+        self.assertFalse(self.solver("proof.md").exists())  # no output
+        self.assertFalse(self.solver("work", "reached-the-end.txt").exists())
+        self.assertEqual(runtime.read_json(self.solver("state.json"))["status"], "limit")
+        self.assertEqual(runtime.read_json(self.solver("state.json"))["tokens_weighted"], 4010.0)
+        self.assertEqual(runtime.read_json(self.solver("result.json")), result)
+        self.assertEqual(list((self.root / "sandbox").iterdir()), [])  # an ended episode
+        # A limit that the first call reaches stops after it; a limit of 0 is no limit.
+        result = self.harness(
+            "def solve(p, llm):\n    return llm(p) + llm(p)\n",
+            problem_token_limit=1000,
+            name="first",
+        )
+        self.assertEqual((result["status"], result["calls"], result["used"]), ("limit", 1, 2005.0))
+        result = self.harness("def solve(p, llm):\n    return llm(p) + llm(p)\n", name="none")
+        self.assertEqual((result["status"], result["calls"]), ("ok", 2))
+        self.assertNotIn("limit", result)
+
+    def test_a_finished_harness_is_not_stopped_by_a_later_limit(self):
+        # The proof is in before anything is over the limit: the episode is simply done.
+        result = self.harness(
+            "def solve(p, llm):\n    return 'no calls, no tokens'\n", problem_token_limit=1
+        )
+        self.assertEqual(result["status"], "ok")
+
+    def test_token_limit_weighs_each_model_by_its_own_prices(self):
+        cheap = {**codex_student(name="cheap-codex"), "price_cached_input": 0.0}
+        result = self.harness(
+            "def solve(p, llm):\n    return llm(p, model='cheap-codex') + llm(p)\n",
+            [codex_student(), cheap],
+            problem_token_limit=4000,
+        )
+        # 300 fresh + 100 * 1.25 written + 300 * 5 output = 1925 for the cheap one (no cached
+        # weight), 2005 for the other: 3930 weighted tokens, under the limit.
+        self.assertEqual(result["status"], "ok", result)
+        self.assertEqual(result["tokens"]["weighted"], 3930.0)
 
     def test_cancel_event_and_keyboard_interrupt_stop_everything(self):
         source = """
@@ -1232,7 +1412,7 @@ class EpisodeTests(Folder):
                 self.assertIn("died without a result", result["error"])
 
     def test_students_need_distinct_names(self):
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "one or more base models with distinct"):
             self.harness("def solve(p, llm):\n    return 'x'\n", [codex_student(), codex_student()])
 
 

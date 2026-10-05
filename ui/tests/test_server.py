@@ -27,6 +27,11 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import quote
 
+try:
+    import fcntl
+except ImportError:  # Windows has no flock; the tests that hold one are skipped there.
+    fcntl = None
+
 UI = Path(__file__).resolve().parents[1]
 ROOT = UI.parent
 sys.path.insert(0, str(ROOT))
@@ -44,6 +49,7 @@ except Exception:  # noqa: BLE001 -- an interpreter older than run.py supports.
     run = None
 
 needs_runner = unittest.skipUnless(run, "needs the Python that can import run.py (3.11+)")
+needs_flock = unittest.skipUnless(fcntl, "holds an flock, which Windows does not have")
 FAKE_CODEX = str(UI / "demo" / "fake_codex.py")
 FAKE_CLAUDE = str(UI / "demo" / "fake_claude.py")
 WORKFLOW = (
@@ -69,13 +75,13 @@ def lines(*events):
 
 def workflow_text(proposer, target, judge, target2=None):
     """A complete workflow file, for the tests that look at who is a stand-in. Each role is given as
-    its command; target2=None leaves the second student off."""
+    its command; target2=None leaves the second base model off."""
     values = settings.field_defaults()
     values["benchmark"].update(path="problems.jsonl", batch_size=1)
     values["search"].update(iterations=1, run_dir="run", seed_harness="", sandbox=False)
     values["storage"].update(memory_dir="memory", answers_dir="answers")
     values["proposer"].update(command=proposer, model="demo-proposer")
-    values["target"].update(command=target, model="demo-student")
+    values["target"].update(command=target, model="demo-base-model")
     values["target2"].update(model="" if target2 is None else "demo-second")
     if target2 is not None:
         values["target2"]["command"] = target2
@@ -109,6 +115,9 @@ class ServerCase(unittest.TestCase):
             self.swap(settings, "ROOT", self.repo)
             self.swap(settings, "WORKFLOWS", self.repo / "workflows")
         server._reported.clear()
+        # No test reads the real account's limits: `codex app-server` is a program that is not there.
+        self.swap(server.measures, "CODEX_COMMAND", ("mh-test-no-such-codex",))
+        self.swap(server.measures, "codex", server.measures.CodexLimits())
         preferences = settings.Preferences(state)
         preferences.set("runner", sys.executable)  # Keeps the warm-up from probing interpreters.
         self.app = server.App(preferences)
@@ -186,7 +195,7 @@ class ServerCase(unittest.TestCase):
         return write(self.root / name, text), memory
 
     def student_call(self, memory, problem, events, *, ended=False, usage=None):
-        """One student call folder as run.py leaves it; without `ended` nobody recorded how it finished."""
+        """One base model call folder as run.py leaves it; without `ended` nobody recorded how it finished."""
         evaluation = (
             memory / "harness1" / scan.problem_folder(problem) / "evaluation_harness1_challenger"
         )
@@ -336,7 +345,11 @@ class ContextTests(ServerCase):
                 (False, True, False, True),
                 False,
             ),
-            "real-student.yaml": ((proposer, real, judge, None), (True, False, False, True), False),
+            "real-base-model.yaml": (
+                (proposer, real, judge, None),
+                (True, False, False, True),
+                False,
+            ),
             "real-proposer.yaml": ((real, student, judge, None), (False, True, False, True), False),
             "real-judge.yaml": ((proposer, student, real, None), (True, True, False, False), False),
             "all-real.yaml": ((real, real, real, ["claude"]), (False, False, False, False), False),
@@ -557,6 +570,44 @@ class EvaluationApiTests(ServerCase):
         self.assertEqual([review["name"] for review in detail["judges"]], ["judge-001"])
         self.assertEqual(self.get("/api/evaluation", config=path, dir=folder.parent)[0], 404)
 
+    def test_the_harness_log_is_cut_at_64_kb_and_reading_it_changes_nothing(self):
+        path, memory = self.run_on_disk()
+        folder = self.evaluation(memory)
+        log = folder / "solver-001" / "harness.log"
+
+        def solver():
+            status, detail = self.get("/api/evaluation", config=path, dir=folder)
+            self.assertEqual(status, 200, detail)
+            return detail["solvers"][0]
+
+        # No harness.log: the block is left out, and looking creates nothing.
+        found = solver()
+        self.assertEqual((found["log"], found["log_bytes"], found["log_lines"]), ("", None, None))
+        self.assertFalse(log.exists())
+        write(log, "line one\nline two\n")
+        found = solver()
+        self.assertEqual(
+            (found["log"], found["log_truncated"], found["log_bytes"], found["log_lines"]),
+            ("line one\nline two\n", False, 18, 2),
+        )
+        text = "".join(f"line {number}\n" for number in range(20000))
+        write(log, text)
+        found = solver()
+        self.assertEqual((found["log_truncated"], found["log_lines"]), (True, 20000))
+        self.assertEqual(len(found["log"].encode("utf-8")), 64 * 1024)
+        self.assertGreater(found["log_bytes"], 64 * 1024)
+        self.assertEqual(found["log_path"], str(log))
+        # What a harness run that a pause saved and one that hit a limit show.
+        pause = {"kind": "stopped", "detail": "Pause"}
+        state = {"status": "paused", "active_seconds": 12.5, "pause": pause}
+        write_json(folder / "solver-001" / "state.json", state)
+        self.assertEqual(solver()["state"]["pause"]["kind"], "stopped")
+        limit = {"status": "limit", "limit": "tokens", "limit_value": 5, "used": 6}
+        write_json(folder / "solver-001" / "result.json", limit)
+        self.assertEqual(solver()["stopped_at"], {"limit": "tokens", "limit_value": 5, "used": 6})
+        # The cut is the page's: nothing was taken off the file itself.
+        self.assertEqual(log.read_text(encoding="utf-8"), text)
+
     def test_a_judge_dir_is_used_only_where_run_py_keeps_judge_records(self):
         path, memory = self.run_on_disk()
         judges = self.root.joinpath("run", "judge", *self.TAIL)
@@ -661,6 +712,52 @@ class ExternalSearchTests(ServerCase):
         self.assertEqual(self.request("POST", "/api/external/stop", body={"pid": "x"})[0], 400)
         self.assertEqual(len(self.stopped), 1)
 
+    def test_force_stop_is_a_route_of_its_own_with_the_same_checks_and_never_a_pause(self):
+        """Pause only relays one interrupt. Force stop kills, so it is another route, reached by the
+        user's confirmed click only, and it checks the process as the pause does."""
+        forced = []
+        self.swap(
+            self.app.jobs, "force_stop_external", lambda pid, started: forced.append((pid, started))
+        )
+        other, mine = self.entries
+        body = {"pid": other["pid"], "started": other["started"], "config": str(self.shown)}
+        status, answer = self.request("POST", "/api/external/force-stop", body=body)
+        self.assertEqual(status, 409)
+        self.assertIn("another workflow file", answer["error"])
+        self.assertEqual((forced, self.stopped), ([], []))
+        body = {"pid": mine["pid"], "started": mine["started"], "config": str(self.shown)}
+        answer = self.request("POST", "/api/external/force-stop", body=body)
+        self.assertEqual(answer, (200, {"ok": True}))
+        self.assertEqual(forced, [(mine["pid"], mine["started"])])
+        self.assertEqual(self.stopped, [])  # Not a pause: nothing was relayed.
+        gone = {"pid": 5, "started": "never", "config": str(self.shown)}
+        self.assertEqual(self.request("POST", "/api/external/force-stop", body=gone)[0], 400)
+        bad = self.request("POST", "/api/external/force-stop", body={"pid": "x"})
+        self.assertEqual(bad[0], 400)
+        self.assertEqual(len(forced), 1)
+
+    def test_force_stop_of_a_job_says_why_it_was_refused(self):
+        status, answer = self.post("/api/job/force-stop", id="no-such-job")
+        self.assertEqual((status, answer["error"]), (404, "Unknown job."))
+
+        def refuse(job_id):
+            raise ValueError("Pause it first.")
+
+        self.swap(self.app.jobs, "force_stop", refuse)
+        status, answer = self.post("/api/job/force-stop", id="x")
+        self.assertEqual((status, answer["error"]), (400, "Pause it first."))
+        self.swap(self.app.jobs, "force_stop", lambda job_id: {"id": job_id, "status": "stopping"})
+        answer = self.post("/api/job/force-stop", id="x")
+        self.assertEqual(answer, (200, {"id": "x", "status": "stopping"}))
+
+    def test_the_job_list_carries_the_clock_that_pausing_until_is_on(self):
+        before = time.time()
+        status, answer = self.get("/api/jobs")
+        self.assertEqual(status, 200)
+        self.assertGreaterEqual(answer["now"], before)
+        self.assertLessEqual(answer["now"], time.time())
+        self.assertEqual(answer["jobs"], [])
+
     def test_a_search_on_a_copy_that_writes_this_run_folder_counts_as_this_run(self):
         """Save as writes copies whose paths reach the same folders: a search on such a copy works on this run."""
         copy = write(
@@ -754,16 +851,455 @@ class ExternalSearchTests(ServerCase):
         }
         write_json(run_dir / "paused.json", pause)
         state = self.get("/api/state", config=self.shown)[1]
-        self.assertEqual(state["run"]["paused"], pause)
+        self.assertEqual(state["run"]["paused"], dict(pause, interruption=None))
         self.assertEqual((state["run"]["iterations"], state["run"]["current"]["round"]), (3, 1))
+        # A run that was interrupted says why, and which problems were saved mid-way.
+        interrupted = dict(
+            pause,
+            reason="interrupted",
+            interruption={
+                "kind": "usage_limit",
+                "detail": "limit",
+                "at": pause["at"],
+                "paused": ["p1"],
+            },
+        )
+        write_json(run_dir / "paused.json", interrupted)
+        state = self.get("/api/state", config=self.shown)[1]
+        self.assertEqual(state["run"]["paused"], interrupted)
+
+
+class AddedProblemsTests(ServerCase):
+    """The evaluation of the problems added after a run started (`run.py add-problems`): a job of
+    its own, what /api/state says about it and about a process started outside the UI, and what it
+    means for the ledger and for a search."""
+
+    def setUp(self):
+        super().setUp()
+        self.shown = write(self.root / "shown" / "workflow.yaml", WORKFLOW)
+        self.run_dir = self.root / "shown" / "run"
+        memory = self.root / "shown" / "memory"
+        config = {"search": {"iterations": 1}, "storage": {"memory_dir": str(memory)}}
+        write_json(self.run_dir / "run.json", {"id": "r1", "identity": {"config": config}})
+        self.entries = []  # The add-problems processes the process table shows (none of them real).
+        self.swap(self.app.jobs, "external_searches", lambda: [])
+        self.swap(self.app.jobs, "external_added", lambda: [dict(entry) for entry in self.entries])
+        self.stopped = []
+        self.swap(
+            self.app.jobs, "stop_external", lambda pid, started: self.stopped.append((pid, started))
+        )
+
+    def hold(self, run_dir=None, text=None):
+        """Hold <run_dir>/.added.lock as the process of add-problems does, until the test ends."""
+        handle = open((run_dir or self.run_dir) / ".added.lock", "a+", encoding="utf-8")
+        self.addCleanup(handle.close)
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        handle.seek(0)
+        handle.truncate()
+        handle.write(f"{os.getpid() if text is None else text}\n")
+        handle.flush()
+        return handle
+
+    @staticmethod
+    def entry(pid, config, started=None):
+        started = started or time.strftime("%a %b %d %H:%M:%S %Y", time.gmtime(time.time() - 120))
+        return {
+            "pid": pid,
+            "started": started,
+            "command": f"/usr/bin/python3.11 -B run.py add-problems --config {config}",
+            "config": str(config),
+            "cwd": str(ROOT),
+        }
+
+    def state(self, config=None):
+        status, state = self.get("/api/state", config=config or self.shown)
+        self.assertEqual(status, 200, state)
+        return state
+
+    def added(self):
+        return self.state()["run"]["added"]
+
+    def job_of(self, kind, argv, **options):
+        """A real job of this UI on the run (a small script), as the page's button starts one."""
+        paths = self.app.context(str(self.shown))["paths"]
+        meta = {
+            "config": str(self.shown),
+            "run_dir": paths["run_dir"],
+            "memory_dir": paths["memory_dir"],
+        }
+        return self.app.jobs.start(kind, argv, title="t", cwd=self.root, meta=meta, **options)
+
+    def until(self, check, what, seconds=20):
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            if check():
+                return
+            time.sleep(0.05)
+        self.fail(f"waited {seconds} s in vain for: {what}")
+
+    def test_the_button_starts_run_py_add_problems_under_a_key_of_its_own(self):
+        started = self.record_starts()
+        status, job = self.post("/api/job/start", kind="add_problems", config=str(self.shown))
+        self.assertEqual(status, 200, job)
+        (call,) = started
+        self.assertEqual(
+            call["argv"],
+            [self.app.runner(), "-B", "run.py", "add-problems", "--config", str(self.shown)],
+        )
+        self.assertEqual(
+            (call["kind"], call["title"]), ("add_problems", "Evaluate added problems run")
+        )
+        self.assertEqual(call["cwd"], server.ROOT)
+        paths = self.app.context(str(self.shown))["paths"]
+        self.assertEqual(
+            call["meta"],
+            {
+                "config": str(self.shown),
+                "run_dir": paths["run_dir"],
+                "memory_dir": paths["memory_dir"],
+            },
+        )
+        # The key of a search names the memory folder; this one the run folder, with a label of
+        # its own: the two are meant to run side by side, and only two of these are refused.
+        search_key = server.App._memory_key(paths["memory_dir"])
+        self.assertTrue(call["key"].startswith("added:"), call["key"])
+        self.assertFalse(jobs.same_key(call["key"], search_key))
+        self.assertTrue(jobs.same_key(call["key"], server.App._added_key(self.run_dir)))
+        elsewhere = self.root / "shown" / "elsewhere"
+        self.assertFalse(jobs.same_key(call["key"], server.App._added_key(elsewhere)))
+        self.assertEqual(self.app.jobs.running(("add_problems",)), [])  # Nothing real was started.
+
+    def test_it_needs_a_run_to_add_problems_to(self):
+        started = self.record_starts()
+        other = write(self.root / "other" / "workflow.yaml", WORKFLOW)  # Its run folder is empty.
+        status, answer = self.post("/api/job/start", kind="add_problems", config=str(other))
+        self.assertEqual(status, 409)
+        self.assertIn("No run to add problems to", answer["error"])
+        self.assertEqual(started, [])
+
+    @needs_flock
+    def test_a_second_evaluation_and_a_search_are_refused_while_one_holds_the_lock(self):
+        started = self.record_starts()
+        self.hold()
+        status, answer = self.post("/api/job/start", kind="add_problems", config=str(self.shown))
+        self.assertEqual(status, 409)
+        self.assertIn("already running", answer["error"])
+        # run.py refuses a search too (it would share the round's folders): the page says so first.
+        status, answer = self.post("/api/job/start", kind="resume", config=str(self.shown))
+        self.assertEqual(status, 409)
+        self.assertIn("add-problems", answer["error"])
+        self.assertIn("cannot start until it ends", answer["error"])
+        self.assertEqual(started, [])
+
+    def test_a_process_that_has_not_taken_its_lock_yet_still_blocks_a_start(self):
+        """Seconds pass between `run.py add-problems` starting and its holding .added.lock: the
+        process table shows it meanwhile, as it shows a search."""
+        started = self.record_starts()
+        self.entries = [
+            self.entry(999201, self.shown),
+            self.entry(999202, self.root / "other" / "w.yaml"),
+        ]
+        for kind in ("add_problems", "resume"):
+            status, answer = self.post("/api/job/start", kind=kind, config=str(self.shown))
+            self.assertEqual(status, 409, answer)
+        self.assertEqual(started, [])
+        self.entries.pop(0)  # What is left runs another workflow file's run folder.
+        status, _ = self.post("/api/job/start", kind="add_problems", config=str(self.shown))
+        self.assertEqual((status, len(started)), (200, 1))
+
+    def test_a_job_of_this_ui_is_the_added_job_never_the_search(self):
+        sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]
+        job = self.job_of("add_problems", sleeper, key=server.App._added_key(self.run_dir))
+        state = self.state()
+        self.assertEqual(
+            (state["added_job"]["id"], state["added_job"]["status"]), (job["id"], "running")
+        )
+        self.assertEqual((state["job"], state["live"]), (None, False))  # It is no search.
+        started = self.record_starts()
+        status, answer = self.post("/api/job/start", kind="add_problems", config=str(self.shown))
+        self.assertEqual(status, 409, answer)
+        status, answer = self.post("/api/job/start", kind="resume", config=str(self.shown))
+        self.assertEqual(status, 409, answer)
+        self.assertEqual(started, [])
+        # Stop works as for the other jobs, and the job is then the stopped one.
+        self.assertEqual(self.post("/api/job/stop", id=job["id"])[0], 200)
+        self.until(
+            lambda: self.app.jobs.get(job["id"])["status"] == "stopped", "the job to be stopped"
+        )
+        self.assertEqual(self.state()["added_job"]["status"], "stopped")
+        status, _ = self.post("/api/job/start", kind="add_problems", config=str(self.shown))
+        self.assertEqual(status, 200)  # A stopped one blocks nothing.
+
+    def test_the_state_says_what_add_problems_did(self):
+        state = self.state()
+        self.assertEqual(
+            (state["run"]["added"], state["added_job"], state["external_added"]), (None, None, [])
+        )
+        self.assertIsNone(state["added"])
+        record = {
+            "pid": 4242,
+            "started": "2026-10-04T18:46:48+00:00",
+            "harness": "harness1",
+            "problems": ["c", "d"],
+            "status": "done",
+            "ended": "2026-10-04T19:10:00+00:00",
+            "scores": {"challenger": {"problems": 2, "solved": 2}},
+        }
+        write_json(self.run_dir / "added_problems.json", record)
+        added = self.added()
+        self.assertEqual(
+            (added["status"], added["running"], added["problems"], added["pid"], added["scores"]),
+            ("done", False, ["c", "d"], 4242, {"problems": 2, "solved": 2}),
+        )
+        self.assertEqual(self.state()["added"], added)  # The same, at the top of the state.
+        write_json(self.run_dir / "added_problems.json", dict(record, status="running"))
+        added = self.added()
+        self.assertEqual((added["status"], added["running"]), ("stopped", False))  # No lock held.
+        failed = dict(record, status="failed", error="Target failed")
+        write_json(self.run_dir / "added_problems.json", failed)
+        added = self.added()
+        self.assertEqual((added["status"], added["error"]), ("failed", "Target failed"))
+        self.assertNotIn("credits", json.dumps(self.state()))
+
+    @needs_flock
+    def test_a_process_outside_the_ui_is_found_by_its_lock_and_stopped_from_the_page(self):
+        """Started in a terminal with any workflow file, it holds .added.lock and writes its pid
+        there."""
+        record = {
+            "pid": 999104,
+            "started": "2026-10-04T18:46:48+00:00",
+            "harness": "harness1",
+            "problems": ["c"],
+            "status": "running",
+        }
+        write_json(self.run_dir / "added_problems.json", record)
+        holder = self.entry(999104, self.root / "elsewhere" / "w.yaml")  # The UI cannot match it.
+        self.entries = [holder, self.entry(999105, self.root / "other" / "workflow.yaml")]
+        lock = self.hold(text="999104").name
+        state = self.state()
+        self.assertEqual(
+            [(entry["pid"], entry["here"]) for entry in state["external_added"]],
+            [(999104, True), (999105, False)],
+        )
+        added = state["run"]["added"]
+        self.assertEqual(
+            (added["status"], added["running"], added["pid"]), ("running", True, 999104)
+        )
+        self.assertEqual((state["live"], state["external"]), (False, []))  # No search.
+        body = {"pid": 999104, "started": holder["started"], "config": str(self.shown)}
+        self.assertEqual(self.request("POST", "/api/external/stop", body=body), (200, {"ok": True}))
+        self.assertEqual(self.stopped, [(999104, holder["started"])])
+        # The other process belongs to another workflow file: refused, and not signalled.
+        other = self.entries[1]
+        body = {"pid": 999105, "started": other["started"], "config": str(self.shown)}
+        status, answer = self.request("POST", "/api/external/stop", body=body)
+        self.assertEqual(status, 409)
+        self.assertIn("add-problems process on another workflow file", answer["error"])
+        self.assertEqual(len(self.stopped), 1)
+        # The same pid given to a process that started after the lock file was written is not the
+        # holder.
+        os.utime(lock, (1_000_000_000, 1_000_000_000))
+        state = self.state()
+        self.assertEqual([entry["here"] for entry in state["external_added"]], [False, False])
+        self.assertTrue(state["run"]["added"]["running"])  # Something still holds the lock.
+
+    @needs_flock
+    def test_a_lock_nobody_names_is_running_without_a_process_to_stop(self):
+        self.hold(text="not a pid")
+        state = self.state()
+        added = state["run"]["added"]
+        self.assertEqual((added["running"], added["pid"]), (True, None))
+        self.assertEqual((state["external_added"], state["added_job"]), ([], None))
+
+    def test_a_process_of_a_search_is_never_taken_for_the_evaluation(self):
+        command = f"python run.py search --config {self.shown}"
+        search = dict(self.entry(999106, self.shown), command=command)
+        self.swap(self.app.jobs, "external_searches", lambda: [dict(search)])
+        state = self.state()
+        self.assertEqual([entry["here"] for entry in state["external"]], [True])
+        self.assertEqual((state["external_added"], state["live"]), ([], True))
+        self.assertIsNone(state["run"]["added"])
+
+    def test_a_job_that_ended_without_a_record_of_its_own_is_explained(self):
+        script = (
+            "import sys; print('Error: No problem was added to the problem folder since the run "
+            "started', file=sys.stderr); raise SystemExit(1)"
+        )
+        job = self.job_of("add_problems", [sys.executable, "-c", script])
+        self.until(lambda: self.app.jobs.get(job["id"])["status"] == "failed", "the job to fail")
+        found = self.state()["added_diagnosis"]
+        self.assertIn("No problem was added", found["summary"])
+        self.assertTrue(any("holds no problem" in hint for hint in found["hints"]), found)
+
+        def record(moment, status="failed"):
+            stamp = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() + moment))
+            write_json(
+                self.run_dir / "added_problems.json",
+                {
+                    "pid": 1,
+                    "started": stamp,
+                    "harness": "harness1",
+                    "problems": ["c"],
+                    "status": status,
+                    "error": "x",
+                },
+            )
+
+        # A record that the process wrote after it started says how that job ended: no second story.
+        record(+5)
+        self.assertNotIn("added_diagnosis", self.state())
+        # A record from before the job began does not: it never got as far as writing its own.
+        record(-3600)
+        self.assertIn("added_diagnosis", self.state())
+        # Nor does a record the process left at "running" when it was killed: the console says more.
+        record(+5, "running")
+        self.assertEqual(self.added()["status"], "stopped")
+        self.assertIn("added_diagnosis", self.state())
+
+    @needs_flock
+    def test_calls_of_the_evaluation_are_in_flight_not_interrupted_while_it_holds_the_lock(self):
+        path, memory = self.run_on_disk()
+        run_dir = self.root / "run"
+        self.student_call(memory, "p1", REQUEST_ONLY)  # No process record: running, or cut short.
+
+        def status():
+            calls = self.get("/api/ledger", config=path)[1]["calls"]
+            return [call["status"] for call in calls if call["kind"] == "student"]
+
+        self.assertEqual(status(), ["interrupted"])  # Nothing runs: its process is gone.
+        holder = self.hold(run_dir)
+        self.assertEqual(status(), ["running"])
+        found = self.get("/api/usage", config=path)[1]
+        self.assertEqual([call["sub"] for call in found["in_flight"]], ["solver-001/call-001"])
+        # Its waits (usage limit, provider) are the run's, and Retry now works for them.
+        call = {"role": "student", "problem": "p1", "call": "c", "attempts": 1}
+        waiting = {
+            "since": time.time() - 60,
+            "reason": "usage_limit",
+            "next_check": time.time() + 60,
+            "calls": [call],
+        }
+        write_json(run_dir / "waiting.json", waiting)
+        self.assertEqual(self.get("/api/usage", config=path)[1]["waiting"]["reason"], "usage_limit")
+        self.assertEqual(self.post("/api/run/retry-now", config=str(path))[0], 200)
+        holder.close()
+        self.assertIsNone(self.get("/api/usage", config=path)[1]["waiting"])
+        self.assertEqual(self.post("/api/run/retry-now", config=str(path))[0], 409)
+        self.assertEqual(status(), ["interrupted"])
+
+
+@needs_runner
+class AddedProblemsRunTests(ServerCase):
+    """The page's own requests against the real run.py and the stand-in models of tests/ (no model
+    is called): a run pauses after round 1, a problem file is added, `add-problems` is started as a
+    job and evaluates it, then Continue includes it."""
+
+    def workflow(self):
+        jobs_folder = self.root / "jobs"
+        write(jobs_folder / "a.md", "Prove that 1 + 1 = 2.\n")
+        write(jobs_folder / "b.txt", "Prove that 2 + 2 = 4.\n")
+        write(
+            self.root / "seed" / "harness.py", "def solve(problem, llm):\n    return llm(problem)\n"
+        )
+        (self.root / "answers").mkdir(exist_ok=True)
+        fake = [sys.executable, "-B", str(ROOT / "tests" / "fake_codex.py")]
+        judge = [
+            sys.executable,
+            "-B",
+            str(ROOT / "tests" / "fake_codex_judge.py"),
+            "--fake-judge=pass",
+        ]
+        values = settings.field_defaults()
+        values["benchmark"].update(path="jobs")
+        values["search"].update(iterations=2, run_dir="run", seed_harness="seed", sandbox=False)
+        values["storage"].update(memory_dir="memory", answers_dir="answers")
+        values["proposer"].update(
+            command=fake, model="fake-proposer", papers_dir="", web_search="disabled",
+            network=False, timeout_seconds=60,
+        )  # fmt: skip
+        values["target"].update(command=fake, model="fake", timeout_seconds=60)
+        values["target2"]["model"] = ""
+        values["judge"].update(command=judge, model="fake-judge", timeout_seconds=60)
+        return write(self.root / "workflow.yaml", settings.emit_workflow_yaml(values))
+
+    def finished(self, job_id, seconds=240):
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            job = self.app.jobs.get(job_id)
+            if job["status"] not in ("running", "stopping"):
+                return job
+            time.sleep(0.2)
+        self.fail(f"the job did not end within {seconds} s")
+
+    def log(self, job):
+        return self.get("/api/job/log", id=job["id"])[1]["text"]
+
+    def test_evaluate_the_added_problem_then_continue_with_it(self):
+        path = self.workflow()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(run.search(run.load_config(path), stop_after=1))
+        self.assertIsNone(self.get("/api/state", config=path)[1]["added"])
+        write(self.root / "jobs" / "c.md", "Prove that 3 + 3 = 6.\n")
+        resume = self.get("/api/plan", path=path, fresh=1)[1]["resume"]
+        self.assertEqual((resume["added_problems"], resume["new_problems"]), (["c"], True))
+
+        # "Evaluate the added problems now": run.py add-problems as a job of this UI.
+        status, job = self.post("/api/job/start", kind="add_problems", config=str(path))
+        self.assertEqual(status, 200, job)
+        self.assertEqual(job["argv"][1:], ["-B", "run.py", "add-problems", "--config", str(path)])
+        ended = self.finished(job["id"])
+        self.assertEqual((ended["status"], ended["exit_code"]), ("finished", 0), self.log(job))
+        self.assertIn("Evaluated 1 added problem(s): c.", self.log(job))
+        state = self.get("/api/state", config=path)[1]
+        added = state["added"]
+        self.assertEqual(
+            (added["status"], added["running"], added["problems"]), ("done", False, ["c"])
+        )
+        self.assertEqual(added["scores"], {"problems": 1, "solved": 1})
+        self.assertEqual(state["run"]["added"], added)
+        self.assertEqual((state["added_job"]["status"], state["live"]), ("finished", False))
+        self.assertNotIn("added_diagnosis", state)
+        self.assertEqual([item["id"] for item in state["run"]["rounds"][0]["batch"]], ["a", "b"])
+        # Its evaluation is in the memory folder, marked as made outside round 1.
+        harness = self.get("/api/harnesses", config=path)[1]["harnesses"][0]
+        marks = {row["problem"]: row.get("outside_round", False) for row in harness["evaluations"]}
+        self.assertEqual(marks, {"a": False, "b": False, "c": True})
+        rows = self.get("/api/ledger", config=path)[1]["calls"]
+        self.assertEqual({row["problem"] for row in rows if row.get("outside_round")}, {"c"})
+        # Nothing to evaluate again: the plan still lists it until Continue includes it.
+        again = self.get("/api/plan", path=path, fresh=1)[1]["resume"]
+        self.assertEqual((again["added_problems"], again["new_problems"]), (["c"], True))
+
+        # Continue with it: the flag the page sends, and round 1 reopened and completed again.
+        body = {"kind": "resume", "config": str(path), "accept_new_problems": True, "stop_after": 1}
+        status, job = self.request("POST", "/api/job/start", body=body)
+        self.assertEqual(status, 200, job)
+        self.assertEqual(
+            job["argv"][-4:], ["--resume", "--stop-after", "1", "--accept-new-problems"]
+        )
+        ended = self.finished(job["id"])
+        self.assertEqual((ended["status"], ended["exit_code"]), ("finished", 0), self.log(job))
+        self.assertIn("Round 1 now also evaluates: c", self.log(job))
+        state = self.get("/api/state", config=path)[1]
+        first = state["run"]["rounds"][0]
+        self.assertEqual([item["id"] for item in first["batch"]], ["a", "b", "c"])
+        self.assertEqual((first["state"], state["run"]["paused"]["after_round"]), ("complete", 1))
+        self.assertEqual(state["added"]["status"], "done")  # The record stays; round 1 lists c now.
+        resume = self.get("/api/plan", path=path, fresh=1)[1]["resume"]
+        self.assertEqual(
+            (resume["can_resume"], resume["added_problems"], resume["new_problems"]),
+            (True, [], False),
+        )
+        harness = self.get("/api/harnesses", config=path)[1]["harnesses"][0]
+        self.assertFalse(any(row.get("outside_round") for row in harness["evaluations"]))
 
 
 class LedgerApiTests(ServerCase):
-    """The ledger, the spend totals, one call in full and the export, over HTTP. The record helpers
+    """The ledger, the token totals, one call in full and the export, over HTTP. The record helpers
     come from test_ledger.py (run the suite with `discover -s ui/tests`)."""
 
     def run_with_calls(self):
-        """A run on disk (id r1) with a proposer call, two students' calls and a judge call."""
+        """A run on disk (id r1) with a proposer call, two base models' calls and a judge call."""
         from test_ledger import (
             CLAUDE,
             CODEX,
@@ -815,14 +1351,17 @@ class LedgerApiTests(ServerCase):
         self.assertEqual((done["usage"]["input"], done["usage"]["output"]), (5000, 800))
         # Read from the stream, as runtime.usage_of reads a call without usage.json: partial.
         self.assertEqual(
-            (done["cost"], done["usage_partial"], done["usage_lower_bound"]), (0.25, True, False)
+            (done["tokens"]["weighted"], done["usage_partial"], done["usage_lower_bound"]),
+            # run.py's defaults for a Claude model it has no rates of: 1 : 0.05 : 1.25 : 5.
+            (500 + 4000 * 0.05 + 500 * 1.25 + 800 * 5, True, False),
         )
         self.assertEqual((cut["usage"]["input"], cut["usage"]["output"]), (30, 70))
         self.assertEqual((cut["usage_partial"], cut["usage_lower_bound"]), (True, True))
-        # No price recorded with the call and no student on its model: run.py's Claude default.
-        self.assertEqual((cut["price_source"], cut["cost_source"]), ("default", "prices"))
-        self.assertAlmostEqual(cut["cost"], (30 * 10 + 70 * 50) / 1e6)
-        student = self.get("/api/spend", config=path)[1]["roles"]["student"]
+        # No weights recorded with the call and no base model on its model: run.py's Claude
+        # defaults.
+        self.assertEqual(cut["weights_source"], "default")
+        self.assertAlmostEqual(cut["tokens"]["weighted"], 30 + 70 * 5)
+        student = self.get("/api/usage", config=path)[1]["totals"]["roles"]["student"]
         self.assertEqual(
             (student["calls"], student["running"], student["input"], student["output"]),
             (2, 0, 5030, 870),
@@ -830,33 +1369,50 @@ class LedgerApiTests(ServerCase):
         self.assertEqual(
             (student["unreported"], student["partial"], student["lower_bound"]), (0, 2, 1)
         )
-        self.assertAlmostEqual(student["cost"], 0.25 + 0.0038)
+        self.assertAlmostEqual(student["weighted"], 5325 + 380)
 
-    def test_the_ledger_lists_every_role_with_the_prices_it_applied(self):
+    def test_the_ledger_lists_every_role_with_the_weights_it_applied(self):
         path, _ = self.run_with_calls()
         status, book = self.get("/api/ledger", config=path)
         self.assertEqual((status, book["current_run"], book["live"]), (200, "r1", False))
         self.assertNotIn("prices", book)  # The UI's own price overrides are gone.
         self.assertEqual(
-            [(s["student"], s["model"], s["prices"]["cached_input"]) for s in book["students"]],
-            [(1, "gpt-6-astra", 1.0), (2, "claude-fable-5-1", 0.25)],
+            [(s["student"], s["model"], s["weights"]["cached_input"]) for s in book["students"]],
+            [(1, "gpt-6-astra", 0.1), (2, "claude-fable-5-1", 0.025)],
         )
-        self.assertEqual(book["default_prices"]["claude"]["cached_input"], 0.25)
+        self.assertEqual(book["default_weights"]["claude"]["cached_input"], 0.05)
         rows = {call["id"]: call for call in book["calls"]}
         judge = rows["m:harness1/problem_p1/evaluation_harness1_challenger/judge-001/attempt-1"]
+        # The workflow file names no base model: the run's saved base models and the calls' own
+        # weights.
         self.assertEqual(
-            (judge["kind"], judge["verdict"], judge["price_source"]),
-            ("judge", "PASS_WITH_FIX", "workflow"),
+            (judge["kind"], judge["verdict"], judge["weights_source"]),
+            ("judge", "PASS_WITH_FIX", "run"),
         )
         students = sorted(
-            (c["student"], c["price_source"]) for c in rows.values() if c["kind"] == "student"
+            (c["student"], c["weights_source"]) for c in rows.values() if c["kind"] == "student"
         )
         self.assertEqual(students, [(1, "call"), (2, "call")])
-        self.assertEqual(rows["m:harness1/proposal-001"]["price_source"], "workflow")
+        self.assertEqual(rows["m:harness1/proposal-001"]["weights_source"], "run")
+        # The workflow file sets other token weights now: every call, the earlier ones too, is
+        # weighed with them (they are soft: a run may change them between rounds).
+        write(
+            path,
+            path.read_text()
+            + "target:\n  model: gpt-6-astra\n  price_input: 2\n  price_cached_input: 0.1\n  price_cache_write: 2.5\n  price_output: 10\n",
+        )
+        rows = {call["id"]: call for call in self.get("/api/ledger", config=path)[1]["calls"]}
+        changed = rows["m:harness1/problem_p1/evaluation_harness1_challenger/judge-001/attempt-1"]
+        self.assertEqual(
+            (changed["weights_source"], changed["weights"]["cached_input"]), ("workflow", 0.05)
+        )
+        self.assertLess(changed["tokens"]["weighted"], judge["tokens"]["weighted"])
+        first = rows["m:harness1/problem_p1/evaluation_harness1_challenger/solver-001/call-001"]
+        self.assertEqual((first["weights_source"], first["student"]), ("workflow", 1))
         self.assertEqual(self.post("/api/prices", prices={})[0], 404)
 
-    def test_spend_has_totals_by_role_and_by_model(self):
-        from test_ledger import CODEX_COST
+    def test_usage_has_totals_by_role_and_by_model(self):
+        from test_ledger import CLAUDE_WEIGHTED, CODEX_WEIGHTED
 
         path, memory = self.run_with_calls()
         write_json(memory / "harness9" / "origin.json", {"run_id": "another-run", "iteration": 1})
@@ -865,15 +1421,15 @@ class LedgerApiTests(ServerCase):
         (memory / "harness1" / "problem_p9").rename(memory / "harness9" / "problem_p9")
         evaluation = memory / "harness9" / "problem_p9" / "evaluation_harness1_challenger"
         write_json(evaluation / "evaluation.json", {"comparison": "harness9", "problem_id": "p9"})
-        status, spend = self.get("/api/spend", config=path)
-        self.assertEqual((status, spend["run_id"]), (200, "r1"))
+        status, found = self.get("/api/usage", config=path)
+        self.assertEqual((status, found["run_id"]), (200, "r1"))
+        spend = found["totals"]
         roles, models, total = spend["roles"], spend["models"], spend["total"]
         self.assertEqual(
             {kind: entry["calls"] for kind, entry in roles.items()},
             {"proposer": 1, "student": 2, "judge": 1},
         )
-        self.assertAlmostEqual(roles["student"]["cost"], CODEX_COST + 0.4721)
-        self.assertEqual(roles["student"]["reported_cost"], 0.4721)
+        self.assertAlmostEqual(roles["student"]["weighted"], CODEX_WEIGHTED + CLAUDE_WEIGHTED)
         self.assertEqual(sorted(models), ["claude-fable-5-1", "gpt-6-astra"])
         self.assertEqual(models["gpt-6-astra"]["roles"], {"proposer": 1, "student": 1, "judge": 1})
         self.assertEqual(
@@ -881,17 +1437,21 @@ class LedgerApiTests(ServerCase):
             (2, "claude"),
         )
         self.assertEqual((total["calls"], total["unreported"], total["running"]), (4, 0, 0))
-        self.assertAlmostEqual(total["cost"], 3 * CODEX_COST + 0.4721)
-        self.assertEqual([s["slot"] for s in spend["students"]], ["target", "target2"])
+        self.assertAlmostEqual(total["weighted"], 3 * CODEX_WEIGHTED + CLAUDE_WEIGHTED)
+        self.assertEqual([s["slot"] for s in found["students"]], ["target", "target2"])
         for entry in (total, *roles.values(), *models.values()):
-            self.assertTrue(set(ledger.spend_entry()) <= set(entry))
+            self.assertTrue(set(ledger.usage_entry()) <= set(entry))
+        self.assertEqual(sorted(spend["problems"]), ["p1"])  # The other run's p9 is not this run's.
 
     def test_a_running_call_is_not_counted_as_unreported(self):
         path, memory = self.run_on_disk()
         self.student_call(memory, "p1", REQUEST_ONLY)
         self.swap(self.app, "live", lambda context, outside=None: True)
-        student = self.get("/api/spend", config=path)[1]["roles"]["student"]
+        student = self.get("/api/usage", config=path)[1]["totals"]["roles"]["student"]
         self.assertEqual((student["calls"], student["running"], student["unreported"]), (1, 1, 0))
+        # In flight: its stream's own requests reported 30 tokens in and 70 out so far.
+        self.assertEqual((student["in_flight"]["calls"], student["in_flight"]["reported"]), (1, 1))
+        self.assertGreaterEqual(student["in_flight"]["total"], 100)
 
     def test_one_call_in_full(self):
         path, _ = self.run_with_calls()
@@ -907,6 +1467,58 @@ class LedgerApiTests(ServerCase):
             "thread", self.get("/api/call/line", config=path, id=identifier, line=1)[1]["text"]
         )
         self.assertEqual(self.get("/api/call", config=path, id="m:nothing")[0], 404)
+        # The explanations that hold for every call of the kind come apart from the notes about this
+        # one.
+        self.assertIn("critic", " ".join(detail["about"]))
+        self.assertEqual((detail["goal"], detail["record"]["goal"]), (None, False))
+
+    def test_a_goal_session_in_full(self):
+        path, memory = self.run_on_disk()
+        folder = memory / "harness1" / "problem_p1" / "evaluation_harness1_challenger"
+        call = folder / "solver-001" / "call-001"
+        usage = {"input_tokens": 90, "output_tokens": 10}
+        events = [
+            {"type": "thread.started", "thread_id": "thr-1"},
+            {"type": "turn.started", "turn_id": "t1", "trigger": "explicit"},
+            {"type": "goal.updated", "status": "active", "tokens_used": 0},
+            {"type": "usage.updated", "thread_id": "thr-1", "usage": usage},
+            {"type": "turn.completed", "turn_id": "t1", "usage": usage},
+        ]
+        write(call / "prompt.txt", "Solve it")
+        write(call / "response.txt", "The solution.")
+        write(call / "stdout.jsonl", "".join(json.dumps(event) + "\n" for event in events))
+        write_json(call / "process.json", {"elapsed_seconds": 3.0, "exit_code": 0})
+        write_json(call / "usage.json", [{"input_tokens": 90, "output_tokens": 10}])
+        request = {
+            "model": {"model": "gpt-6-astra", "effort": "max"},
+            "role": "student",
+            "backend": "codex",
+            "transport": "app-server",
+            "goal": {"objective": "Solve it", "mode": True},
+        }
+        write_json(call / "request.json", request)
+        write_json(
+            call / "goal.json",
+            {"thread_id": "thr-1", "objective": "Solve it", "status": "complete"},
+        )
+        identifier = "m:harness1/problem_p1/evaluation_harness1_challenger/solver-001/call-001"
+        status, detail = self.get("/api/call", config=path, id=identifier)
+        self.assertEqual(status, 200, detail)
+        self.assertEqual((detail["record"]["goal"], detail["record"]["thread_id"]), (True, "thr-1"))
+        self.assertEqual(
+            (detail["goal"]["thread_id"], detail["goal"]["status"]), ("thr-1", "complete")
+        )
+        self.assertEqual([turn["trigger"] for turn in detail["goal"]["turns"]], ["explicit"])
+        self.assertEqual(detail["goal"]["usage"]["input"], 90)
+        self.assertTrue(any("ran as a Codex goal" in text for text in detail["about"]))
+        self.assertEqual((detail["response"], detail["prompt"]), ("The solution.", "Solve it"))
+        titles = [
+            e["title"]
+            for e in self.get("/api/call/timeline", config=path, id=identifier)[1]["entries"]
+        ]
+        self.assertIn("Turn 1 started (started by the meta-harness)", titles)
+        listing = self.get("/api/ledger", config=path)[1]["calls"]
+        self.assertTrue([row for row in listing if row["id"] == identifier and row["goal"]])
 
     def test_csv_cells_cannot_be_read_as_formulas(self):
         path, memory = self.run_on_disk()
@@ -932,10 +1544,10 @@ class LedgerApiTests(ServerCase):
             for value in row.values():
                 self.assertNotIn(value[:1], ("=", "+", "-", "@", "\t", "\r"), value)
             self.assertEqual(
-                (row["input"], row["cost_usd"], row["usage_partial"], row["cost_source"]),
-                ("5000", "0.25", "False", "reported"),
+                (row["input"], row["fresh_input"], row["usage_partial"], row["weighted"]),
+                ("5000", "500", "False", "5325.0"),
             )
-            self.assertEqual((row["price_input"], row["price_source"]), ("10.0", "default"))
+            self.assertEqual((row["weight_output"], row["weights_source"]), ("5.0", "default"))
         self.assertEqual(list(rows[0]), list(ledger.EXPORT_COLUMNS))
         self.assertEqual(server.csv_cell(-5), -5)
         self.assertEqual(server.csv_cell("\r=1"), "'\r=1")
@@ -943,7 +1555,7 @@ class LedgerApiTests(ServerCase):
     def test_export_with_content_holds_what_tools_returned_to_the_model(self):
         path, memory = self.run_on_disk()
         # Far longer than a timeline entry shows.
-        returned = "line of a file the student read\n" * 1000
+        returned = "line of a file the base model read\n" * 1000
         events = [
             {"type": "assistant", "message": {"content": [
                 {"type": "tool_use", "id": "u1", "name": "Read", "input": {"file_path": "notes.md"}}]}},
@@ -989,7 +1601,7 @@ class LedgerApiTests(ServerCase):
         self.assertEqual((status, export["calls"]), (200, 1))
         row = json.loads(Path(export["path"]).read_text(encoding="utf-8"))
         self.assertIn("a damaged folder", row["content_error"])
-        self.assertEqual((row["input"], row["price_source"]), (79144, "workflow"))
+        self.assertEqual((row["input"], row["weights_source"]), (79144, "run"))
         status, export = self.post("/api/export", config=str(path), format="jsonl", content=True)
         self.assertEqual((status, export["calls"]), (200, 4))
         rows = [
@@ -1244,7 +1856,7 @@ class StartTests(ServerCase):
             (values["benchmark"], values["search"]["iterations"]),
             ({"path": "jobs", "batch_size": 0}, 2),
         )
-        self.assertEqual(values["search"]["seed_harness"], str(self.root / "seeds" / "tcs_prover"))
+        self.assertEqual(values["search"]["seed_harness"], str(self.root / "seeds" / "goal"))
         self.assertIs(values["search"]["sandbox"], os.name != "nt" and bool(shutil.which("codex")))
         self.assertEqual(
             started[0]["argv"][1:], ["-B", "run.py", "search", "--config", str(config)]
@@ -1416,6 +2028,50 @@ class ContinueTests(ServerCase):
                 self.assertIn(words, answer["error"])
         self.assertEqual(len(started), 3)
 
+    def test_new_problems_become_a_run_py_flag(self):
+        config = str(write(self.root / "w.yaml", WORKFLOW))
+        started = self.record_starts()
+        run_dir = Path(self.app.context(config)["paths"]["run_dir"])
+        write(run_dir / "run.json", "{}")
+
+        def start(**body):
+            return self.post("/api/job/start", kind="resume", config=config, **body)
+
+        self.assertEqual(start(accept_new_problems=True)[0], 200)
+        self.assertEqual(
+            started[-1]["argv"][-4:], ["--config", config, "--resume", "--accept-new-problems"]
+        )
+        # With a pause and the runner change too, in the order run.py's own hint names them.
+        status, _ = start(stop_after=2, accept_runner_changes=True, accept_new_problems=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            started[-1]["argv"][2:],
+            [
+                "run.py", "search", "--config", config, "--resume", "--stop-after", "2",
+                "--accept-runner-changes", "--accept-new-problems",
+            ],
+        )  # fmt: skip
+        self.assertEqual(started[-1]["title"], "Continue run")
+        start(accept_new_problems=False)
+        self.assertEqual(started[-1]["argv"][-3:], ["--config", config, "--resume"])
+        musts = "'accept_new_problems' must be true or false."
+        for body, words in (
+            ({"kind": "resume", "accept_new_problems": "true"}, musts),
+            ({"kind": "resume", "accept_new_problems": 1}, musts),
+            ({"kind": "resume", "accept_new_problems": [True]}, "true or false"),
+            ({"kind": "search", "accept_new_problems": "yes"}, "true or false"),
+            (
+                {"kind": "search", "accept_new_problems": True},
+                "only be accepted when a run is continued",
+            ),
+        ):
+            with self.subTest(body=body):
+                body = dict(body, config=config)
+                status, answer = self.request("POST", "/api/job/start", body=body)
+                self.assertEqual(status, 400, answer)
+                self.assertIn(words, answer["error"])
+        self.assertEqual(len(started), 3)
+
     def test_the_local_workflow_is_selected_over_a_shipped_template(self):
         workflows = self.root / "workflows"
         template = write(workflows / "workflow.yaml", WORKFLOW)
@@ -1514,12 +2170,14 @@ class SolveTests(ServerCase):
         self.assertEqual(done["status"], "finished", self.app.jobs.tail(job["id"])["text"])
         solve = self.get("/api/solves")[1]["solves"][0]
         result = solve["result"]
+        # One goal session: the seed asks once, and the app-server stand-in plays its turns.
         self.assertEqual(
             (solve["info"]["problem"], result["status"], result["calls"]),
-            ("tournament-path", "ok", 2),
+            ("tournament-path", "ok", 1),
         )
         self.assertEqual(set(result["usage"]), {"gpt-6.1-sol", "claude-opus-5-5"})
-        self.assertIn("author turn 2: COMPLETE", solve["log"])
+        self.assertEqual(solve["log"], "")
+        self.assertTrue((Path(solve["dir"]) / "out" / "call-001" / "goal.json").is_file())
         self.assertIn("Demo quality: 2", solve["proof"])
         self.assertIn("tournament", solve["problem"])
         status, job = self.post(
@@ -1534,6 +2192,51 @@ class SolveTests(ServerCase):
             ("PASS", 1, True),
         )
         self.assertGreater(judged[0]["seconds"], 0)
+
+
+class DeadlineTests(ServerCase):
+    """When a running harness run reaches its whole-problem time limit, for the weekly-limit
+    warning: the limit is on active time, which run.py's state.json keeps."""
+
+    def episode(self, name, limit=1000, state=None, result=None, launched=5000):
+        folder = self.root / name
+        write_json(folder / "launch.json", {"limits": {"problem_timeout_seconds": limit}})
+        os.utime(folder / "launch.json", (launched, launched))
+        if state is not None:
+            write_json(folder / "state.json", state)
+            os.utime(folder / "state.json", (launched + 700, launched + 700))
+        if result is not None:
+            write_json(folder / "result.json", result)
+        return str(folder)
+
+    def deadlines(self, *folders):
+        episodes = {
+            folder: ledger.read_object(os.path.join(folder, "launch.json")) for folder in folders
+        }
+        return server.App.deadlines([], episodes)
+
+    def test_a_run_without_state_counts_from_its_start(self):
+        self.assertEqual(self.deadlines(self.episode("a")), [6000])
+
+    def test_a_run_with_state_has_what_is_left_of_its_active_time_from_the_last_write(self):
+        running = self.episode("a", state={"status": "running", "active_seconds": 250.0})
+        # The state was written 700 s after the launch with 250 s of active time: 750 s are left.
+        self.assertEqual(self.deadlines(running), [5700 + 750])
+        spent = self.episode("b", state={"status": "running", "active_seconds": 5000})
+        self.assertEqual(self.deadlines(spent), [5700])
+
+    def test_a_run_that_is_paused_or_over_has_no_deadline_and_no_limit_means_none(self):
+        folders = [
+            self.episode("p", state={"status": "paused", "active_seconds": 1}),
+            self.episode("d", state={"status": "done", "active_seconds": 1}),
+            self.episode("l", state={"status": "limit", "active_seconds": 1}),
+            self.episode("r", result={"status": "ok"}),
+            self.episode("n", limit=0),
+        ]
+        self.assertEqual(self.deadlines(*folders), [])
+        # A state.json that is not a record is not trusted: the launch time counts.
+        odd = self.episode("o", state={"status": "running", "active_seconds": "soon"})
+        self.assertEqual(self.deadlines(odd), [6000])
 
 
 class DiagnosisTests(ServerCase):
@@ -1599,6 +2302,83 @@ class DiagnosisTests(ServerCase):
         hints = self.diagnose(list(cases)[2])["hints"]
         self.assertIn("Choose another model in Settings", hints[0])
 
+    def test_added_problem_failures_are_explained(self):
+        """The messages run.py gives about problems added to a started run, on resume and in
+        add-problems."""
+        refused = (
+            "Error: Resume requires unchanged {}: problem set: c was added. Undo the change or "
+            "start a new run (a new search.run_dir). To continue with the problems added since "
+            "the run started (c), add {}: round 1 evaluates them too."
+        )
+        offers = "Continue on the Overview offers to include them"
+        both = "--accept-runner-changes and --accept-new-problems"
+        cases = {
+            refused.format("problem set", "--accept-new-problems"): ((offers, 2),),
+            refused.format("problem set, runner code", both): ((offers, 3), ("accept", 3)),
+            "Error: add-problems is running in /r/run (it holds /r/run/.added.lock): a search "
+            "cannot start until it ends; it saves what it finished and can be started again": (
+                ("Stop button", 1),
+            ),
+            "Error: add-problems is already running in /r/run (it holds /r/run/.added.lock); it "
+            "saves what it finished and can be started again once it has ended": (
+                ("already working", 1),
+            ),
+            "Error: Problems can be added only before round 2 starts (its candidate was written "
+            "for the problem set of round 1): c would need a new run (a new search.run_dir).": (
+                ("Round 2 already exists", 1),
+            ),
+            "Error: No run to add problems to: /r/run/run.json does not exist": (
+                ("no run in this run folder", 1),
+            ),
+            "Error: The run has not started round 1: nothing to add to; the run evaluates every "
+            "problem of the folder when it gets there": (("Round 1 has no harness", 1),),
+            "Error: add-problems needs benchmark.batch_size: 0 (the whole set every round): with "
+            "a random sample, added problems simply enter the later rounds' draws": (
+                ("random sample", 1),
+            ),
+            "Error: The run's settings, judge or seed changed since it started, so evaluations "
+            "made now would not be comparable with its own: settings: limits.max_calls: 0 -> 7": (
+                ("not be comparable", 1),
+            ),
+            "Error: No problem was added to the problem folder since the run started": (
+                ("holds no problem", 1),
+            ),
+        }
+        for console, expected in cases.items():
+            with self.subTest(console=console[:70]):
+                hints = self.diagnose(console, kind="add_problems")["hints"]
+                for words, count in expected:
+                    self.assertTrue(any(words in hint for hint in hints), (words, hints))
+                    self.assertEqual(len(hints), count, hints)
+        # The refusal of a resume that run.py gave before this change keeps saying what it said.
+        changed = "Error: Resume requires unchanged problem set: problem set: a.md was changed"
+        (hint,) = self.diagnose(changed)["hints"]
+        self.assertIn("Problems added to the problem folder since the run started can be", hint)
+        self.assertIn("an edited or removed problem cannot", hint)
+
+    def test_a_force_stopped_search_says_what_was_lost_and_what_is_kept(self):
+        console = "Interrupted. Completed evaluations are preserved; search supports --resume."
+        paused = self.diagnose(console, stop_requested=True, exit_code=0)
+        self.assertEqual(paused["hints"], [server.STOPPED])
+        forced = self.diagnose(console, stop_requested=True, forced=True, exit_code=-9)
+        self.assertEqual(forced["summary"], "Stopped on request.")
+        self.assertEqual(forced["hints"], [server.STOPPED, jobs.FORCED])
+        self.assertIn("whatever the run had not saved is lost", jobs.FORCED)
+        self.assertIn("Continue resumes from the last saved state", jobs.FORCED)
+
+    def test_a_stopped_evaluation_of_added_problems_says_what_stop_kept(self):
+        console = "Interrupted. Completed evaluations are preserved; search supports --resume."
+        found = self.diagnose(console, kind="add_problems", stop_requested=True)
+        self.assertEqual(found["summary"], "Stopped on request.")
+        self.assertIn("start it again", found["hints"][0])
+        self.assertIn("search is not affected", found["hints"][0])
+        self.assertNotIn("Resume (Continue)", found["hints"][0])
+        # Ended from outside, no error printed: the same words, not the search's.
+        found = self.diagnose("", kind="add_problems", exit_code=-15)
+        self.assertIn("start it again", found["hints"][0])
+        # The same console of a search keeps its own explanation.
+        self.assertIn("Resume (Continue)", self.diagnose(console)["hints"][0])
+
     def test_problem_set_failures_point_to_the_problems_page(self):
         for console in (
             "Error: Set benchmark.path in your workflow YAML before running",
@@ -1645,6 +2425,19 @@ class DiagnosisTests(ServerCase):
         for marker, hint in server.HINTS:
             for word in ("pydantic", "judge.python:", "Judge Python", "snapshot", "0.5"):
                 self.assertNotIn(word, hint, marker)
+
+    def test_the_hints_call_a_base_model_a_base_model(self):
+        for marker, hint in server.HINTS:
+            self.assertNotIn("student", hint.lower(), marker)
+        said = {
+            "target2.model must differ": "The two base models need different model names",
+            "Executable not found": "(proposer, base model or judge)",
+            "the provider refused the request": "a base model call is not retried",
+            "Target failed": "A base model call failed for good",
+        }
+        for marker, words in said.items():
+            hint = next(hint for found, hint in server.HINTS if found == marker)
+            self.assertIn(words, hint, marker)
 
     def test_import_errors_name_the_python_that_failed(self):
         hints = self.diagnose("ModuleNotFoundError: No module named 'yaml'")["hints"]

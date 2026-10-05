@@ -2,11 +2,12 @@
 
 It never opens a network connection and never contacts a model provider. It accepts every flag
 runtime.codex_call passes, reads the prompt from stdin, prints the CLI's JSON events and writes its
-final message to --output-last-message. It plays three parts:
+final message to --output-last-message. Started as `app-server`, which is how a goal session starts
+the CLI, it is the stand-in server of fake_appserver.py instead. Run as `exec` it plays three parts:
 
-* judge    - an --output-schema is given: the critic's JSON verdict (see stand_in.judged);
-* proposer - the working folder holds context.json: a new harness in src/ and rationale.md;
-* student  - anything else: an answer that follows the prompt's protocol (see stand_in.student).
+* judge      - an --output-schema is given: the critic's JSON verdict (see stand_in.judged);
+* proposer   - the working folder holds context.json: a new harness in src/ and rationale.md;
+* base model - anything else: an answer that follows the prompt's protocol (see stand_in.student).
 
 MH_DEMO_SPEED scales the pauses (0 = none). MH_DEMO_SCENARIO may contain failproposeN (the proposer
 fails once in round N), invalidN (round N's harness has the wrong signature) or crashN (round N's
@@ -122,6 +123,10 @@ def propose(workspace, prompt, settings, stream):
 
 def main():
     arguments = sys.argv[1:]
+    if arguments[:1] == ["app-server"]:
+        import fake_appserver
+
+        return fake_appserver.main(arguments[1:])
 
     def value(flag):
         return arguments[arguments.index(flag) + 1] if flag in arguments[:-1] else ""

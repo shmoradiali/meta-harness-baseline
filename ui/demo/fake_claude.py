@@ -1,5 +1,5 @@
 """Offline stand-in for the Claude Code CLI (`claude --print --output-format stream-json`), used
-only by the UI's demo, as the proposer and as the second student.
+only by the UI's demo, as the proposer and as the second base model.
 
 It never opens a network connection and never contacts a model provider. It accepts every flag
 runtime.claude_call passes, reads the prompt from stdin and prints the same kind of stream-json
@@ -10,7 +10,7 @@ result event with usage and a cost. It plays two parts:
   with Write tool calls after Read and Bash calls, like the Claude Code proposer of the shipped
   workflow. A prompt that starts with the line `ultracode` also gets a sub-agent (Agent tool call
   and events that carry parent_tool_use_id) and the tools it may use are only those in --tools;
-* student - anything else: an answer that follows the prompt's protocol (see stand_in.student).
+* base model - anything else: an answer that follows the prompt's protocol (see stand_in.student).
 
 Every answer is canned text. MH_DEMO_SPEED scales the pauses (0 = none). MH_DEMO_SCENARIO may
 contain failproposeN, invalidN or crashN for the proposer, as for fake_codex.py.

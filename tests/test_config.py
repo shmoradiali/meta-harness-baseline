@@ -49,22 +49,22 @@ class ConfigTests(unittest.TestCase):
         runtime.check_claude_target(proposer, "proposer")
         self.assertEqual(config["target"]["backend"], "codex")
         self.assertEqual(config["target"]["compact_tokens"], 150000)
-        self.assertEqual([config["target"][key] for key in run.PRICES], [10.0, 1.0, 12.5, 50.0])
+        # The published list rates of gpt-6.1-sol and claude-opus-5-5 (only the ratios matter).
+        self.assertEqual([config["target"][key] for key in run.PRICES], [2.0, 0.10, 2.50, 10.0])
         target2 = config["target2"]
         self.assertEqual(
             (target2["backend"], target2["model"], target2["effort"], target2["command"]),
             ("claude", "claude-opus-5-5", "high", ["claude"]),
         )
         self.assertFalse(target2["shell"])
-        # Placeholders until the user sets the real prices (see the comments in the YAML).
-        self.assertEqual([target2[key] for key in run.PRICES], [10.0, 0.25, 12.5, 50.0])
+        self.assertEqual([target2[key] for key in run.PRICES], [4.0, 0.20, 5.0, 20.0])
         self.assertNotIn("compact_tokens", target2)
         runtime.check_claude_target(target2)
         self.assertEqual(Path(config["benchmark"]["path"]), runtime.ROOT / "jobs")
         self.assertEqual(config["benchmark"]["batch_size"], 0)
         search = config["search"]
         self.assertEqual(Path(search["run_dir"]), runtime.ROOT / "runs" / "tcs")
-        self.assertEqual(Path(search["seed_harness"]), runtime.ROOT / "seeds" / "tcs_prover")
+        self.assertEqual(Path(search["seed_harness"]), runtime.ROOT / "seeds" / "goal")
         self.assertEqual(
             (search["reevaluate_incumbent"], search["cost_scope"], search["sandbox"]),
             (False, "solved", True),
@@ -76,7 +76,12 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual((proposer["web_search"], proposer["network"]), ("live", True))
         self.assertEqual(
             config["limits"],
-            {"max_calls": 0, "problem_timeout_seconds": 0, "max_parallel_calls": 2},
+            {
+                "max_calls": 0,
+                "problem_timeout_seconds": 0,
+                "problem_token_limit": 0,
+                "max_parallel_calls": 2,
+            },
         )
         self.assertEqual(
             (config["judge"]["timeout_seconds"], config["judge"]["web_search"]), (3600, "live")
@@ -147,6 +152,7 @@ class ConfigTests(unittest.TestCase):
                 "cost_scope": "solved",
                 "cost_margin": 0.1,
                 "time_margin": 0.1,
+                "memory_margin": 0.1,
                 "sandbox": True,
             },
         )
@@ -162,7 +168,12 @@ class ConfigTests(unittest.TestCase):
         )
         self.assertEqual(
             config["limits"],
-            {"max_calls": 0, "problem_timeout_seconds": 0, "max_parallel_calls": 2},
+            {
+                "max_calls": 0,
+                "problem_timeout_seconds": 0,
+                "problem_token_limit": 0,
+                "max_parallel_calls": 2,
+            },
         )
 
     def test_target2_is_optional_and_needs_its_own_model(self):
@@ -175,11 +186,13 @@ class ConfigTests(unittest.TestCase):
             (claude["model"], claude["effort"], claude["shell"], claude["tools"]),
             ("claude-opus-5-5", "max", False, True),
         )
-        self.assertEqual(claude["price_cached_input"], 0.25)
+        self.assertEqual(claude["price_cached_input"], 0.20)  # claude-opus-5-5's list rate
         codex = self.load(lambda s: s.update(target2={"backend": "codex", "model": "gpt-6-luna"}))
         self.assertEqual(codex["target2"]["compact_tokens"], 150000)
         self.assertEqual([m["model"] for m in run.students(codex)], ["gpt-6.1-sol", "gpt-6-luna"])
-        self.rejects(lambda s: s.update(target2={"backend": "codex"}), "must differ")
+        self.rejects(
+            lambda s: s.update(target2={"backend": "codex"}), "must differ.*picks a base model"
+        )
         self.rejects(lambda s: s.update(target2={"backend": "openai"}), "backend")
         self.rejects(lambda s: s.update(target2={"model": "x", "colour": 1}), "Unknown setting")
 
@@ -277,6 +290,9 @@ class ConfigTests(unittest.TestCase):
             ("search", "cost_scope", "some"),
             ("search", "cost_margin", 1),
             ("search", "cost_margin", -0.1),
+            ("search", "memory_margin", 1),
+            ("search", "memory_margin", -0.1),
+            ("search", "memory_margin", "0.1"),
             ("search", "time_margin", float("nan")),
             ("search", "time_margin", True),
             ("search", "reevaluate_incumbent", "yes"),

@@ -24,6 +24,13 @@ answers "Fake proposal complete"; any other run answers "fake Claude proof N".
 --fake-no-cost          leave total_cost_usd out of the result (cost is then priced from tokens)
 --fake-sleep=SECONDS    wait this long before answering
 --fake-record=DIR       write DIR/<pid>.json: {"pid", "child" (hang), "start", "end" (when done)}
+--fake-thinking=N       the result's usage reports N thinking tokens (output_tokens_details)
+--fake-limits=K         the first K runs in a working folder end as Claude Code does when the
+                        usage limit is reached (a rejected rate_limit_event and an error result
+                        "Claude AI usage limit reached|<epoch>", exit code 1); counted in
+                        fake-limits.txt there
+--fake-stalls=K         the first K runs in a working folder print nothing and sleep 60 s
+Every run prints one rate_limit_event (five_hour 0.03, seven_day 0.63 used) after its init event.
 """
 
 import json
@@ -77,7 +84,38 @@ def emit(event):
     print(json.dumps(event), flush=True)
 
 
+def first_runs(name, limit):
+    """Whether this run is one of the first `limit` in the working folder (counted in name)."""
+    path = Path.cwd() / name
+    done = int(path.read_text()) if path.exists() else 0
+    if done >= limit:
+        return False
+    path.write_text(str(done + 1))
+    return True
+
+
+def rate_limit_event(status="allowed"):
+    return {
+        "type": "rate_limit_event",
+        "rate_limit_info": {
+            "status": status,
+            "resetsAt": 1791140000,
+            "rateLimitType": "five_hour",
+            "unifiedWindows": {
+                "five_hour": {"utilization": 0.03, "resetsAt": 1791140000},
+                "seven_day": {
+                    "utilization": 1.0 if status == "rejected" else 0.63,
+                    "resetsAt": 1791649763,
+                },
+            },
+        },
+    }
+
+
 note()
+if option("fake-stalls") and first_runs("fake-stalls.txt", int(option("fake-stalls"))):
+    time.sleep(60)
+    raise SystemExit(0)
 emit(
     {
         "type": "system",
@@ -97,6 +135,21 @@ emit(
         **({"tools": ["Read", "Write", "Bash"]} if mode == "no_workflow_tool" else {}),
     }
 )
+if option("fake-limits") and first_runs("fake-limits.txt", int(option("fake-limits"))):
+    emit(rate_limit_event("rejected"))
+    emit(
+        {
+            "type": "result",
+            "subtype": "success",
+            "is_error": True,
+            "result": "Claude AI usage limit reached|1791140000",
+            "usage": {"input_tokens": 0, "output_tokens": 0},
+            "total_cost_usd": 0,
+            "num_turns": 1,
+        }
+    )
+    raise SystemExit(1)
+emit(rate_limit_event())
 emit(
     {
         "type": "stream_event",
@@ -269,6 +322,11 @@ result = {
 }
 if "--fake-no-cost" in arguments:
     del result["total_cost_usd"]
+if option("fake-thinking"):
+    result["usage"] = {
+        **USAGE,
+        "output_tokens_details": {"thinking_tokens": int(option("fake-thinking"))},
+    }
 if mode == "two_results":
     # An ultracode session can end a turn, wake again on a finished workflow and end another.
     emit({**result, "result": "first turn", "total_cost_usd": COST, "num_turns": 1})

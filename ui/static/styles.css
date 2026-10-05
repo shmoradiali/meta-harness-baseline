@@ -34,6 +34,8 @@
   --series-1: #2a78d6;
   --series-2: #eb6834;
   --series-3: #1baf7a;
+  --series-4: #eda100;
+  --series-5: #e87ba4;
   --grid: #e1e0d9;
   --axis: #c3c2b7;
   --shadow: 0 1px 2px rgba(20, 20, 15, 0.06), 0 10px 30px rgba(20, 20, 15, 0.08);
@@ -72,6 +74,8 @@
     --series-1: #3987e5;
     --series-2: #d95926;
     --series-3: #199e70;
+    --series-4: #c98500;
+    --series-5: #d55181;
     --grid: #2c2c2a;
     --axis: #383835;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.45);
@@ -107,6 +111,8 @@
   --series-1: #3987e5;
   --series-2: #d95926;
   --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
   --grid: #2c2c2a;
   --axis: #383835;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.45);
@@ -315,6 +321,8 @@ thead th button:focus-visible { outline: 2px solid var(--accent); outline-offset
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr.clickable { cursor: pointer; }
 tbody tr.clickable:hover, tbody tr.selected { background: var(--surface-2); }
+/* A call in flight whose CLI has printed nothing for longer than the startup watchdog. */
+tbody tr.warn-row td { background: var(--warn-soft); color: var(--warn-ink); }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.tight { white-space: nowrap; }
 /* A table with many columns (the ledger): tighter cells so that all of them fit a laptop-width window. */
@@ -450,6 +458,9 @@ dialog.drawer {
 .cell.s-fail { border-left: 4px solid var(--serious); }
 .cell.s-run { border-left: 4px solid var(--accent); }
 .cell.s-wait { border-left: 4px solid var(--line-2); color: var(--muted); cursor: default; }
+/* Saved by a pause (Resume goes on with it), and stopped at a limit with no output. */
+.cell.s-pause { border-left: 4px solid var(--warn); }
+.cell.s-limit { border-left: 4px solid var(--serious); }
 /* An incumbent's earlier evaluation that run.py reused instead of running the harness again. */
 .cell.reused { border-style: dashed; border-left-style: solid; background: var(--surface-2); }
 .cell .reused-from { font-style: italic; }
@@ -460,6 +471,8 @@ dialog.drawer {
 .glyph.fail { background: var(--serious-soft); color: var(--serious-ink); }
 .glyph.run { background: var(--accent-soft); color: var(--accent-ink); }
 .glyph.wait { background: var(--surface-3); color: var(--muted); }
+.glyph.pause { background: var(--warn-soft); color: var(--warn-ink); }
+.glyph.limit { background: var(--serious-soft); color: var(--serious-ink); }
 .legend-row { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.8rem; color: var(--ink-2); }
 .legend-row span { display: inline-flex; align-items: center; gap: 6px; }
 
@@ -505,6 +518,11 @@ dialog.drawer {
 .entry pre { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--surface-2); font-size: 0.8rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow: auto; }
 .sent { border-left: 3px solid var(--serious); padding-left: 12px; }
 .received { border-left: 3px solid var(--info); padding-left: 12px; }
+/* The exchange of a call: both blocks stay in view, so each box is shorter than a lone code box. */
+.exchange .code { max-height: 38vh; }
+.exchange h3 { margin: 0; }
+.call-head { gap: 8px; }
+details.about > summary, details.reasoning > summary { cursor: pointer; }
 .pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 2px; font-size: 0.84rem; color: var(--ink-2); flex-wrap: wrap; }
 
 /* ------------------------------------------------------------------ harnesses and scoreboard */

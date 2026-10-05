@@ -1,15 +1,26 @@
 """Start, watch and stop the processes the UI launches (run.py check/search/solve, tests, setup).
 
-Three details matter for cost control:
+The UI is a window onto the project and a remote control for it, never a part of it. Three details
+matter:
 
-* A stopped search must stop spending. run.py starts every model CLI in its own session,
-  and the harness worker's CLI is a grandchild that run.py does not kill itself. So the
-  UI keeps a list of every descendant it has seen, on disk, and terminates that whole list.
-* Nothing may be started while a search is being stopped. Stop suspends the whole tree
-  before it interrupts run.py, and again before it kills what is left, so no process can
-  appear between being listed and being killed.
-* The search must not die with the browser tab. Jobs write to a log file, not a pipe;
-  if the UI is restarted it finds a still-running job again by PID and start time.
+* A job must not die with the browser tab, nor with the UI. Every job runs in a session of its
+  own, reads nothing, writes to a log file rather than a pipe, and starts with the usual signal
+  handling whatever the UI had: closing the UI (Ctrl-C, its terminal window, a kill, a crash)
+  leaves it running. A UI started again on the same state folder finds it by PID and start time,
+  follows its log and can stop it. On macOS a `caffeinate -i -w PID` helper keeps the Mac from
+  idle sleep while a long job runs; it is not part of the job and ends with it.
+* A search (or the evaluation of added problems) is paused by the UI, never stopped: Pause sends
+  it one SIGINT, which run.py takes as "save everything and exit by yourself", and that is all.
+  The UI does not wait for it, freeze it or kill it, however long the saving takes: a second
+  SIGINT would make run.py exit at once, and a frozen goal session could not be paused. The job
+  is shown as stopping until its process has ended; past PAUSE_GRACE_SECONDS the page says that it
+  is still saving and offers Force stop, and only that click (force_stop) ever ends it by force.
+* A stop that is a kill (Force stop, and the Stop of every other kind of job) must not leave
+  anything spending. run.py starts every model CLI in its own session, and the harness worker's
+  CLI is a grandchild that run.py does not kill itself. So the UI keeps a list of every
+  descendant it has seen, on disk, and terminates that whole list. Nothing may be started while a
+  job is being killed: that sequence suspends the whole tree before it kills what is left, so no
+  process can appear between being listed and being killed.
 """
 
 from __future__ import annotations
@@ -30,37 +41,92 @@ import traceback
 from pathlib import Path
 
 POSIX = os.name != "nt"
-# `python [options] [folder/]run.py search` at the start of a command line as `ps` prints it. The
-# interpreter and the script may be absolute paths that contain spaces, but nothing that looks like
-# the next argument of another program (" /..." or " -...") may be part of them, so neither
-# `time python run.py search` nor `python other.py /x/run.py search` counts.
-SEARCH = re.compile(
-    r"^(?:\S*|/(?:(?!\s[-/]).)*?/)[Pp]ython[\d.]*\s+"
-    r"(?:-[WX]\s+\S+\s+|-\S+\s+)*"
-    r"(?P<script>(?:\S*/)?run\.py|/(?:(?!\s[-/]).)*?/run\.py)\s+search\b"
-)
+
+
+def _command(name):
+    """`python [options] [folder/]run.py <name>` at the start of a command line as `ps` prints it.
+    The interpreter and the script may be absolute paths that contain spaces, but nothing that
+    looks like the next argument of another program (" /..." or " -...") may be part of them, so
+    neither `time python run.py search` nor `python other.py /x/run.py search` counts."""
+    return re.compile(
+        r"^(?:\S*|/(?:(?!\s[-/]).)*?/)[Pp]ython[\d.]*\s+"
+        r"(?:-[WX]\s+\S+\s+|-\S+\s+)*"
+        r"(?P<script>(?:\S*/)?run\.py|/(?:(?!\s[-/]).)*?/run\.py)\s+" + re.escape(name) + r"\b"
+    )
+
+
+SEARCH = _command("search")  # a search, started here or in a terminal
+ADDING = _command("add-problems")  # the evaluation of the problems added to a started run
 # --config as run.py's argument parser accepts it: any prefix down to --c, then "=" or a space.
 CONFIG = re.compile(r"\s--c(?:o(?:n(?:f(?:ig?)?)?)?)?(?:=|\s+)(?P<rest>.*)", re.DOTALL)
 # An exclusivity key that names a folder: an optional label, then a path or a "path:" folder_key.
 KEY = re.compile(r"^(?P<label>(?:\w+:)??)(?:path:)?(?P<folder>(?:/|[A-Za-z]:[\\/]).*)$", re.DOTALL)
 POLL_SECONDS = 1.0
 STOP_GRACE_SECONDS = 6.0
+# What a pause normally takes at most: run.py saves everything (goal threads included) on its first
+# SIGINT and exits, and bounds that at 90 s. The UI never acts on this time. It only tells the page
+# when to stop saying "pausing" and say "still pausing", with a Force stop button to offer: the
+# user's click, never the UI's own decision. (The pages' texts say "150 seconds": static/store.js
+# and static/views/guide.js, and the READMEs.)
+PAUSE_GRACE_SECONDS = 150.0
+# The jobs that are `run.py search` or `run.py add-problems` (the demo is a search with stand-ins).
+PAUSING_KINDS = ("search", "resume", "add_problems", "demo")
 # How old the shared process table may be for callers that only look. A little more than the
 # monitor's period, so that while a job runs the monitor's listing serves every page.
 TABLE_SECONDS = 1.25
 LAUNCH_SECONDS = 15.0
 SHUTDOWN_SECONDS = 10.0  # On top of the grace period: listing, suspending and killing a large tree.
 CWD_RETRY_SECONDS = 30.0
+# macOS: while a job of one of these kinds runs, `caffeinate -i -w PID` keeps the Mac from idle sleep.
+CAFFEINATE = "/usr/bin/caffeinate"
+KEEP_AWAKE = sys.platform == "darwin"
+AWAKE_KINDS = ("search", "resume", "add_problems", "demo", "solve", "judge", "tests", "ui-tests")
+ENDED_UNSEEN = (
+    "This job ended while no UI was running, so its exit code is unknown. "
+    "The end of its log shows how it ended."
+)
+ENDED_ADOPTED = (
+    "This job ended on its own. It was started by an earlier run of the UI, "
+    "so its exit code is unknown. The end of its log shows how it ended."
+)
+CHECKING = "The UI was restarted; checking whether this job is still running."
+FOUND = "Found still running after the UI was restarted."
+FINISHING_STOP = "A Pause or Stop was under way when the UI last exited. This UI is finishing it."
+FORCED = (
+    "Force-stopped on request: whatever the run had not saved is lost. "
+    "Continue resumes from the last saved state."
+)
+STOPPED_ADOPTED = (
+    "Stopped after the UI was restarted. It was started by an earlier run of the UI, "
+    "so its exit code is unknown."
+)
+STOPPED_UNSEEN = (
+    "A Pause or Stop was under way when the UI exited, and the job ended while no UI was "
+    "running, so its exit code is unknown."
+)
+# Notes that only describe a job found again after a restart while it runs: replaced when it ends.
+PASSING_NOTES = (CHECKING, FOUND, FINISHING_STOP)
+# Kept in memory only, never in job.json or the API.
+TRANSIENT = ("unconfirmed", "unfinished_stop")
+# How far the start time `ps` lists for a job's process may be from the job's started_at, in
+# seconds, when the start time was never recorded (the UI went away first): the process is forked
+# a moment after started_at, and `ps` gives whole seconds.
+BEGAN_WINDOW = (-2.0, 5.0)
+# Beside the job folders: which searches started outside the UI it has asked to pause.
+RELAYS_FILE = "relays.json"
 
 # The first program of every job on POSIX, run by the UI's own Python. A UI that was started in the
-# background (`python ui/web_ui.py &` in a script) has SIGINT ignored, and a child inherits that:
-# run.py would never see Stop's interrupt. This puts the signals back to their defaults and then
-# becomes the real command. If that command cannot be started, it says why on the pipe it was given.
+# background (`python ui/web_ui.py &` in a script) has SIGINT ignored, one under nohup SIGHUP, and a
+# child inherits both: run.py would never see Stop's interrupt. This puts the signals back to their
+# defaults, blocks none, and then becomes the real command, so a job behaves the same whatever the UI
+# that started it had. If the command cannot be started, it says why on the pipe it was given.
 LAUNCHER = """\
 import os, signal, sys
-for name in ("SIGINT", "SIGPIPE", "SIGXFSZ", "SIGXFZ"):
+for name in ("SIGINT", "SIGHUP", "SIGTERM", "SIGQUIT", "SIGPIPE", "SIGXFSZ", "SIGXFZ"):
     if hasattr(signal, name):
         signal.signal(getattr(signal, name), signal.SIG_DFL)
+if hasattr(signal, "pthread_sigmask"):
+    signal.pthread_sigmask(signal.SIG_SETMASK, [])
 report = int(sys.argv[1])
 os.set_inheritable(report, False)
 try:
@@ -414,7 +480,7 @@ def _same_file(first, second):
 
 def workflow_candidates(entry):
     """The absolute paths an outside search's workflow file can have (one entry of
-    Jobs.external_searches).
+    Jobs.external_searches, or of Jobs.external_added for an add-problems process).
 
     The path after --config is resolved against that process's working directory, as run.py
     does. `ps` joins the arguments with spaces, so a path that contains spaces cannot be told
@@ -433,7 +499,8 @@ def workflow_candidates(entry):
         words = text.split(" ")[:60]
         candidates = [" ".join(words[: count + 1]) for count in range(len(words))]
     else:
-        match = SEARCH.search(entry.get("command") or "")
+        command = entry.get("command") or ""
+        match = SEARCH.search(command) or ADDING.search(command)
         script = absolute(match.group("script")) if match else None
         if not script:
             return []
@@ -454,6 +521,33 @@ def _stray(pid, info):
     return {"pid": pid, "started": info["started"], "command": (info.get("command") or "")[:400]}
 
 
+def keep_awake(pid):
+    """macOS: keep the Mac from idle sleep until process `pid` has ended. Returns the helper's PID.
+
+    `caffeinate -w PID` ends by itself when that process ends. It is started beside the job, not
+    in front of it (the job's command line stays its own, and the helper is never below the job,
+    so it is never one of its leftovers), in a session of its own and with nothing of the UI's
+    open, so it outlives the UI as the job does. None when there is no caffeinate or it fails to
+    start: the job runs all the same.
+    """
+    if not KEEP_AWAKE or not os.access(CAFFEINATE, os.X_OK):
+        return None
+    try:
+        helper = subprocess.Popen(
+            [CAFFEINATE, "-i", "-w", str(pid)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            cwd="/",
+            start_new_session=True,
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    # Collected when it ends while this UI runs; after the UI is gone, the system collects it.
+    threading.Thread(target=helper.wait, name="keep-awake", daemon=True).start()
+    return helper.pid
+
+
 class Jobs:
     def __init__(self, directory):
         self.directory = Path(directory)
@@ -462,10 +556,17 @@ class Jobs:
         self.jobs = {}
         self.processes = {}
         self.stoppers = {}  # job id -> the thread that is stopping that job right now
-        self.helpers = []  # threads that finish the stop of a search started outside the UI
+        self.helpers = []  # threads that finish a stop or a sweep for the UI's exit to wait for
+        self.relaying = set()  # ids of the jobs whose pause is being sent right now
         self.closing = False
         self.outside_lock = threading.Lock()
         self.outside = {"found": [], "places": {}}  # outside searches, and where each one runs
+        self.outside_added = {"found": [], "places": {}}  # the same for add-problems processes
+        self.ended_unseen = set()  # ids of the jobs this UI found to have ended while none ran
+        # Searches started outside the UI that this UI asked to pause: (pid, start time) -> when.
+        # Only what this UI did; whether the run is paused is read from the run's own files.
+        self.relay_lock = threading.Lock()
+        self.relays = self._load_relays()
         self._load()
         threading.Thread(target=self._watch, name="job-monitor", daemon=True).start()
 
@@ -480,7 +581,7 @@ class Jobs:
         get in the way of controlling the process, so this answers False instead of raising.
         """
         path = self._path(job["id"]) / "job.json"
-        record = {key: value for key, value in job.items() if key != "unconfirmed"}
+        record = {key: value for key, value in job.items() if key not in TRANSIENT}
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             temporary = path.with_suffix(".tmp")
@@ -491,6 +592,29 @@ class Jobs:
         except OSError:
             return False
         return True
+
+    def _load_relays(self):
+        try:
+            listed = json.loads((self.directory / RELAYS_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        relays = {}
+        for item in listed if isinstance(listed, list) else []:
+            try:
+                relays[(int(item["pid"]), str(item["started"]))] = float(item["at"])
+            except (TypeError, KeyError, ValueError):
+                continue
+        return relays
+
+    def _save_relays(self):
+        """Write what the relays say. Call it with relay_lock held; a failure is not an error."""
+        listed = [{"pid": pid, "started": s, "at": at} for (pid, s), at in self.relays.items()]
+        try:
+            temporary = (self.directory / RELAYS_FILE).with_suffix(".tmp")
+            temporary.write_text(json.dumps(listed, indent=2) + "\n", encoding="utf-8")
+            temporary.replace(self.directory / RELAYS_FILE)
+        except OSError:
+            pass
 
     def _load(self):
         pending = False
@@ -508,17 +632,24 @@ class Jobs:
             job.setdefault("stop_requested", False)
             self._tidy(job)
             if job["status"] in ("running", "stopping"):
-                # Counted as running until the process list says otherwise. A Stop that the last UI
-                # did not finish is not carried over: it would label a later crash as "stopped".
-                # `unconfirmed` is when the record was last written: the best guess for when a
-                # job that turns out to be gone has ended.
+                # Counted as running until the process list says otherwise. `unconfirmed` is when
+                # the record was last written: the best guess for when a job that turns out to be
+                # gone has ended. A Stop the last UI did not finish is finished by this one once
+                # the job is confirmed (see _confirm): the user asked for it, and the UI may have
+                # gone while the job's processes were suspended, which they would stay for good.
+                # A pause whose SIGINT was sent is not unfinished: the project saves by itself,
+                # and the job stays "stopping" (pausing) until its process has ended.
+                unfinished = job["status"] == "stopping" or job.get("stop_requested") is True
+                pausing = job.get("kind") in PAUSING_KINDS and job.get("interrupted_at") is not None
                 job.update(
-                    status="running",
+                    status="stopping" if pausing else "running",
                     adopted=True,
-                    stop_requested=False,
+                    stop_requested=pausing,
                     unconfirmed=written,
-                    note="The UI was restarted; checking whether this job is still running.",
+                    note=CHECKING,
                 )
+                if unfinished and (job.get("forced") or not pausing):
+                    job["unfinished_stop"] = True
                 pending = True
             self.jobs[job["id"]] = job
         if pending:
@@ -543,11 +674,13 @@ class Jobs:
         """For jobs that were running when the UI last exited: are they still?"""
         if table is None:
             return  # `ps` failed: the monitor asks again; until then they count as running.
+        resume, sweep = [], []
         with self.lock:
             for job in self.jobs.values():
                 written = job.pop("unconfirmed", None)
                 if written is None:
                     continue
+                unfinished = job.pop("unfinished_stop", False)
                 listed = table.get(job.get("pid")) if isinstance(job.get("pid"), int) else None
                 # A job recorded by an earlier version of the UI, which wrote start times in local time.
                 if (
@@ -556,24 +689,145 @@ class Jobs:
                     and _same_instant(job.get("process_started"), listed.get("started"))
                 ):
                     job["process_started"] = listed.get("started")
+                if not job.get("process_started"):
+                    # The UI went away before `ps` had told it the start time, or even the PID.
+                    self._recognise(job, table)
                 if _is(table, job.get("pid"), job.get("process_started")):
                     # What it was seen to start stays in `seen`; the monitor sorts that into
                     # descendants and orphans again.
-                    job["note"] = "Found still running after the UI was restarted."
+                    job["note"] = FOUND
+                    if unfinished:
+                        job["note"] = FINISHING_STOP
+                        resume.append(job["id"])
                 else:
+                    halted = unfinished or job.get("stop_requested")
                     job.pop("adopted", None)
                     job.update(
-                        status="lost",
-                        ended_at=job.get("ended_at") or written,
+                        status="stopped" if halted else "ended",
+                        stop_requested=bool(halted),
+                        exit_code=None,
+                        ended_at=job.get("ended_at") or self._last_sign(job, written),
                         strays=self._leftovers(job, table),
                         seen={},
                         orphans=[],
-                        note=(
-                            "The UI stopped while this job was running, "
-                            "so its exit status was not recorded."
-                        ),
+                        note=STOPPED_UNSEEN if halted else ENDED_UNSEEN,
                     )
+                    if not halted:
+                        self.ended_unseen.add(job["id"])
+                    if halted and job["strays"] and self._kills(job):
+                        # Asked to stop: none of it may go on, suspended or not.
+                        sweep.append(job["id"])
                 self._save(job)
+        for job_id in resume:
+            if self.jobs[job_id].get("forced"):
+                self.force_stop(job_id)
+            else:
+                self.stop(job_id)
+        for job_id in sweep:
+            self._sweep(job_id)
+
+    @staticmethod
+    def _kills(job):
+        """Whether the UI ends the processes a stopped job left behind by itself. It does not for a
+        search or an add-problems run that was only paused (the page lists them, and the user
+        stops them), since the run's own code ends what it started when it pauses."""
+        return job.get("kind") not in PAUSING_KINDS or bool(job.get("forced"))
+
+    def _sweep(self, job_id):
+        """End what a job that was being stopped left behind, without holding up the caller."""
+
+        def sweep():
+            try:
+                self.kill_strays(job_id)
+            except ValueError:
+                pass  # `ps` failed: they stay listed, and the page offers to stop them.
+
+        helper = threading.Thread(target=sweep, name="sweep", daemon=True)
+        with self.lock:  # shutdown() waits for these, as for a stop.
+            helper.start()
+            self.helpers = [thread for thread in self.helpers if thread.is_alive()] + [helper]
+
+    def _recognise(self, job, table):
+        """Fill in the PID and start time of a job whose UI went away before it had both.
+
+        The process listed under the recorded PID (or, without one, the only process that leads a
+        session of its own) counts only when it started together with the job and runs the job's
+        command. A PID can be reused within seconds, and a process found this way can be stopped.
+        """
+        pid = job.get("pid")
+        if isinstance(pid, int):
+            candidates = [pid] if pid in table else []
+        else:
+            taken = {other.get("pid") for other in self.jobs.values() if other is not job}
+            candidates = [
+                number
+                for number, info in table.items()
+                if info["pgid"] == number and number not in taken
+            ]
+        found = [
+            number
+            for number in candidates
+            if self._began_with(job, table[number]) and self._runs(job, table[number])
+        ]
+        if len(found) == 1:
+            job.update(pid=found[0], process_started=table[found[0]]["started"])
+
+    @staticmethod
+    def _began_with(job, listed):
+        """Whether a process listed under the job's PID started when the job was started."""
+        try:
+            began = calendar.timegm(
+                time.strptime(" ".join(listed["started"].split()), "%a %b %d %H:%M:%S %Y")
+            )
+            started_at = float(job.get("started_at"))
+        except (TypeError, ValueError, OverflowError, KeyError):
+            return False
+        early, late = BEGAN_WINDOW
+        return started_at + early <= began <= started_at + late and not _defunct(listed)
+
+    @staticmethod
+    def _runs(job, listed):
+        """Whether a listed process runs the job's command, or LAUNCHER on its way to it.
+
+        `ps` joins the arguments with spaces and shows a line break as \\012. The program itself may
+        be listed under another name (macOS's framework Python runs as .../Python.app/.../Python),
+        so the arguments after it decide: the listed command must end with them.
+        """
+        argv = job.get("argv")
+        if not isinstance(argv, list) or not argv:
+            return False
+        words = [" ".join(str(part).split()) for part in argv]
+        command = " ".join(listed["command"].split())
+        rest = " ".join(word for word in words[1:] if word)
+        if not rest:
+            return command == words[0]
+        return command == " ".join(words) or command.endswith(" " + rest)
+
+    def _last_sign(self, job, written):
+        """The best guess for when a job that ended unseen did so: its last line of output, or the
+        last time its record was written, whichever is later."""
+        try:
+            return max(written, self._log(job).stat().st_mtime)
+        except OSError:
+            return written
+
+    def _log(self, job):
+        """The file the job writes its output to.
+
+        That is console.log in its folder here, unless this state folder is a copy: then the job
+        still writes to the file it was started with, which its record names.
+        """
+        local = self._path(job["id"]) / "console.log"
+        named = job.get("log") if isinstance(job, dict) else None
+        if (
+            isinstance(named, str)
+            and os.path.isabs(named)
+            and os.path.basename(named) == "console.log"
+            and os.path.basename(os.path.dirname(named)) == job["id"]
+            and os.path.isfile(named)
+        ):
+            return Path(named)
+        return local
 
     @staticmethod
     def _leftovers(job, table):
@@ -594,7 +848,7 @@ class Jobs:
 
     # ------------------------------------------------------------------ queries
     def public(self, job):
-        view = {key: value for key, value in job.items() if key not in ("seen", "unconfirmed")}
+        view = {key: value for key, value in job.items() if key != "seen" and key not in TRANSIENT}
         view["descendants"] = len(job.get("seen") or {})
         return view
 
@@ -620,8 +874,12 @@ class Jobs:
             ]
 
     def tail(self, job_id, offset=0, limit=262144):
-        path = self._path(job_id) / "console.log"
-        if not re.fullmatch(r"[A-Za-z0-9_.-]+", job_id or "") or not path.is_file():
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", job_id or ""):
+            return {"text": "", "offset": 0, "size": 0}
+        with self.lock:
+            job = self.jobs.get(job_id)
+            path = self._log(job) if job else self._path(job_id) / "console.log"
+        if not path.is_file():
             return {"text": "", "offset": 0, "size": 0}
         size = path.stat().st_size
         offset = max(0, min(int(offset), size))
@@ -646,9 +904,14 @@ class Jobs:
                     if other["status"] in ("running", "stopping") and same_key(
                         other.get("key"), key
                     ):
+                        only = (
+                            "evaluation of added problems may run in a run folder"
+                            if kind == "add_problems"
+                            else "search may write to a memory folder"
+                        )
                         raise ValueError(
                             f"'{other['title']}' is still running and uses the same folders. "
-                            "Stop it first: only one search may write to a memory folder at a time."
+                            f"Stop it first: only one {only} at a time."
                         )
             job_id = time.strftime("%Y%m%d-%H%M%S") + f"-{kind}-" + secrets.token_hex(2)
             directory = self._path(job_id)
@@ -668,6 +931,10 @@ class Jobs:
                 "stop_requested": False,
                 "strays": [],
                 "seen": {},
+                # The file the job writes to, wherever this state folder is later copied.
+                "log": os.path.abspath(str(directory / "console.log")),
+                "pid": None,
+                "process_started": None,
             }
             job.update(meta or {})
             environment = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
@@ -675,9 +942,12 @@ class Jobs:
             with (directory / "console.log").open("wb") as log:
                 log.write(("$ " + job["command_line"] + "\n").encode("utf-8"))
                 log.flush()
+                # On record before the process exists: a UI that goes away in the middle of the
+                # launch leaves a record by which the next one finds the job (see _recognise).
+                self._save(job)
                 try:
                     process = self._launch(job["argv"], cwd, log, environment)
-                except OSError as error:
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
                     log.write(f"Could not start: {error}\n".encode())
                     job.update(
                         status="failed", ended_at=time.time(), note=f"Could not start: {error}"
@@ -686,7 +956,8 @@ class Jobs:
                     self._save(job)
                     raise ValueError(f"Could not start {argv[0]}: {error}") from error
             job["pid"] = process.pid
-            job["process_started"] = None
+            if kind in AWAKE_KINDS:
+                job["caffeinate_pid"] = keep_awake(process.pid)
             self.jobs[job_id] = job
             self.processes[job_id] = process
             self._save(job)
@@ -770,12 +1041,19 @@ class Jobs:
             if not job or job["status"] not in ("running", "stopping") or job_id in self.stoppers:
                 return
             self.processes.pop(job_id, None)
+            if job.get("note") in PASSING_NOTES:
+                job.pop("note")  # About finding it running after a restart: over now.
             if job["stop_requested"]:
                 job["status"] = "stopped"
+                if job.get("adopted") and code is None:
+                    job["note"] = STOPPED_ADOPTED
             elif code is None:
                 job["status"] = "ended"
+                if job.get("adopted"):
+                    job["note"] = ENDED_ADOPTED
             else:
                 job["status"] = "finished" if code == 0 else "failed"
+            job.pop("pausing_until", None)
             job.update(exit_code=code, ended_at=time.time(), strays=strays, seen={}, orphans=[])
             self._save(job)
 
@@ -845,11 +1123,92 @@ class Jobs:
                 self._save(job)
 
     def stop(self, job_id):
-        """Interrupt the job, then make sure nothing it started survives.
+        """Stop a job. A search or an add-problems run is only asked to pause (see pause); any
+        other job is interrupted, and then it and all it started are killed (see _halt).
 
         Asking again while a job is "stopping" is allowed: when the thread that was stopping it is
         gone (it failed, or `ps` could not be read), a new one takes over.
         """
+        with self.lock:
+            job = self.jobs.get(job_id)
+            pauses = bool(job) and POSIX and job.get("kind") in PAUSING_KINDS
+        return self.pause(job_id) if pauses else self._begin_stop(job_id)
+
+    def pause(self, job_id):
+        """Ask a search (or an add-problems run) to pause itself.
+
+        It gets one SIGINT, which run.py takes as "save everything and exit by yourself", and that
+        is all this does, now or later: nothing is waited for, frozen or killed. The job is
+        "stopping" until its process has ended, which it does by itself. A second SIGINT would make
+        run.py exit at once without saving, so it is never sent: the record keeps `interrupted_at`,
+        and a UI that was restarted does not send it again either. A pause that takes too long is
+        for the user to end, with force_stop.
+        """
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if not job or job["status"] not in ("running", "stopping"):
+                return self.public(job) if job else None
+            if job.get("interrupted_at") is not None or job_id in self.relaying:
+                return self.public(job)
+            job.update(stop_requested=True, status="stopping")
+            self.relaying.add(job_id)
+            # On record before the signal: a UI that goes away in between sends it when it is back
+            # (see _load and _confirm). A record that cannot be written does not hold it up.
+            self._save(job)
+        try:
+            self._relay(job)
+        finally:
+            with self.lock:
+                self.relaying.discard(job_id)
+        return self.get(job_id)
+
+    def _relay(self, job):
+        """Send the one SIGINT of a pause, and note when."""
+        process = self.processes.get(job["id"])  # None for a job found again after a UI restart.
+        self._identified(job, process)
+        self._look(job)
+        delivered = self._interrupt(job.get("pid"), job.get("process_started"), process)
+        with self.lock:
+            if job["status"] != "stopping":
+                return  # It ended while this looked: nothing more to say about its pause.
+            if delivered is None:
+                # `ps` failed, so it is not known which process is the job's: nothing was sent.
+                job.update(stop_requested=False, status="running")
+                self._save(job)
+                raise ValueError(
+                    "The list of running processes could not be read, so nothing was sent. "
+                    "Try again."
+                )
+            if delivered:
+                now = time.time()
+                job.update(interrupted_at=now, pausing_until=now + PAUSE_GRACE_SECONDS)
+            self._save(job)
+
+    def force_stop(self, job_id):
+        """Kill a job and everything it started, at once. A click on Force stop asks for this; the
+        UI never does it on its own.
+
+        For a search or an add-problems run it is the way out of a pause that does not end: it
+        needs a pause that was asked for (see pause), and whatever the run had not saved is lost.
+        Any other job is stopped as stop() does.
+        """
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if not job or job["status"] not in ("running", "stopping"):
+                return self.public(job) if job else None
+            if POSIX and job.get("kind") in PAUSING_KINDS:
+                if job.get("interrupted_at") is None:
+                    raise ValueError(
+                        "Force stop is for a run that was asked to pause and has not finished "
+                        "saving. Pause it first."
+                    )
+                # On record before anything is suspended: a UI that goes away in the middle of
+                # the kill has it finished by the next one (see _load and _confirm).
+                job.update(forced=True, note=FORCED)
+        return self._begin_stop(job_id)
+
+    def _begin_stop(self, job_id):
+        """Start the thread that stops a job (see _halt), unless one is stopping it already."""
         with self.lock:
             job = self.jobs.get(job_id)
             if not job or job["status"] not in ("running", "stopping"):
@@ -859,9 +1218,21 @@ class Jobs:
                 job["status"] = "stopping"
                 worker = threading.Thread(target=self._stop, args=(job_id,), daemon=True)
                 self.stoppers[job_id] = worker
-                worker.start()  # Signal first; the record on disk comes second and may fail.
+                # On record before anything is suspended: if this UI goes away in the middle of
+                # the stop, the next one finishes it (see _confirm). A record that cannot be
+                # written does not hold up the stop.
                 self._save(job)
+                worker.start()
             return self.public(job)
+
+    def _identified(self, job, process):
+        """Before a job's process is signalled, make sure it is known by PID and start time: a
+        record loaded while `ps` failed, or a start `ps` had not listed yet, is looked at again."""
+        if "unconfirmed" in job or (process is not None and not job.get("process_started")):
+            table = fresh_table()
+            self._confirm(table)
+            if process is not None:
+                self._identify(job, process, table)
 
     def _stop(self, job_id):
         gone, strays = False, None
@@ -882,7 +1253,9 @@ class Jobs:
                 # Otherwise the job stays "stopping", and Stop can be asked for again.
 
     def _halt(self, job_id):
-        """Interrupt a job, give it a moment to end, then force-stop it and all it started.
+        """Interrupt a job, give it a moment to end, then force-stop it and all it started. A
+        search or an add-problems run is not interrupted again: it was asked to pause already, and
+        the user has chosen to kill it (see force_stop).
 
         Returns (whether the job's own process is known to be gone, what is still running of the
         processes it had started). The second is normally an empty list.
@@ -898,11 +1271,8 @@ class Jobs:
                 except subprocess.TimeoutExpired:
                     pass
             return True, []
-        if "unconfirmed" in job or (process is not None and not job.get("process_started")):
-            table = fresh_table()  # Not identified yet (`ps` had failed): try once more now.
-            self._confirm(table)
-            if process is not None:
-                self._identify(job, process, table)
+        self._identified(job, process)
+        self._look(job)
         with self.lock:
             if job["status"] != "stopping":
                 return False, []  # Found to be gone already while the UI was not running.
@@ -912,16 +1282,17 @@ class Jobs:
         targets = {pid: job.get("process_started")}
         for child, info in tracked.items():
             targets.setdefault(child, info["started"])
+        asked = job.get("kind") in PAUSING_KINDS  # Its pause was asked for: no second interrupt.
         # Suspend the whole tree first. Otherwise a harness worker could start one more model
         # session between the listing and its own end, and that session would be nobody's child.
         frozen = freeze(targets)
         if frozen is None:
-            return self._halt_blind(pid, process, tracked)
+            return self._halt_blind(pid, process, tracked, asked)
         known = dict(targets)
         known.update((child, row["started"]) for child, row in frozen.items())
-        if pid in frozen:
-            # run.py gets the interrupt the moment it runs again; what is below it stays suspended.
-            # It prints its resume hint, ends its workers and exits 130.
+        if pid in frozen and not asked:
+            # run.py gets the interrupt the moment it runs again; what is below it stays
+            # suspended. It prints its resume hint, ends its workers and exits 130.
             _signal(pid, frozen[pid], signal.SIGINT)
             _signal(pid, frozen[pid], signal.SIGCONT)
             self._await(process, pid, frozen[pid]["started"])
@@ -937,16 +1308,52 @@ class Jobs:
             return False, [_stray(child, info) for child, info in tracked.items()]
         return pid not in left, [_stray(child, row) for child, row in left.items() if child != pid]
 
+    def _look(self, job):
+        """Add everything the job has started that exists right now to what it was seen to start:
+        the monitor looks once a second, and a search that is paused is not suspended first, so a
+        process it started in the last second would otherwise go unlisted if it is left running
+        when the search exits."""
+        table = fresh_table()
+        pid = job.get("pid")
+        if table is None or not _is(table, pid, job.get("process_started")):
+            return
+        with self.lock:
+            seen = job.setdefault("seen", {})
+            for child in descendants(table, pid):
+                seen[str(child)] = {
+                    "started": table[child]["started"],
+                    "command": table[child]["command"][:400],
+                }
+
+    @staticmethod
+    def _interrupt(pid, started, process):
+        """Send SIGINT to the job's own process, and to it alone: True when it was sent, False when
+        that process is gone, None when that cannot be told."""
+        if process is not None:  # Our child: the handle knows whether it still is that process.
+            if process.poll() is not None:
+                return False
+            try:
+                process.send_signal(signal.SIGINT)
+            except (ProcessLookupError, PermissionError):
+                return False
+            return True
+        table = fresh_table()
+        if table is None:
+            return None
+        if not _is(table, pid, started):
+            return False
+        return _signal(pid, None, signal.SIGINT)
+
     @staticmethod
     def _await(process, pid, started):
         """Wait until the job's own process has ended, at most the grace period."""
+        deadline = time.time() + STOP_GRACE_SECONDS
         if process is not None:
             try:
-                process.wait(timeout=STOP_GRACE_SECONDS)
+                process.wait(timeout=max(0.0, deadline - time.time()))
             except subprocess.TimeoutExpired:
                 pass
             return
-        deadline = time.time() + STOP_GRACE_SECONDS
         while time.time() < deadline:
             table = process_table(fresh=True)
             if table is not None and not _is(table, pid, started):
@@ -954,14 +1361,15 @@ class Jobs:
             time.sleep(0.2)
 
     @staticmethod
-    def _halt_blind(pid, process, tracked):
+    def _halt_blind(pid, process, tracked, pausing=False):
         """Stop a job while `ps` is failing: only its own process, and only if ours by handle.
 
         A job found again after a restart is known by PID and start time, which cannot be checked
-        now, so it is left alone; Stop can be asked for again.
+        now, so it is left alone; Stop can be asked for again. A search was interrupted already
+        (it was asked to pause) when it comes here, so it is killed at once.
         """
-        for signum in (signal.SIGINT, signal.SIGKILL) if process is not None else ():
-            if process.poll() is not None:
+        for signum in (signal.SIGKILL,) if pausing else (signal.SIGINT, signal.SIGKILL):
+            if process is None or process.poll() is not None:
                 break
             try:
                 os.killpg(pid, signum)
@@ -1009,14 +1417,25 @@ class Jobs:
     def external_searches(self):
         """`run.py search` processes that this UI did not start (for example from a terminal).
 
-        Each is {pid, started, command, config, cwd}: `config` is everything after --config on its
-        command line ("" without one) and `cwd` its working directory (None when that cannot be
-        read). same_workflow() uses both to tell which workflow file a search runs.
+        Each is {pid, started, command, config, cwd, interrupted_at, pausing_until}: `config` is
+        everything after --config on its command line ("" without one) and `cwd` its working
+        directory (None when that cannot be read). same_workflow() uses both to tell which workflow
+        file a search runs. The last two say when this UI asked it to pause, and until when the
+        pause normally takes (both None when it did not).
         """
+        return self._outside(SEARCH, self.outside)
+
+    def external_added(self):
+        """`run.py add-problems` processes that this UI did not start: the same entries as
+        external_searches() gives, for the process that evaluates the problems added to a run
+        while the run's own search goes on (or is paused or stopped)."""
+        return self._outside(ADDING, self.outside_added)
+
+    def _outside(self, pattern, record):
         table = process_table()
         with self.outside_lock:
             if table is None:  # `ps` failed: what was true a moment ago.
-                return [dict(entry) for entry in self.outside["found"]]
+                return [dict(entry) for entry in record["found"]]
             ours = set()
             with self.lock:
                 for job in self.jobs.values():
@@ -1026,7 +1445,7 @@ class Jobs:
             found = []
             for pid, info in table.items():
                 command = info["command"]
-                match = "run.py" in command and pid not in ours and SEARCH.search(command)
+                match = "run.py" in command and pid not in ours and pattern.search(command)
                 if match:
                     config = CONFIG.search(command, match.end())
                     found.append(
@@ -1038,15 +1457,16 @@ class Jobs:
                             "cwd": None,
                         }
                     )
-            self._locate(found)
-            self.outside["found"] = found
+            self._locate(found, record)
+            self._relayed(found, table)
+            record["found"] = found
             return [dict(entry) for entry in found]
 
-    def _locate(self, found):
-        """Fill in each outside search's working directory, asked once per process."""
+    def _locate(self, found, record):
+        """Fill in each outside process's working directory, asked once per process."""
         now = time.monotonic()
         names = {(entry["pid"], entry["started"]): entry for entry in found}
-        places = {name: place for name, place in self.outside["places"].items() if name in names}
+        places = {name: place for name, place in record["places"].items() if name in names}
         unknown = [
             name
             for name in names
@@ -1059,44 +1479,82 @@ class Jobs:
                 places[name] = (answers.get(name[0]), now)
         for name, entry in names.items():
             entry["cwd"] = places[name][0]
-        self.outside["places"] = places
+        record["places"] = places
 
-    def stop_external(self, pid, started):
-        """Interrupt a search started outside the UI, then make sure nothing it started survives."""
+    def _relayed(self, found, table):
+        """Note on each outside process when this UI asked it to pause (the page says "pausing"
+        from then on), and forget the processes that have ended."""
+        with self.relay_lock:
+            kept = {key: at for key, at in self.relays.items() if _is(table, key[0], key[1])}
+            if kept != self.relays:
+                self.relays = kept
+                self._save_relays()
+            for entry in found:
+                at = kept.get((entry["pid"], entry["started"]))
+                entry["interrupted_at"] = at
+                entry["pausing_until"] = None if at is None else at + PAUSE_GRACE_SECONDS
+
+    def _ours(self, pid):
+        """The id of this UI's own running job that is process `pid`, or None."""
         with self.lock:
-            mine = [
-                job["id"]
-                for job in self.jobs.values()
-                if job["status"] in ("running", "stopping") and job.get("pid") == pid
-            ]
-        if mine:
-            self.stop(mine[0])
-            return
+            for job in self.jobs.values():
+                if job["status"] in ("running", "stopping") and job.get("pid") == pid:
+                    return job["id"]
+        return None
+
+    def _outside_search(self, pid, started):
+        """The command of a search (or an add-problems process) that runs as process `pid`, which
+        started at `started`. Raises ValueError when it is none."""
         table = fresh_table()
         if table is None:
             raise ValueError("The list of running processes could not be read. Try again.")
-        if not _is(table, pid, started) or not SEARCH.search(table[pid]["command"]):
+        command = table[pid]["command"] if _is(table, pid, started) else ""
+        if not (SEARCH.search(command) or ADDING.search(command)):
             raise ValueError("That process is no longer running.")
-        # Suspend what it has started, but not the search itself: it lives in someone's terminal,
-        # and it has to run to end its workers when the interrupt arrives.
-        frozen = freeze({pid: started}, spare=pid) or {}
-        try:
-            os.kill(pid, signal.SIGINT)
-        except PermissionError as error:
-            for child, row in frozen.items():
-                _signal(child, row, signal.SIGCONT)
-            raise ValueError(f"Could not signal process {pid}: {error}") from error
-        except ProcessLookupError:
-            pass  # It ended just now; what it had started is still dealt with below.
-        known = {pid: started}
-        known.update((child, row["started"]) for child, row in frozen.items())
+        return command
 
-        def finish():
-            self._await(None, pid, started)
-            kill_tree(known)
+    def stop_external(self, pid, started):
+        """Pause a search (or an add-problems process) started outside the UI: the one SIGINT that
+        pause() sends, and nothing else. The UI notes that it asked (see _relayed), so that the
+        page says "pausing" until the process has ended; that the run is paused is read from the
+        run's own files."""
+        job_id = self._ours(pid)
+        if job_id:
+            self.stop(job_id)
+            return
+        self._outside_search(pid, started)
+        with self.relay_lock:
+            if (pid, started) in self.relays:
+                return  # Asked already: a second SIGINT would end run.py at once, unsaved.
+            try:
+                os.kill(pid, signal.SIGINT)
+            except PermissionError as error:
+                raise ValueError(f"Could not signal process {pid}: {error}") from error
+            except ProcessLookupError:
+                return  # It ended just now.
+            self.relays[(pid, started)] = time.time()
+            self._save_relays()
 
-        helper = threading.Thread(target=finish, daemon=True)
-        with self.lock:  # shutdown() waits for these; it must never see one that has not started.
+    def force_stop_external(self, pid, started):
+        """Kill a search (or an add-problems process) started outside the UI, with everything it
+        started: what a click on Force stop asks for, never done by the UI on its own. It needs a
+        pause that this UI asked for (stop_external), and whatever the run had not saved is lost."""
+        job_id = self._ours(pid)
+        if job_id:
+            self.force_stop(job_id)
+            return
+        self._outside_search(pid, started)
+        with self.relay_lock:
+            asked = (pid, started) in self.relays
+        if not asked:
+            raise ValueError(
+                "Force stop is for a run that was asked to pause and has not finished saving. "
+                "Pause it first."
+            )
+        # Suspended whole before it is killed (see kill_tree). In a thread that shutdown() waits
+        # for, so that the UI cannot exit between the two and leave it suspended.
+        helper = threading.Thread(target=kill_tree, args=({pid: started},), daemon=True)
+        with self.lock:
             helper.start()
             self.helpers = [thread for thread in self.helpers if thread.is_alive()] + [helper]
 
@@ -1104,8 +1562,12 @@ class Jobs:
         """Called when the UI exits.
 
         A stop that is under way is always finished: its thread would die with the UI and leave
-        the kill half done. Jobs that are running are stopped too, unless `keep`. Returns the ids
-        of the jobs this was about: stopped now, or with `keep` left running.
+        the kill half done. Jobs that are running are stopped too, unless `keep`, which is what
+        the UI does by default (web_ui.py --stop-jobs-on-exit asks for the stop): they go on in
+        the background and the next UI on this state folder finds them again. A search or an
+        add-problems run that is stopped is only asked to pause (see pause): that is one signal,
+        which the UI does not wait for, and the run saves by itself. Returns the ids of the jobs
+        this was about: stopped or asked to stop now, or with `keep` left running.
         """
         with self.lock:
             self.closing = True  # Nothing can be started from here on.
@@ -1113,7 +1575,10 @@ class Jobs:
             stopping = [job["id"] for job in self.jobs.values() if job["status"] == "stopping"]
         wanted = stopping + ([] if keep else running)
         for job_id in wanted:
-            self.stop(job_id)
+            try:
+                self.stop(job_id)
+            except ValueError:
+                pass  # `ps` failed: the pause was not sent, and the job still runs.
         with self.lock:
             workers = [self.stoppers.get(job_id) for job_id in wanted] + list(self.helpers)
         deadline = time.time() + STOP_GRACE_SECONDS + SHUTDOWN_SECONDS

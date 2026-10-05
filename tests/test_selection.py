@@ -1,4 +1,5 @@
-"""Selection: solved first, then cost, then time; incumbent reuse; the round's result.json."""
+"""Selection: solved first, then weighted tokens, then time, then memory (RAM); incumbent reuse;
+the round's result.json."""
 
 import unittest
 from unittest.mock import patch
@@ -10,31 +11,48 @@ import run
 import runtime
 
 
-def scores(solved, cost_solved=1.0, seconds_solved=100.0, cost=None, seconds=None, problems=5):
+def scores(
+    solved,
+    cost_solved=1000.0,
+    seconds_solved=100.0,
+    cost=None,
+    seconds=None,
+    problems=5,
+    memory=100.0,
+):
+    """Round scores; cost_* are weighted tokens."""
     return {
         "problems": problems,
         "solved": solved,
-        "cost_usd_solved": cost_solved,
+        "tokens_weighted_solved": cost_solved,
         "seconds_solved": seconds_solved,
-        "cost_usd": cost_solved if cost is None else cost,
+        "tokens_weighted": cost_solved if cost is None else cost,
         "seconds": seconds_solved if seconds is None else seconds,
+        "memory_peak_mb": memory,
     }
 
 
-def solver(costs):
-    """run_harness stand-in: costs maps a harness name to {problem statement: (cost, seconds)}."""
+def solver(costs, memory=None):
+    """run_harness stand-in: costs maps a harness name to {problem statement: (weighted tokens /
+    1000, seconds)}; memory maps a harness name to its peak MB per problem."""
 
     def run_harness(source, problem, students, limits, directory, **options):
         name = source.parent.parent.name
         cost, seconds = costs.get(name, {}).get(problem, (1.0, 10.0))
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "proof.md").write_text(f"{name}: proof of {problem}")
+        # All fresh input (weight 1): weighted tokens are computed again from the categories.
+        fresh = round(cost * 1000)
+        tokens = {**runtime.empty_tokens(), "fresh_input": fresh, "total": fresh, "weighted": fresh}
+        peak = (memory or {}).get(name, 100.0)
         result = {
             "status": "ok",
             "calls": 1,
             "seconds": seconds,
-            "usage": {students[0]["model"]: {"calls": 1, "cost_usd": cost}},
-            "cost_usd": cost,
+            "usage": {students[0]["model"]: {"calls": 1, **tokens}},
+            "tokens": tokens,
+            "memory_peak_mb": peak,
+            "memory": {"peak_mb": peak},
             "sandbox": "none",
         }
         runtime.write_json(directory / "result.json", result)
@@ -56,27 +74,28 @@ class SelectTests(unittest.TestCase):
         decision = run.select(scores(1, cost_solved=0.01), scores(2))
         self.assertEqual((decision["winner"], decision["rule"]), ("incumbent", "solved"))
 
-    def test_cost_beyond_the_margin_decides(self):
-        decision = run.select(scores(2, cost_solved=0.85), scores(2, cost_solved=1.0))
+    def test_weighted_tokens_beyond_the_margin_decide(self):
+        decision = run.select(scores(2, cost_solved=850), scores(2, cost_solved=1_000_000 / 1000))
         self.assertEqual((decision["winner"], decision["rule"]), ("challenger", "cost"))
-        self.assertIn("$0.85", decision["reason"])
-        self.assertIn("$1 ", decision["reason"])
-        self.assertIn("more than 10% lower", decision["reason"])
-        decision = run.select(scores(2, cost_solved=1.2), scores(2, cost_solved=1.0))
+        self.assertIn("the challenger used 850 weighted tokens", decision["reason"])
+        self.assertIn("the incumbent 1,000 weighted tokens", decision["reason"])
+        self.assertIn("more than 10% fewer", decision["reason"])
+        decision = run.select(scores(2, cost_solved=1200), scores(2, cost_solved=1000))
         self.assertEqual((decision["winner"], decision["rule"]), ("incumbent", "cost"))
-        # Within the margin, cost decides nothing: a slower challenger does not win on 5% less.
+        self.assertIn("more than 10% more", decision["reason"])
+        # Within the margin, tokens decide nothing: a slower challenger does not win on 5% less.
         decision = run.select(
-            scores(2, cost_solved=0.95, seconds_solved=120), scores(2, cost_solved=1.0)
+            scores(2, cost_solved=950, seconds_solved=120), scores(2, cost_solved=1000)
         )
         self.assertEqual((decision["winner"], decision["rule"]), ("incumbent", "time"))
         decision = run.select(
-            scores(2, cost_solved=0.95), scores(2, cost_solved=1.0), cost_margin=0.01
+            scores(2, cost_solved=950), scores(2, cost_solved=1000), cost_margin=0.01
         )
         self.assertEqual((decision["winner"], decision["rule"]), ("challenger", "cost"))
 
-    def test_time_beyond_the_margin_decides_when_cost_is_within_its_margin(self):
+    def test_time_beyond_the_margin_decides_when_tokens_are_within_their_margin(self):
         decision = run.select(
-            scores(2, cost_solved=1.05, seconds_solved=80), scores(2, cost_solved=1.0)
+            scores(2, cost_solved=1050, seconds_solved=80), scores(2, cost_solved=1000)
         )
         self.assertEqual((decision["winner"], decision["rule"]), ("challenger", "time"))
         self.assertIn("80.0 s", decision["reason"])
@@ -90,23 +109,62 @@ class SelectTests(unittest.TestCase):
     def test_tie_keeps_the_incumbent(self):
         decision = run.select(scores(4), scores(4))
         self.assertEqual((decision["winner"], decision["rule"]), ("incumbent", "tie"))
-        self.assertIn("within the 10% cost and 10% time margins", decision["reason"])
-        zero = run.select(scores(2, 0, 0), scores(2, 0, 0))
+        self.assertIn(
+            "within the 10% weighted-token, 10% time and 10% memory margins", decision["reason"]
+        )
+        zero = run.select(scores(2, 0, 0, memory=0), scores(2, 0, 0, memory=0))
         self.assertEqual((zero["winner"], zero["rule"]), ("incumbent", "tie"))
-        free = run.select(scores(2, 0, 100), scores(2, 0.5, 100))
+        free = run.select(scores(2, 0, 100), scores(2, 500, 100))
         self.assertEqual((free["winner"], free["rule"]), ("challenger", "cost"))
 
+    def test_memory_is_the_last_tie_breaker(self):
+        decision = run.select(scores(2, memory=80.0), scores(2, memory=100.0))
+        self.assertEqual((decision["winner"], decision["rule"]), ("challenger", "memory"))
+        self.assertIn("80.0 MB", decision["reason"])
+        self.assertIn("100.0 MB", decision["reason"])
+        self.assertIn("more than 10% lower, so the challenger wins", decision["reason"])
+        decision = run.select(scores(2, memory=130.0), scores(2, memory=100.0))
+        self.assertEqual((decision["winner"], decision["rule"]), ("incumbent", "memory"))
+        decision = run.select(scores(2, memory=95.0), scores(2, memory=100.0))
+        self.assertEqual((decision["winner"], decision["rule"]), ("incumbent", "tie"))
+        decision = run.select(scores(2, memory=95.0), scores(2), memory_margin=0.01)
+        self.assertEqual((decision["winner"], decision["rule"]), ("challenger", "memory"))
+        # Memory never outweighs tokens or time beyond their margins, nor more solved.
+        for challenger, rule in (
+            (scores(2, cost_solved=1200, memory=10.0), "cost"),
+            (scores(2, seconds_solved=150, memory=10.0), "time"),
+            (scores(1, memory=10.0), "solved"),
+        ):
+            decision = run.select(challenger, scores(2))
+            self.assertEqual((decision["winner"], decision["rule"]), ("incumbent", rule))
+        self.assertEqual(run.select(scores(0, memory=1.0), scores(0))["rule"], "tie")
+
+    def test_memory_without_a_figure_is_skipped(self):
+        for challenger, incumbent, who in (
+            (scores(2, memory=None), scores(2), "the challenger has"),
+            (scores(2, memory=10.0), scores(2, memory=None), "the incumbent has"),
+            (
+                scores(2, memory=None),
+                scores(2, memory=None),
+                "the challenger and the incumbent have",
+            ),
+        ):
+            decision = run.select(challenger, incumbent)
+            self.assertEqual((decision["winner"], decision["rule"]), ("incumbent", "tie"))
+            self.assertIn(f"memory (RAM) was not compared because {who} no figure",
+                          decision["reason"])  # fmt: skip
+
     def test_both_solving_nothing_keeps_the_incumbent_however_cheap(self):
-        decision = run.select(scores(0, cost_solved=0, cost=0.01, seconds=1), scores(0, cost=9))
+        decision = run.select(scores(0, cost_solved=0, cost=10, seconds=1), scores(0, cost=9000))
         self.assertEqual((decision["winner"], decision["rule"]), ("incumbent", "tie"))
         self.assertIn("solves nothing", decision["reason"])
-        decision = run.select(scores(0, cost=0.01), scores(0, cost=9), cost_scope="all")
+        decision = run.select(scores(0, cost=10), scores(0, cost=9000), cost_scope="all")
         self.assertEqual(decision["winner"], "incumbent")
 
     def test_cost_scope_all_compares_every_problem(self):
         # Cheaper on what it solved, dearer on the problems it failed.
-        challenger = scores(2, cost_solved=0.5, seconds_solved=50, cost=5.0, seconds=500)
-        incumbent = scores(2, cost_solved=1.0, seconds_solved=100, cost=1.5, seconds=150)
+        challenger = scores(2, cost_solved=500, seconds_solved=50, cost=5000, seconds=500)
+        incumbent = scores(2, cost_solved=1000, seconds_solved=100, cost=1500, seconds=150)
         solved = run.select(challenger, incumbent)
         self.assertEqual((solved["winner"], solved["rule"]), ("challenger", "cost"))
         self.assertIn("on the problems each solved", solved["reason"])
@@ -115,12 +173,35 @@ class SelectTests(unittest.TestCase):
         self.assertIn("on all problems", everything["reason"])
 
     def test_summary_counts_and_sums(self):
+        def tokens(total, weighted):
+            return {"total": total, "weighted": weighted}
+
         records = [
-            {"score": 1, "category": "PASS", "calls": 2, "cost_usd": 1.0, "seconds": 10},
-            {"score": 1, "category": "PASS_WITH_FIX", "calls": 4, "cost_usd": 2.0, "seconds": 20},
-            {"score": 0, "category": "REJECT", "calls": 6, "cost_usd": 4.0, "seconds": 40},
-            {"score": 0, "category": "HARNESS_FAILURE", "calls": 0, "cost_usd": 0, "seconds": 5},
-        ]
+            {"score": 1, "category": "PASS", "calls": 2, "cost_usd": 1.0, "seconds": 10,
+             "tokens": tokens(100, 150.5), "memory_peak_mb": 100.0},
+            {"score": 1, "category": "PASS_WITH_FIX", "calls": 4, "cost_usd": 2.0, "seconds": 20,
+             "tokens": tokens(200, 300), "memory_peak_mb": 200.0},
+            {"score": 0, "category": "REJECT", "calls": 6, "cost_usd": 4.0, "seconds": 40,
+             "tokens": tokens(400, 600), "memory_peak_mb": 600.0},
+            {"score": 0, "category": "HARNESS_FAILURE", "calls": 0, "cost_usd": 0, "seconds": 5,
+             "tokens": tokens(0, 0), "memory_peak_mb": None},
+        ]  # fmt: skip
+        stopped = {
+            "score": 0,
+            "category": "LIMIT_EXCEEDED",
+            "limit": "time",
+            "calls": 3,
+            "cost_usd": 3.0,
+            "seconds": 50,
+            "tokens": tokens(50, 80),
+            "memory_peak_mb": 50.0,
+        }
+        summary = run.summarize(records, "all")
+        self.assertEqual(
+            (summary["memory_peak_mb"], summary["memory_peak_mb_max"]), (None, 600.0)
+        )  # One problem without a figure: no mean over all problems.
+        self.assertEqual(run.summarize(records[:3], "all")["memory_peak_mb"], 300.0)
+        self.assertIsNone(run.summarize(records[2:])["memory_peak_mb"])  # nothing solved
         self.assertEqual(
             run.summarize(records),
             {
@@ -130,15 +211,33 @@ class SelectTests(unittest.TestCase):
                 "pass_with_fix": 1,
                 "reject": 1,
                 "harness_failures": 1,
+                "limit_exceeded": 0,
                 "mean_score": 0.5,
                 "cost_usd": 7.0,
                 "seconds": 75,
                 "cost_usd_solved": 3.0,
                 "seconds_solved": 30,
+                "tokens_total": 700,
+                "tokens_weighted": 1050.5,
+                "tokens_total_solved": 300,
+                "tokens_weighted_solved": 450.5,
+                "memory_peak_mb": 150.0,
+                "memory_peak_mb_max": 600.0,
                 "calls": 12,
                 "mean_calls": 3.0,
             },
         )
+        # A problem stopped at a limit is a counted, unsolved problem; what it spent still counts
+        # under cost_scope "all", not under "solved".
+        with_stopped = run.summarize([*records, stopped], "all")
+        self.assertEqual(
+            (with_stopped["problems"], with_stopped["solved"], with_stopped["limit_exceeded"]),
+            (5, 2, 1),
+        )
+        self.assertEqual(with_stopped["harness_failures"], 1)
+        self.assertEqual(with_stopped["tokens_weighted"], 1050.5 + 80)
+        self.assertEqual(with_stopped["tokens_weighted_solved"], 450.5)
+        self.assertEqual(with_stopped["mean_score"], 0.4)
 
 
 class RoundTests(unittest.TestCase):
@@ -148,9 +247,9 @@ class RoundTests(unittest.TestCase):
     candidate = test_baseline.BaselineTests.candidate
     search = test_baseline.BaselineTests.search
 
-    def run_search(self, config, costs=None, verdicts=None):
+    def run_search(self, config, costs=None, verdicts=None, memory=None):
         with (
-            patch.object(run, "run_harness", side_effect=solver(costs or {})) as solving,
+            patch.object(run, "run_harness", side_effect=solver(costs or {}, memory)) as solving,
             patch.object(
                 run,
                 "judge_proof",
@@ -236,16 +335,18 @@ class RoundTests(unittest.TestCase):
             {"a": "harness1/problem_a/evaluation_harness1_challenger"},
         )
 
-    def test_cheaper_challenger_wins_on_cost_and_faster_one_on_time(self):
-        for name, challenger, rule in (
-            ("cost", {"Problem A": (0.4, 10.0), "Problem B": (0.4, 10.0)}, "cost"),
-            ("time", {"Problem A": (0.95, 4.0), "Problem B": (0.95, 4.0)}, "time"),
-            ("tie", {"Problem A": (0.95, 9.5), "Problem B": (0.95, 9.5)}, "tie"),
+    def test_cheaper_challenger_wins_on_tokens_faster_one_on_time_leaner_one_on_memory(self):
+        same = {"Problem A": (0.95, 9.5), "Problem B": (0.95, 9.5)}
+        for name, challenger, memory, rule in (
+            ("cost", {"Problem A": (0.4, 10.0), "Problem B": (0.4, 10.0)}, None, "cost"),
+            ("time", {"Problem A": (0.95, 4.0), "Problem B": (0.95, 4.0)}, None, "time"),
+            ("memory", same, {"harness2": 50.0}, "memory"),
+            ("tie", same, None, "tie"),
         ):
             with self.subTest(case=name):
                 self.setUp()
                 config = self.config()
-                self.run_search(config, {"harness2": challenger})
+                self.run_search(config, {"harness2": challenger}, memory=memory)
                 decision = self.rounds()[1]["decision"]
                 self.assertEqual(decision["rule"], rule)
                 self.assertEqual(decision["winner"], "incumbent" if rule == "tie" else "challenger")
@@ -264,8 +365,8 @@ class RoundTests(unittest.TestCase):
                 self.run_search(config, costs, list(verdicts))
                 second = self.rounds()[1]
                 self.assertEqual((second["winner"], second["decision"]["rule"]), (winner, "cost"))
-                self.assertEqual(second["challenger_scores"]["cost_usd_solved"], 0.2)
-                self.assertEqual(second["challenger_scores"]["cost_usd"], 9.2)
+                self.assertEqual(second["challenger_scores"]["tokens_weighted_solved"], 200)
+                self.assertEqual(second["challenger_scores"]["tokens_weighted"], 9200)
 
     def test_round_result_fields(self):
         config = self.config()
@@ -326,11 +427,18 @@ class RoundTests(unittest.TestCase):
                 "pass_with_fix",
                 "reject",
                 "harness_failures",
+                "limit_exceeded",
                 "mean_score",
                 "cost_usd",
                 "seconds",
                 "cost_usd_solved",
                 "seconds_solved",
+                "tokens_total",
+                "tokens_weighted",
+                "tokens_total_solved",
+                "tokens_weighted_solved",
+                "memory_peak_mb",
+                "memory_peak_mb_max",
                 "calls",
                 "mean_calls",
             },

@@ -15,13 +15,21 @@ import storage
 
 
 def fake_solver(source, problem, students, limits, directory, **options):
-    """run_harness without a child process: one proof, a fixed cost and time per harness."""
+    """run_harness without a child process: one proof, fixed tokens and time per harness. Its
+    result.json has the older shape (no "tokens"): the evaluation backfills them from usage."""
     directory.mkdir(parents=True, exist_ok=True)
     number = int(source.parent.parent.name.removeprefix("harness"))
     (directory / "work").mkdir()
     (directory / "work" / "notes.md").write_text(f"Work of harness{number}")
     (directory / "proof.md").write_text(f"Proof by harness{number}")
-    usage = {students[0]["model"]: {"calls": number, "cost_usd": 0.5 * number}}
+    usage = {
+        students[0]["model"]: {
+            "calls": number,
+            "input": 1000 * number,
+            "output": 100 * number,
+            "cost_usd": 0.5 * number,
+        }
+    }
     result = {
         "status": "ok",
         "calls": number,
@@ -161,28 +169,36 @@ class MemoryTests(unittest.TestCase):
                 "web_search": "live",
                 "timeout_seconds": 10,
                 "prices": {"input": 10.0, "cached_input": 1.0, "cache_write": 12.5, "output": 50.0},
+                "token_weights": {
+                    "fresh_input": 1.0,
+                    "cached_input": 0.1,
+                    "cache_write": 1.25,
+                    "output": 5.0,
+                },
             },
         )
+        self.assertEqual(context["students"][1]["token_weights"]["cached_input"], 0.025)
         self.assertEqual(context["students"][1]["prices"]["cached_input"], 0.25)
         self.assertEqual(context["limits"], config["limits"])
         self.assertEqual(
             context["selection"],
             {
-                "order": ["solved", "cost_usd", "seconds"],
+                "order": ["solved", "tokens", "seconds", "memory"],
                 "cost_scope": "solved",
                 "cost_margin": 0.1,
                 "time_margin": 0.1,
+                "memory_margin": 0.1,
             },
         )
         self.assertFalse(context["sandbox"])
         prompt = (self.candidate(1) / "proposal-001" / "prompt.txt").read_text()
         self.assertTrue(prompt.startswith((runtime.ROOT / "prompts/proposer.md").read_text()))
-        self.assertIn('Student settings: [{"name": "fake", "backend": "codex"', prompt)
+        self.assertIn('Base model settings: [{"name": "fake", "backend": "codex"', prompt)
         self.assertIn('{"name": "fake-claude", "backend": "claude"', prompt)
         self.assertIn('Per-problem limits: {"max_calls": 0', prompt)
         self.assertNotIn('"command":', prompt)
         self.assertNotIn("## Research", prompt)  # Research is off in this configuration.
-        # Both students reach the harness, the default first.
+        # Both base models reach the harness, the default first.
         self.assertEqual([s["model"] for s in run.students(config)], ["fake", "fake-claude"])
         manifest = runtime.read_json(self.root / "run" / "best" / "manifest.json")
         self.assertEqual(manifest["target2"]["model"], "fake-claude")
@@ -208,6 +224,7 @@ class MemoryTests(unittest.TestCase):
             config, run_id=run_id, current="harness3", incumbent="harness2", problems=problems
         )
         self.assertEqual(Path(index["memory_dir"]), self.root / "memory")
+        self.assertIn("by the base models' current price_* ratios", index["note"])
         a, b = index["problems"]
         self.assertEqual(
             (a["id"], a["answers"], a["solved_by"]), ("a", ["a.md"], ["harness1", "harness2"])
@@ -217,8 +234,10 @@ class MemoryTests(unittest.TestCase):
             {
                 "harness": "harness1",
                 "evaluation": "harness1/problem_a/evaluation_harness1_challenger",
-                "cost_usd": 0.5,
+                "tokens_weighted": 1500.0,  # 1000 fresh input + 100 output * 5
+                "tokens_total": 1100,
                 "seconds": 10.0,
+                "memory_peak_mb": None,
             },
         )
         self.assertEqual((b["answers"], b["solved_by"]), ([], ["harness2"]))
@@ -256,7 +275,15 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual((fixed["round"], fixed["role"]), ("harness2", "challenger"))
         self.assertEqual(
             first["totals"],
-            {"evaluations": 2, "solved": 1, "cost_usd": 1.0, "seconds": 20.0, "calls": 2},
+            {
+                "evaluations": 2,
+                "solved": 1,
+                "tokens_weighted": 3000.0,
+                "tokens_total": 2200,
+                "seconds": 20.0,
+                "memory_peak_mb_max": None,
+                "calls": 2,
+            },
         )
         for row in first["evaluations"] + second["evaluations"]:
             for key in ("evaluation", "work", "verdict", "solution"):
@@ -264,7 +291,8 @@ class MemoryTests(unittest.TestCase):
         text = storage.index_markdown(index)
         self.assertIn("## Problems", text)
         self.assertIn("### harness2 (this run, round 2, proposed, incumbent)", text)
-        self.assertIn("| a | PASS_WITH_FIX | 1 | 20 | fake: 2 |", text)
+        self.assertIn("| a | PASS_WITH_FIX | 3000 | 2200 | 20 | - | fake: 2 |", text)
+        self.assertNotIn("USD", text)
         self.assertIn("### harness7 (not from a run, external)", text)
         self.assertIn(second["decision"]["reason"], text)
         workspace = self.root / "run" / "workspace"

@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -464,11 +465,20 @@ class EventTests(Layout):
             ("failed", "did not complete"),
             ("missing_result", "did not complete"),
             ("mcp", "MCP servers"),
-            ("exit", "exited 7"),
             ("malformed", "Malformed|JSON"),
         ):
             with self.subTest(mode=mode), self.assertRaisesRegex(InfrastructureError, message):
                 self.call(claude_proposer(mode), name=f"fail-{mode}")
+        # A CLI that exits non-zero is waited out (pause, never kill) until it is cancelled.
+        cancel = threading.Event()
+        threading.Timer(1.0, cancel.set).start()
+        with (
+            patch.object(runtime, "RETRY_DELAYS", (0.2,)),
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaisesRegex(InfrastructureError, "Evaluation cancelled"),
+        ):
+            self.call(claude_proposer("exit"), name="fail-exit", cancel_event=cancel)
+        self.assertTrue((self.root / "fail-exit" / "failed-01" / "error.json").is_file())
 
     def test_trajectory_files_are_those_of_a_student_call(self):
         model = {**claude_proposer("tools"), "web_search": "live"}

@@ -215,11 +215,11 @@ class ResumeTests(unittest.TestCase):
             return change
 
         cases = (
-            ("students", setting("target", "model", "other"), ["config"],
+            ("base models", setting("target", "model", "other"), ["config"],
              "settings: target.model: fake -> other"),
             ("effort", setting("target", "effort", "high"), ["config"],
              "settings: target.effort: xhigh -> high"),
-            ("second student", lambda c: c.update(target2={**c["target"], "model": "two"}),
+            ("second base model", lambda c: c.update(target2={**c["target"], "model": "two"}),
              ["config"], "settings: target2: null -> "),
             ("limits", lambda c: c["limits"].update(max_calls=5), ["config"],
              "settings: limits.max_calls: 0 -> 5"),
@@ -311,6 +311,50 @@ class ResumeTests(unittest.TestCase):
             run.resume_check(config)["differences"],
             ["runner code: run.py was changed", "runner code: storage.py was changed"],
         )
+
+    def test_a_run_started_before_tokens_and_memory_continues_with_the_flag(self):
+        # The live run's run.json: no search.memory_margin, three runner files, older hashes.
+        config = self.config()
+        config["search"]["iterations"] = 2
+        self.assertIsNone(self.search(config, stop_after=1))
+        path = self.root / "run" / "run.json"
+        state = runtime.read_json(path)
+        del state["identity"]["config"]["search"]["memory_margin"]
+        state["identity"]["source_sha256"] = {
+            "run.py": "7dc5ed79",
+            "runtime.py": "d0c3edb3",
+            "storage.py": "a7f1472a",
+        }
+        runtime.write_json(path, state)
+        check = run.resume_check(config)
+        self.assertEqual(check["parts"], ["source"])
+        self.assertEqual(
+            check["differences"],
+            [
+                "runner code: appserver.py was added",
+                "runner code: goal.py was added",
+                "runner code: limits.py was added",
+                "runner code: resources.py was added",
+                "runner code: run.py was changed",
+                "runner code: runtime.py was changed",
+                "runner code: storage.py was changed",
+            ],
+        )
+        with self.assertRaisesRegex(ValueError, "add --accept-runner-changes"):
+            self.search(config, resume=True)
+        # A memory_margin other than the default is a settings change: refused, flag or not.
+        changed = copy.deepcopy(config)
+        changed["search"]["memory_margin"] = 0.2
+        check = run.resume_check(changed)
+        self.assertEqual(check["parts"], ["config", "source"])
+        self.assertIn("settings: search.memory_margin: 0.1 -> 0.2", check["differences"])
+        with self.assertRaisesRegex(ValueError, "accepts only runner code changes"):
+            self.search(changed, resume=True, accept_runner_changes=True)
+        self.assertTrue(self.search(config, resume=True, accept_runner_changes=True).is_file())
+        state = runtime.read_json(path)
+        self.assertEqual(state["identity"]["config"]["search"]["memory_margin"], 0.1)
+        self.assertEqual(sorted(state["identity"]["source_sha256"]), sorted(run.SOURCES))
+        self.assertTrue(run.resume_check(config)["can_resume"])
 
     def test_resume_check_without_a_run_and_with_an_older_identity(self):
         config = self.config()

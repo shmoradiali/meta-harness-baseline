@@ -2,11 +2,12 @@
 
 import { get, post } from '../api.js';
 import { h, button, badge, note, replace, fmt, kv, confirmAction, reportError, toast, spinner, preserve } from '../ui.js';
-import { store, refreshDoctor, refreshPlan, refreshState } from '../store.js';
+import { store, refreshDoctor, refreshPlan, refreshState, pausingOf, forceStopQuestion } from '../store.js';
 import { pickPath } from './picker.js';
 
 let root = null;
 let jobs = [];
+let clock = null;    // the server's clock when the jobs were listed: pausing_until is on it
 let shown = null;
 let offset = 0;
 let text = '';
@@ -99,9 +100,9 @@ function drawTools() {
     h('div', { class: 'table-wrap' }, h('table', null,
       h('thead', null, h('tr', null, h('th', null, 'Program'), h('th', null, 'Status'), h('th', null, 'Version'), h('th', null, 'Location'), h('th', null, 'Used for'))),
       h('tbody', null,
-        tool('codex', 'The proposer when its backend is codex, the judge (codex backend), the student when its backend is codex, and the OS sandboxes (search.sandbox). Sign in with "codex login". '
+        tool('codex', 'The proposer when its backend is codex, the judge (codex backend), the base model when its backend is codex, and the OS sandboxes (search.sandbox). Sign in with "codex login". '
           + 'Which models it can use depends on the version and the account: ~/.codex/models_cache.json lists the ones the CLI knows.'),
-        tool('claude', 'The proposer or a student when its backend is claude (Claude Code). Sign in by running "claude" once. '
+        tool('claude', 'The proposer or a base model when its backend is claude (Claude Code). Sign in by running "claude" once. '
           + 'A new Claude model can need a newer Claude Code (the provider then refuses the request): update it with "claude update".'),
         tool('pdftotext', 'Only if the papers folder contains PDFs.'),
         tool('git', 'Only for "changed since last commit" and "Restore committed" on the prompt files.')))),
@@ -141,6 +142,7 @@ async function readJobs(page) {
   try {
     const data = await get('/api/jobs');
     jobs = data.jobs;
+    clock = data.now || null;
   } catch (error) { return; }
   if (root !== page) return;
   const wanted = shown;
@@ -164,7 +166,7 @@ async function readJobs(page) {
   if (root !== page) return;
   drawOutput(page, added);
   // The table is rebuilt only when a job changes; the running times in it are kept current in place.
-  const marker = JSON.stringify([jobs.map((job) => [job.id, job.status, job.descendants, (job.strays || []).length]), shown]);
+  const marker = JSON.stringify([jobs.map((job) => [job.id, job.status, job.descendants, (job.strays || []).length, pauseState(job)]), shown]);
   if (marker !== page.marker) {
     page.marker = marker;
     drawTable(page);
@@ -212,17 +214,45 @@ function drawTable(page) {
     h('thead', null, h('tr', null, h('th', null, 'Started'), h('th', null, 'Job'), h('th', null, 'Status'), h('th', { class: 'num' }, 'Time'), h('th', { class: 'num' }, 'Child processes'), h('th', null, ''))),
     h('tbody', null, jobs.map((job) => {
       const [name, kind] = label[job.status] || [job.status, ''];
+      // A search that was asked to stop pauses itself (pausing, or still pausing once the usual time is over), and exits with code 0 when it did (paused).
+      const asked = pausingOf(job, clock);
+      const state = asked ? (asked.forced ? 'force-stopping' : asked.late ? 'still pausing' : 'pausing') : job.status === 'stopped' && job.stop_requested && job.exit_code === 0 ? 'paused' : name;
       return h('tr', { class: job.id === shown ? 'selected' : '' },
         h('td', { class: 'nowrap' }, fmt.time(job.started_at)), h('td', null, job.title, job.adopted ? h('div', { class: 'tiny muted' }, job.note) : null),
-        h('td', null, badge(name + (job.status === 'failed' ? ` (exit ${job.exit_code})` : ''), kind), (job.strays || []).length ? [' ', badge(`${job.strays.length} left behind`, 'warn')] : null),
+        h('td', null, badge(state + (job.status === 'failed' ? ` (exit ${job.exit_code})` : ''), kind), (job.strays || []).length ? [' ', badge(`${job.strays.length} left behind`, 'warn')] : null),
         h('td', { class: 'num', 'data-time': job.id }), h('td', { class: 'num' }, job.status === 'running' ? job.descendants : '-'),
         h('td', null, h('div', { class: 'row' },
           focus('output-' + job.id, button({ label: 'Output', small: true, kind: 'ghost', icon: 'eye', tip: 'Show what this job printed.', onClick: () => showOutput(job.id) })),
-          job.status === 'running' ? focus('stop-' + job.id, button({ label: 'Stop', small: true, kind: 'danger', icon: 'stop', tip: 'Interrupt this job and terminate every process it started.',
+          job.status === 'running' ? focus('stop-' + job.id, button({ label: 'Stop', small: true, kind: 'danger', icon: 'stop',
+            tip: ['search', 'resume', 'add_problems', 'demo'].includes(job.kind)
+              ? 'Pause this job: interrupt it once and let it save everything and exit by itself. Nothing is killed unless you ask for it later (Force stop).'
+              : 'Interrupt this job and terminate every process it started.',
             onClick: async () => { try { await post('/api/job/stop', { id: job.id }); toast('Stopping…'); refreshState(); loadJobs(); } catch (error) { reportError(error); } } })) : null,
+          asked && asked.late && !asked.forced ? focus('force-' + job.id, button({ label: 'Force stop', small: true, kind: 'danger', icon: 'stop',
+            tip: 'Still pausing past the usual time: kill this job and everything it started. You are asked to confirm first.',
+            onClick: () => forceStop(job, asked) })) : null,
           (job.strays || []).length ? button({ label: 'Stop leftovers', small: true, kind: 'danger', tip: 'Terminate the processes this job left running: ' + job.strays.map((p) => 'PID ' + p.pid).join(', '),
             onClick: async () => { try { await post('/api/job/kill-strays', { id: job.id }); toast('Leftover processes stopped.'); page.marker = ''; loadJobs(); } catch (error) { reportError(error); } } }) : null)));
     })))) : h('p', { class: 'small muted' }, 'Nothing has been started from the UI yet.')));
+}
+
+// What the job table shows of a job's pause (null when none was asked), so that the table is drawn again when it changes.
+function pauseState(job) {
+  const asked = pausingOf(job, clock);
+  return asked ? [asked.late, asked.forced] : null;
+}
+
+// The one way the UI kills a search: this click, and the confirmation that follows it. Nothing is done before.
+async function forceStop(job, asked) {
+  const what = job.kind === 'add_problems' ? 'evaluation of the added problems' : 'search';
+  const question = forceStopQuestion(what, 'run.py', job, asked);
+  if (!(await confirmAction(question))) return;
+  try {
+    await post('/api/job/force-stop', { id: job.id });
+    toast('Force-stopping…');
+    refreshState();
+    loadJobs();
+  } catch (error) { reportError(error); }
 }
 
 function drawAll() {

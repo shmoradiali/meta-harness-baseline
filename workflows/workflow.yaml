@@ -6,8 +6,9 @@
 workflow:
   - sample    # The round's problems: the whole set (batch_size 0) or a fresh random sample.
   - propose   # The proposer studies memory, answers and papers; writes harness.py + prompts.
-  - evaluate  # Run the harness on every problem; the judge reviews each returned proof.
-  - select    # More solved wins; then lower cost on solved problems; then lower time.
+  - evaluate  # Run the harness on every problem; the judge reviews each returned proof (a problem
+              # that goes over a limits: setting is stopped, scored 0 and not judged).
+  - select    # More solved wins; then fewer weighted tokens; then less time; then less RAM.
 
 benchmark:
   path: ../jobs              # folder with one file per problem, or a CSV/JSONL file
@@ -20,11 +21,12 @@ search:
   iterations: 4              # rounds; round 1 evaluates the seed harness when seed_harness is set
   run_dir: ../runs/tcs       # use a new folder for each new run
   evaluation_workers: 1      # evaluations (harness + judge) run at once; 1 = one at a time
-  seed_harness: ../seeds/tcs_prover   # '' = the proposer writes round 1 too
+  seed_harness: ../seeds/goal         # round 1: one goal run of the problem. '' = the proposer writes round 1
   reevaluate_incumbent: false # false: reuse the incumbent's scored evaluations of these problems
-  cost_scope: solved         # cost/time summed over the problems each harness solved; or 'all'
-  cost_margin: 0.1           # relative cost difference treated as a tie (then time decides)
-  time_margin: 0.1           # relative time difference treated as a tie (then the incumbent stays)
+  cost_scope: solved         # tokens/time/memory over the problems each harness solved; or 'all'
+  cost_margin: 0.1           # relative weighted-token difference treated as a tie (then time)
+  time_margin: 0.1           # relative time difference treated as a tie (then memory decides)
+  memory_margin: 0.1         # relative peak-RAM difference treated as a tie (the last criterion)
   sandbox: true              # OS sandboxes (Codex permission profiles) for harness and roles
 
 storage:
@@ -38,7 +40,7 @@ proposer:
   effort: max
   ultracode: true            # Claude only: the `ultracode` keyword lets it orchestrate sub-agents
                              # with the Workflow and Agent tools. Untested against the real CLI;
-                             # it can multiply the cost of a proposal. false = one agent.
+                             # it can multiply the tokens of a proposal. false = one agent.
   reasoning_summary: auto
   timeout_seconds: 0         # 0 = unlimited
   # windows_sandbox: unelevated   # Codex backend only
@@ -46,7 +48,7 @@ proposer:
   web_search: live
   network: true              # shell network (and WebFetch), to download papers and clone repos
 
-target:                      # the default student: llm(prompt)
+target:                      # the default base model: llm(prompt)
   backend: codex
   command: [codex]
   model: gpt-6.1-sol
@@ -56,14 +58,18 @@ target:                      # the default student: llm(prompt)
   windows_sandbox: unelevated
   tools: true                # shell and file tools inside the episode's working folder
   web_search: live
-  compact_tokens: 150000     # Codex only: auto-compaction threshold as tcs-prover (0 = default)
-  # placeholder: set the real prices for gpt-6.1-sol (they decide the cost criterion)
-  price_input: 10.0          # USD per million tokens, for the cost criterion
-  price_cached_input: 1.0
-  price_cache_write: 12.5
-  price_output: 50.0
+  compact_tokens: 150000     # Codex only: auto-compaction threshold, goal sessions included (0 = default)
+  # Token weights: only the ratios to price_input matter. These are OpenAI's published list rates
+  # per million tokens for gpt-6.1-sol (its credit card has the same ratios: 50 / 2.5 / 62.5 / 250
+  # credits). Weighted tokens (the second selection criterion) = fresh input + cached input / 20
+  # + cache writes * 1.25 + output (with reasoning) * 5. They may change between rounds: weighted
+  # tokens are always computed again with the current ones.
+  price_input: 2.0           # weight of a fresh input token (the unit)
+  price_cached_input: 0.10
+  price_cache_write: 2.50
+  price_output: 10.0
 
-# Optional second student: llm(prompt, model="claude-opus-5-5"). model: '' turns it off.
+# Optional second base model: llm(prompt, model="claude-opus-5-5"). model: '' turns it off.
 target2:
   backend: claude
   command: [claude]
@@ -72,17 +78,26 @@ target2:
   reasoning_summary: auto
   timeout_seconds: 0
   tools: true                # file tools inside the working folder
-  shell: false               # Claude only: no Bash tool, so this student cannot run code
+  shell: false               # Claude only: no Bash tool, so this base model cannot run code
   web_search: live
-  # placeholder: set the real prices for claude-opus-5-5
-  price_input: 10.0          # used only when Claude Code reports no total_cost_usd
-  price_cached_input: 0.25
-  price_cache_write: 12.5
-  price_output: 50.0
+  # Token weights as for target (only the ratios matter): Anthropic's published list rates per
+  # million tokens for claude-opus-5-5 (cache write: the 5-minute rate), the same 1 : 0.05 : 1.25 : 5.
+  price_input: 4.0
+  price_cached_input: 0.20
+  price_cache_write: 5.0
+  price_output: 20.0
 
 limits:
-  max_calls: 0               # llm() calls per problem, both models together; 0 = unlimited
-  problem_timeout_seconds: 0 # whole harness run on one problem; 0 = unlimited
+  # problem_timeout_seconds and problem_token_limit are the workflow's limits, not the harness's: a
+  # harness can neither see nor change them. Each applies to one problem (one evaluation of one
+  # harness, all its base model calls together); 0 = no limit. A problem that goes over one is stopped
+  # at once with no output, scored 0 (LIMIT_EXCEEDED) and never shown to the judge.
+  # An interruption is not a limit: when the usage limit is reached, the provider keeps failing, or you
+  # press Stop, the whole run is paused with everything saved (paused.json, goal threads included), and
+  # `run.py search --resume` (Continue in the UI) goes on from where it stopped.
+  max_calls: 0               # llm() calls per problem, both models together; 0 = unlimited (a goal session is one call)
+  problem_timeout_seconds: 0 # ACTIVE time of the harness run on one problem (time paused or waiting to retry does not count); 0 = no limit
+  problem_token_limit: 0     # WEIGHTED tokens (the number the UI shows) of all its base model calls; 0 = no limit
   max_parallel_calls: 2      # llm() calls one harness may have in flight at once
 
 judge:                       # the critic (judge/): 1 for a pass, with or without fixes, else 0

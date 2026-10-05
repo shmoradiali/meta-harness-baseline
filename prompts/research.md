@@ -8,7 +8,7 @@ The research library is papers_dir; the "Research library" line below gives its 
 it is disabled. It persists across rounds and runs:
 
 - INDEX.md: one table of sources, best first, ranked by your confidence that the source's idea
-  will improve this harness (more solved, then lower cost, then lower time). Keep its columns:
+  will improve this harness (more solved, then fewer weighted tokens, then lower time). Keep its columns:
   rank (1 = most confident); confidence (the 0-1 score of the rubric at the top of INDEX.md and
   its band: high at 0.60 or more, medium 0.45-0.59, low below 0.45); title; link; topics (proof
   search, verification, model diversity, efficiency, ...); key idea (one line); evidence (what
@@ -18,8 +18,8 @@ it is disabled. It persists across rounds and runs:
 - notes/<slug>.md: one note per stored source, with the sections INDEX.md lists: title,
   authors, year, link; the confidence and its breakdown; the method in a few lines; the evidence
   (tasks, numbers, ablations, where in the source); limitations; how it maps to this setup (fresh
-  CLI sessions, two model families, one critic judge, the cost model above); cost and savings;
-  related notes.
+  CLI sessions or a Codex goal session, two model families, one critic judge, the token model
+  above); token use and savings; related notes.
 
 Write notes for the top sources only (high and medium confidence); add a row for a weaker source
 only when that saves a later proposer from reading it again. A paper worth rereading may be kept

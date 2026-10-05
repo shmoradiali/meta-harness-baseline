@@ -6,9 +6,35 @@ import re
 from pathlib import Path
 from urllib.parse import quote
 
-from runtime import ROOT, bundle_hashes, read_json, source_hashes, write_json
+import resources
+from runtime import (
+    ROOT,
+    STATE_FILE,
+    UNFINISHED,
+    bundle_hashes,
+    empty_tokens,
+    read_json,
+    source_hashes,
+    tokens_block,
+    usage_tokens,
+    write_json,
+)
 
 HARNESS = re.compile(r"harness([1-9][0-9]*)")
+TOKEN_COLUMNS = ("fresh_input", "cached_input", "cache_write", "output", "reasoning")
+# A round decided by an older run.py compared cost in dollars; its reason is shown in these words
+# instead (the same wording as the UI's), by the rule it was decided on.
+LEGACY_REASONS = {
+    "cost": "Both solved as many problems; this round was decided by an older version of run.py, "
+    "which compared cost instead of weighted tokens: the {winner} was lower by more than the cost "
+    "margin.",
+    "time": "Both solved as many problems; this round was decided by an older version of run.py, "
+    "which compared cost instead of weighted tokens: the cost was within its margin and the "
+    "{winner} was faster by more than the time margin.",
+    "tie": "Both solved as many problems; this round was decided by an older version of run.py, "
+    "which compared cost instead of weighted tokens: cost and time were within their margins, so "
+    "the incumbent stayed.",
+}
 
 
 def validate_paths(config):
@@ -179,6 +205,17 @@ def load(path):
     return value if isinstance(value, dict) else None
 
 
+def unfinished_attempt(evaluation):
+    """The newest solver-NNN folder of an evaluation if its episode did not end: it has a state.json
+    that says "running" (the process was killed) or "paused" (a pause saved it), and no
+    result.json. That attempt is resumed instead of being replaced by a new one. Else None."""
+    attempts = sorted(Path(evaluation).glob("solver-*"))
+    if not attempts or (attempts[-1] / "result.json").exists():
+        return None
+    state = load(attempts[-1] / STATE_FILE)
+    return attempts[-1] if state and state.get("status") in UNFINISHED else None
+
+
 def solver_folder(evaluation, record):
     if isinstance(record.get("solver_dir"), str) and record["solver_dir"]:
         return evaluation / record["solver_dir"]
@@ -204,7 +241,64 @@ def number(value):
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
 
 
-def evaluation_rows(harness, memory):
+def student_profiles(config):
+    """{model name: base model profile} of the configured base models: their price_* settings
+    weigh the token categories of older records that carry no "tokens" block."""
+    return {
+        model["model"]: model
+        for model in (config.get("target"), config.get("target2"))
+        if isinstance(model, dict) and model.get("model")
+    }
+
+
+def figures(record, evaluation, profiles):
+    """(tokens block, memory peak MB or None) of an evaluation record. Tokens: from its per-model
+    "usage" (runtime.usage_tokens), weighed with the CURRENT `profiles` (a stored "weighted" figure
+    is never reused); a record without one weighs its stored "tokens" categories with the first
+    profile. Memory: the stored peak, else the solver folder's resources.json (run.py's or
+    monitor.py's), else its resources.jsonl samples."""
+    usage, stored = record.get("usage"), record.get("tokens")
+    if isinstance(usage, dict) and usage:
+        tokens = usage_tokens(usage, profiles)
+    elif isinstance(stored, dict) and "fresh_input" in stored:
+        first = next(iter(profiles.values()), {}) if isinstance(profiles, dict) else {}
+        tokens = tokens_block(stored, first)
+    else:
+        tokens = empty_tokens()
+    peak = resources.peak_of({"peak_mb": record.get("memory_peak_mb")})
+    if peak is None and evaluation is not None:
+        peak = resources.peak_of(resources.episode_summary(solver_folder(Path(evaluation), record)))
+    return tokens, peak
+
+
+def decision_words(decision):
+    """A round's decision as the proposer reads it: a reason an older run.py wrote in dollars is
+    replaced by the same decision in words."""
+    if not isinstance(decision, dict):
+        return decision
+    reason = str(decision.get("reason") or "")
+    if "$" not in reason and "USD" not in reason and "dollar" not in reason.lower():
+        return decision
+    template = LEGACY_REASONS.get(str(decision.get("rule") or ""))
+    words = (
+        template.format(winner=decision.get("winner") or "incumbent")
+        if template
+        else "Decided by an older version of run.py, which compared cost instead of weighted "
+        "tokens."
+    )
+    return {**decision, "reason": words, "legacy": True}
+
+
+def with_figures(record, evaluation, config):
+    """A copy of an evaluation's result.json record with "tokens" and "memory_peak_mb" filled in
+    (figures()); nothing is written."""
+    if not isinstance(record, dict):
+        return record
+    tokens, peak = figures(record, evaluation, student_profiles(config))
+    return {**record, "tokens": tokens, "memory_peak_mb": peak}
+
+
+def evaluation_rows(harness, memory, profiles=None):
     def relative(path):
         return path.relative_to(memory).as_posix() if path and path.exists() else None
 
@@ -217,6 +311,7 @@ def evaluation_rows(harness, memory):
                 continue
             meta = load(evaluation / "evaluation.json") or {}
             solver = solver_folder(evaluation, record)
+            tokens, peak = figures(record, evaluation, profiles or {})
             rows.append(
                 {
                     "problem": identifier,
@@ -225,8 +320,11 @@ def evaluation_rows(harness, memory):
                     "role": meta.get("role"),
                     "category": record.get("category"),
                     "score": record.get("score"),
-                    "cost_usd": record.get("cost_usd"),
+                    "tokens_weighted": tokens["weighted"],
+                    "tokens_total": tokens["total"],
+                    "tokens": {key: tokens[key] for key in TOKEN_COLUMNS},
                     "seconds": record.get("seconds"),
+                    "memory_peak_mb": peak,
                     "calls": calls_per_model(record, solver),
                     "solution": relative(evaluation / "solution.md"),
                     "work": relative(solver / "work") if solver else None,
@@ -238,10 +336,10 @@ def evaluation_rows(harness, memory):
     return rows
 
 
-def describe_harness(folder, memory, run_id, incumbent):
+def describe_harness(folder, memory, run_id, incumbent, profiles=None):
     origin = load(folder / "origin.json") or {}
     result = load(folder / "result.json") or {}
-    rows = evaluation_rows(folder, memory)
+    rows = evaluation_rows(folder, memory, profiles)
     solved = [row for row in rows if row["score"] == 1]
     if (folder / "seed.json").is_file():
         kind = "seeded"
@@ -257,7 +355,7 @@ def describe_harness(folder, memory, run_id, incumbent):
         "origin": kind,
         "incumbent": folder.name == incumbent,
         "status": result.get("status"),
-        "decision": result.get("decision"),
+        "decision": decision_words(result.get("decision")),
         "error": result.get("error"),
         "rationale": f"{folder.name}/rationale.md" if (folder / "rationale.md").is_file() else None,
         "source": f"{folder.name}/src" if (folder / "src").is_dir() else None,
@@ -265,8 +363,13 @@ def describe_harness(folder, memory, run_id, incumbent):
         "totals": {
             "evaluations": len(rows),
             "solved": len(solved),
-            "cost_usd": sum(number(row["cost_usd"]) for row in rows),
+            "tokens_weighted": round(sum(number(row["tokens_weighted"]) for row in rows), 1),
+            "tokens_total": sum(number(row["tokens_total"]) for row in rows),
             "seconds": sum(number(row["seconds"]) for row in rows),
+            "memory_peak_mb_max": max(
+                (row["memory_peak_mb"] for row in rows if row["memory_peak_mb"] is not None),
+                default=None,
+            ),
             "calls": sum(sum(row["calls"].values()) for row in rows),
         },
     }
@@ -291,7 +394,10 @@ def memory_index(config, *, run_id, current, incumbent, problems):
         for p in memory.iterdir()
         if HARNESS.fullmatch(p.name) and p.is_dir() and p.name != current
     ]
-    harnesses = [describe_harness(folder, memory, run_id, incumbent) for folder in folders]
+    profiles = student_profiles(config)
+    harnesses = [
+        describe_harness(folder, memory, run_id, incumbent, profiles) for folder in folders
+    ]
     harnesses.sort(key=newest_first)
     entries = []
     for problem in problems:
@@ -303,7 +409,7 @@ def memory_index(config, *, run_id, current, incumbent, problems):
         ]
         cheapest = min(
             solves,
-            key=lambda pair: (number(pair[1]["cost_usd"]), number(pair[1]["seconds"])),
+            key=lambda pair: (number(pair[1]["tokens_weighted"]), number(pair[1]["seconds"])),
             default=None,
         )
         entries.append(
@@ -314,8 +420,10 @@ def memory_index(config, *, run_id, current, incumbent, problems):
                 "cheapest_solve": {
                     "harness": cheapest[0]["harness"],
                     "evaluation": cheapest[1]["evaluation"],
-                    "cost_usd": cheapest[1]["cost_usd"],
+                    "tokens_weighted": cheapest[1]["tokens_weighted"],
+                    "tokens_total": cheapest[1]["tokens_total"],
                     "seconds": cheapest[1]["seconds"],
+                    "memory_peak_mb": cheapest[1]["memory_peak_mb"],
                 }
                 if cheapest
                 else None,
@@ -323,7 +431,12 @@ def memory_index(config, *, run_id, current, incumbent, problems):
         )
     return {
         "note": "Generated before each proposal. Paths are relative to memory_dir; answer files "
-        "are relative to answers_dir. Solved means the judge passed the proof (score 1).",
+        "are relative to answers_dir. Solved means the judge passed the proof (score 1). "
+        "tokens_weighted weighs each token category by the base models' current price_* ratios "
+        "(the selection's second criterion; earlier rounds are weighed again with them); "
+        "tokens_total is the raw count and tokens the count by category; memory_peak_mb is the "
+        "peak resident memory (RAM) of the evaluation's processes (null when not measured); "
+        "the cheapest solve is the one with the fewest weighted tokens.",
         "memory_dir": str(memory),
         "answers_dir": str(answers),
         "run_id": run_id,
@@ -366,15 +479,26 @@ def index_markdown(index):
         "",
     ]
     lines += table(
-        ["problem", "answers", "solved by", "cheapest solve", "cost USD", "seconds"],
+        [
+            "problem",
+            "answers",
+            "solved by",
+            "cheapest solve",
+            "weighted tokens",
+            "tokens",
+            "seconds",
+            "peak RAM MB",
+        ],
         [
             [
                 p["id"],
                 p["answers"],
                 p["solved_by"],
                 (p["cheapest_solve"] or {}).get("evaluation"),
-                (p["cheapest_solve"] or {}).get("cost_usd"),
+                (p["cheapest_solve"] or {}).get("tokens_weighted"),
+                (p["cheapest_solve"] or {}).get("tokens_total"),
                 (p["cheapest_solve"] or {}).get("seconds"),
+                (p["cheapest_solve"] or {}).get("memory_peak_mb"),
             ]
             for p in index["problems"]
         ],
@@ -405,8 +529,10 @@ def index_markdown(index):
                 [
                     "problem",
                     "verdict",
-                    "cost USD",
+                    "weighted tokens",
+                    "tokens",
                     "seconds",
+                    "peak RAM MB",
                     "calls",
                     "work folder",
                     "verdict.json",
@@ -416,8 +542,10 @@ def index_markdown(index):
                     [
                         row["problem"],
                         row["category"],
-                        row["cost_usd"],
+                        row["tokens_weighted"],
+                        row["tokens_total"],
                         row["seconds"],
+                        row["memory_peak_mb"],
                         row["calls"],
                         row["work"],
                         row["verdict"],
@@ -431,8 +559,14 @@ def index_markdown(index):
                 "",
                 (
                     f"Totals: {totals['evaluations']} evaluations, {totals['solved']} solved, "
-                    f"{cell(float(totals['cost_usd']))} USD, {cell(float(totals['seconds']))} s, "
-                    f"{totals['calls']} calls."
+                    f"{cell(float(totals['tokens_weighted']))} weighted tokens "
+                    f"({totals['tokens_total']} tokens), {cell(float(totals['seconds']))} s, "
+                    f"{totals['calls']} calls, "
+                    + (
+                        f"peak RAM {cell(totals['memory_peak_mb_max'])} MB."
+                        if totals["memory_peak_mb_max"] is not None
+                        else "peak RAM not measured."
+                    )
                 ),
             ]
     return "\n".join(lines) + "\n"

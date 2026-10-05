@@ -1,5 +1,5 @@
-// Two chart forms, both part-to-whole over a few series (token types, or roles): horizontal
-// stacked bars (one per role or model) and stacked columns (one per round). Marks are thin,
+// Three chart forms: part-to-whole over a few series (token kinds, or roles) as horizontal
+// stacked bars (one per role or model) or stacked columns (one per round), and a measure over time. Marks are thin,
 // segments are separated by a 2px gap in the surface colour, the data end is rounded, grid and
 // axes stay recessive, every value is reachable without hovering through the table view, and
 // hover or keyboard focus on a bar lists every series at that position.
@@ -10,7 +10,7 @@ let clipCounter = 0;
 
 // The value axis: four equal steps of a round size (1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8 times a power of ten).
 // For counts (`whole`) a step is never below 1 and never fractional: every tick is a whole number and its
-// three-digit label is exact. Amounts of money may step by a fraction of a cent. A chart with nothing in it
+// three-digit label is exact. Other amounts (MB, weights) may step by a fraction. A chart with nothing in it
 // keeps only its zero.
 function axis(value, whole = true) {
   if (!(value > 0) || !Number.isFinite(value)) return { max: 1, ticks: [0] };
@@ -42,14 +42,14 @@ function tipBox() {
   return box;
 }
 
-function showTip(event, title, series, values, format, anchor) {
+function showTip(event, title, series, values, format, anchor, summed = true) {
   const box = tipBox();
   const total = series.reduce((sum, item) => sum + (values[item.key] || 0), 0);
   replace(
     box,
     h('h4', null, title),
     series.map((item) => h('div', null, h('i', { style: { background: item.color } }), h('span', null, item.label), h('b', null, format(values[item.key] || 0)))),
-    h('div', { style: { marginTop: '4px', borderTop: '1px solid var(--line)', paddingTop: '4px' } }, h('i'), h('span', null, 'Total'), h('b', null, format(total))),
+    summed ? h('div', { style: { marginTop: '4px', borderTop: '1px solid var(--line)', paddingTop: '4px' } }, h('i'), h('span', null, 'Total'), h('b', null, format(total))) : null,
   );
   box.hidden = false;
   const size = box.getBoundingClientRect();
@@ -71,13 +71,13 @@ function hideTip() {
   tipBox().hidden = true;
 }
 
-function interactive(mark, title, series, values, format) {
+function interactive(mark, title, series, values, format, summed = true) {
   mark.setAttribute('tabindex', '0');
   mark.setAttribute('role', 'img');
   mark.setAttribute('aria-label', `${title}: ` + series.map((item) => `${item.label} ${format(values[item.key] || 0)}`).join(', '));
-  mark.addEventListener('pointermove', (event) => showTip(event, title, series, values, format, mark));
+  mark.addEventListener('pointermove', (event) => showTip(event, title, series, values, format, mark, summed));
   mark.addEventListener('pointerleave', hideTip);
-  mark.addEventListener('focus', () => showTip(null, title, series, values, format, mark));
+  mark.addEventListener('focus', () => showTip(null, title, series, values, format, mark, summed));
   mark.addEventListener('blur', hideTip);
 }
 
@@ -102,17 +102,17 @@ function frame({ title, subtitle, series, draw, table }) {
     body);
 }
 
-function dataTable(firstHeader, labels, series, rows, format) {
-  return h('div', { class: 'table-wrap' },
+function dataTable(firstHeader, labels, series, rows, format, summed = true) {
+  return h('div', { class: 'table-wrap', style: { maxHeight: '360px' } },
     h('table', null,
-      h('thead', null, h('tr', null, h('th', null, firstHeader), series.map((item) => h('th', { class: 'num' }, item.label)), h('th', { class: 'num' }, 'Total'))),
+      h('thead', null, h('tr', null, h('th', null, firstHeader), series.map((item) => h('th', { class: 'num' }, item.label)), summed ? h('th', { class: 'num' }, 'Total') : null)),
       h('tbody', null, rows.map((values, index) => h('tr', null,
         h('td', null, labels[index]),
         series.map((item) => h('td', { class: 'num' }, format(values[item.key] || 0))),
-        h('td', { class: 'num' }, format(series.reduce((sum, item) => sum + (values[item.key] || 0), 0))))))));
+        summed ? h('td', { class: 'num' }, format(series.reduce((sum, item) => sum + (values[item.key] || 0), 0))) : null)))));
 }
 
-// rows: [{label, values: {key: number}}]. whole: false for amounts that are not counts (money). labelWidth:
+// rows: [{label, values: {key: number}}]. whole: false for amounts that are not counts (MB). labelWidth:
 // the room on the left for the row labels, in viewBox units (a model name needs more than a role).
 export function stackedBars({ title, subtitle, rows, series, format = fmt.compact, firstHeader = '', whole = true, labelWidth = 84 }) {
   const draw = () => {
@@ -170,7 +170,7 @@ export function stackedBars({ title, subtitle, rows, series, format = fmt.compac
   });
 }
 
-// columns: [{label, title, values: {key: number}}]. whole: false for amounts that are not counts (money).
+// columns: [{label, title, values: {key: number}}]. whole: false for amounts that are not counts (MB).
 export function stackedColumns({ title, subtitle, columns, series, format = fmt.compact, firstHeader = '', xTitle = '', whole = true }) {
   const draw = () => {
     const width = 560;
@@ -229,5 +229,69 @@ export function stackedColumns({ title, subtitle, columns, series, format = fmt.
   return frame({
     title, subtitle, series, draw,
     table: () => dataTable(firstHeader, columns.map((column) => column.title || column.label), series, columns.map((column) => column.values), format),
+  });
+}
+
+// A measure over time: one line per series (stacked: false), or the series stacked as areas (stacked: true,
+// parts of one whole, such as an episode's memory by role). points: [{t (epoch seconds), [series key]:
+// number}], oldest first, at most a few hundred (the server downsamples). Hover or keyboard focus on a time
+// lists every series at that sample; the Table switch shows the same numbers.
+export function timeChart({ title, subtitle, series, points, format = fmt.compact, stacked = false, firstHeader = 'Time', whole = false, max: fixed = null }) {
+  const rows = Array.isArray(points) ? points.filter((point) => Number.isFinite(point.t)) : [];
+  const label = (t) => fmt.time(t);
+  const draw = () => {
+    if (rows.length < 2) return h('p', { class: 'small muted' }, rows.length ? 'Only one sample so far: the chart starts with the second.' : 'No sample yet.');
+    const width = 560;
+    const height = 200;
+    const left = 52;
+    const right = 12;
+    const top = 10;
+    const bottom = 26;
+    const plotWidth = width - left - right;
+    const plotHeight = height - top - bottom;
+    const first = rows[0].t;
+    const span = Math.max(rows[rows.length - 1].t - first, 1);
+    const totals = rows.map((row) => (stacked ? series.reduce((sum, item) => sum + (row[item.key] || 0), 0)
+      : Math.max(0, ...series.map((item) => row[item.key] || 0))));
+    const { max, ticks } = fixed ? { max: fixed, ticks: [0, fixed / 4, fixed / 2, (3 * fixed) / 4, fixed] } : axis(Math.max(...totals, 0), whole);
+    const x = (t) => left + ((t - first) / span) * plotWidth;
+    const y = (value) => top + plotHeight - (Math.min(value, max) / max) * plotHeight;
+    const svg = s('svg', { class: 'plot', viewBox: `0 0 ${width} ${height}`, role: 'group', 'aria-label': title });
+    for (let tick = 0; tick <= 4; tick += 1) {
+      const at = top + plotHeight - (plotHeight * tick) / 4;
+      svg.append(s('line', { class: tick === 0 ? 'baseline' : 'gridline', x1: left, x2: width - right, y1: at, y2: at }));
+      if (tick < ticks.length) svg.append(s('text', { class: 'axis-text', x: left - 8, y: at + 4, 'text-anchor': 'end' }, format(ticks[tick])));
+    }
+    svg.append(s('text', { class: 'axis-text', x: left, y: height - 6, 'text-anchor': 'start' }, label(first)));
+    svg.append(s('text', { class: 'axis-text', x: width - right, y: height - 6, 'text-anchor': 'end' }, label(rows[rows.length - 1].t)));
+    if (stacked) {
+      const base = rows.map(() => 0);
+      series.forEach((item) => {
+        const lower = base.slice();
+        rows.forEach((row, index) => { base[index] += row[item.key] || 0; });
+        const upper = rows.map((row, index) => `${x(row.t).toFixed(1)},${y(base[index]).toFixed(1)}`);
+        const back = rows.map((row, index) => `${x(row.t).toFixed(1)},${y(lower[index]).toFixed(1)}`).reverse();
+        // The surface-coloured edge keeps a 2px gap between two parts of the whole.
+        svg.append(s('path', { d: `M${upper.join('L')}L${back.join('L')}Z`, fill: item.color, stroke: 'var(--surface)', 'stroke-width': '1', class: 'mark' }));
+      });
+    } else {
+      series.forEach((item) => {
+        const path = rows.filter((row) => Number.isFinite(row[item.key])).map((row) => `${x(row.t).toFixed(1)},${y(row[item.key]).toFixed(1)}`);
+        if (path.length > 1) svg.append(s('path', { d: 'M' + path.join('L'), fill: 'none', stroke: item.color, 'stroke-width': '2', 'stroke-linejoin': 'round', 'stroke-linecap': 'round', class: 'mark' }));
+      });
+    }
+    // One hit band per sample: hover or focus lists the values at that time.
+    rows.forEach((row, index) => {
+      const from = index ? (x(rows[index - 1].t) + x(row.t)) / 2 : left;
+      const to = index < rows.length - 1 ? (x(row.t) + x(rows[index + 1].t)) / 2 : width - right;
+      const hit = s('rect', { x: from, y: top, width: Math.max(to - from, 0.5), height: plotHeight, fill: 'transparent', class: 'mark' });
+      interactive(hit, fmt.full(row.t), series, row, format, stacked);
+      svg.append(hit);
+    });
+    return svg;
+  };
+  return frame({
+    title, subtitle, series, draw,
+    table: () => dataTable(firstHeader, rows.map((row) => fmt.full(row.t)), series, rows, format, stacked),
   });
 }

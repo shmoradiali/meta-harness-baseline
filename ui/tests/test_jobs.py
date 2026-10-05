@@ -62,14 +62,49 @@ SCRIPTS = {
         "    raise SystemExit(130)\n"
     ),
     # A job that does not react to the interrupt and keeps starting sessions until it is killed.
+    # The marker is its last argument, so that it also works as `run.py search ...` in a terminal.
     "stubborn.py": (
         "import signal, subprocess, sys, time\n"
         "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
         "while True:\n"
         f"    child = subprocess.Popen([sys.executable, '-c', {NAP!r}], start_new_session=True)\n"
-        "    with open(sys.argv[1], 'a') as log:\n"
+        "    with open(sys.argv[-1], 'a') as log:\n"
         "        log.write(f'{child.pid}\\n')\n"
         "    time.sleep(0.05)\n"
+    ),
+    # What run.py does on its first SIGINT: it takes its time to save (a beat every 0.1 s, which a
+    # frozen process could not write), ends the session it started when it is told to (mode
+    # "clean"), and exits 0. A second SIGINT makes it exit at once, as run.py does. It reads its
+    # last three arguments, so it also works as `run.py search ...` in a terminal: marker, mode,
+    # seconds of pause.
+    "pauser.py": (
+        "import os, signal, subprocess, sys, time\n"
+        "marker, mode, pause = sys.argv[-3:]\n"
+        "here = os.path.dirname(os.path.abspath(__file__))\n"
+        f"child = subprocess.Popen([sys.executable, '-c', {NAP!r}], start_new_session=True)\n"
+        "with open(marker, 'a') as log:\n"
+        "    log.write(f'{child.pid}\\n')\n"
+        "seen = []\n"
+        "def interrupted(number, frame):\n"
+        "    seen.append(time.time())\n"
+        "    with open(os.path.join(here, 'interrupts.txt'), 'a') as log:\n"
+        "        log.write('x')\n"
+        "    if len(seen) > 1:\n"
+        "        os._exit(130)\n"
+        "signal.signal(signal.SIGINT, interrupted)\n"
+        "print('ready', flush=True)\n"
+        "while not seen:\n"
+        "    time.sleep(0.05)\n"
+        "print('pausing', flush=True)\n"
+        "end = time.time() + float(pause)\n"
+        "while time.time() < end:\n"
+        "    with open(os.path.join(here, 'beats.txt'), 'a') as log:\n"
+        "        log.write(f'{time.time()}\\n')\n"
+        "    time.sleep(0.1)\n"
+        "if mode == 'clean':\n"
+        "    os.killpg(child.pid, signal.SIGKILL)\n"
+        "print('paused', flush=True)\n"
+        "raise SystemExit(0)\n"
     ),
     # What a terminal search looks like in the process list: `python -B run.py search ...`.
     "run.py": (
@@ -114,6 +149,9 @@ class Scratch(unittest.TestCase):
         for name, text in SCRIPTS.items():
             write(self.root / name, text)
         self.patch(jobs, "POLL_SECONDS", 0.2)
+        # What a search is given to pause. A short one bounds a test whose process ignores SIGINT
+        # (as a process started from a background shell does); PauseTests set their own.
+        self.patch(jobs, "PAUSE_GRACE_SECONDS", 5.0)
 
     def patch(self, target, name, value):
         patcher = mock.patch.object(target, name, value)
@@ -172,6 +210,23 @@ class Scratch(unittest.TestCase):
 
     def record(self, manager, job_id):
         return json.loads((manager.directory / job_id / "job.json").read_text(encoding="utf-8"))
+
+    @staticmethod
+    def outside(manager, process):
+        """The entry of one process in the manager's list of searches started outside the UI (the
+        list holds every such search on this machine, the tests' and anyone's)."""
+        found = [entry for entry in manager.external_searches() if entry["pid"] == process.pid]
+        return found[0] if found else None
+
+    def keep_clean(self, pid):
+        """A process that a test leaves running (a search that ignores the interrupt, which the UI
+        does not kill) does not outlive the test."""
+        self.addCleanup(lambda: jobs.alive(pid) and os.killpg(pid, signal.SIGKILL))
+
+    def state_of(self, pid):
+        """The process state `ps` shows: a letter, T for a process that is suspended."""
+        command = ["ps", "-o", "state=", "-p", str(pid)]
+        return subprocess.run(command, capture_output=True, text=True, check=False).stdout.strip()
 
 
 @posix
@@ -325,14 +380,25 @@ class StartTests(Scratch):
         self.assertEqual(self.record(manager, job["id"])["process_started"], started)
         self.assertEqual(started, jobs.fresh_table()[job["pid"]]["started"])
 
+    def test_the_evaluation_of_added_problems_is_a_long_job_that_keeps_the_mac_awake(self):
+        self.assertIn("add_problems", jobs.AWAKE_KINDS)
+        manager = self.manager()
+        with mock.patch.object(jobs, "keep_awake", return_value=4242) as helper:
+            job = manager.start("add_problems", SLEEP, title="t", cwd=self.root)
+            short = manager.start("check", SLEEP, title="t", cwd=self.root)
+        self.assertEqual(job["caffeinate_pid"], 4242)
+        helper.assert_called_once_with(job["pid"])
+        self.assertNotIn("caffeinate_pid", short)
+
 
 @posix
 class StopTests(Scratch):
     def test_a_worker_cannot_start_a_session_while_the_job_is_being_stopped(self):
         """The worker starts a session every 30 ms. One started between the listing and the
-        worker's end would be nobody's child any more, so the tree is suspended first."""
+        worker's end would be nobody's child any more, so the tree is suspended first. (A search is
+        not suspended: it is asked to pause first, see PauseTests.)"""
         manager = self.manager()
-        job = manager.start("search", self.runner(pause=0.03), title="t", cwd=self.root)
+        job = manager.start("solve", self.runner(pause=0.03), title="t", cwd=self.root)
         self.until(lambda: len(self.sessions()) >= 5, "the worker to start sessions")
         manager.stop(job["id"])
         stopped = self.wait_for(manager, job["id"], ("stopped",))
@@ -346,7 +412,7 @@ class StopTests(Scratch):
         self.patch(jobs, "STOP_GRACE_SECONDS", 1.0)
         manager = self.manager()
         argv = [sys.executable, str(self.root / "stubborn.py"), str(self.marker)]
-        job = manager.start("search", argv, title="t", cwd=self.root)
+        job = manager.start("solve", argv, title="t", cwd=self.root)
         self.until(lambda: len(self.sessions()) >= 3, "the job to start sessions")
         before = len(self.sessions())
         manager.stop(job["id"])
@@ -428,22 +494,361 @@ class StopTests(Scratch):
             "print('deaf', flush=True)\n"
             "time.sleep(300)\n"
         )
-        slow = manager.start("search", [sys.executable, "-c", deaf], title="slow", cwd=self.root)
+        slow = manager.start("solve", [sys.executable, "-c", deaf], title="slow", cwd=self.root)
         other = manager.start("search", SLEEP, title="other", cwd=self.root)
         self.until(
             lambda: manager.tail(slow["id"])["text"].endswith("deaf\n"), "the job to be ready"
         )
         manager.stop(slow["id"])  # Takes the whole grace period: the job ignores the interrupt.
-        kept = manager.shutdown(keep=True)  # --keep-jobs: what runs is left, the stop is finished.
+        # The default exit: what runs is left, the stop that is under way is finished.
+        kept = manager.shutdown(keep=True)
         self.assertEqual(kept, [other["id"]])
         self.assertEqual(manager.get(slow["id"])["status"], "stopped")
         self.assertFalse(jobs.alive(slow["pid"]))
         self.assertTrue(jobs.alive(other["pid"]))
         with self.assertRaisesRegex(ValueError, "shutting down"):
             manager.start("check", SLEEP, title="late", cwd=self.root)
+        # --stop-jobs-on-exit: the search is asked to pause, once, and answers by itself.
         self.assertEqual(manager.shutdown(), [other["id"]])
-        self.assertEqual(manager.get(other["id"])["status"], "stopped")
+        self.wait_for(manager, other["id"], ("stopped",))
         self.assertFalse(jobs.alive(other["pid"]))
+
+    def test_shutdown_neither_waits_for_a_pause_nor_ends_one(self):
+        """--stop-jobs-on-exit asks a search to pause and leaves it to save by itself, however
+        long that takes: the UI exits at once and does not freeze or kill it."""
+        self.patch(jobs, "PAUSE_GRACE_SECONDS", 1.0)
+        manager = self.manager()
+        argv = [sys.executable, str(self.root / "stubborn.py"), str(self.marker)]
+        job = manager.start("search", argv, title="deaf", cwd=self.root)
+        self.keep_clean(job["pid"])
+        self.until(lambda: len(self.sessions()) >= 2, "the search to start sessions")
+        began = time.time()
+        self.assertEqual(manager.shutdown(), [job["id"]])  # --stop-jobs-on-exit
+        # Waiting for the pause would take STOP_GRACE_SECONDS (6 s) and more.
+        self.assertLess(time.time() - began, 4.0)
+        time.sleep(2 * 1.0 + 0.5)  # Twice the time a pause normally takes.
+        pausing = manager.get(job["id"])
+        self.assertEqual(pausing["status"], "stopping")
+        self.assertTrue(jobs.alive(job["pid"]))
+        before = len(self.sessions())
+        time.sleep(0.5)
+        self.assertGreater(len(self.sessions()), before)  # Not frozen: it goes on working.
+        self.assertNotEqual(self.state_of(job["pid"])[:1], "T")
+
+
+@posix
+class PauseTests(Scratch):
+    """Stop on a search is a request to pause: one SIGINT, and nothing else until the user asks for
+    more (Force stop). The UI never freezes, kills or signals a search by itself."""
+
+    def pauser(self, mode, pause):
+        return [sys.executable, str(self.root / "pauser.py"), str(self.marker), mode, str(pause)]
+
+    def deaf(self):
+        """A search that does not answer the interrupt and goes on starting sessions."""
+        return [sys.executable, str(self.root / "stubborn.py"), str(self.marker)]
+
+    def ready(self, manager, job):
+        self.until(lambda: "ready" in manager.tail(job["id"])["text"], "the job to be ready")
+
+    def beats(self, folder=None):
+        return [float(line) for line in ((folder or self.root) / "beats.txt").read_text().split()]
+
+    def interrupts(self, folder=None):
+        path = (folder or self.root) / "interrupts.txt"
+        return len(path.read_text()) if path.exists() else 0
+
+    def test_a_search_is_interrupted_once_and_not_frozen_while_it_pauses(self):
+        self.patch(jobs, "PAUSE_GRACE_SECONDS", 30.0)
+        manager = self.manager()
+        job = manager.start("search", self.pauser("clean", 2.0), title="t", cwd=self.root)
+        self.ready(manager, job)
+        began = time.time()
+        shown = manager.stop(job["id"])
+        # Shown as pausing at once, until when run.py has to save and exit.
+        self.assertEqual(shown["status"], "stopping")
+        self.assertGreater(shown["pausing_until"], began + 25)
+        self.assertGreaterEqual(shown["interrupted_at"], began)
+        self.until(lambda: "pausing" in manager.tail(job["id"])["text"], "it to start pausing")
+        self.assertEqual(manager.get(job["id"])["status"], "stopping")
+        stopped = self.wait_for(manager, job["id"], ("stopped",))
+        self.assertGreaterEqual(time.time() - began, 1.5)  # It was given the time it took.
+        self.assertEqual((stopped["exit_code"], stopped["strays"]), (0, []))
+        self.assertNotIn("note", stopped)
+        self.assertNotIn("pausing_until", stopped)
+        self.assertEqual(self.interrupts(), 1)  # One SIGINT: a second would end it at once.
+        beats = self.beats()
+        self.assertGreater(len(beats), 10)
+        # Nothing was suspended meanwhile: it wrote a beat every 0.1 s all along.
+        self.assertLess(max(later - earlier for earlier, later in zip(beats, beats[1:])), 0.8)
+        self.assertIn("paused", manager.tail(job["id"])["text"])
+        self.assertEqual(self.live_sessions(), [])
+
+    def test_asking_again_sends_no_second_interrupt(self):
+        """A second SIGINT makes run.py exit at once without saving: Pause pressed twice, or by two
+        pages, or after a restart of the UI, is still one interrupt."""
+        self.patch(jobs, "PAUSE_GRACE_SECONDS", 30.0)
+        manager = self.manager()
+        job = manager.start("search", self.pauser("clean", 1.5), title="t", cwd=self.root)
+        self.ready(manager, job)
+        first = manager.stop(job["id"])
+        again = manager.stop(job["id"])
+        manager.pause(job["id"])
+        self.assertEqual(again["interrupted_at"], first["interrupted_at"])
+        self.assertEqual(manager.get(job["id"])["interrupted_at"], first["interrupted_at"])
+        self.wait_for(manager, job["id"], ("stopped",))
+        self.assertEqual(self.interrupts(), 1)
+
+    def test_what_a_paused_search_leaves_running_is_listed_and_not_ended_by_the_ui(self):
+        """The run's own code ends what it started when it pauses. When something is left, the UI
+        lists it (the page offers to stop it) and does nothing by itself."""
+        self.patch(jobs, "PAUSE_GRACE_SECONDS", 30.0)
+        manager = self.manager()
+        job = manager.start("resume", self.pauser("leave", 0.3), title="t", cwd=self.root)
+        self.ready(manager, job)
+        self.until(lambda: manager.get(job["id"])["descendants"] >= 1, "the session to be seen")
+        self.assertEqual(len(self.live_sessions()), 1)
+        manager.stop(job["id"])
+        stopped = self.wait_for(manager, job["id"], ("stopped",))
+        self.assertEqual(stopped["exit_code"], 0)
+        self.assertEqual([stray["pid"] for stray in stopped["strays"]], self.sessions())
+        time.sleep(1.0)
+        self.assertEqual(len(self.live_sessions()), 1)  # Nobody ended it.
+        cleaned = manager.kill_strays(job["id"])  # The user's click.
+        self.assertEqual((cleaned["strays"], self.live_sessions()), ([], []))
+
+    def test_the_add_problems_job_and_the_demo_are_paused_too(self):
+        self.assertEqual(sorted(jobs.PAUSING_KINDS), ["add_problems", "demo", "resume", "search"])
+        self.patch(jobs, "PAUSE_GRACE_SECONDS", 30.0)
+        manager = self.manager()
+        for kind in ("add_problems", "demo"):
+            job = manager.start(kind, self.pauser("clean", 0.5), title=kind, cwd=self.root)
+            self.ready(manager, job)
+            manager.stop(job["id"])
+            self.assertGreater(manager.get(job["id"])["pausing_until"], time.time() + 20)
+            self.assertEqual(self.wait_for(manager, job["id"], ("stopped",))["exit_code"], 0)
+            (self.root / "interrupts.txt").unlink()
+
+    def test_a_search_that_does_not_pause_is_never_frozen_or_killed_by_the_ui(self):
+        """The usual time to pause passes, and then three times that: the job is still stopping,
+        still alive and still working. What the UI does about it is up to the user."""
+        self.patch(jobs, "PAUSE_GRACE_SECONDS", 1.0)
+        self.patch(jobs, "STOP_GRACE_SECONDS", 1.0)
+        manager = self.manager()
+        job = manager.start("search", self.deaf(), title="t", cwd=self.root)
+        self.keep_clean(job["pid"])
+        self.until(lambda: len(self.sessions()) >= 3, "the job to start sessions")
+        shown = manager.stop(job["id"])
+        self.assertEqual(shown["status"], "stopping")
+        time.sleep(3.5)
+        waiting = manager.get(job["id"])
+        self.assertEqual((waiting["status"], jobs.alive(job["pid"])), ("stopping", True))
+        self.assertLess(waiting["pausing_until"], time.time())  # The page says "still pausing".
+        self.assertNotIn("note", waiting)
+        self.assertNotEqual(self.state_of(job["pid"])[:1], "T")
+        before = len(self.sessions())
+        time.sleep(0.5)
+        self.assertGreater(len(self.sessions()), before)  # Not frozen: it goes on working.
+        # Only the user's click ends it: Force stop kills it and all it started, and says so.
+        manager.force_stop(job["id"])
+        stopped = self.wait_for(manager, job["id"], ("stopped",))
+        self.assertEqual((stopped["exit_code"], stopped["strays"]), (-signal.SIGKILL, []))
+        self.assertEqual((stopped["forced"], stopped["note"]), (True, jobs.FORCED))
+        self.assertEqual(self.live_sessions(), [])
+
+    def test_force_stop_is_for_a_pause_that_was_asked_for(self):
+        manager = self.manager()
+        job = manager.start("search", SLEEP, title="t", cwd=self.root)
+        with self.assertRaisesRegex(ValueError, "Pause it first"):
+            manager.force_stop(job["id"])
+        self.assertEqual(manager.get(job["id"])["status"], "running")
+        self.assertTrue(jobs.alive(job["pid"]))
+        self.assertIsNone(manager.force_stop("no-such-job"))
+        # Any other kind of job is simply stopped.
+        solve = manager.start("solve", SLEEP, title="s", cwd=self.root)
+        manager.force_stop(solve["id"])
+        self.wait_for(manager, solve["id"], ("stopped",))
+        self.assertFalse(jobs.alive(solve["pid"]))
+        # A job that has ended is left as it is.
+        self.assertEqual(manager.force_stop(solve["id"])["status"], "stopped")
+
+    def test_the_other_jobs_keep_the_short_grace_and_are_suspended_first(self):
+        self.patch(jobs, "STOP_GRACE_SECONDS", 1.0)
+        self.patch(jobs, "PAUSE_GRACE_SECONDS", 120.0)  # A test that used it would time out.
+        manager = self.manager()
+        for kind in ("solve", "judge", "check", "tests", "ui-tests"):
+            job = manager.start(kind, self.deaf(), title=kind, cwd=self.root)
+            self.until(lambda: len(self.sessions()) >= 3, "the job to start sessions")
+            began = time.time()
+            shown = manager.stop(job["id"])
+            self.assertNotIn("pausing_until", shown)
+            stopped = self.wait_for(manager, job["id"], ("stopped",), 20)
+            self.assertLess(time.time() - began, 15, kind)
+            self.assertEqual((stopped["exit_code"], stopped["strays"]), (-signal.SIGKILL, []), kind)
+            self.assertNotIn("note", stopped)
+            self.assertEqual(self.live_sessions(), [], kind)
+
+    def test_a_ui_that_comes_back_during_a_pause_does_not_interrupt_again(self):
+        self.patch(jobs, "PAUSE_GRACE_SECONDS", 30.0)
+        first = self.manager()
+        job = first.start("search", self.pauser("clean", 3.0), title="t", cwd=self.root)
+        self.ready(first, job)
+        first.stop(job["id"])
+        record = self.until(
+            lambda: self.record(first, job["id"]).get("interrupted_at"), "the interrupt on record"
+        )
+        self.assertEqual(self.record(first, job["id"])["pausing_until"], record + 30.0)
+        self.abandon(first)  # The UI process is gone: it records nothing and sends nothing more.
+        second = self.manager()
+        again = second.get(job["id"])
+        # Still a pause that is under way, as the page showed it before the restart.
+        self.assertEqual((again["status"], again["interrupted_at"]), ("stopping", record))
+        self.assertEqual(again["pausing_until"], record + 30.0)
+        second.stop(job["id"])  # Asked again: nothing more is sent.
+        stopped = self.wait_for(second, job["id"], ("stopped",))
+        self.assertEqual(stopped["note"], jobs.STOPPED_ADOPTED)
+        self.assertEqual(self.interrupts(), 1)
+        self.assertEqual(self.live_sessions(), [])
+
+    def test_a_ui_that_comes_back_to_a_pause_that_does_not_end_goes_on_waiting(self):
+        self.patch(jobs, "PAUSE_GRACE_SECONDS", 1.0)
+        first = self.manager()
+        job = first.start("search", self.deaf(), title="t", cwd=self.root)
+        self.keep_clean(job["pid"])
+        self.until(lambda: len(self.sessions()) >= 2, "the job to start sessions")
+        first.stop(job["id"])
+        self.abandon(first)
+        second = self.manager()
+        time.sleep(3.0)
+        waiting = second.get(job["id"])
+        self.assertEqual((waiting["status"], waiting["adopted"]), ("stopping", True))
+        self.assertTrue(jobs.alive(job["pid"]))
+        self.assertNotEqual(self.state_of(job["pid"])[:1], "T")
+        self.assertEqual(waiting["strays"], [])
+        second.force_stop(job["id"])  # What the page offers by then, and only on a click.
+        stopped = self.wait_for(second, job["id"], ("stopped",))
+        self.assertEqual((stopped["forced"], stopped["strays"]), (True, []))
+        self.assertFalse(jobs.alive(job["pid"]))
+        self.assertEqual(self.live_sessions(), [])
+
+    def test_a_pause_that_could_not_be_sent_is_not_shown_as_under_way(self):
+        first = self.manager()
+        job = first.start("search", SLEEP, title="t", cwd=self.root)
+        self.abandon(first)
+        second = self.manager()
+        with mock.patch.object(jobs, "_list_processes", return_value=None):
+            jobs._shared["began"] = float("-inf")  # The shared table has gone stale.
+            with self.assertRaisesRegex(ValueError, "could not be read"):
+                second.stop(job["id"])
+        shown = second.get(job["id"])
+        self.assertEqual((shown["status"], shown["stop_requested"]), ("running", False))
+        self.assertNotIn("interrupted_at", shown)
+        self.assertTrue(jobs.alive(job["pid"]))  # Nothing was sent.
+        second.stop(job["id"])  # Asked again, with `ps` back.
+        self.wait_for(second, job["id"], ("stopped",))
+        self.assertFalse(jobs.alive(job["pid"]))
+
+    def test_a_search_of_a_terminal_gets_the_time_to_pause_too(self):
+        folder = self.root / "term dir"
+        folder.mkdir()
+        shutil.copy(self.root / "pauser.py", folder / "run.py")
+        argv = [sys.executable, "-B", "run.py", "search", "--config", "w.yaml"]
+        outside = subprocess.Popen(
+            typed([*argv, str(self.marker), "clean", "2"]),
+            cwd=folder,
+            stdout=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        self.addCleanup(outside.wait)
+        self.addCleanup(outside.kill)
+        manager = self.manager()
+        self.until(
+            lambda: [e for e in manager.external_searches() if e["pid"] == outside.pid],
+            "the search to show in the process list",
+        )
+        self.until(self.sessions, "the search to start its session")
+        entry = jobs.fresh_table()[outside.pid]
+        self.assertIsNone(self.outside(manager, outside)["interrupted_at"])
+        began = time.time()
+        manager.stop_external(outside.pid, entry["started"])
+        # The page says "pausing" from now on, from what the UI itself did.
+        asked = self.outside(manager, outside)
+        self.assertGreaterEqual(asked["interrupted_at"], began)
+        self.assertEqual(asked["pausing_until"], asked["interrupted_at"] + jobs.PAUSE_GRACE_SECONDS)
+        manager.stop_external(outside.pid, entry["started"])  # Asked again: nothing is sent.
+        self.assertEqual(outside.wait(timeout=20), 0)  # It paused and exited by itself.
+        self.assertGreaterEqual(time.time() - began, 1.5)
+        self.assertEqual(self.interrupts(folder), 1)
+        beats = self.beats(folder)
+        self.assertLess(max(later - earlier for earlier, later in zip(beats, beats[1:])), 0.8)
+        self.until(lambda: not self.live_sessions(), "its session to be ended")  # By itself.
+        self.assertIsNone(self.outside(manager, outside))
+        self.assertEqual(manager.relays, {})  # Forgotten with the process.
+
+    def test_a_search_of_a_terminal_that_does_not_pause_is_left_alone_until_force_stop(self):
+        self.patch(jobs, "PAUSE_GRACE_SECONDS", 1.0)
+        folder = self.root / "term dir"
+        folder.mkdir()
+        shutil.copy(self.root / "stubborn.py", folder / "run.py")
+        argv = [sys.executable, "-B", "run.py", "search", "--config", "w.yaml"]
+        outside = subprocess.Popen(
+            typed([*argv, str(self.marker)]),
+            cwd=folder,
+            stdout=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        self.addCleanup(outside.wait)
+        self.addCleanup(outside.kill)
+        manager = self.manager()
+        self.until(
+            lambda: [e for e in manager.external_searches() if e["pid"] == outside.pid],
+            "the search to show in the process list",
+        )
+        self.until(lambda: len(self.sessions()) >= 2, "the search to start sessions")
+        started = jobs.fresh_table()[outside.pid]["started"]
+        with self.assertRaisesRegex(ValueError, "Pause it first"):
+            manager.force_stop_external(outside.pid, started)
+        manager.stop_external(outside.pid, started)
+        time.sleep(3.5)
+        self.assertIsNone(outside.poll())  # Three times the usual time later: alone, not killed.
+        self.assertNotEqual(self.state_of(outside.pid)[:1], "T")
+        before = len(self.sessions())
+        time.sleep(0.5)
+        self.assertGreater(len(self.sessions()), before)
+        manager.force_stop_external(outside.pid, started)  # The user's click.
+        self.assertEqual(outside.wait(timeout=20), -signal.SIGKILL)
+        self.until(lambda: not self.live_sessions(), "the sessions it started to be ended")
+
+    def test_a_pause_asked_of_a_terminal_search_is_remembered_by_the_next_ui(self):
+        self.patch(jobs, "PAUSE_GRACE_SECONDS", 30.0)
+        folder = self.root / "term dir"
+        folder.mkdir()
+        shutil.copy(self.root / "stubborn.py", folder / "run.py")
+        argv = [sys.executable, "-B", "run.py", "search", "--config", "w.yaml"]
+        outside = subprocess.Popen(
+            typed([*argv, str(self.marker)]),
+            cwd=folder,
+            stdout=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        self.addCleanup(outside.wait)
+        self.addCleanup(outside.kill)
+        first = self.manager()
+        self.until(
+            lambda: [e for e in first.external_searches() if e["pid"] == outside.pid], "the search"
+        )
+        started = jobs.fresh_table()[outside.pid]["started"]
+        first.stop_external(outside.pid, started)
+        asked = self.outside(first, outside)["interrupted_at"]
+        self.abandon(first)
+        second = self.manager()
+        self.assertEqual(self.outside(second, outside)["interrupted_at"], asked)
+        # And the next UI does not send it again either.
+        second.stop_external(outside.pid, started)
+        self.assertEqual(
+            json.loads((second.directory / "relays.json").read_text(encoding="utf-8")),
+            [{"pid": outside.pid, "started": started, "at": asked}],
+        )
 
 
 @posix
@@ -462,7 +867,7 @@ class RestartTests(Scratch):
         job = first.start("search", self.runner(), title="t", cwd=self.root)
         orphans = self.orphan(first, job)
         self.assertEqual([orphan["pid"] for orphan in orphans], self.sessions())
-        # The UI exits with --keep-jobs (or crashes) and is started again.
+        # The UI exits (its jobs keep running) or crashes, and is started again.
         first.shutdown(keep=True)
         self.abandon(first)
         second = self.manager()
@@ -475,7 +880,10 @@ class RestartTests(Scratch):
         )
         second.stop(job["id"])
         stopped = self.wait_for(second, job["id"], ("stopped",))
-        self.assertEqual(stopped["strays"], [])
+        # A search is paused, not killed: the orphan it left is listed, and the user ends it.
+        self.assertEqual([stray["pid"] for stray in stopped["strays"]], self.sessions())
+        self.assertEqual(len(self.live_sessions()), 1)
+        self.assertEqual(second.kill_strays(job["id"])["strays"], [])
         self.assertEqual(self.live_sessions(), [])
 
     def test_a_job_that_ended_without_the_ui_still_shows_what_it_left_running(self):
@@ -490,7 +898,8 @@ class RestartTests(Scratch):
         self.until(lambda: not jobs.alive(job["pid"]), "the runner to be gone")
         second = self.manager()
         lost = second.get(job["id"])
-        self.assertEqual(lost["status"], "lost")
+        self.assertEqual((lost["status"], lost["exit_code"]), ("ended", None))
+        self.assertEqual(lost["note"], jobs.ENDED_UNSEEN)
         self.assertEqual(len(lost["strays"]), 2)  # The worker and the session it started.
         self.assertIn(self.sessions()[0], [stray["pid"] for stray in lost["strays"]])
         cleaned = second.kill_strays(job["id"])
@@ -498,19 +907,27 @@ class RestartTests(Scratch):
         self.assertEqual(self.live_sessions(), [])
         self.assertEqual(self.record(second, job["id"])["strays"], [])
 
-    def test_a_stop_the_last_ui_did_not_finish_is_not_carried_over(self):
+    def test_a_stop_the_last_ui_did_not_finish_is_finished_by_the_next(self):
         first = self.manager()
-        crash = "import sys, time; time.sleep(1.5); sys.exit(1)"
-        job = first.start("search", [sys.executable, "-c", crash], title="t", cwd=self.root)
+        job = first.start("search", SLEEP, title="t", cwd=self.root)
         with first.lock:  # Stop was pressed, then the UI process died before acting on it.
             first.jobs[job["id"]].update(status="stopping", stop_requested=True)
             first._save(first.jobs[job["id"]])
         self.abandon(first)
         second = self.manager()
-        again = second.get(job["id"])
-        self.assertEqual((again["status"], again["stop_requested"]), ("running", False))
-        ended = self.wait_for(second, job["id"], ("ended", "stopped"))
-        self.assertEqual(ended["status"], "ended")  # It failed on its own; nobody stopped it.
+        stopped = self.wait_for(second, job["id"], ("stopped",))
+        self.assertEqual((stopped["stop_requested"], stopped["note"]), (True, jobs.STOPPED_ADOPTED))
+        self.assertFalse(jobs.alive(job["pid"]))
+        self.assertEqual(self.record(second, job["id"])["status"], "stopped")
+
+    def test_a_damaged_relay_file_does_not_keep_the_ui_from_starting(self):
+        """jobs/relays.json says which searches of a terminal this UI asked to pause."""
+        write(self.root / "jobs" / "relays.json", "{not json")
+        self.assertEqual(self.manager().relays, {})
+        listed = [{"pid": "x"}, 7, {"pid": 5, "started": "s", "at": "soon"}]
+        listed.append({"pid": 6, "started": "t", "at": 1.5})
+        write(self.root / "jobs" / "relays.json", json.dumps(listed))
+        self.assertEqual(self.manager().relays, {(6, "t"): 1.5})
 
     def test_a_damaged_record_does_not_keep_the_ui_from_starting(self):
         folder = self.root / "jobs"
@@ -521,7 +938,7 @@ class RestartTests(Scratch):
         manager = self.manager()
         self.assertEqual([job["id"] for job in manager.list()], ["b"])
         job = manager.get("b")
-        self.assertEqual((job["status"], job["strays"], job["descendants"]), ("lost", [], 0))
+        self.assertEqual((job["status"], job["strays"], job["descendants"]), ("ended", [], 0))
         self.assertEqual(manager.running(), [])
         self.assertIsNotNone(manager.kill_strays("b"))
 
@@ -548,7 +965,9 @@ class RestartTests(Scratch):
         )
         self.assertEqual(second.get(job["id"])["status"], "running")
         second.stop(job["id"])
-        self.wait_for(second, job["id"], ("stopped",))
+        stopped = self.wait_for(second, job["id"], ("stopped",))
+        self.assertEqual([stray["pid"] for stray in stopped["strays"]], self.sessions())
+        self.assertEqual(second.kill_strays(job["id"])["strays"], [])
         self.assertEqual(self.live_sessions(), [])
 
 
@@ -579,6 +998,34 @@ class OutsideSearchTests(Scratch):
             "/bin/sh -c python run.py search",
         ):
             self.assertFalse(jobs.SEARCH.search(command), command)
+
+    def test_which_command_lines_are_an_add_problems_process(self):
+        framework = (
+            "/opt/homebrew/Cellar/python@3.11/3.11.5/Frameworks/Python.framework/Versions/3.11/"
+            "Resources/Python.app/Contents/MacOS/Python"
+        )
+        for command in (
+            "/usr/bin/python3.11 -B run.py add-problems --config a.yaml",
+            "python run.py add-problems",
+            framework + " -B run.py add-problems --config workflows/workflow.local.yaml",
+            "/Users/me/my projects/mh/.venv/bin/python -B run.py add-problems --config x.yaml",
+            "python3 -X dev -u /Users/me/my projects/mh/run.py add-problems",
+        ):
+            self.assertTrue(jobs.ADDING.search(command), command)
+            self.assertFalse(jobs.SEARCH.search(command), command)  # It is not a search.
+        for command in (
+            "grep run.py add-problems",
+            "python run.py search --resume --accept-new-problems",
+            "python run.py check --config a.yaml",
+            "python judge/run.py judge --problem p.md",
+            "python dry_run.py add-problems",
+            "python other.py /x/run.py add-problems",
+            "/usr/bin/time /usr/bin/python run.py add-problems",
+            "caffeinate -i python run.py add-problems",
+            "/bin/sh -c python run.py add-problems",
+            "python run.py add-problemsx",
+        ):
+            self.assertFalse(jobs.ADDING.search(command), command)
 
     def test_the_config_option_is_read_as_run_py_reads_it(self):
         for text, rest in (
@@ -667,11 +1114,73 @@ class OutsideSearchTests(Scratch):
         self.until(self.sessions, "the search to start its session")
         manager.stop_external(entry["pid"], entry["started"])
         self.assertEqual(outside.wait(timeout=10), -signal.SIGINT)
-        self.until(lambda: not self.live_sessions(), "the session it had started to be ended")
+        jobs.process_table(fresh=True)  # Not the listing from a moment ago.
         self.assertEqual(listed(), [])
+        # One interrupt is all the UI sends: what the search left running is its own business.
+        self.assertEqual(len(self.live_sessions()), 1)
         # Asked to stop one of the UI's own jobs this way, it is stopped as a job.
         manager.stop_external(ours["pid"], jobs.fresh_table()[ours["pid"]]["started"])
         self.assertEqual(self.wait_for(manager, ours["id"], ("stopped",))["stop_requested"], True)
+
+    def test_an_add_problems_process_of_a_terminal_is_listed_apart_from_the_searches(self):
+        folder = self.root / "term dir"
+        shutil.copytree(self.root, folder, ignore=shutil.ignore_patterns("term dir", "jobs"))
+        workflow = write(folder / "my flows" / "w.yaml")
+        same_name = write(self.root / "elsewhere" / "w.yaml")
+        argv = [sys.executable, "-B", "run.py", "add-problems", "--config", "my flows/w.yaml"]
+        outside = subprocess.Popen(
+            typed([*argv, str(self.marker)]),
+            cwd=folder,
+            stderr=subprocess.DEVNULL,  # Its traceback when it is interrupted.
+            start_new_session=True,
+        )
+        self.addCleanup(outside.wait)
+        self.addCleanup(outside.kill)
+        manager = self.manager()
+        ours = manager.start("add_problems", [*argv, "--resume"], title="t", cwd=folder)
+
+        def listed(found=manager.external_added):
+            return [e for e in found() if e["pid"] in (outside.pid, ours["pid"])]
+
+        found = self.until(listed, "the process to show in the process list")
+        self.assertEqual([entry["pid"] for entry in found], [outside.pid])  # Not the UI's own job.
+        entry = found[0]
+        self.assertEqual(entry["config"], f"my flows/w.yaml {self.marker}")
+        self.assertEqual(entry["cwd"], str(folder))
+        self.assertEqual(entry["started"], jobs.fresh_table()[outside.pid]["started"])
+        self.assertTrue(jobs.same_workflow(entry, workflow))
+        self.assertFalse(jobs.same_workflow(entry, same_name))
+        # Without --config it names the workflow next to its run.py, as a search does.
+        nameless = dict(entry, config="", command=f"python {folder}/run.py add-problems", cwd="/")
+        self.assertTrue(jobs.same_workflow(nameless, write(folder / "workflows" / "workflow.yaml")))
+        # An evaluation is not a search, and a search is not an evaluation.
+        self.assertEqual(listed(manager.external_searches), [])
+        self.until(self.sessions, "the process to start its session")
+        with mock.patch.object(jobs, "_list_processes", return_value=None):
+            jobs._shared["began"] = float("-inf")  # The shared table has gone stale.
+            self.assertEqual(listed(), found)  # A failed listing: what was true a moment ago.
+        with self.assertRaisesRegex(ValueError, "no longer running"):
+            manager.stop_external(entry["pid"], "Thu Jan  1 00:00:00 1970")
+        manager.stop_external(entry["pid"], entry["started"])
+        self.assertEqual(outside.wait(timeout=10), -signal.SIGINT)
+        jobs.process_table(fresh=True)  # Not the listing from a moment ago.
+        self.assertEqual(listed(), [])
+        self.assertEqual(len(self.live_sessions()), 1)  # Left alone, as above.
+        # Asked to stop one of the UI's own jobs this way, it is stopped as a job.
+        manager.stop_external(ours["pid"], jobs.fresh_table()[ours["pid"]]["started"])
+        self.assertEqual(self.wait_for(manager, ours["id"], ("stopped",))["stop_requested"], True)
+
+    def test_a_process_that_is_neither_search_nor_add_problems_is_never_stopped(self):
+        manager = self.manager()
+        sleeper = subprocess.Popen(SLEEP, start_new_session=True)
+        self.addCleanup(sleeper.wait)
+        self.addCleanup(sleeper.kill)
+        started = self.until(
+            lambda: jobs.fresh_table().get(sleeper.pid), "the process to be listed"
+        )
+        with self.assertRaisesRegex(ValueError, "no longer running"):
+            manager.stop_external(sleeper.pid, started["started"])
+        self.assertIsNone(sleeper.poll())
 
 
 class FolderKeyTests(Scratch):
@@ -737,6 +1246,41 @@ class FolderKeyTests(Scratch):
                     manager.start("search", SLEEP, title="second", cwd=self.root, key=key)
         manager.start(
             "search", SLEEP, title="third", cwd=self.root, key="memory:" + str(self.root / "else")
+        )
+
+    def test_an_evaluation_of_added_problems_runs_beside_a_search_but_not_beside_another_one(self):
+        manager = self.manager()
+        run_dir, memory = self.root / "run", self.root / "memory"
+        run_dir.mkdir()
+        memory.mkdir()
+        search = manager.start(
+            "search", SLEEP, title="search", cwd=self.root, key="memory:" + jobs.folder_key(memory)
+        )
+        key = "added:" + jobs.folder_key(run_dir)
+        evaluation = manager.start("add_problems", SLEEP, title="first", cwd=self.root, key=key)
+        self.assertEqual(
+            (manager.get(search["id"])["status"], manager.get(evaluation["id"])["status"]),
+            ("running", "running"),
+        )
+        only = "evaluation of added problems may run in a run folder"
+        with self.assertRaisesRegex(ValueError, only):
+            manager.start("add_problems", SLEEP, title="second", cwd=self.root, key=key)
+        # However the run folder is spelled.
+        spelled = "added:" + str(self.root / "x" / ".." / "run")
+        with self.assertRaisesRegex(ValueError, "same folders"):
+            manager.start("add_problems", SLEEP, title="second", cwd=self.root, key=spelled)
+        # The label keeps the two kinds apart even when a run folder and a memory folder were one folder.
+        self.assertFalse(jobs.same_key(key, "memory:" + jobs.folder_key(run_dir)))
+        self.assertFalse(jobs.same_key("added:" + str(run_dir), "memory:" + str(run_dir)))
+        # Another run folder is free; so is a search on the memory folder once its job has ended.
+        other = self.root / "run2"
+        other.mkdir()
+        third = "added:" + jobs.folder_key(other)
+        manager.start("add_problems", SLEEP, title="third", cwd=self.root, key=third)
+        manager.stop(search["id"])
+        self.wait_for(manager, search["id"], ("stopped",))
+        manager.start(
+            "search", SLEEP, title="again", cwd=self.root, key="memory:" + jobs.folder_key(memory)
         )
 
 
@@ -842,9 +1386,10 @@ class WebUiTests(Scratch):
         with self.assertRaises(OSError):
             gone.close()
 
-    def test_closing_the_terminal_stops_the_search(self):
+    def test_closing_the_terminal_stops_the_search_with_stop_jobs_on_exit(self):
         """zsh sends SIGHUP twice, 1.4 ms apart, when its terminal window closes, and by then
-        printing fails. The shutdown must still run to its end."""
+        printing fails. The shutdown must still run to its end. Without --stop-jobs-on-exit the
+        search keeps running instead (test_detached.py)."""
         if signal.getsignal(signal.SIGHUP) is signal.SIG_IGN:
             self.skipTest("the tests were started under nohup, so a UI ignores SIGHUP on purpose")
         search = subprocess.Popen(typed(SLEEP), stderr=subprocess.DEVNULL, start_new_session=True)
@@ -864,15 +1409,18 @@ class WebUiTests(Scratch):
             "seen": {},
         }
         path = write(self.state / "jobs" / name / "job.json", json.dumps(record))
-        ui, output = self.start_ui("--port", str(free_port()))
+        ui, output = self.start_ui("--port", str(free_port()), "--stop-jobs-on-exit")
         self.until(lambda: "Re-attached to 1 job" in output.read(), "the UI to find the search")
         output.close()  # The terminal is gone.
         os.kill(ui.pid, signal.SIGHUP)
         os.kill(ui.pid, signal.SIGHUP)
         self.assertEqual(ui.wait(timeout=40), 0)
-        self.assertIsNotNone(search.poll())
+        # The search was asked to pause, once, and answers by itself (this one by ending): the
+        # UI did not wait for it, so its record says it was pausing when the UI went.
+        self.until(lambda: search.poll() is not None, "the search to end by itself")
         saved = json.loads(path.read_text(encoding="utf-8"))
-        self.assertEqual((saved["status"], saved["stop_requested"]), ("stopped", True))
+        self.assertEqual((saved["status"], saved["stop_requested"]), ("stopping", True))
+        self.assertIsInstance(saved["interrupted_at"], float)
         self.assertFalse((self.state / "ui.json").exists())
 
     def test_a_second_ui_on_the_same_state_folder_points_to_the_first(self):

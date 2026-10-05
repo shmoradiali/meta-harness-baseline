@@ -174,7 +174,14 @@ CODEX_USAGE = {
     "output_tokens": 7400,
     "reasoning_output_tokens": 5100,
 }
-CODEX_COST = (13032 * 10 + 66112 * 1 + 7400 * 50) / 1e6  # At target's 10 / 1 / 12.5 / 50.
+# Weighted tokens at the target's weights (price ratios 10 / 1 / 12.5 / 50: 1, 0.1, 1.25 and 5):
+# fresh input, cached input and the whole output (visible and reasoning).
+CODEX_WEIGHTED = 13032 * 1 + 66112 * 0.1 + 7400 * 5
+# A whole Claude Code session (claude_events) at the second base model's weights:
+# 1, 0.025, 1.25 and 5.
+CLAUDE_WEIGHTED = 1250 * 1 + 16000 * 0.025 + 14000 * 1.25 + 5600 * 5
+# The same session at run.py's defaults for claude-opus-5-5 (its official rates, 1 : 0.05 : 1.25 : 5).
+CLAUDE_DEFAULT_WEIGHTED = 1250 * 1 + 16000 * 0.05 + 14000 * 1.25 + 5600 * 5
 
 
 def codex_events(completed=True, usage=CODEX_USAGE):
@@ -289,13 +296,14 @@ class CacheTests(Folders):
         events = claude_events()
         claude_call(call, events, stored=False, response=None)
         row = self.row("student")
-        self.assertEqual((row["status"], row["usage"], row["cost"]), ("running", None, None))
+        self.assertEqual((row["status"], row["usage"], row["tokens"]), ("running", None, None))
 
         claude_call(call, events)
         row = self.row("student")
         self.assertEqual((row["status"], self.tokens(row)), ("ok", (31250, 5600)))
+        # Claude Code's reported cost is not used: its tokens are weighted like any other call's.
         self.assertEqual(
-            (row["cost"], row["cost_source"], row["reported_cost"]), (0.4721, "reported", 0.4721)
+            (row["tokens"]["weighted"], row["weights_source"]), (CLAUDE_WEIGHTED, "call")
         )
         self.assertEqual((row["turns"], row["web_searches"], row["seconds"]), (2, 2, 7.5))
         self.assertEqual((row["usage_partial"], row["usage_lower_bound"]), (False, False))
@@ -353,11 +361,36 @@ class EpisodeTests(Folders):
         self.assertEqual((row["status"], self.tokens(row)), ("interrupted", (31250, 5600)))
         # The CLI had printed its totals: runtime still calls figures read from the stream partial.
         self.assertEqual((row["usage_partial"], row["usage_lower_bound"]), (True, False))
-        self.assertEqual((row["cost"], row["turns"], row["web_searches"]), (0.4721, 2, 2))
+        self.assertEqual(
+            (row["tokens"]["weighted"], row["turns"], row["web_searches"]), (CLAUDE_WEIGHTED, 2, 2)
+        )
         notes = " ".join(ledger.call_detail(row)["notes"])
         self.assertIn("whole-problem time limit", notes)
         self.assertIn("totals the CLI printed", notes)
         self.assertTrue(call.is_dir())
+
+    def test_a_call_stopped_at_a_token_or_time_limit_says_which_and_what_follows(self):
+        error = {"type": "InfrastructureError", "error": "Evaluation cancelled"}
+        claude_call(self.solver / "call-001", claude_events(), stored=False, response=None,
+                    error=error)  # fmt: skip
+        limit = {"status": "limit", "error": "Whole-problem token limit exceeded",
+                 "limit": "tokens", "limit_value": 50000, "used": 54187.5}  # fmt: skip
+        episode(self.solver, limit)
+        row = self.row("student")
+        self.assertEqual(row["status"], "interrupted")
+        notes = " ".join(ledger.call_detail(row)["notes"])
+        self.assertIn("reached its whole-problem token limit (50,000 weighted tokens)", notes)
+        self.assertIn("scored 0 (LIMIT_EXCEEDED) without a judge call", notes)
+        self.assertNotIn("another evaluation failed", notes)
+        # The time limit says so in seconds of active time; a figure that is not a number is left out.
+        episode(self.solver, {**limit, "limit": "time", "limit_value": 3600})
+        ledger.forget()
+        notes = " ".join(ledger.call_detail(self.row("student"))["notes"])
+        self.assertIn("whole-problem time limit (3,600 s of active time)", notes)
+        episode(self.solver, {**limit, "limit_value": "lots"})
+        ledger.forget()
+        notes = " ".join(ledger.call_detail(self.row("student"))["notes"])
+        self.assertIn("whole-problem token limit, and runtime stopped", notes)
 
     def test_a_call_stopped_because_another_failed_says_so(self):
         claude_call(self.solver / "call-001", claude_events(result=None)[:3], stored=False,
@@ -370,12 +403,12 @@ class EpisodeTests(Folders):
         self.assertEqual((first["status"], second["status"]), ("interrupted", "error"))
         # Stopped during its first request: what the stream holds is a lower bound.
         self.assertEqual((self.tokens(first), first["usage_lower_bound"]), ((15200, 2500), True))
-        cost = (1200 * 10 + 14000 * 12.5 + 2500 * 50) / 1e6  # Claude prices; nothing was reported.
-        self.assertAlmostEqual(first["cost"], cost)
-        self.assertEqual((first["cost_source"], first["price_source"]), ("prices", "call"))
+        weighted = 1200 + 14000 * 1.25 + 2500 * 5  # The base model's weights.
+        self.assertAlmostEqual(first["tokens"]["weighted"], weighted)
+        self.assertEqual(first["weights_source"], "call")
         # Codex reports usage only when a turn completes: nothing is known, which is not free.
         self.assertEqual(
-            (second["usage"], second["cost"], second["error"]), (None, None, "Process exited 7")
+            (second["usage"], second["tokens"], second["error"]), (None, None, "Process exited 7")
         )
         notes = " ".join(ledger.call_detail(first)["notes"])
         self.assertIn("Another call of the same harness run failed (call-002 failed)", notes)
@@ -403,8 +436,8 @@ class EpisodeTests(Folders):
         with open(call / "stdout.jsonl", "a", encoding="utf-8") as stream:
             stream.write(json.dumps(events[-1])[40:] + "\n")
         row = self.rows("student")[0]
-        self.assertEqual((self.tokens(row), row["usage_lower_bound"], row["cost"]),
-                         ((31250, 5600), False, 0.4721))  # fmt: skip
+        self.assertEqual((self.tokens(row), row["usage_lower_bound"], row["tokens"]["weighted"]),
+                         ((31250, 5600), False, CLAUDE_WEIGHTED))  # fmt: skip
         self.assertIs(ledger._readers[str(call / "stdout.jsonl")], reader)
         self.assertGreater(reader.offset, consumed)
 
@@ -462,7 +495,9 @@ class EpisodeTests(Folders):
         self.assertEqual(row["status"], "running")
         fixed = ledger.interrupted(row)
         self.assertEqual((fixed["status"], self.tokens(fixed)), ("interrupted", (31250, 5600)))
-        self.assertEqual((fixed["usage_partial"], fixed["cost"]), (True, 0.4721))
+        self.assertEqual(
+            (fixed["usage_partial"], fixed["tokens"]["weighted"]), (True, CLAUDE_WEIGHTED)
+        )
         self.assertEqual(row["status"], "running")  # The cached row is left alone.
         done = dict(row, status="ok")
         self.assertIs(ledger.interrupted(done), done)
@@ -477,7 +512,7 @@ class FailedCallTests(Folders):
                     stored=False, response=None, error=error)  # fmt: skip
         row = self.row("student")
         self.assertEqual((row["status"], self.tokens(row)), ("error", (31250, 5600)))
-        self.assertEqual((row["cost"], row["turns"]), (0.4721, 2))
+        self.assertEqual((row["tokens"]["weighted"], row["turns"]), (CLAUDE_WEIGHTED, 2))
         self.assertEqual((row["usage_partial"], row["usage_lower_bound"]), (True, False))
 
     def test_a_call_killed_at_its_own_deadline_reports_a_lower_bound(self):
@@ -487,11 +522,8 @@ class FailedCallTests(Folders):
         row = self.row("student")
         self.assertEqual((row["status"], self.tokens(row)), ("error", (31250, 5600)))
         self.assertEqual((row["usage_partial"], row["usage_lower_bound"]), (True, True))
-        # Nothing was reported, so the student's prices apply.
-        self.assertAlmostEqual(
-            row["cost"], (1250 * 10 + 16000 * 0.25 + 14000 * 12.5 + 5600 * 50) / 1e6
-        )
-        self.assertEqual(row["reported_cost"], None)
+        # The base model's weights apply.
+        self.assertAlmostEqual(row["tokens"]["weighted"], CLAUDE_WEIGHTED)
 
     def test_an_empty_usage_record_counts_as_missing(self):
         """claude_call writes usage.json before it checks the session: a session without a result
@@ -508,7 +540,7 @@ FAILED = {"type": "InfrastructureError", "error": "Codex did not complete succes
 
 
 class RetryTests(Folders):
-    """runtime retries a failed student call in a new call-NNN folder (Episode.call) unless the
+    """runtime retries a failed base model call in a new call-NNN folder (Episode.call) unless the
     provider refused the request (runtime.client_rejection): what the ledger makes of both."""
 
     def failed(self, name, events=None, error=None):
@@ -678,16 +710,20 @@ class JudgeTests(Folders):
             ("ok", "PASS_WITH_FIX", "gpt-6-astra", "max"),
         )
         self.assertEqual((row["sandbox"], row["network"], row["tools"]), ("mh_judge", False, False))
-        # No prices of its own: priced like the student with the same model.
-        self.assertEqual((row["price_source"], row["cost_source"]), ("workflow", "prices"))
-        self.assertAlmostEqual(row["cost"], CODEX_COST)
+        # No weights of its own: weighted like the run's base model with the same model (no workflow
+        # file is given here; it would come first).
+        self.assertEqual(row["weights_source"], "run")
+        self.assertAlmostEqual(row["tokens"]["weighted"], CODEX_WEIGHTED)
         self.assertTrue(row["path"].startswith(str(self.run)))
         detail = ledger.call_detail(row)
         self.assertEqual(
             (detail["judge"]["category"], detail["judge"]["attempts"]), ("PASS_WITH_FIX", 1)
         )
         self.assertEqual(detail["settings"]["output_schema"], "/j/schema.json")
-        self.assertIn("critic", " ".join(detail["notes"]))
+        # What a critic call is: an explanation that holds for every one, kept apart from the notes
+        # about how this call went.
+        self.assertIn("critic", " ".join(detail["about"]))
+        self.assertNotIn("critic", " ".join(detail["notes"]))
 
     def test_a_retry_after_an_unusable_answer_is_a_second_call(self):
         self.judge()
@@ -758,21 +794,24 @@ class JudgeTests(Folders):
         self.assertEqual(
             row["id"], "m:harness2/problem_p1/evaluation_harness2_challenger/judge-001/attempt-1"
         )
-        # Run r2 is not among the known runs: the workflow file's students would apply, and it names none.
-        self.assertEqual(row["price_source"], "default")
+        # Run r2 is not among the known runs: the workflow file's base models would apply, and it names none.
+        self.assertEqual(row["weights_source"], "default")
         self.runs["r2"] = str(other)
         row = self.row("judge")
-        self.assertEqual((row["price_source"], row["price"]["input"]), ("workflow", 2.0))
+        # Input 2 against cached 1: a cached token counts half a fresh one in run r2.
+        self.assertEqual((row["weights_source"], row["weights"]["cached_input"]), ("run", 0.5))
 
     def test_without_a_student_on_its_model_a_judge_call_is_priced_at_the_default(self):
         config = {"target": dict(CLAUDE, backend="claude"), "judge": JUDGE}
         write_json(self.run / "run.json", {"id": "r1", "identity": {"config": config}})
         self.judge()
         row = self.row("judge")
+        # run.py's default for its model (gpt-6-astra: 1 : 0.1 : 1.25 : 5).
         self.assertEqual(
-            (row["price_source"], row["price"]), ("default", ledger.default_prices("codex"))
+            (row["weights_source"], row["weights"]),
+            ("default", ledger.default_weights("codex", "gpt-6-astra")),
         )
-        self.assertAlmostEqual(row["cost"], CODEX_COST)
+        self.assertAlmostEqual(row["tokens"]["weighted"], CODEX_WEIGHTED)
 
 
 class PriceTests(Folders):
@@ -784,42 +823,47 @@ class PriceTests(Folders):
         codex_call(self.solver / "call-001", codex_events(usage=usage), model=model)
         row = self.row("student")
         self.assertEqual(
-            row["price"], {"input": 2.0, "cached_input": 0.5, "cache_write": 3.0, "output": 8.0}
+            row["weights"],
+            {"fresh_input": 1.0, "cached_input": 0.25, "cache_write": 1.5, "output": 4.0},
+        )
+        self.assertEqual((row["weights_source"], row["student"]), ("call", 1))
+        fresh = 79144 - 66112 - 1000
+        self.assertAlmostEqual(
+            row["tokens"]["weighted"], fresh + 66112 * 0.25 + 1000 * 1.5 + 7400 * 4
         )
         self.assertEqual(
-            (row["price_source"], row["cost_source"], row["student"]), ("call", "prices", 1)
+            (row["tokens"]["output"], row["tokens"]["reasoning"], row["tokens"]["total"]),
+            (7400 - 5100, 5100, 79144 + 7400),
         )
-        fresh = 79144 - 66112 - 1000
-        self.assertAlmostEqual(row["cost"], (fresh * 2 + 66112 * 0.5 + 1000 * 3 + 7400 * 8) / 1e6)
         self.assertEqual((row["usage"]["fresh"], row["usage"]["cache_write"]), (fresh, 1000))
 
-    def test_claude_code_reports_its_own_cost_which_wins(self):
+    def test_a_cost_claude_code_reports_is_not_used(self):
         claude_call(self.solver / "call-001", claude_events())
         events = claude_events()
         del events[-1]["total_cost_usd"]
         claude_call(self.solver / "call-002", events)
-        reported, priced = self.rows("student")
-        self.assertEqual((reported["cost"], reported["cost_source"]), (0.4721, "reported"))
-        self.assertEqual((priced["reported_cost"], priced["cost_source"]), (None, "prices"))
-        self.assertAlmostEqual(
-            priced["cost"], (1250 * 10 + 16000 * 0.25 + 14000 * 12.5 + 5600 * 50) / 1e6
-        )
+        reported, plain = self.rows("student")
+        self.assertEqual(reported["tokens"], plain["tokens"])
+        self.assertAlmostEqual(reported["tokens"]["weighted"], CLAUDE_WEIGHTED)
+        for row in (reported, plain):
+            self.assertFalse([key for key in row if "cost" in key or "price" in key])
 
     def test_a_proposer_is_priced_like_the_student_with_its_model_else_at_the_default(self):
         codex_call(self.harness / "proposal-001", codex_events(), role="proposer", model=PROPOSER)
         row = self.row("proposer")
         self.assertEqual(
-            (row["price_source"], row["price"]), ("workflow", ledger.default_prices("codex"))
+            (row["weights_source"], row["weights"]),
+            ("run", ledger.default_weights("codex", "gpt-6-astra")),
         )
-        self.assertAlmostEqual(row["cost"], CODEX_COST)
+        self.assertAlmostEqual(row["tokens"]["weighted"], CODEX_WEIGHTED)
         write_json(
             self.run / "run.json",
             {"id": "r1", "identity": {"config": {"target": dict(CODEX, price_output=5.0)}}},
         )
-        self.assertEqual(self.row("proposer")["price"]["output"], 5.0)
+        self.assertEqual(self.row("proposer")["weights"]["output"], 0.5)
         codex_call(self.harness / "proposal-001", codex_events(), role="proposer",
                    model=dict(PROPOSER, model="gpt-other"))  # fmt: skip
-        self.assertEqual(self.row("proposer")["price_source"], "default")
+        self.assertEqual(self.row("proposer")["weights_source"], "default")
 
     @needs_yaml
     def test_students_are_read_as_run_py_fills_them_in(self):
@@ -827,19 +871,23 @@ class PriceTests(Folders):
         found = ledger.students({"target": {}, "target2": {"model": ""}})
         self.assertEqual([(s["student"], s["slot"], s["model"], s["backend"]) for s in found],
                          [(1, "target", "gpt-6.1-sol", "codex")])  # fmt: skip
-        self.assertEqual(found[0]["prices"], ledger.default_prices("codex"))
+        self.assertNotIn("prices", found[0])  # Only the weights: no money-like figures.
+        self.assertEqual(found[0]["weights"], ledger.default_weights("codex"))
         found = ledger.students({"target": {"backend": "claude", "model": "c", "price_output": "x"},
                                  "target2": {"model": "d", "price_input": 1}})  # fmt: skip
         self.assertEqual(
             [(s["model"], s["backend"]) for s in found], [("c", "claude"), ("d", "claude")]
         )
-        self.assertEqual((found[0]["prices"]["output"], found[1]["prices"]["input"]), (50.0, 1.0))
-        self.assertEqual(found[1]["prices"]["cached_input"], 0.25)
+        # "x" is no number: run.py's default for the backend (claude: output 20 to input 4).
+        self.assertEqual(found[0]["weights"]["output"], 5.0)
+        self.assertEqual(
+            found[1]["weights"]["cached_input"], 0.2
+        )  # Input 1: the ratio is the setting.
         text = "target:\n  model: m1\n  price_input: 3\ntarget2:\n  backend: codex\n  model: m2\n"
         found = ledger.workflow_students(text)
         self.assertEqual(
-            [(s["model"], s["prices"]["input"], s["student"]) for s in found],
-            [("m1", 3.0, 1), ("m2", 10.0, 2)],
+            [(s["model"], s["weights"]["output"], s["student"]) for s in found],
+            [("m1", 10.0 / 3, 1), ("m2", 5.0, 2)],
         )
         self.assertEqual(ledger.workflow_students("{not yaml"), [])
         books = ledger.price_books({"r1": str(self.run), "gone": str(self.root / "missing")}, text)
@@ -856,7 +904,7 @@ class PriceTests(Folders):
         codex_call(self.solver / "call-004", codex_events(completed=False), stored=False, response=None,
                    error={"type": "InfrastructureError", "error": "Evaluation cancelled"})  # fmt: skip
         self.judge()
-        totals = ledger.spend(self.rows())
+        totals = ledger.usage_totals(self.rows())
         roles, models, total = totals["roles"], totals["models"], totals["total"]
         self.assertEqual(
             {kind: entry["calls"] for kind, entry in roles.items()},
@@ -868,8 +916,9 @@ class PriceTests(Folders):
         )
         self.assertEqual((student["partial"], student["lower_bound"]), (1, 1))
         self.assertEqual(student["input"], 79144 + 31250 + 31250)
-        self.assertAlmostEqual(student["cost"], CODEX_COST + 0.4721 + 0.4715)
-        self.assertEqual(student["reported_cost"], 0.4721)
+        self.assertAlmostEqual(student["weighted"], CODEX_WEIGHTED + 2 * CLAUDE_WEIGHTED)
+        self.assertEqual(student["reasoning"], 5100)
+        self.assertEqual(student["output"], 7400 - 5100 + 2 * 5600)
         self.assertEqual(sorted(models), ["claude-fable-5-1", "gpt-6-astra"])
         self.assertEqual(models["gpt-6-astra"]["roles"], {"proposer": 1, "student": 2, "judge": 1})
         self.assertEqual(
@@ -877,8 +926,8 @@ class PriceTests(Folders):
         )
         self.assertEqual(models["claude-fable-5-1"]["backend"], "claude")
         self.assertEqual(total["calls"], 6)
-        self.assertAlmostEqual(total["cost"], 3 * CODEX_COST + 0.4721 + 0.4715)
-        self.assertEqual(ledger.spend([])["total"]["cost"], None)
+        self.assertAlmostEqual(total["weighted"], 3 * CODEX_WEIGHTED + 2 * CLAUDE_WEIGHTED)
+        self.assertEqual(ledger.usage_totals([])["total"]["weighted"], 0)
 
 
 class LooseTests(Folders):
@@ -918,7 +967,7 @@ class LooseTests(Folders):
             (first["id"], first["kind"], first["attempt"]),
             ("u:20261002-judge/out/attempt-1", "judge", 1),
         )
-        self.assertEqual((first["price_source"], first["price"]["output"]), ("workflow", 1.0))
+        self.assertEqual((first["weights_source"], first["weights"]["output"]), ("workflow", 0.1))
         self.assertEqual(second["status"], "running")
         write_json(out / "result.json", verdict())
         second = ledger.scan_loose(self.root / "judge", "u", "(single judge)", books)[1]
@@ -940,7 +989,7 @@ class RowTests(Folders):
             self.assertEqual(set(row), names)
             self.assertEqual([type(row[flag]) for flag in self.FLAGS], [bool] * len(self.FLAGS))
             self.assertIn(row["status"], ("running", "ok", "error", "interrupted"))
-            self.assertIn(row["price_source"], ("call", "workflow", "default"))
+            self.assertIn(row["weights_source"], ("call", "workflow", "run", "default"))
         self.assertEqual(found[1]["sub"], "solver-001/call-001")
         self.assertEqual((found[2]["judge"], found[3]["judge"]), ("judge-001", "judge-002"))
         self.assertEqual(found[3]["status"], "running")
@@ -1010,10 +1059,12 @@ class DetailTests(Folders):
         exported = ledger.export_row(row)
         self.assertEqual(set(exported), set(ledger.EXPORT_COLUMNS))
         self.assertEqual(
-            (exported["price_input"], exported["price_source"], exported["warnings"]),
-            (10.0, "call", 2),
+            (exported["weight_output"], exported["weights_source"], exported["warnings"]),
+            (5.0, "call", 2),
         )
-        self.assertAlmostEqual(exported["cost_usd"], CODEX_COST)
+        self.assertAlmostEqual(exported["weighted"], CODEX_WEIGHTED)
+        self.assertEqual((exported["output"], exported["reasoning"]), (7400 - 5100, 5100))
+        self.assertEqual(detail["episode"]["tokens"], None)  # The episode result names no usage.
         quoted = ledger.quoted(row)
         self.assertEqual((quoted["sent"]["prompt"], quoted["received"]), ("prove it", "done"))
         self.assertEqual(quoted["warnings_raw"], warnings)
@@ -1190,6 +1241,345 @@ class StreamTests(Folders):
         self.assertIn("cut \ufffd", ledger.call_line(row, 1))
 
 
+GOAL_USAGE = {
+    "input_tokens": 1000,
+    "cached_input_tokens": 800,
+    "output_tokens": 100,
+    "reasoning_output_tokens": 60,
+}
+
+
+# goal.json as goal.py writes it.
+GOAL_JSON = {
+    "version": 1,
+    "thread_id": "thr-1",
+    "rollout": "/c/sessions/rollout-thr-1.jsonl",
+    "objective": "Solve it",
+    "mode": True,
+    "status": "complete",
+    "statuses": [
+        {"at": 1791000001.5, "status": "active"},
+        {"at": 1791000090.0, "status": "complete"},
+    ],
+    "turns": [
+        {
+            "id": "turn-a",
+            "trigger": "explicit",
+            "at": 1791000001.0,
+            "ended": 1791000050.0,
+            "status": "completed",
+        },
+        {
+            "id": "turn-b",
+            "trigger": "auto",
+            "at": 1791000052.0,
+            "ended": 1791000090.0,
+            "status": "completed",
+        },
+    ],
+    "compactions": 1,
+    "resumed": False,
+    "resumed_from": "call-000",
+    "model": "gpt-6.1-sol",
+    "server": "codex-app-server 0.160.0",
+    "tokens": {"input_tokens": 2500},
+    "ended": "complete",
+    "seconds": 91.25,
+}
+
+
+def goal_events(*, finished=True, last=(2500, 2000, 300, 180)):
+    """The stream of a goal session in the dialect of `codex exec --json` (see goal.py): two
+    turns, the second continued by Codex on its own, the goal's status, a compaction, the server's
+    running token total (usage.updated) and the turn totals (turn.completed: what each turn
+    added), then events of kinds the ledger does not know."""
+    usage = {
+        "input_tokens": last[0],
+        "cached_input_tokens": last[1],
+        "output_tokens": last[2],
+        "reasoning_output_tokens": last[3],
+    }
+    rest = {key: usage[key] - GOAL_USAGE[key] for key in usage}
+    message = {"id": "item_0", "type": "agent_message", "text": "turn one", "phase": "commentary"}
+    final = {
+        "id": "item_1",
+        "type": "agent_message",
+        "text": "the solution",
+        "phase": "final_answer",
+    }
+    events = [
+        {"type": "thread.started", "thread_id": "thr-1", "model": "gpt-6.1-sol"},
+        {"type": "turn.started", "turn_id": "turn-a", "trigger": "explicit"},
+        {"type": "turn.input", "turn_id": "turn-a", "text": "Solve the following problem"},
+        {"type": "goal.updated", "status": "active", "tokens_used": 0},
+        {"type": "usage.updated", "thread_id": "thr-1", "usage": GOAL_USAGE},
+        {"type": "item.completed", "item": message},
+        {"type": "turn.completed", "turn_id": "turn-a", "usage": GOAL_USAGE},
+        {"type": "turn.started", "turn_id": "turn-b", "trigger": "auto"},
+        {"type": "goal.updated", "status": "active", "tokens_used": 1},
+        {"type": "context.compacted", "turn_id": "turn-b", "count": 1},
+        {"type": "usage.updated", "thread_id": "thr-1", "usage": usage},
+    ]
+    if finished:
+        events += [
+            {"type": "goal.updated", "status": "complete", "tokens_used": 2},
+            {"type": "item.completed", "item": final},
+            {"type": "turn.completed", "turn_id": "turn-b", "usage": rest},
+        ]
+    return events + [
+        {"type": "rate_limits", "rate_limits": {"primary": {"usedPercent": 12.0}}},
+        {"type": "warning", "message": "something to know"},
+        {"type": "server.request", "method": "item/tool/requestUserInput", "answered": "error"},
+        {"type": "something.new", "detail": "an event kind this version does not know"},
+    ]
+
+
+class GoalTests(Folders):
+    """A goal session (llm(goal=True)): its record is the one of any call, plus goal.json and the
+    events only a goal session has. Offline: the files are written here in the shape goal.py
+    leaves."""
+
+    def goal_call(self, events=None, *, request=None, goal=None, **options):
+        call = codex_call(self.solver / "call-001", events or goal_events(), **options)
+        written = json.loads((call / "request.json").read_text(encoding="utf-8"))
+        written.update(
+            request or {"transport": "app-server", "goal": {"objective": "Solve it", "mode": True}}
+        )
+        write_json(call / "request.json", written)
+        write_json(call / "goal.json", goal or GOAL_JSON)
+        return call
+
+    def test_a_goal_session_is_marked_and_names_its_thread(self):
+        self.goal_call()
+        row = self.row("student")
+        self.assertEqual(
+            (row["goal"], row["thread_id"], row["resumed_from"]), (True, "thr-1", "call-000")
+        )
+        self.assertEqual((row["status"], row["turns"]), ("ok", 2))
+        self.assertEqual(self.tokens(row), (2500, 300))
+        # A plain call has none of it.
+        plain = codex_call(self.solver / "call-002", codex_events())
+        self.assertTrue(plain.is_dir())
+        other = [r for r in self.rows("student") if r["sub"].endswith("call-002")][0]
+        self.assertEqual(
+            (other["goal"], other["thread_id"], other["resumed_from"]), (False, None, None)
+        )
+        # A goal.json of any shape is not trusted.
+        write_json(self.solver / "call-002" / "goal.json", ["not", "an", "object"])
+        for odd in ({}, {"thread_id": 7, "resumed_from": ["x"]}):
+            write_json(self.solver / "call-002" / "goal.json", odd)
+            row2 = [r for r in self.rows("student") if r["sub"].endswith("call-002")][0]
+            self.assertEqual((row2["thread_id"], row2["resumed_from"]), (None, None))
+
+    def test_the_timeline_lists_turns_goal_status_changes_and_compactions_and_notes_the_rest(self):
+        self.goal_call()
+        row = self.row("student")
+        entries = ledger.call_timeline(row)["entries"]
+        titles = [entry["title"] for entry in entries]
+        self.assertIn("Turn 1 started (started by the meta-harness)", titles)
+        self.assertIn("Turn 2 started (Codex continued the goal on its own)", titles)
+        self.assertEqual(titles.count("Goal status: active"), 1, "only the changes are entries")
+        self.assertIn("Goal status: complete", titles)
+        self.assertEqual(titles.count("Context compacted"), 1)
+        # A usage.updated is one per request: the summary has the last, the timeline none.
+        self.assertFalse(
+            [title for title in titles if "usage" in title.lower() and "Weekly" not in title]
+        )
+        # Unknown kinds, and a reading of the weekly limit, are plain notes.
+        self.assertIn("Event: something.new", titles)
+        kinds = {entry["title"]: entry["kind"] for entry in entries}
+        self.assertEqual(
+            (
+                kinds["Event: something.new"],
+                kinds["Weekly limit reading"],
+                kinds["Context compacted"],
+            ),
+            ("note", "note", "compaction"),
+        )
+        self.assertEqual(kinds["Input of the turn"], "turn_input")
+        self.assertEqual(
+            (kinds["Turn 1 started (started by the meta-harness)"], kinds["Goal status: complete"]),
+            ("turn", "goal"),
+        )
+        detail = ledger.call_detail(row)
+        goal = detail["goal"]
+        self.assertEqual(goal["thread_id"], "thr-1")
+        self.assertEqual(
+            [(t["number"], t["id"], t["trigger"]) for t in goal["turns"]],
+            [(1, "turn-a", "explicit"), (2, "turn-b", "auto")],
+        )
+        self.assertEqual([s["status"] for s in goal["statuses"]], ["active", "complete"])
+        self.assertEqual(
+            (goal["status"], goal["compactions"], goal["usage_updates"]), ("complete", 1, 2)
+        )
+        self.assertEqual(
+            (goal["usage"]["input"], goal["usage"]["cached"], goal["usage"]["output"]),
+            (2500, 2000, 300),
+        )
+        self.assertEqual((goal["objective"], goal["resumed_from"]), ("Solve it", "call-000"))
+        self.assertEqual(goal["recorded"]["thread_id"], "thr-1")
+        # What goal.json adds: the times and the end of each turn, the time of each status, the
+        # rollout.
+        self.assertEqual(
+            [(t["status"], t["at"], t["ended"]) for t in goal["turns"]],
+            [("completed", 1791000001.0, 1791000050.0), ("completed", 1791000052.0, 1791000090.0)],
+        )
+        self.assertEqual(
+            [(s["status"], s["at"]) for s in goal["statuses"]],
+            [("active", 1791000001.5), ("complete", 1791000090.0)],
+        )
+        self.assertEqual(
+            (goal["rollout"], goal["seconds"]), ("/c/sessions/rollout-thr-1.jsonl", 91.25)
+        )
+        self.assertIn("Input of the turn", titles)
+        self.assertIn("Warning", titles)
+        self.assertIn("The server asked for something (refused)", titles)
+        self.assertEqual(detail["stream"]["entries"], len(entries))
+        json.dumps(detail, ensure_ascii=False).encode("utf-8")  # What the server does with it.
+
+    def test_a_call_that_is_no_goal_has_no_goal_detail(self):
+        codex_call(self.solver / "call-001", codex_events())
+        row = self.row("student")
+        self.assertIsNone(ledger.call_detail(row)["goal"])
+        # Its turn.started carries nothing, and is no entry.
+        titles = [entry["title"] for entry in ledger.call_timeline(row)["entries"]]
+        self.assertEqual([t for t in titles if t.startswith("Turn") and t != "Turn completed"], [])
+
+    def test_a_running_goal_session_shows_the_servers_running_total_not_an_estimate(self):
+        call = self.goal_call(goal_events(finished=False), ended=False, stored=False, response=None)
+        row = self.row("student")
+        self.assertEqual(row["status"], "running")
+        live = ledger.live_estimate(call / "stdout.jsonl", "codex")
+        self.assertTrue(live["exact"])
+        # The estimate never goes below what is reported.
+        self.assertEqual(live["tokens"]["input"], 2500)
+        self.assertGreaterEqual(live["tokens"]["total"], 2800)
+        self.assertEqual(live["reported"]["input"], 2500)
+        # A call without usage.updated is an estimate.
+        quiet = codex_call(
+            self.solver / "call-002",
+            codex_events(completed=False),
+            ended=False,
+            stored=False,
+            response=None,
+        )
+        self.assertFalse(ledger.live_estimate(quiet / "stdout.jsonl", "codex")["exact"])
+
+    def test_a_goal_session_that_was_paused_keeps_the_tokens_of_its_unfinished_turn(self):
+        call = self.goal_call(
+            goal_events(finished=False),
+            stored=False,
+            response=None,
+            error={"type": "Interruption", "error": "usage_limit: You've hit your usage limit"},
+        )
+        row = self.row("student")
+        self.assertEqual(row["status"], "interrupted")
+        # The first turn completed (1000 in); the second never did, but the server's total says
+        # 2500 in all.
+        self.assertEqual(self.tokens(row), (2500, 300))
+        self.assertEqual((row["usage_partial"], row["usage_lower_bound"]), (True, False))
+        found = ledger.stream_usage(call / "stdout.jsonl", "codex")
+        self.assertEqual((found["final"], found["found"], len(found["records"])), (True, True, 2))
+        self.assertEqual(sum(r["input_tokens"] for r in found["records"]), 2500)
+        notes = " ".join(ledger.call_detail(row)["notes"])
+        paused = "The run was paused while this call was in flight"
+        self.assertIn(f"{paused} (usage_limit: You've hit your usage limit)", notes)
+        self.assertIn("a goal session goes on in its thread", notes)
+        # Both shapes of a usage record are read: the exec dialect, and the app-server's own names.
+        camel = {
+            "inputTokens": 40,
+            "cachedInputTokens": 30,
+            "outputTokens": 9,
+            "reasoningOutputTokens": 4,
+            "cacheWriteInputTokens": 2,
+            "totalTokens": 49,
+        }
+        self.assertEqual(
+            ledger.exec_usage(camel),
+            {
+                "input_tokens": 40,
+                "cached_input_tokens": 30,
+                "cache_write_input_tokens": 2,
+                "output_tokens": 9,
+                "reasoning_output_tokens": 4,
+            },
+        )
+        self.assertEqual(ledger.exec_usage({"total": camel}), ledger.exec_usage(camel))
+        self.assertEqual(ledger.exec_usage({"input_tokens": "many"}), {})
+        for odd in (None, [], "x", {"inputTokens": -1}):
+            self.assertEqual(ledger.exec_usage(odd), {})
+
+    def test_a_paused_goal_session_that_wrote_its_usage_is_not_called_partial(self):
+        # goal.py writes usage.json when it is interrupted: the turn totals plus the rest.
+        rest = {"input_tokens": 1500, "cached_input_tokens": 1200, "output_tokens": 200}
+        call = self.goal_call(
+            goal_events(finished=False),
+            stored=False,
+            response=None,
+            error={"type": "Interruption", "error": "usage_limit: You've hit your usage limit"},
+        )
+        write_json(call / "usage.json", [GOAL_USAGE, rest])
+        row = self.row("student")
+        self.assertEqual(row["status"], "interrupted")
+        self.assertEqual(self.tokens(row), (2500, 300))
+        self.assertEqual((row["usage_partial"], row["usage_lower_bound"]), (False, False))
+        notes = " ".join(ledger.call_detail(row)["notes"])
+        self.assertIn("The run was paused while this call was in flight", notes)
+        self.assertIn("The tokens it used until then are counted.", notes)
+        self.assertNotIn("usage.json was never written", notes)
+
+    def test_the_explanations_are_kept_apart_from_the_notes_about_how_a_call_went(self):
+        self.goal_call()
+        row = self.row("student")
+        detail = ledger.call_detail(row)
+        self.assertEqual(detail["notes"], [])  # It went well: nothing to say about it.
+        about = " ".join(detail["about"])
+        self.assertIn("The prompt below is the exact text piped to the CLI", about)
+        self.assertIn("This call had tools", about)
+        self.assertIn("Hosted web search was enabled", about)
+        self.assertIn("ran as a Codex goal", about)
+        # A call that failed has its note, and the same explanations.
+        failed = codex_call(
+            self.solver / "call-002",
+            codex_events(completed=False),
+            stored=False,
+            response=None,
+            error={"type": "RuntimeError", "error": "boom"},
+        )
+        other = [r for r in self.rows("student") if r["sub"].endswith("call-002")][0]
+        found = ledger.call_detail(other)
+        self.assertTrue(failed.is_dir())
+        self.assertIn(
+            "This call failed before runtime recorded its usage", " ".join(found["notes"])
+        )
+        self.assertNotIn("ran as a Codex goal", " ".join(found["about"]))
+        self.assertIn("This call had tools", " ".join(found["about"]))
+
+    def test_a_stand_in_call_says_it_is_one_and_explains_nothing_it_did_not_do(self):
+        call = codex_call(self.solver / "call-001", codex_events())
+        launch = json.loads((call / "launch.json").read_text(encoding="utf-8"))
+        launch["command"] = ["python", "-B", "/repo/ui/demo/fake_codex.py", "exec"]
+        write_json(call / "launch.json", launch)
+        detail = ledger.call_detail(self.row("student"))
+        self.assertEqual(len(detail["notes"]), 1)
+        self.assertIn("Offline demo call", detail["notes"][0])
+        self.assertEqual(detail["about"], [])
+
+    def test_what_is_stopped_is_a_pause_or_a_stop_and_nothing_else(self):
+        for error, expected in (
+            ({"type": "KeyboardInterrupt"}, True),
+            ({"type": "Interruption", "error": "outage: down"}, True),
+            ({"type": "RunInterrupted"}, True),
+            ({"error": "Evaluation cancelled"}, True),
+            ({"type": "RuntimeError", "error": "Interruption"}, False),
+            ({"type": "InfrastructureError"}, False),
+            (None, False),
+            ("Interruption", False),
+        ):
+            with self.subTest(error=error):
+                self.assertEqual(ledger.stopped(error), expected)
+
+
 class StandInTests(unittest.TestCase):
     def test_only_the_program_that_runs_decides(self):
         stand_ins = [
@@ -1272,7 +1662,11 @@ class RobustnessTests(Folders):
         )
         # usage.json holds a list, as runtime writes it, of something else: runtime counts nothing.
         self.assertEqual((judge["model"], self.tokens(judge), judge["warnings"]), ("", (0, 0), 0))
-        self.assertEqual((judge["price_source"], judge["price"]["input"]), ("call", 0.0))
+        # An input weight that is not a number: the fallback ratios apply.
+        self.assertEqual(
+            (judge["weights_source"], judge["weights"]),
+            ("call", dict(zip(ledger.WEIGHT_NAMES, ledger.FALLBACK_WEIGHTS))),
+        )
         self.assertEqual(
             (proposer["model"], self.tokens(proposer), proposer["sandbox"]), ("", (0, 0), "")
         )
@@ -1306,7 +1700,7 @@ class RobustnessTests(Folders):
         claude = ledger.tally(
             [{"usage": {"input_tokens": 10**400}, "total_cost_usd": -1}, None, 5], "claude"
         )
-        self.assertEqual((claude["input"], claude["reported_cost_usd"]), (0, None))
+        self.assertEqual((claude["input"], claude["reasoning"]), (0, 0))
         self.assertEqual(ledger.read_object(write(self.root / "list.json", "[1, 2]")), {})
         self.assertEqual(ledger.read_object(self.root / "missing.json"), {})
         deep = write(self.root / "deep.json", "[" * 100000 + "]" * 100000)
@@ -1409,7 +1803,7 @@ class RobustnessTests(Folders):
             )
 
 
-# What a workflow's proposer section holds: no prices, which only the students have.
+# What a workflow's proposer section holds: no prices, which only the base models have.
 CLAUDE_PROPOSER = {key: value for key, value in dict(CLAUDE, model="claude-opus-5-5", ultracode=True,
                                                      tools=None).items() if key != "tools"
                    and not key.startswith("price_") and key != "shell"}  # fmt: skip
@@ -1438,7 +1832,7 @@ def claude_proposal(folder, events, *, ultracode=True, network=True, **options):
 class ClaudeProposerTests(Folders):
     """A proposal made by Claude Code (proposer.backend: claude) is a proposer row like a Codex one."""
 
-    def test_the_row_is_a_proposer_call_paid_as_claude_code_reports(self):
+    def test_the_row_is_a_proposer_call_counted_in_tokens(self):
         claude_proposal(self.harness / "proposal-001", claude_events())
         row = self.row("proposer")
         self.assertEqual(
@@ -1447,7 +1841,9 @@ class ClaudeProposerTests(Folders):
         self.assertEqual((row["provider"], row["via"]), ("Anthropic", "Claude Code CLI"))
         self.assertEqual((row["sandbox"], row["network"], row["tools"], row["web"]),
                          ("claude", True, True, "live"))  # fmt: skip
-        self.assertEqual((row["cost"], row["cost_source"]), (0.4721, "reported"))
+        # No base model on its model: weighted with run.py's defaults for it; its reported cost is not used.
+        self.assertEqual(row["weights_source"], "default")
+        self.assertAlmostEqual(row["tokens"]["weighted"], CLAUDE_DEFAULT_WEIGHTED)
         self.assertEqual((row["turns"], row["web_searches"]), (2, 2))
         self.assertEqual(self.tokens(row), (31250, 5600))
         self.assertIsNone(row["student"])
@@ -1458,22 +1854,22 @@ class ClaudeProposerTests(Folders):
         claude_call(self.solver / "call-001", claude_events())
         self.assertIs(self.row("student")["network"], False)
 
-    def test_its_prices_come_from_the_student_of_the_same_model_and_backend(self):
+    def test_its_weights_come_from_the_student_of_the_same_model_and_backend(self):
         claude_proposal(self.harness / "proposal-001", claude_events(), stored=False, response=None)
-        self.assertEqual(self.row("proposer")["price_source"], "default")
+        self.assertEqual(self.row("proposer")["weights_source"], "default")
         second = dict(CLAUDE, model="claude-opus-5-5", price_output=75.0)
         write_json(self.run / "run.json", {"id": "r1", "identity": {"config": {
             "target": CODEX, "target2": second, "proposer": CLAUDE_PROPOSER, "judge": JUDGE}}})  # fmt: skip
         ledger.forget()
         row = self.row("proposer")
-        self.assertEqual((row["price_source"], row["price"]["output"]), ("workflow", 75.0))
-        # The same name on another backend is another price list.
+        self.assertEqual((row["weights_source"], row["weights"]["output"]), ("run", 7.5))
+        # The same name on another backend has other weights.
         other = dict(CODEX, model="claude-opus-5-5", price_output=99.0)
         write_json(self.run / "run.json", {"id": "r1", "identity": {"config": {
             "target": other, "proposer": CLAUDE_PROPOSER, "judge": JUDGE}}})  # fmt: skip
         ledger.forget()
         row = self.row("proposer")
-        self.assertEqual((row["price_source"], row["price"]["output"]), ("default", 50.0))
+        self.assertEqual((row["weights_source"], row["weights"]["output"]), ("default", 5.0))
 
     def test_the_call_says_where_it_could_read_write_and_what_is_hidden(self):
         call = claude_proposal(self.harness / "proposal-001", claude_events())
@@ -1543,12 +1939,12 @@ class ClaudeProposerTests(Folders):
         keys = ("usage", "modelUsage", "total_cost_usd", "num_turns")
         write_json(call / "usage.json", [{key: events[-1].get(key) for key in keys}])
         row = self.row("proposer")
-        self.assertEqual((row["cost"], row["turns"]), (0.4721, 2))
+        self.assertEqual((row["tokens"]["weighted"], row["turns"]), (CLAUDE_DEFAULT_WEIGHTED, 2))
         # Cut short after the first turn: the stream's last result still decides.
         write(call / "stdout.jsonl", lines([*events[:-1], first]))
         (call / "usage.json").unlink()
         ledger.forget()
-        self.assertEqual(self.row("proposer")["cost"], 0.1)
+        self.assertEqual(self.row("proposer")["turns"], 1)
 
     def test_what_claude_code_refused_counts_as_warnings(self):
         call = claude_proposal(self.harness / "proposal-001", claude_events())
@@ -1567,6 +1963,46 @@ class ClaudeProposerTests(Folders):
         self.assertEqual(self.row("proposer")["warnings"], 2)
 
 
+class OutsideRoundTests(Folders):
+    """The problems added after a run started are evaluated by add-problems in round 1's harness
+    folder, which round 1's batch does not list until the run is continued with them: their calls
+    are in the ledger, marked."""
+
+    def added(self):
+        """The evaluation of an added problem p9, with a call and the critic's call on its proof."""
+        folder = self.harness / "problem_p9" / "evaluation_harness1_challenger"
+        write_json(folder / "evaluation.json", {"harness": "harness1", "comparison": "harness1",
+                                                "role": "challenger", "problem_id": "p9"})  # fmt: skip
+        claude_call(episode(folder / "solver-001") / "call-001", claude_events())
+        judges = self.run / "judge" / "harness1" / "problem_p9" / "evaluation_harness1_challenger"
+        codex_call(judges / "judge-001" / "attempt-1", codex_events(), role="judge", model=JUDGE,
+                   access=profile("mh_judge", "/s", mode="read"))  # fmt: skip
+
+    def marks(self):
+        rows = self.rows()
+        return {(row["kind"], row["problem"]): row.get("outside_round", False) for row in rows}
+
+    def test_calls_of_a_problem_outside_its_rounds_batch_are_marked(self):
+        claude_call(self.solver / "call-001", claude_events())
+        self.judge()
+        self.added()
+        # No batch.json: nothing is known about the round, nothing is marked.
+        self.assertEqual(set(self.marks().values()), {False})
+        write_json(self.harness / "batch.json", [{"id": "p1", "problem_statement": "S"}])
+        self.assertEqual(
+            self.marks(),
+            {("student", "p1"): False, ("judge", "p1"): False,
+             ("student", "p9"): True, ("judge", "p9"): True},
+        )  # fmt: skip
+        # The run was continued with it: round 1's batch lists it, and the same rows are not marked.
+        write_json(self.harness / "batch.json", [{"id": "p1"}, {"id": "p9"}])
+        self.assertEqual(set(self.marks().values()), {False})
+        # A batch.json that holds anything else says nothing about the round.
+        write(self.harness / "batch.json", '{"p1": 1}')
+        self.assertEqual(set(self.marks().values()), {False})
+        self.assertEqual(ledger.batch_ids(self.harness), None)
+
+
 class RuntimeTests(Folders):
     """The real runtime.py writes the records; only the model CLIs are the repository's stand-ins."""
 
@@ -1580,7 +2016,8 @@ class RuntimeTests(Folders):
         return dict(CODEX, command=command, timeout_seconds=30, **settings)
 
     def same_as_runtime(self, folder, profile=None):
-        """The row of a call folder agrees with runtime.usage_of and runtime.price on it."""
+        """The row of a call folder agrees with runtime.usage_of (and runtime.weighted_tokens, where the
+        core has it) on it."""
         expected = runtime.usage_of(folder)
         request = json.loads((folder / "request.json").read_text())
         row = ledger.call_row(folder, "x", {"kind": "student"}, True, {})
@@ -1595,15 +2032,17 @@ class RuntimeTests(Folders):
         for key in ("input", "cached", "cache_write", "output", "reasoning"):
             self.assertEqual(row["usage"][key], expected[key], (folder, key))
         self.assertEqual(row["usage_partial"], bool(expected.get("partial")), folder)
-        self.assertEqual(row["reported_cost"], expected["reported_cost_usd"], folder)
         self.assertEqual(row["backend"], expected["backend"])
-        self.assertAlmostEqual(
-            row["cost"], runtime.price(expected, profile or request["model"]), places=12
-        )
+        if hasattr(runtime, "weighted_tokens"):
+            self.assertAlmostEqual(
+                row["tokens"]["weighted"],
+                runtime.weighted_tokens(expected, profile or request["model"]),
+                places=3,
+            )
         return row
 
     @needs_runner
-    def test_the_figures_and_costs_are_runtimes_on_real_records(self):
+    def test_the_figures_are_runtimes_on_real_records(self):
         workspace = self.root / "workspace"
         workspace.mkdir()
         calls = self.root / "calls"
@@ -1634,13 +2073,11 @@ class RuntimeTests(Folders):
             (rows[("codex", "no-completion")]["usage"], rows[("codex", "exit")]["status"]),
             (None, "error"),
         )
-        self.assertEqual(
-            (rows[("claude", "ok")]["cost_source"], rows[("claude", "no-cost")]["cost_source"]),
-            ("reported", "prices"),
-        )
+        # Whether Claude Code reports a cost makes no difference: calls are compared in tokens.
+        self.assertEqual(rows[("claude", "ok")]["tokens"], rows[("claude", "no-cost")]["tokens"])
         self.assertTrue(rows[("claude", "missing-result")]["usage_lower_bound"])
         self.assertEqual(rows[("claude", "exit")]["usage"]["output"], 1)
-        # A proposer or judge call is priced as runtime.price would price it with the student's prices.
+        # A proposer or judge call is weighted as runtime weights it with the base model's weights.
         judge = calls / "judge"
         unpriced = {
             key: value for key, value in self.student("codex").items() if key not in run.PRICES
@@ -1677,7 +2114,7 @@ class RuntimeTests(Folders):
         self.assertTrue(any(e.get("sub_agent") for e in parsed["entries"]))
 
     @needs_runner
-    def test_two_students_in_parallel_cost_what_the_episode_says(self):
+    def test_two_students_in_parallel_use_what_the_episode_says(self):
         source = write(
             self.root / "src" / "harness.py",
             "import threading\n"
@@ -1707,11 +2144,13 @@ class RuntimeTests(Folders):
         self.assertEqual(
             (rows["claude-fable-5-1"]["effort"], rows["claude-fable-5-1"]["student"]), ("max", 2)
         )
+        weights = ledger.solver_weights(self.solver)
+        tokens, models = ledger.evaluation_tokens(result, weights)
         for row in rows.values():
             self.same_as_runtime(Path(row["path"]))
-            self.assertAlmostEqual(row["cost"], result["usage"][row["model"]]["cost_usd"], places=6)
+            self.assertEqual(row["tokens"], models[row["model"]])
         self.assertAlmostEqual(
-            sum(row["cost"] for row in rows.values()), result["cost_usd"], places=6
+            sum(row["tokens"]["weighted"] for row in rows.values()), tokens["weighted"], places=3
         )
 
     @needs_runner
@@ -1729,7 +2168,10 @@ class RuntimeTests(Folders):
         self.assertFalse((call / "usage.json").exists())  # What runtime leaves out.
         row = self.row("student")
         self.assertEqual((row["status"], self.tokens(row)), ("error", (31250, 5600)))
-        self.assertEqual((row["cost"], row["turns"], row["usage_partial"]), (0.4721, 2, True))
+        self.assertEqual(
+            (row["tokens"]["weighted"], row["turns"], row["usage_partial"]),
+            (CLAUDE_WEIGHTED, 2, True),
+        )
         self.assertEqual(row["provider"], "Anthropic")
         self.same_as_runtime(call)
 

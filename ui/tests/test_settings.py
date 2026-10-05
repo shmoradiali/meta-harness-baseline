@@ -190,7 +190,7 @@ class SchemaTests(Temporary):
             self.assertFalse(hasattr(settings, name), name)
 
     # What the shipped workflow.yaml sets on purpose and run.py does not fill in for a key the file leaves
-    # out (the models of the roles, the second student's effort), and the shipped proposer's keys: it runs
+    # out (the models of the roles, the second base model's effort), and the shipped proposer's keys: it runs
     # Claude Code, so it has ultracode and no windows_sandbox.
     CHOSEN = frozenset(
         {
@@ -210,6 +210,8 @@ class SchemaTests(Temporary):
         blank = set(settings.BLANK_PATHS)
         for section, values in defaults.items():
             for key, value in values.items():
+                if field(section, key).get("omit_default") and key not in SHIPPED[section]:
+                    continue  # Left out of a file at its default (search.memory_margin).
                 if (section, key) in self.CHOSEN or (section, key) == (
                     "proposer",
                     "windows_sandbox",
@@ -222,7 +224,9 @@ class SchemaTests(Temporary):
                     else:
                         self.assertEqual(value, SHIPPED[section][key])
                         self.assertEqual(type(value), type(SHIPPED[section][key]))
-            expected = set(SHIPPED[section])
+            expected = set(SHIPPED[section]) | {
+                key for key in values if field(section, key).get("omit_default")
+            }
             if section == "proposer":
                 expected = expected - {"ultracode"} | {
                     "windows_sandbox"
@@ -244,7 +248,7 @@ class SchemaTests(Temporary):
         for role in ("proposer", "target", "target2"):
             for key, value in form[role].items():
                 if (role, key) == ("target2", "model"):
-                    continue  # The file names the second student's model; off is its default.
+                    continue  # The file names the second base model's model; off is its default.
                 with self.subTest(setting=f"{role}.{key}"):
                     self.assertEqual(config[role][key], value)
             self.assertEqual(set(config[role]), set(form[role]), role)
@@ -261,7 +265,7 @@ class SchemaTests(Temporary):
         self.assertEqual(field("target", "shell")["when"], {"backend": "claude"})
         for key in ("windows_sandbox", "compact_tokens"):
             self.assertEqual(field("target2", key)["when"], {"backend": "codex"})
-        # The proposer chooses its CLI like a student; windows_sandbox is Codex's, ultracode Claude Code's.
+        # The proposer chooses its CLI like a base model; windows_sandbox is Codex's, ultracode Claude Code's.
         self.assertEqual(field("proposer", "backend")["default"], "codex")
         self.assertEqual(field("proposer", "backend")["choices"], settings.BACKENDS)
         self.assertEqual(field("proposer", "windows_sandbox")["when"], {"backend": "codex"})
@@ -274,18 +278,58 @@ class SchemaTests(Temporary):
         cases = {
             ("benchmark", "path"): ["one file per problem", "CSV or JSONL", "Resume"],
             ("benchmark", "batch_size"): ["0 = the whole set every round"],
-            ("search", "seed_harness"): ["without a proposer call", "harness.py", "identity"],
-            ("search", "cost_scope"): ["solves more problems", "cost margin", "time margin"],
+            ("search", "seed_harness"): [
+                "without a proposer call",
+                "harness.py",
+                "identity",
+                "../seeds/goal",
+                "one goal run of the problem",
+            ],
+            ("search", "cost_scope"): [
+                "solves more problems",
+                "cost margin",
+                "time margin",
+                "memory margin",
+            ],
             ("search", "sandbox"): ["OS sandboxes", "codex sandbox", "empty scratch folder"],
             ("search", "reevaluate_incumbent"): ["reused"],
             ("proposer", "papers_dir"): ["research library", "INDEX.md", "notes/"],
             ("proposer", "network"): ["shell", "WebFetch"],
             ("proposer", "backend"): ["Codex", "Claude Code", "judge's files denied"],
             ("proposer", "ultracode"): ["ultracode", "sub-agents", "multiply", "Not tried"],
-            ("target", "price_input"): ["USD per 1M"],
-            ("target2", "price_output"): ["USD per 1M", "total_cost_usd"],
-            ("target2", "model"): ["Blank turns the second student off", "must differ"],
+            ("target", "price_input"): [
+                "Only the ratios matter",
+                "fresh input token",
+                "weighted tokens",
+            ],
+            ("target2", "price_output"): [
+                "Weight of an output token",
+                "reasoning included",
+                "selection rule",
+            ],
+            ("search", "cost_margin"): ["weighted tokens", "time decides"],
+            ("search", "memory_margin"): ["last tie-breaker", "memory (RAM)", "skipped"],
+            ("target2", "model"): ["Blank turns the second base model off", "must differ"],
             ("limits", "max_parallel_calls"): ["in flight at once"],
+            ("limits", "max_calls"): ["goal session is one call"],
+            ("limits", "problem_timeout_seconds"): [
+                "Active time",
+                "paused or waiting to retry",
+                "0 = no limit",
+                "stopped with no output",
+                "without the judge",
+                "LIMIT_EXCEEDED",
+            ],
+            ("limits", "problem_token_limit"): [
+                "Weighted tokens",
+                "the number the Overview shows",
+                "0 = no limit",
+                "stopped with no output",
+                "without the judge",
+                "LIMIT_EXCEEDED",
+                "goal session",
+            ],
+            ("target", "timeout_seconds"): ["goal session", "tried again for up to 15 minutes"],
             ("target", "compact_tokens"): ["compacted"],
             ("judge", "timeout_seconds"): ["retried once"],
             ("judge", "web_search"): ["confirming the exact statement"],
@@ -297,6 +341,47 @@ class SchemaTests(Temporary):
         text = json.dumps(settings.SCHEMA)
         for old in ("judge.example", "judge YAML", "repair", "0.5", "pydantic", "snapshot"):
             self.assertFalse(old in text, f"{old!r} is a v1 notion")
+
+    def test_the_limits_section_has_both_per_problem_limits_with_whole_number_fields(self):
+        group = next(group for group in settings.SCHEMA if group["section"] == "limits")
+        keys = [item["key"] for item in group["fields"]]
+        self.assertEqual(
+            keys,
+            ["max_calls", "problem_timeout_seconds", "problem_token_limit", "max_parallel_calls"],
+        )
+        found = {item["key"]: item for item in group["fields"]}
+        token = found["problem_token_limit"]
+        self.assertEqual((token["type"], token["min"], token["default"]), ("int", 0, 0))
+        self.assertIn("never shown to the judge", group["summary"])
+        self.assertNotIn("student", json.dumps(group).lower())
+        # A form with the limit set round-trips; a negative or fractional one is refused.
+        form = settings.to_form({"limits": {"problem_token_limit": 3000000}})
+        values = settings.from_form(form)[0]
+        self.assertEqual(values["limits"]["problem_token_limit"], 3000000)
+        for bad in (-1, 1.5, "lots"):
+            form = settings.to_form({"limits": {"problem_token_limit": 1}})
+            form["limits"]["problem_token_limit"] = bad
+            self.assertIn("limits.problem_token_limit", settings.from_form(form)[1])
+
+    def test_no_text_of_the_form_calls_a_base_model_a_student(self):
+        """The sections keep run.py's names (target, target2) and the role keeps the name it is
+        recorded under, but every title, label, hint and message of the form says base model."""
+        self.assertNotIn("student", json.dumps(settings.SCHEMA).lower())
+        titles = {group["section"]: group["title"] for group in settings.SCHEMA}
+        self.assertEqual(titles["target"], "Base model (default model)")
+        self.assertEqual(titles["target2"], "Second base model (optional)")
+        off = settings.from_form(settings.to_form({"target2": {"model": ""}}))[0]
+        written = settings.emit_workflow_yaml(off)
+        self.assertIn("# Base model (default model): ", written)
+        self.assertIn("blank: the second base model is off", written)
+        self.assertNotIn("student", written.lower())
+        same = settings.to_form({"target": {"model": "m"}, "target2": {"model": "m"}})
+        blank = settings.to_form({"target": {"model": "m"}, "target2": {"model": "n"}})
+        blank["target2"]["model"] = "  "
+        for form in (same, blank):
+            message = settings.from_form(form)[1]["target2.model"]
+            self.assertIn("base model", message)
+            self.assertNotIn("student", message.lower())
 
     def test_the_prompt_files_are_the_four_v2_files(self):
         self.assertEqual(
@@ -418,9 +503,10 @@ class FormTests(Temporary):
         )
         self.assertEqual(form["target"]["model"], "claude-opus-5-5")
         self.assertEqual(form["target"]["command"], ["claude"])
-        self.assertEqual(form["target"]["price_cached_input"], 0.25)
+        # run.py's defaults: the official rates of claude-opus-5-5 and gpt-6.1-sol.
+        self.assertEqual(form["target"]["price_cached_input"], 0.2)
         self.assertEqual(form["target2"]["command"], ["codex"])
-        self.assertEqual(form["target2"]["price_cached_input"], 1.0)
+        self.assertEqual(form["target2"]["price_cached_input"], 0.1)
         values, errors = settings.from_form(form)
         self.assertEqual(errors, {})
         self.assertIn("shell", values["target"])
@@ -495,11 +581,11 @@ class FormTests(Temporary):
         off = settings.to_form({"target2": {"model": "", "backend": "openai", "price_input": -1}})
         values, errors = settings.from_form(off)
         self.assertEqual((errors, values["target2"]["model"]), ({}, ""))
-        self.assertIn("blank: the second student is off", settings.emit_workflow_yaml(values))
+        self.assertIn("blank: the second base model is off", settings.emit_workflow_yaml(values))
         on = settings.to_form({"target": {"model": "same"}, "target2": {"model": "same"}})
         self.assertIn("must differ", settings.from_form(on)[1]["target2.model"])
         on["target2"]["model"] = "  "
-        self.assertIn("turn the second student off", settings.from_form(on)[1]["target2.model"])
+        self.assertIn("turn the second base model off", settings.from_form(on)[1]["target2.model"])
 
     @needs_runner
     def test_what_the_form_writes_run_py_reads_the_same_way(self):
@@ -729,7 +815,7 @@ class RebaseTests(Temporary):
 
         values = {
             "benchmark": {"path": "D:\\bench\\jobs"},
-            "search": {"run_dir": "..\\runs\\tcs", "seed_harness": "..\\seeds\\tcs_prover"},
+            "search": {"run_dir": "..\\runs\\tcs", "seed_harness": "..\\seeds\\goal"},
             "storage": {"memory_dir": "../memory", "answers_dir": ""},
             "proposer": {"command": ["tools\\codex.cmd", "exec"]},
             "target": {"command": ["claude"]},
@@ -741,7 +827,7 @@ class RebaseTests(Temporary):
             near = settings.rebase_paths(values, old, new)
             far = settings.rebase_paths(values, "C:\\repo\\workflows", "E:\\work")
         self.assertEqual(near["search"]["run_dir"], "..\\..\\runs\\tcs")
-        self.assertEqual(near["search"]["seed_harness"], "..\\..\\seeds\\tcs_prover")
+        self.assertEqual(near["search"]["seed_harness"], "..\\..\\seeds\\goal")
         self.assertEqual(near["storage"]["memory_dir"], "../../memory")  # The file's own style.
         self.assertEqual(near["storage"]["answers_dir"], "")
         self.assertEqual(near["benchmark"]["path"], "D:\\bench\\jobs")
@@ -823,10 +909,13 @@ class BridgeTests(Temporary):
         proposer = program(
             self.root / "tools" / "proposer.py",
             "import subprocess, sys\nfrom pathlib import Path\n"
+            # A proposer the provider refuses (HTTP 400, permanent): the round fails at once. (An
+            # exit for no stated reason is transient: a runner that waits for the provider would
+            # try it again without end.)
+            "extra = []\n"
             "if Path(__file__).with_name('fail-proposer').exists():\n"
-            "    print('the proposer is down', file=sys.stderr)\n"
-            "    raise SystemExit(7)\n"
-            f"raise SystemExit(subprocess.call([sys.executable, '-B', {str(FAKE_CODEX)!r}, *sys.argv[1:]]))\n",
+            "    extra = ['--fake-mode=fail-then-ok', '--fake-failures=99', '--fake-status=400']\n"
+            f"raise SystemExit(subprocess.call([sys.executable, '-B', {str(FAKE_CODEX)!r}, *sys.argv[1:], *extra]))\n",
         )
         values = settings.field_defaults()
         values["benchmark"].update(path="jobs")
@@ -968,12 +1057,14 @@ class BridgeTests(Temporary):
                 "differences": [],
                 "parts": [],
                 "runner_only": False,
+                "added_problems": [],
+                "new_problems": False,
                 "stop_after": None,
                 "paused": None,
                 "soft_changes": [],
             },
         )
-        # A sample per round, a second student, a broken seed and an empty problem folder.
+        # A sample per round, a second base model, a broken seed and an empty problem folder.
         path = self.workflow(
             benchmark__batch_size=1,
             target2__model="claude-opus-5-5",
@@ -1069,7 +1160,7 @@ class BridgeTests(Temporary):
             "benchmark path": {"benchmark__path": ""},
             "proposer command": {"proposer__command": ["no-such-cli-anywhere", "x"]},
             "judge command": {"judge__command": [str(self.root / "nowhere" / "codex")]},
-            "second student": {
+            "second base model": {
                 "target2__model": "claude-opus-5-5",
                 "target2__command": ["no-such-claude"],
             },
@@ -1146,6 +1237,104 @@ class BridgeTests(Temporary):
         self.assertEqual(
             (check["can_resume"], check["paused"], check["stop_after"]), (True, None, None)
         )
+
+    @needs_runner
+    def test_added_problems_are_listed_and_new_problems_says_when_they_may_join(self):
+        """What Continue's confirmation is built on: run.resume_check's added_problems, and
+        new_problems when --accept-new-problems (with --accept-runner-changes, if the runner code
+        differs too) lets the resume go on."""
+        path = self.workflow()
+        config = run.load_config(path)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(run.search(config, stop_after=1))
+
+        def check():
+            found = self.plan(path)["resume"]
+            return found, (found["added_problems"], found["new_problems"])
+
+        found, listed = check()
+        self.assertEqual((found["can_resume"], listed), (True, ([], False)))
+
+        def resume(**options):
+            """What run.py says when it refuses, or '' when it goes on (and pauses again)."""
+            try:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(
+                    io.StringIO()
+                ):
+                    run.search(run.load_config(path), resume=True, **options)
+            except (OSError, ValueError, KeyError, RuntimeError) as error:
+                return str(error)
+            return ""
+
+        jobs = self.root / "jobs"
+        write(jobs / "c.md", "Prove that 3 + 3 = 6.\n")
+        write(jobs / "d", "Prove that 4 + 4 = 8.\n")  # A problem file without an extension.
+        found, listed = check()
+        self.assertEqual((found["can_resume"], found["parts"]), (False, ["benchmark"]))
+        self.assertEqual((listed, found["runner_only"]), ((["c", "d"], True), False))
+        self.assertEqual(
+            found["differences"], ["problem set: c.md was added", "problem set: d was added"]
+        )
+        refusal = resume()
+        self.assertIn("add --accept-new-problems", refusal)
+        self.assertIn("(c, d)", refusal)
+
+        # An edited or a removed problem is no addition, and no problem is then listed as added.
+        original = (jobs / "a.md").read_text(encoding="utf-8")
+        (jobs / "a.md").write_text(original + "More.\n", encoding="utf-8")
+        found, listed = check()
+        self.assertEqual((found["parts"], listed), (["benchmark"], ([], False)))
+        self.assertIn("Resume requires unchanged", resume(accept_new_problems=True))
+        (jobs / "a.md").write_text(original, encoding="utf-8")
+        (jobs / "b.txt").rename(self.root / "b.moved")
+        self.assertEqual(check()[1], ([], False))
+        (self.root / "b.moved").rename(jobs / "b.txt")
+
+        # Anything else that differs keeps them from joining: still listed, never accepted.
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("cost_margin: 0.1\n", text)
+        edited = text.replace("cost_margin: 0.1\n", "cost_margin: 0.2\n")
+        path.write_text(edited, encoding="utf-8")
+        try:
+            found, listed = check()
+            self.assertEqual(set(found["parts"]), {"config", "benchmark"})
+            self.assertEqual(listed, (["c", "d"], False))
+            self.assertIn("Resume requires unchanged", resume(accept_new_problems=True))
+        finally:
+            path.write_text(text, encoding="utf-8")
+
+        # A file of the run that is amiss (a stray file in a frozen bundle, which run.py refuses).
+        memory = Path(config["storage"]["memory_dir"])
+        stray = memory / "harness1" / "src" / ".DS_Store"
+        stray.write_bytes(b"Bud1")
+        try:
+            found, listed = check()
+            self.assertEqual((listed, found["parts"]), ((["c", "d"], False), ["benchmark"]))
+            self.assertFalse(found["can_resume"])
+            self.assertIn(".DS_Store was added", " ".join(found["differences"]))
+        finally:
+            stray.unlink()
+
+        # The runner code differs too (here: the hash run.json recorded): one confirmation, and
+        # both flags.
+        saved_path = Path(config["search"]["run_dir"]) / "run.json"
+        saved = saved_path.read_text(encoding="utf-8")
+        record = json.loads(saved)
+        record["identity"]["source_sha256"]["run.py"] = "0" * 64
+        saved_path.write_text(json.dumps(record), encoding="utf-8")
+        try:
+            found, listed = check()
+            self.assertEqual(set(found["parts"]), {"benchmark", "source"})
+            self.assertEqual(listed, (["c", "d"], True))
+            self.assertEqual((found["runner_only"], found["can_resume"]), (False, False))
+            self.assertIn("add --accept-runner-changes and --accept-new-problems", resume())
+        finally:
+            saved_path.write_text(saved, encoding="utf-8")
+
+        # With the flag, run.py goes on: round 1 evaluates them and the run pauses again.
+        self.assertEqual(resume(accept_new_problems=True, stop_after=1), "")
+        found, listed = check()
+        self.assertEqual((found["can_resume"], listed), (True, ([], False)))
 
     @needs_runner
     def test_the_resume_check_repeats_what_run_py_checks(self):

@@ -5,7 +5,7 @@ import { initToken, tokenInAddress, get, post, ApiError } from './api.js';
 import { h, icon, button, installTooltips, replace, note, reportError, toast, fmt, confirmAction, preserve } from './ui.js';
 import {
   store, subscribe, emit, selectConfig, refreshState, refreshPlan, refreshDoctor, navigate, configPath,
-  startSearch, stopSearch, searchJob, isLive, unsavedEdits, offlineDemo, billing,
+  startSearch, stopSearch, forceStopSearch, searchJob, pausingSearch, pausingWords, isLive, unsavedEdits, offlineDemo, billing,
 } from './store.js';
 import * as overview from './views/overview.js';
 import * as settings from './views/settings.js';
@@ -22,7 +22,7 @@ const VIEWS = { overview, settings, ledger, harnesses, scoreboard, problems, sol
 const NAV = [
   { group: 'Run' },
   { id: 'overview', label: 'Overview', icon: 'overview', tip: 'Where the search is, what it has done and what is left, as a live workflow diagram.' },
-  { id: 'ledger', label: 'LLM ledger', icon: 'ledger', tip: 'Every model call: the exact prompt sent, the settings, the reply, tokens, time and cost.' },
+  { id: 'ledger', label: 'LLM ledger', icon: 'ledger', tip: 'Every model call: the exact prompt sent, the settings, the reply, its tokens by kind and time.' },
   { id: 'harnesses', label: 'Harnesses', icon: 'harness', tip: 'The harnesses in memory: code, prompts, rationale, changes and evaluations.' },
   { id: 'scoreboard', label: 'Scoreboard', icon: 'board', tip: 'Every problem against every harness, with the judge verdict for each evaluation.' },
   { group: 'Configure' },
@@ -76,6 +76,7 @@ function renderStatus() {
   const data = store.run;
   const run = data && data.run;
   const job = data && data.job;
+  const pausing = pausingSearch();
   let dot = '';
   let text = 'No run yet';
   if (store.context && store.context.error) {
@@ -88,13 +89,17 @@ function renderStatus() {
       dot = 'live';
       const names = { sample: 'sampling', propose: 'proposing', evaluate: 'evaluating', select: 'selecting', done: 'finishing' };
       text = `Running: round ${run.current.round} of ${run.iterations}, ${names[stage] || stage}`;
-      if (job && job.status === 'stopping') text = 'Stopping…';
+      // From the one interrupt the UI passed on until the project has paused (its own files then say so).
+      text = pausingWords() || text;
     } else if (stage === 'done') {
       dot = 'done';
       text = `Finished: ${run.iterations} round${run.iterations === 1 ? '' : 's'}, best is ${run.best ? run.best.harness : 'not exported'}`;
     } else if (job && job.status === 'failed') {
       dot = 'bad';
       text = `Stopped with an error in round ${run.current.round} (${done} of ${run.iterations} done)`;
+    } else if (run.paused && run.paused.reason === 'interrupted') {
+      // paused.json written by an interruption (the usage limit, an outage that lasted, a stop): Continue resumes the round.
+      text = `Interrupted in round ${run.paused.next_round} of ${run.iterations}: everything is saved, Continue resumes it`;
     } else if (run.paused) {
       // paused.json: run.py stopped on request (--stop-after) and Continue goes on with the next round.
       text = `Paused after round ${run.paused.after_round} of ${run.iterations}: Continue runs round ${run.paused.next_round}`;
@@ -128,16 +133,25 @@ function renderStatus() {
   const more = finished && planned > (run.iterations || 0) ? planned : 0;
   const offer = isLive() ? 'stop' : exists && !finished ? (run.paused ? 'continue' : 'resume') : more ? 'more'
     : !exists && !(run && run.unreadable) ? 'start' : '';
-  const shown = offer === 'continue' ? `${offer}:${run.paused.after_round}` : offer === 'more' ? `more:${more}` : offer;
+  const state = pausing ? (pausing.forced ? 'forced' : pausing.late ? 'late' : 'pausing') : '';
+  const shown = offer === 'continue' ? `${offer}:${run.paused.after_round}:${run.paused.reason || ''}` : offer === 'more' ? `more:${more}` : offer === 'stop' ? `stop:${state}` : offer;
   if (actions.dataset.shown === shown) return;
   actions.dataset.shown = shown;
   const buttons = [];
-  if (offer === 'stop') {
-    buttons.push(button({ label: 'Stop', icon: 'stop', kind: 'danger', tip: 'Interrupt the running search and terminate every model process it started. Finished evaluations are kept.', onClick: stopSearch }));
+  if (offer === 'stop' && state === 'forced') {
+    buttons.push(button({ label: 'Force-stopping…', icon: 'clock', kind: 'danger', disabled: 'Force stop was asked for: the search and everything it started are being ended now.', tip: 'Force stop was asked for: the search and everything it started are being ended now.', onClick: forceStopSearch }));
+  } else if (offer === 'stop' && state === 'late') {
+    // The usual time to save is over. Nothing was done for the user: this is the one way the UI ever kills it, and it asks first.
+    buttons.push(button({ label: 'Force stop (unsaved work is lost)', icon: 'stop', kind: 'danger', tip: 'The pause is taking longer than usual and the project is still saving its state. Kill it now, with no chance to save; you are asked to confirm.', onClick: forceStopSearch }));
+  } else if (offer === 'stop' && state) {
+    buttons.push(button({ label: 'Pausing…', icon: 'clock', kind: 'danger', disabled: 'The interrupt was sent. run.py is saving everything and exits by itself; the UI does nothing more.', tip: 'The interrupt was sent. run.py is saving everything and exits by itself.', onClick: stopSearch }));
+  } else if (offer === 'stop') {
+    buttons.push(button({ label: 'Pause (stop and save)', icon: 'stop', kind: 'danger', tip: 'Interrupt the running search once and let it save everything, goal threads included, and exit by itself. Finished evaluations are kept; Continue resumes from there.', onClick: stopSearch }));
   } else if (offer === 'resume' || offer === 'continue') {
     buttons.push(button({ label: offer === 'continue' ? 'Continue' : 'Resume', icon: 'play', kind: 'primary',
       tip: offer === 'continue'
-        ? `The run is paused after round ${run.paused.after_round}: go on with round ${run.paused.next_round} (\`run.py search --resume\`). You will see what it will do before it starts.`
+        ? (run.paused.reason === 'interrupted' ? `The run was interrupted in round ${run.paused.next_round}: resume it where it stopped (\`run.py search --resume\`). You will see what it will do before it starts.`
+          : `The run is paused after round ${run.paused.after_round}: go on with round ${run.paused.next_round} (\`run.py search --resume\`). You will see what it will do before it starts.`)
         : 'Continue this run from its last checkpoint with `run.py search --resume`. You will see what it will do before it starts.',
       onClick: () => startSearch(true) }));
   } else if (offer === 'more') {
@@ -225,18 +239,18 @@ function renderBanners() {
   }
   if (store.context && store.context.error) items.push(note('bad', h('strong', null, 'The selected workflow file could not be read: '), store.context.error));
   if (store.context && offlineDemo()) {
-    items.push(note('info', h('strong', null, 'Offline demo. '), 'The proposer, student and judge in this workflow are local stand-in programs. Nothing is sent to a provider and nothing is billed; proofs and verdicts are canned text.'));
+    items.push(note('info', h('strong', null, 'Offline demo. '), 'The proposer, base model and judge in this workflow are local stand-in programs. Nothing is sent to a provider and no usage limit is used; proofs and verdicts are canned text.'));
   } else if (store.context && !store.context.error) {
-    // A stand-in next to a real model is not a free run: say which roles are billed, and to which account.
+    // A stand-in next to a real model is not an offline run: say which roles reach a provider, and through which account.
     const bill = billing(store.context.form);
     if (bill.free.length) {
-      // Name only what really reaches a provider: a single solve uses the student, a judge run the judge.
+      // Name only what really reaches a provider: a single solve uses the base model, a judge run the judge.
       const actions = ['a search'];
       if (bill.paid.includes('target')) actions.push('a single solve');
       if (bill.paid.includes('judge')) actions.push('a judge run');
       const which = actions.length < 2 ? actions[0] : `${actions.slice(0, -1).join(', ')} or ${actions[actions.length - 1]}`;
       items.push(note('warn', h('strong', null, 'Only part of this workflow is offline. '), bill.text,
-        ` Starting ${which} with it makes paid model calls.`));
+        ` Starting ${which} with it makes real model calls.`));
     }
   }
   const data = store.run;
@@ -245,7 +259,7 @@ function renderBanners() {
   if (lost.length) {
     items.push(note('warn',
       h('strong', null, `${lost.length} model process${lost.length === 1 ? ' is' : 'es are'} still running on ${lost.length === 1 ? 'its' : 'their'} own. `),
-      job.status === 'running'
+      job.status === 'running' || job.status === 'stopping'
         ? 'Its parent was ended by a timeout or a cancelled evaluation, but the model session itself was not, so it may still be using tokens for a result nobody will read.'
         : 'The search has ended but these sessions were left behind and may still be using tokens.',
       h('div', { class: 'row' }, bannerButton('strays', { label: 'Stop these processes', icon: 'stop', small: true, kind: 'danger',
@@ -258,7 +272,7 @@ function renderBanners() {
   const ends = (value, head, tail) => (value.length > head + tail + 1 ? value.slice(0, head) + '…' + value.slice(-tail) : value);
   for (const external of outside.filter((item) => item.here)) {
     items.push(note('info', h('strong', null, 'The search on this workflow file was started outside this UI. '),
-      `PID ${external.pid}: ${ends(String(external.command || ''), 60, 120)}. Its progress is shown here because the UI reads the run's files, and Stop on this page interrupts it.`));
+      `PID ${external.pid}: ${ends(String(external.command || ''), 60, 120)}. Its progress is shown here because the UI reads the run's files, and Pause (stop and save) on this page interrupts it once and lets it save everything. Nothing about it depends on this UI.`));
   }
   const others = outside.filter((item) => !item.here);
   if (others.length) {
@@ -266,7 +280,7 @@ function renderBanners() {
     items.push(note('info',
       h('strong', null, others.length === 1 ? 'A search on another workflow file is running outside this UI. ' : `${others.length} searches on other workflow files are running outside this UI. `),
       `${named.join(', ')}${others.length > named.length ? ` and ${others.length - named.length} more` : ''}. `
-      + `${others.length === 1 ? 'It writes another run folder' : 'They write other run folders'}, so this page does not show ${others.length === 1 ? 'its' : 'their'} progress, and Stop on this page does not touch ${others.length === 1 ? 'it' : 'them'}.`));
+      + `${others.length === 1 ? 'It writes another run folder' : 'They write other run folders'}, so this page does not show ${others.length === 1 ? 'its' : 'their'} progress, and Pause on this page does not touch ${others.length === 1 ? 'it' : 'them'}.`));
   }
   // This runs on every poll. Banners that say the same as before stay in place (a click on one of their
   // buttons must not be lost to a redraw, and screen readers must not hear them again).

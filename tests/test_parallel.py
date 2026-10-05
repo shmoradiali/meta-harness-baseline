@@ -18,11 +18,11 @@ from test_runtime import fast_retries
 import run
 import runtime
 
-TIMING = {"seconds", "seconds_solved"}
+TIMING = {"seconds", "seconds_solved", "memory_peak_mb", "memory_peak_mb_max"}
 
 
 def untimed(rounds):
-    """Round results without wall-clock fields (and the reasons that quote them)."""
+    """Round results without wall-clock and memory fields (and the reasons that quote them)."""
     for result in rounds:
         result.pop("decision", None)
         for key in ("challenger_scores", "incumbent_scores"):

@@ -1,10 +1,11 @@
-// Solve one: `run.py solve` (one harness, one problem, the workflow's students and sandbox) and
+// Solve one: `run.py solve` (one harness, one problem, the workflow's base models and sandbox) and
 // `run.py judge` (the workflow's critic on the proof it returned).
 
 import { get, post } from '../api.js';
 import { h, button, badge, note, replace, fmt, kv, document_, confirmAction, reportError, toast, emptyState, preserve } from '../ui.js';
 import { store, configPath, navigate, refreshState, standIn } from '../store.js';
 import { pickPath } from './picker.js';
+import { KINDS, breakdown } from '../usage.js';
 
 const ROUTES = { codex: 'the Codex CLI to OpenAI', claude: 'Claude Code to Anthropic' };
 const VERDICTS = {
@@ -30,7 +31,7 @@ function settings() {
   return (store.plan && store.plan.config) || (store.context && store.context.form) || {};
 }
 
-// The students a solve uses: target, and target2 when its model is set.
+// The base models a solve uses: target, and target2 when its model is set.
 function students(values) {
   const list = [];
   for (const role of ['target', 'target2']) {
@@ -46,7 +47,7 @@ function studentLine(values) {
   const list = students(values);
   const search = values.search || {};
   const limits = values.limits || {};
-  return `Students: ${list.map((item) => `${item.model} (${item.backend}, effort ${item.effort})`).join(' and ') || 'not set'}. `
+  return `${list.length > 1 ? 'Base models' : 'Base model'}: ${list.map((item) => `${item.model} (${item.backend}, effort ${item.effort})`).join(' and ') || 'not set'}. `
     + `Sandbox: ${search.sandbox === false ? 'off' : 'on'}. `
     + `Limits: ${Number(limits.max_calls) ? limits.max_calls + ' calls' : 'any number of calls'}, `
     + `${Number(limits.problem_timeout_seconds) ? fmt.seconds(limits.problem_timeout_seconds) : 'no time limit'} per problem.`;
@@ -108,7 +109,7 @@ function form() {
       harness: kind === 'path' ? { kind, path: choice.path } : kind === 'memory' ? { kind, name: choice.harness } : { kind },
       problem: choice.mode === 'benchmark' ? { kind: 'benchmark', id: choice.problem } : { kind: 'text', text: choice.text },
     };
-    // Say exactly which harness and which problem the paid calls are for, and who is billed.
+    // Say exactly which harness and which problem the real calls are for, and through which CLI.
     const which = { best: run && run.best ? `${run.best.harness}, the best of this run` : '', seed: `the seed harness ${seed}`, path: choice.path.trim(), memory: `${choice.harness}, from the memory folder` }[kind];
     const paid = students(values).filter((item) => !standIn(item.role));
     const limits = values.limits || {};
@@ -120,10 +121,10 @@ function form() {
           ['Problem', choice.mode === 'benchmark' ? `${picked.id}: ${fmt.short(picked.statement, 160)}` : `typed here: ${fmt.short(choice.text.trim(), 160)}`],
         ]),
         paid.length
-          ? note('warn', h('strong', null, 'This makes paid student calls: '),
+          ? note('warn', h('strong', null, 'This makes real base model calls (tokens, and the account\'s weekly limit): '),
             paid.map((item) => `${item.model} through ${ROUTES[item.backend] || item.backend}`).join(' and '),
             `. The harness decides how many (${Number(limits.max_calls) ? 'at most ' + limits.max_calls : 'no cap is set'}).`)
-          : note('info', 'Offline stand-ins: the students of this workflow are local programs. Nothing is sent or billed.'),
+          : note('info', 'Offline stand-ins: the base models of this workflow are local programs. Nothing is sent to a provider.'),
         'The harness runs from a private copy in the UI\'s state folder, in the OS sandbox when the workflow turns it on, so nothing in the memory folder or in best/ changes. '
           + 'The result is a proof; it is judged only when you ask for that afterwards.',
       ],
@@ -157,7 +158,7 @@ function form() {
         h('div', { class: 'field-help' }, 'The statement is passed to the harness exactly as written.'))),
     choice.mode === 'benchmark' && picked ? h('details', null, h('summary', null, 'Read the full statement'), document_(picked.statement, { label: picked.id })) : null,
     h('div', { class: 'row' },
-      button({ label: 'Solve', icon: 'play', kind: 'primary', tip: 'Run `run.py solve`: this harness on this one problem, with the students, limits and sandbox of the selected workflow file. No judge.', onClick: start }),
+      button({ label: 'Solve', icon: 'play', kind: 'primary', tip: 'Run `run.py solve`: this harness on this one problem, with the base models, limits and sandbox of the selected workflow file. No judge.', onClick: start }),
       h('span', { class: 'small muted' }, studentLine(values))));
 }
 
@@ -172,17 +173,21 @@ function drawForm() {
   if (next) next.setSelectionRange(caret[0], caret[1]);
 }
 
-function usageTable(result) {
+// Tokens per base model of one solve, by kind, with its weighted tokens (worked out by the server from the
+// figures run.py recorded and the token weights the calls carried).
+function usageTable(result, models) {
   const rows = Object.entries(result.usage || {});
   if (!rows.length) return null;
   const cell = (value) => h('td', { class: 'num' }, fmt.compact(value));
   return h('div', { class: 'table-wrap' }, h('table', null,
-    h('thead', null, h('tr', null, h('th', null, 'Student'), h('th', { class: 'num' }, 'Calls'), h('th', { class: 'num' }, 'Input'), h('th', { class: 'num' }, 'Cached'),
-      h('th', { class: 'num' }, 'Cache write'), h('th', { class: 'num' }, 'Output'), h('th', { class: 'num' }, 'Reasoning'), h('th', { class: 'num' }, 'Cost'))),
-    h('tbody', null, rows.map(([model, usage]) => h('tr', null,
-      h('td', null, h('span', { class: 'mono' }, model), h('span', { class: 'tiny muted' }, ` ${usage.backend || ''}`), usage.partial ? [' ', badge('partial', 'warn')] : null),
-      h('td', { class: 'num' }, fmt.int(usage.calls)), cell(usage.input), cell(usage.cached), cell(usage.cache_write), cell(usage.output), cell(usage.reasoning),
-      h('td', { class: 'num' }, fmt.money(usage.cost_usd)))))));
+    h('thead', null, h('tr', null, h('th', null, 'Base model'), h('th', { class: 'num' }, 'Calls'),
+      KINDS.map((kind) => h('th', { class: 'num', tip: kind.tip }, kind.label)), h('th', { class: 'num' }, 'Weighted'))),
+    h('tbody', null, rows.map(([model, usage]) => {
+      const tokens = (models || {})[model] || breakdown(usage);
+      return h('tr', null,
+        h('td', null, h('span', { class: 'mono' }, model), h('span', { class: 'tiny muted' }, ` ${usage.backend || ''}`), usage.partial ? [' ', badge('partial', 'warn')] : null),
+        h('td', { class: 'num' }, fmt.int(usage.calls)), KINDS.map((kind) => cell(tokens[kind.key])), h('td', { class: 'num' }, h('strong', null, fmt.compact(tokens.weighted))));
+    }))));
 }
 
 function ended(entry, what) {
@@ -222,8 +227,8 @@ function solveCard(item) {
       title: 'Judge this proof?',
       lines: [
         kv([['Proof', `${info.problem || 'problem'} with ${named}, ${fmt.bytes(item.proof_bytes)}`]]),
-        free ? note('info', 'Offline stand-in: the judge of this workflow is a local program. Nothing is sent or billed.')
-          : note('warn', h('strong', null, 'This makes a paid judge call '), `through the Codex CLI to OpenAI (${settingsOfJudge.model || 'gpt-6.1-sol'}, effort ${settingsOfJudge.effort || 'max'}): `
+        free ? note('info', 'Offline stand-in: the judge of this workflow is a local program. Nothing is sent to a provider.')
+          : note('warn', h('strong', null, 'This makes a real judge call '), `through the Codex CLI to OpenAI (${settingsOfJudge.model || 'gpt-6.1-sol'}, effort ${settingsOfJudge.effort || 'max'}): `
             + 'one critic call, and a second only when the first answer is unusable.'),
         'The critic reads only the statement and this proof, with web search and no other tools, fixes every bug it can and rejects the proof only for a bug it cannot fix.',
       ],
@@ -240,7 +245,10 @@ function solveCard(item) {
   return h('div', { class: 'card stack' },
     h('div', { class: 'spread' },
       h('div', { class: 'row' }, h('h3', null, `${info.problem || 'problem'} with ${named}`), badge(label, tone),
-        result ? h('span', { class: 'small muted' }, `${result.calls} call${result.calls === 1 ? '' : 's'}, ${fmt.seconds(result.seconds)}, ${fmt.money(result.cost_usd)}${result.sandbox ? ', sandbox ' + result.sandbox : ''}`) : null),
+        result ? h('span', { class: 'small muted' }, `${result.calls} call${result.calls === 1 ? '' : 's'}, ${fmt.seconds(result.seconds)}`
+          + (item.tokens ? `, ${fmt.compact(item.tokens.weighted)} weighted tokens` : '')
+          + (item.memory && item.memory.summary ? `, peak memory ${fmt.mb(item.memory.summary.peak_mb)}` : '')
+          + `${result.sandbox ? ', sandbox ' + result.sandbox : ''}`) : null),
       h('div', { class: 'row' },
         button({ label: 'Calls', icon: 'ledger', small: true, tip: 'Open the LLM ledger filtered to this solve.', onClick: () => navigate('ledger', { problem: item.name }) }),
         button({ label: 'Judge this proof', icon: 'shield', small: true, disabled: item.proof ? (judging ? 'A judge run is already in progress.' : false) : 'There is no proof to judge.',
@@ -248,7 +256,7 @@ function solveCard(item) {
     result && result.error ? note('bad', result.error) : null,
     !result && !item.running ? ended(item, 'solve') : null,
     result && (result.warnings || []).length ? note('warn', h('strong', null, 'Warnings: '), result.warnings.join(' ')) : null,
-    result ? usageTable(result) : null,
+    result ? usageTable(result, item.model_tokens) : null,
     item.judges.map(judgeEntry),
     item.proof ? h('details', null, h('summary', null, `Proof (${fmt.bytes(item.proof_bytes)})`), document_(item.proof, { label: 'proof.md', name: 'proof.md' })) : null,
     item.log ? h('details', null, h('summary', null, `Harness log (${fmt.bytes(item.log_bytes)})`), h('pre', { class: 'code wrap', tabindex: '0' }, item.log)) : null,
@@ -259,7 +267,7 @@ function solveCard(item) {
 function drawResults() {
   if (!root) return;
   replace(root.results, solves && solves.length ? solves.map(solveCard)
-    : emptyState('No single solves yet', 'Results of Solve appear here, newest first, each with its proof, its cost per student and, when you ask for it, the critic\'s verdict.'));
+    : emptyState('No single solves yet', 'Results of Solve appear here, newest first, each with its proof, its tokens per base model and, when you ask for it, the critic\'s verdict.'));
 }
 
 async function load(force) {
@@ -286,7 +294,7 @@ export async function render(container, params) {
   if (params.problem) Object.assign(choice, { problem: params.problem, mode: 'benchmark' });
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Solve one'),
-      h('p', null, 'Try one harness on one problem without running a search. Solve is `run.py solve`: the students, limits and sandbox of the selected workflow file, and a proof as the result. ',
+      h('p', null, 'Try one harness on one problem without running a search. Solve is `run.py solve`: the base models, limits and sandbox of the selected workflow file, and a proof as the result. ',
         'Judge this proof is `run.py judge`: the workflow\'s critic on that proof.'))),
     h('div', { class: 'stack' }, h('section', { class: 'card' }, root.form), h('h2', null, 'Results'), root.results));
   drawForm();

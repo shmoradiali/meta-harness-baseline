@@ -1,19 +1,15 @@
-// The LLM ledger: every model call, what was sent, what came back, what it used and what it cost.
+// The LLM ledger: every model call, what was sent, what came back, and the tokens it used by kind.
 // One filter row scopes the tiles, the charts and the table, so the numbers always agree.
 
 import { get, post } from '../api.js';
 import { h, button, badge, note, replace, fmt, emptyState, openDialog, reportError, toast, spinner, preserve, activate } from '../ui.js';
 import { store, configPath, isLive } from '../store.js';
 import { stackedBars, stackedColumns } from '../charts.js';
-import { openCall, statusBadge, statusName, roleName, stepName, studentName, named, priceSource, VERDICTS } from './call.js';
+import { openCall, statusBadge, statusName, roleName, stepName, studentName, named, weightsSource, VERDICTS } from './call.js';
+import { KINDS, tokensOf, tokenTip, liveText, weightsText } from '../usage.js';
 
 const PAGE = 100;
 const ROLES = ['proposer', 'student', 'judge'];
-const TOKENS = [
-  { key: 'fresh', label: 'Input, new', color: 'var(--series-1)' },
-  { key: 'cached', label: 'Input, read from cache', color: 'var(--series-2)' },
-  { key: 'output', label: 'Output', color: 'var(--series-3)' },
-];
 const BY_ROLE = ROLES.map((role, index) => ({ key: role, label: roleName(role), color: `var(--series-${index + 1})` }));
 const MENUS = ['kind', 'model', 'iteration', 'harness', 'problem', 'comparison', 'status'];
 
@@ -61,8 +57,8 @@ function visible() {
 
 function totals(calls) {
   const sum = {
-    calls: 0, input: 0, fresh: 0, cached: 0, cache_write: 0, output: 0, reasoning: 0, total: 0, seconds: 0, cost: 0, costed: 0,
-    reported: 0, defaulted: 0, fake: 0, running: 0, failed: 0, interrupted: 0, retried: 0, unreported: 0, partial: 0, lower: 0, warned: 0,
+    calls: 0, input: 0, fresh_input: 0, cached_input: 0, cache_write: 0, output: 0, reasoning: 0, total: 0, weighted: 0, seconds: 0,
+    defaulted: 0, fake: 0, running: 0, failed: 0, interrupted: 0, retried: 0, unreported: 0, partial: 0, lower: 0, warned: 0, flight: 0, flying: 0,
   };
   for (const call of calls) {
     sum.calls += 1;
@@ -70,23 +66,23 @@ function totals(calls) {
     if (call.status === 'error') sum.failed += 1;
     if (call.status === 'interrupted') sum.interrupted += 1;
     if (call.status === 'retried' || call.status === 'retrying') sum.retried += 1;
-    const usage = call.usage;
-    if (usage) {
-      for (const key of ['input', 'fresh', 'cached', 'cache_write', 'output', 'reasoning', 'total']) sum[key] += usage[key] || 0;
+    const tokens = tokensOf(call);
+    if (tokens) {
+      for (const key of ['fresh_input', 'cached_input', 'cache_write', 'output', 'reasoning', 'total', 'weighted']) sum[key] += tokens[key] || 0;
+      sum.input += (call.usage && call.usage.input) || 0;
       if (call.usage_lower_bound) sum.lower += 1;
       else if (call.usage_partial) sum.partial += 1;
-    } else if (call.status !== 'running') {
+      if (call.weights_source === 'default') sum.defaulted += 1;
+      if (call.fake) sum.fake += 1;
+    } else if (call.status === 'running') {
+      // In flight: its live estimate is kept apart from the exact figures.
+      sum.flying += 1;
+      sum.flight += (call.live && call.live.tokens && call.live.tokens.total) || 0;
+    } else {
       // A call that is over and has no usage on record: whatever it used is missing from the sums.
       sum.unreported += 1;
     }
     sum.seconds += call.seconds || 0;
-    if (typeof call.cost === 'number') {
-      sum.cost += call.cost;
-      sum.costed += 1;
-      if (call.cost_source === 'reported') sum.reported += 1;
-      else if (call.price_source === 'default') sum.defaulted += 1;
-      if (call.fake) sum.fake += 1;
-    }
     if (call.warnings) sum.warned += 1;
   }
   return sum;
@@ -96,7 +92,7 @@ function plural(count, word) {
   return `${fmt.int(count)} ${word}${count === 1 ? '' : 's'}`;
 }
 
-// The model a call ran on, with the student it belongs to when it is one of the workflow's students.
+// The model a call ran on, with the base model it belongs to when it is one of the workflow's base models.
 function modelLabel(model) {
   const student = ((data && data.students) || []).find((item) => item.model === model);
   return student ? `${model} (${studentName(student.student)})` : String(model);
@@ -127,8 +123,8 @@ function filterRow() {
     oninput: (event) => { filters.text = event.target.value; page = 0; drawBody(); } });
   return h('div', { class: 'filters' },
     h('label', null, 'Scope', scope),
-    select('kind', 'Role', calls.map((c) => c.kind), 'All roles', 'Proposer, student or judge calls.', roleName),
-    select('model', 'Model', calls.map((c) => c.model), 'All models', 'Only calls made with this model. The workflow\'s students are named first and second student.', modelLabel),
+    select('kind', 'Role', calls.map((c) => c.kind), 'All roles', 'Proposer, base model or judge calls.', roleName),
+    select('model', 'Model', calls.map((c) => c.model), 'All models', 'Only calls made with this model. The workflow\'s base models are named first and second base model.', modelLabel),
     select('round', 'Round', calls.map((c) => c.iteration), 'All rounds', 'Only calls made in the round with this number. Rounds are numbered per run, so under "Everything in memory" this matches that round of every run.'),
     select('comparison', 'In the round of', calls.map((c) => c.comparison), 'Any challenger',
       'Only calls made in the round in which this harness was the challenger: its own evaluations and those of the incumbent it faced. Unlike a round number, this names one round of one run.'),
@@ -147,22 +143,25 @@ function clearFilters() {
 
 function tiles(sum) {
   const tile = (label, value, sub, tip) => h('div', { class: 'tile', tip }, h('div', { class: 'tile-label' }, label), h('div', { class: 'tile-value' }, value), h('div', { class: 'tile-sub' }, sub));
-  const share = sum.input ? sum.cached / sum.input : 0;
+  const input = sum.fresh_input + sum.cached_input + sum.cache_write;
+  const share = input ? sum.cached_input / input : 0;
   const short = sum.unreported || sum.lower;
   const how = [
-    sum.fake === sum.costed && sum.costed ? 'made-up demo figures' : 'at the workflow\'s prices',
-    sum.reported ? `${fmt.int(sum.reported)} reported by Claude Code` : null,
-    sum.defaulted ? `${fmt.int(sum.defaulted)} at run.py's default prices` : null,
+    sum.fake && sum.fake === sum.calls - sum.unreported - sum.flying ? 'made-up demo figures' : 'at the base models\' token weights',
+    sum.defaulted ? `${fmt.int(sum.defaulted)} at run.py's default weights` : null,
   ].filter(Boolean).join(' · ');
   return h('div', { class: 'tiles' },
     tile('Model calls', fmt.int(sum.calls), `${sum.running} running · ${sum.failed} failed` + (sum.retried ? ` · ${sum.retried} retried` : '') + (sum.interrupted ? ` · ${sum.interrupted} interrupted` : ''),
       'Calls in the current filter. A call is one CLI session: a proposer session, one llm() call of a harness, or one call of the judge\'s critic.'),
-    tile('Cost', sum.costed ? (short ? 'at least ' : '') + fmt.money(sum.cost) : '-', sum.costed ? how : 'no call here has a cost yet',
-      'US dollars, counted as the run counts them: each call\'s tokens at its prices, except that Claude Code\'s own reported cost is taken as is. Student calls carry their student\'s prices from the workflow; proposer and judge calls are priced like the student on the same model, else at run.py\'s default prices for their backend. See Prices below.'),
-    tile('Input tokens', fmt.compact(sum.input), `${fmt.percent(share)} read from cache` + (sum.cache_write ? ` · ${fmt.compact(sum.cache_write)} written to it` : ''),
+    tile('Weighted tokens', (short ? '≥ ' : '') + fmt.compact(sum.weighted), how,
+      'Every kind of token counted with its weight: what one cached, cache-write or output token counts against one fresh input token, from the base models\' token weights (their price_* settings, of which only the ratios matter). '
+      + 'Proposer and judge calls are weighted like the base model that runs the same model, else with run.py\'s default weights. This is what the selection rule compares.'),
+    tile('Input tokens', fmt.compact(input), `${fmt.percent(share)} read from cache` + (sum.cache_write ? ` · ${fmt.compact(sum.cache_write)} written to it` : '') + ` · ${fmt.compact(sum.fresh_input)} fresh`,
       'Everything the models read, summed over every request of every session. Agent sessions resend their context on each step, so most of it is cache reads.'),
-    tile('Output tokens', fmt.compact(sum.output), sum.reasoning ? `${fmt.compact(sum.reasoning)} reported as reasoning` : 'no reasoning reported separately',
-      'Everything the models wrote. Codex reports how much of it was reasoning; Claude Code does not split it out.'),
+    tile('Output tokens', fmt.compact(sum.output + sum.reasoning), `${fmt.compact(sum.output)} visible · ${fmt.compact(sum.reasoning)} reasoning`,
+      'Everything the models wrote: visible output (messages, tool calls, code) and reasoning. Codex reports its reasoning tokens; Claude Code its thinking tokens where it reports them.'),
+    sum.flying ? tile('In flight (estimate)', `≥ ${fmt.compact(sum.flight)}`, `${fmt.int(sum.flying)} running call${sum.flying === 1 ? '' : 's'}, not in the other tiles`,
+      'A lower bound from the event streams of the calls still running (what the model wrote and what tools returned, about 3.5 characters a token). The exact figures arrive when each call ends.') : null,
     tile('Model time', fmt.seconds(sum.seconds), 'summed across calls', 'Wall-clock time of the calls, added up. Calls run in parallel, so this can exceed the run\'s duration.'),
     sum.warned ? tile('With warnings', fmt.int(sum.warned), 'errors or sandbox denials that did not fail the call',
       'Calls whose warnings.json lists error events, error items or tool actions the sandbox denied. Open a call and see its Warnings tab.') : null);
@@ -190,42 +189,39 @@ function usageNote(sum) {
   return note(sum.unreported || sum.lower ? 'warn' : 'info', lines.map((line) => h('div', null, line)));
 }
 
-// Which prices were applied to the calls in the filter, one row per model and source.
-function pricesCard(calls) {
+// Which token weights were applied to the calls in the filter, one row per model and source.
+function weightsCard(calls) {
   const groups = new Map();
   for (const call of calls) {
-    if (!call.price) continue;
-    const reported = call.cost_source === 'reported';
-    const key = [call.model, reported ? 'reported' : call.price_source, reported ? '' : JSON.stringify(call.price)].join('\n');
-    if (!groups.has(key)) groups.set(key, { call, reported, roles: {}, calls: 0, cost: 0 });
+    if (!call.weights) continue;
+    const key = [call.model, call.weights_source, JSON.stringify(call.weights)].join('\n');
+    if (!groups.has(key)) groups.set(key, { call, roles: {}, calls: 0, weighted: 0 });
     const group = groups.get(key);
     group.calls += 1;
     group.roles[call.kind] = (group.roles[call.kind] || 0) + 1;
-    group.cost += typeof call.cost === 'number' ? call.cost : 0;
+    group.weighted += (tokensOf(call) || {}).weighted || 0;
   }
-  const rows = [...groups.values()].sort((a, b) => b.cost - a.cost);
-  const cell = (value) => h('td', { class: 'num' }, value === undefined || value === null ? '-' : String(value));
+  const rows = [...groups.values()].sort((a, b) => b.weighted - a.weighted);
+  const cell = (value) => h('td', { class: 'num' }, value === undefined || value === null ? '-' : String(Number(Number(value).toPrecision(4))));
   const students = (data.students || []).map((item) => `${studentName(item.student)} ${item.model}`).join(', ');
   return h('details', { class: 'card', open: view.prices ? true : null, ontoggle: (event) => { view.prices = event.target.open; } },
-    h('summary', { style: { cursor: 'pointer', fontWeight: '650' } }, 'Prices applied', h('span', { class: 'small muted', style: { fontWeight: '400' } },
-      rows.length ? ` · ${plural(rows.length, 'price')} in this filter` : '')),
+    h('summary', { style: { cursor: 'pointer', fontWeight: '650' } }, 'Token weights applied', h('span', { class: 'small muted', style: { fontWeight: '400' } },
+      rows.length ? ` · ${plural(rows.length, 'set')} of weights in this filter` : '')),
     h('div', { class: 'stack', style: { marginTop: '10px' } },
-      h('p', { class: 'small' }, 'US dollars per million tokens. A student call is priced with its student\'s prices from the workflow, which runtime records with the call. '
-        + 'Proposer and judge calls have no prices of their own: they are priced like the student on the same model, else at run.py\'s default for their backend. '
-        + 'For a Claude Code call the cost Claude Code reports (total_cost_usd) wins over the prices, as it does in the run\'s own figures. '
-        + 'Prices are set per student in Settings and are part of a run\'s identity: a run keeps the prices it started with.'),
-      students ? h('p', { class: 'small muted' }, 'Students of this run: ', students, '.') : null,
+      h('p', { class: 'small' }, 'What one token of each kind counts against one fresh input token. They come from each base model\'s token-weight settings in the workflow (price_input, price_cached_input, price_cache_write, price_output), '
+        + 'of which only the ratios matter. Every call, earlier ones too, is weighed with the weights the workflow file sets now, so changing them changes every figure on these pages. '
+        + 'Proposer and judge calls are weighted like the base model that runs the same model; a model no base model runs now keeps the weights recorded with its calls, else run.py\'s defaults for its backend.'),
+      students ? h('p', { class: 'small muted' }, 'Base models of this run: ', students, '.') : null,
       rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'dense' },
-        h('thead', null, h('tr', null, h('th', null, 'Model'), h('th', null, 'Calls'), h('th', { class: 'num' }, 'Input'), h('th', { class: 'num' }, 'Cached input'),
-          h('th', { class: 'num' }, 'Cache write'), h('th', { class: 'num' }, 'Output'), h('th', null, 'Applied as'), h('th', { class: 'num' }, 'Cost'))),
+        h('thead', null, h('tr', null, h('th', null, 'Model'), h('th', null, 'Calls'), h('th', { class: 'num' }, 'Fresh input'), h('th', { class: 'num' }, 'Cached input'),
+          h('th', { class: 'num' }, 'Cache write'), h('th', { class: 'num' }, 'Output'), h('th', null, 'Applied as'), h('th', { class: 'num' }, 'Weighted tokens'))),
         h('tbody', null, rows.map((group) => h('tr', null,
           h('td', { class: 'mono small' }, modelLabel(group.call.model || '-')),
           h('td', { class: 'small' }, ROLES.filter((role) => group.roles[role]).map((role) => `${group.roles[role]} ${roleName(role).toLowerCase()}`).join(', ')),
-          ...(group.reported ? [h('td', { class: 'num muted', colspan: '4' }, 'not applied')]
-            : ['input', 'cached_input', 'cache_write', 'output'].map((name) => cell(group.call.price[name]))),
-          h('td', { class: 'small' }, priceSource(group.call)),
-          h('td', { class: 'num' }, fmt.money(group.cost)))))))
-        : h('p', { class: 'small muted' }, 'No call in this filter has a price yet.')));
+          ...['fresh_input', 'cached_input', 'cache_write', 'output'].map((name) => cell(group.call.weights[name])),
+          h('td', { class: 'small' }, weightsSource(group.call)),
+          h('td', { class: 'num' }, fmt.compact(group.weighted)))))))
+        : h('p', { class: 'small muted' }, 'No call in this filter has token figures yet.')));
 }
 
 // The chart's Table switch lives inside the chart, which is rebuilt with every redraw: remember it here.
@@ -239,26 +235,21 @@ function keepSwitch(figure, key) {
 }
 
 function charts(calls) {
-  const blankTokens = () => ({ fresh: 0, cached: 0, output: 0 });
+  const blankTokens = () => Object.fromEntries(KINDS.map((kind) => [kind.key, 0]));
   const blankRoles = () => ({ proposer: 0, student: 0, judge: 0 });
   const tokens = { proposer: blankTokens(), student: blankTokens(), judge: blankTokens() };
   const models = new Map();
   const rounds = new Map();
   for (const call of calls) {
-    const usage = call.usage;
-    if (usage && tokens[call.kind]) {
-      const bucket = tokens[call.kind];
-      bucket.fresh += (usage.fresh || 0) + (usage.cache_write || 0);
-      bucket.cached += usage.cached || 0;
-      bucket.output += usage.output || 0;
-    }
-    if (typeof call.cost !== 'number' || !ROLES.includes(call.kind)) continue;
+    const found = tokensOf(call);
+    if (!found || !ROLES.includes(call.kind)) continue;
+    for (const kind of KINDS) tokens[call.kind][kind.key] += found[kind.key] || 0;
     const model = call.model || '(model unknown)';
     if (!models.has(model)) models.set(model, blankRoles());
-    models.get(model)[call.kind] += call.cost;
+    models.get(model)[call.kind] += found.weighted || 0;
     const round = call.iteration || 0;
     if (!rounds.has(round)) rounds.set(round, blankRoles());
-    rounds.get(round)[call.kind] += call.cost;
+    rounds.get(round)[call.kind] += found.weighted || 0;
   }
   const byModel = [...models.entries()].sort((a, b) => ROLES.reduce((sum, role) => sum + b[1][role] - a[1][role], 0));
   const labels = byModel.map(([model]) => model);
@@ -267,18 +258,17 @@ function charts(calls) {
   return h('div', { class: 'stack' },
     h('div', { class: 'grid-2' },
       h('div', { class: 'card' }, byModel.length ? keepSwitch(stackedBars({
-        title: 'Cost by model', subtitle: 'US dollars, split by the role the calls were made for.', firstHeader: 'Model', series: BY_ROLE,
-        format: fmt.money, whole: false, labelWidth: width, rows: byModel.map(([model, values]) => ({ label: model, values })),
-      }), 'model') : emptyState('No cost yet', 'Costs appear when the first call finishes.')),
+        title: 'Weighted tokens by model', subtitle: 'Split by the role the calls were made for.', firstHeader: 'Model', series: BY_ROLE,
+        labelWidth: width, rows: byModel.map(([model, values]) => ({ label: model, values })),
+      }), 'model') : emptyState('No tokens yet', 'Token figures appear when the first call finishes.')),
       h('div', { class: 'card' }, keepSwitch(stackedBars({
-        title: 'Tokens by role', subtitle: 'Who used them. New input includes tokens written to the cache.', firstHeader: 'Role', series: TOKENS,
+        title: 'Tokens by role', subtitle: 'Who used them, by kind: fresh and cached input, cache writes, visible output and reasoning.', firstHeader: 'Role', series: KINDS,
         rows: ROLES.map((role) => ({ label: roleName(role), values: tokens[role] })),
       }), 'role'))),
     h('div', { class: 'card' }, ordered.length ? keepSwitch(stackedColumns({
-      title: 'Cost by round', subtitle: 'How spending moves as the search goes on, by role.', firstHeader: 'Round', series: BY_ROLE, xTitle: 'round',
-      format: fmt.money, whole: false,
+      title: 'Weighted tokens by round', subtitle: 'How usage moves as the search goes on, by role.', firstHeader: 'Round', series: BY_ROLE, xTitle: 'round',
       columns: ordered.map((key) => ({ label: key ? String(key) : 'other', title: key ? `Round ${key}` : 'Outside a round', values: rounds.get(key) })),
-    }), 'round') : emptyState('No cost yet', 'Costs appear when the first call finishes.')));
+    }), 'round') : emptyState('No tokens yet', 'Token figures appear when the first call finishes.')));
 }
 
 // Which run a call of another run belongs to, for rows shown under "Everything in memory".
@@ -288,33 +278,40 @@ function otherRun(call) {
   return run ? run.name : 'another run';
 }
 
+// One kind of token of a row; a call in flight shows its live estimate in the Total column only.
 function tokenCell(key) {
-  return (c) => (c.usage ? (c.usage_lower_bound ? '≥ ' : '') + fmt.compact(c.usage[key]) : '-');
-}
-
-function costMark(call) {
-  if (call.cost_source === 'reported') return 'reported';
-  if (call.price_source === 'default') return 'default price';
-  return '';
+  return (c) => {
+    const tokens = tokensOf(c);
+    if (tokens) return (c.usage_lower_bound ? '≥ ' : '') + fmt.compact(tokens[key]);
+    if (c.status === 'running' && key === 'total' && c.live && c.live.tokens) {
+      // A goal session's server reports its running total as it goes: exact up to its last finished request.
+      return h('span', { class: 'muted' }, c.live.exact ? `${fmt.compact(c.live.tokens.total)} so far` : `≥ ${fmt.compact(c.live.tokens.total)} (est.)`);
+    }
+    return '-';
+  };
 }
 
 const COLUMNS = [
   { key: 'started', label: 'Started', tight: true, value: (c) => c.started || 0, cell: (c) => fmt.time(c.started), tip: 'When the call began (local time).' },
-  { key: 'kind', label: 'Role', value: (c) => roleName(c.kind), cell: (c) => roleName(c.kind), tip: 'Proposer, student or judge.' },
+  { key: 'kind', label: 'Role', value: (c) => roleName(c.kind), cell: (c) => roleName(c.kind), tip: 'Proposer, base model or judge.' },
   { key: 'sub', label: 'Step', tight: true, value: (c) => stepName(c),
     cell: (c) => (c.verdict ? h('div', null, h('div', null, stepName(c)), h('div', { class: 'tiny muted' }, VERDICTS[c.verdict] || c.verdict)) : stepName(c)),
     hint: (c) => c.note || null,
     tip: 'Which call within its evaluation: the n-th llm() call of the harness run, the proposal attempt, or the critic\'s call and its retry. A judge call that gave the verdict names it.' },
   { key: 'model', label: 'Model', tight: true, value: (c) => c.model,
     cell: (c) => h('div', null, h('div', null, (c.model || '-') + (c.effort ? ` · ${c.effort}` : '')),
-      h('div', { class: 'tiny muted' }, [studentName(c.student), c.provider].filter(Boolean).join(' · '))),
-    tip: 'Model and effort of the call, which student it was, and the provider that received it.' },
+      h('div', { class: 'tiny muted' }, [studentName(c.student), c.provider, c.goal ? 'goal session' : ''].filter(Boolean).join(' · '))),
+    tip: 'Model and effort of the call, which base model it was, and the provider that received it.' },
   { key: 'iteration', label: 'Round', num: true, value: (c) => c.iteration || 0,
     cell: (c) => (otherRun(c) ? h('div', null, h('div', null, c.iteration || '-'), h('div', { class: 'tiny muted' }, otherRun(c))) : c.iteration || '-'),
     hint: (c) => (otherRun(c) ? 'This call belongs to another run that shares the memory folder, not to the run of the selected workflow file.' : null),
     tip: 'Round of the run. A call of another run in the same memory folder names that run.' },
   { key: 'harness', label: 'Harness', tight: true, value: (c) => c.harness, cell: (c) => h('div', null, h('span', { class: 'mono small' }, c.harness), c.role ? h('div', { class: 'tiny muted' }, c.role) : null), tip: 'Harness the call was made for, and its side of the round.' },
-  { key: 'problem', label: 'Problem', tight: true, value: (c) => c.problem, cell: (c) => h('span', { class: 'mono small' }, fmt.short(c.problem, 26) || '-'), tip: 'Problem ID.' },
+  { key: 'problem', label: 'Problem', tight: true, value: (c) => c.problem,
+    cell: (c) => (c.outside_round ? h('div', null, h('span', { class: 'mono small' }, fmt.short(c.problem, 26) || '-'), h('div', { class: 'tiny muted' }, 'added, outside the round'))
+      : h('span', { class: 'mono small' }, fmt.short(c.problem, 26) || '-')),
+    hint: (c) => (c.outside_round ? 'This problem was added to the problem folder after the run started and evaluated outside the round (run.py add-problems): the round\'s batch does not list it until the run is continued with it.' : null),
+    tip: 'Problem ID.' },
   { key: 'status', label: 'Status', value: (c) => statusName(c.status),
     cell: (c) => [statusBadge(c.status), c.refused ? [' ', h('span', { class: 'badge bad', 'data-tip': `The provider refused the request: ${c.refused}` }, 'refused by the provider')] : null, c.unreadable ? [' ', badge('not fully readable', 'warn')] : null, c.warnings ? [' ', badge(`${c.warnings} warning${c.warnings === 1 ? '' : 's'}`, 'warn')] : null],
     hint: (c) => (c.unreadable ? 'Some files of this call do not have the shape runtime writes, so parts of this row may be blank or wrong. Open the row to see what could be read and the files themselves.'
@@ -322,18 +319,20 @@ const COLUMNS = [
     tip: 'Completed, running, failed or interrupted.' },
   { key: 'seconds', label: 'Time', num: true, value: (c) => c.seconds || 0, cell: (c) => (c.seconds !== null && c.seconds !== undefined ? fmt.seconds(c.seconds) : c.status === 'running' ? 'running' : '-'), tip: 'Wall-clock duration.' },
   { key: 'input', label: 'Input', num: true, value: (c) => (c.usage ? c.usage.input || 0 : -1),
-    cell: (c) => (c.usage && c.usage_partial && !c.usage_lower_bound ? h('div', null, h('div', null, tokenCell('input')(c)), h('div', { class: 'tiny muted' }, 'from stream')) : tokenCell('input')(c)),
+    cell: (c) => {
+      const shown = c.usage ? (c.usage_lower_bound ? '≥ ' : '') + fmt.compact(c.usage.input) : '-';
+      return c.usage && c.usage_partial && !c.usage_lower_bound ? h('div', null, h('div', null, shown), h('div', { class: 'tiny muted' }, 'from stream')) : shown;
+    },
     hint: (c) => (!c.usage ? null : c.usage_lower_bound ? 'A lower bound: the session ended before the CLI reported its totals, so the tokens were added up from the requests in the stream.'
       : c.usage_partial ? 'runtime never wrote the usage of this call; these are the CLI\'s own totals, read from the saved event stream.' : null),
-    tip: 'Input tokens, total over the session.' },
-  { key: 'cached', label: 'Cached', num: true, value: (c) => (c.usage ? c.usage.cached || 0 : -1), cell: tokenCell('cached'), tip: 'Input tokens read from the cache.' },
-  { key: 'output', label: 'Output', num: true, value: (c) => (c.usage ? c.usage.output || 0 : -1), cell: tokenCell('output'), tip: 'Output tokens.' },
-  { key: 'cost', label: 'Cost', num: true, value: (c) => (typeof c.cost === 'number' ? c.cost : -1),
-    cell: (c) => (typeof c.cost !== 'number' ? '-' : costMark(c)
-      ? h('div', null, h('div', null, (c.usage_lower_bound ? '≥ ' : '') + fmt.money(c.cost)), h('div', { class: 'tiny muted' }, costMark(c)))
-      : (c.usage_lower_bound ? '≥ ' : '') + fmt.money(c.cost)),
-    hint: (c) => (typeof c.cost === 'number' ? `Priced with ${priceSource(c)}.` : null),
-    tip: 'US dollars: the call\'s tokens at its prices, or the cost Claude Code reported for it.' },
+    tip: 'Input tokens, total over the session (fresh, cached and cache writes).' },
+  { key: 'cached', label: 'Cached', num: true, value: (c) => ((tokensOf(c) || {}).cached_input ?? -1), cell: tokenCell('cached_input'), tip: 'Input tokens read from the cache.' },
+  { key: 'output', label: 'Output', num: true, value: (c) => ((tokensOf(c) || {}).output ?? -1), cell: tokenCell('output'), tip: 'Visible output tokens, without the reasoning.' },
+  { key: 'reasoning', label: 'Reasoning', num: true, value: (c) => ((tokensOf(c) || {}).reasoning ?? -1), cell: tokenCell('reasoning'), tip: 'Reasoning tokens (Codex) or thinking tokens (Claude Code, where it reports them).' },
+  { key: 'weighted', label: 'Weighted', num: true, value: (c) => ((tokensOf(c) || {}).weighted ?? (c.status === 'running' ? -0.5 : -1)),
+    cell: (c) => (tokensOf(c) ? h('strong', null, tokenCell('weighted')(c)) : tokenCell('total')(c)),
+    hint: (c) => (tokensOf(c) ? tokenTip(tokensOf(c)) + ` Weighted with ${weightsSource(c)}.` : c.status === 'running' ? 'In flight: ' + liveText(c.live, c.started) : null),
+    tip: 'Weighted tokens: each kind of token counted with its weight (what the selection rule compares). A call in flight shows a lower-bound estimate.' },
 ];
 
 function table(calls) {
@@ -351,7 +350,7 @@ function table(calls) {
     h('button', { type: 'button', tip: `${item.tip} Click to sort.`, dataset: { focus: 'sort-' + item.key },
       onclick: () => { sort = { key: item.key, descending: sort.key === item.key ? !sort.descending : true }; drawBody(); } },
     item.label, sort.key === item.key ? (sort.descending ? ' ↓' : ' ↑') : ''))));
-  const body = slice.map((call) => h('tr', { class: 'clickable', tabindex: '0', tip: 'Open this call: prompt, timeline, reply, tokens, cost, sandbox and files.',
+  const body = slice.map((call) => h('tr', { class: 'clickable', tabindex: '0', tip: 'Open this call: prompt, timeline, reply, tokens, sandbox and files.',
     dataset: { focus: 'call-' + call.id }, ...activate(() => openCall(call.id)) },
   COLUMNS.map((item) => h('td', { class: item.num ? 'num' : item.tight ? 'tight' : '', tip: item.hint ? item.hint(call) : null }, item.cell(call)))));
   // The scroll position survives a live redraw of the same list; a new sort order, page or filter starts at the top.
@@ -378,7 +377,7 @@ async function exportLedger(format, content) {
         note('good', `${plural(result.calls, 'row')} written (${fmt.bytes(result.bytes)}).`),
         h('p', null, 'The file is on this computer:'), h('p', { class: 'mono small', style: { overflowWrap: 'anywhere' } }, result.path),
         h('p', { class: 'small muted' }, format === 'csv'
-          ? 'One row per call: time, role, model and effort, where it belongs, tokens, the prices applied (US dollars per million tokens, and where they come from), the cost in US dollars and the folder holding its files. usage_partial marks figures read from the event stream, usage_lower_bound those that are lower bounds.'
+          ? 'One row per call: time, role, model and effort, where it belongs, its tokens by kind (fresh input, cached input, cache write, visible output, reasoning, total), its weighted tokens with the weights applied (and where they come from), and the folder holding its files. usage_partial marks figures read from the event stream, usage_lower_bound those that are lower bounds.'
           : 'One JSON object per line. Each has the same fields plus, under "sent", the exact prompt, the settings and sandbox of the call and the full text of every tool result returned to the model during the session and, under "received", the reply. '
             + 'What the CLIs add themselves (system prompt, tool definitions) is never written to disk, so it is not in the file.')),
     });
@@ -401,7 +400,7 @@ function drawBody() {
     if (noRunYet()) { replace(root.body, notStarted()); return; }
     const calls = visible();
     const sum = totals(calls);
-    replace(root.body, tiles(sum), usageNote(sum), pricesCard(calls), charts(calls), table(calls));
+    replace(root.body, tiles(sum), usageNote(sum), weightsCard(calls), charts(calls), table(calls));
   });
 }
 
@@ -424,18 +423,19 @@ function draw() {
       h('summary', { style: { cursor: 'pointer', fontWeight: '650' } }, 'What this ledger records, and what it cannot'),
       h('div', { class: 'stack', style: { marginTop: '10px' } },
         h('ul', { style: { margin: '0', paddingLeft: '1.2em' } },
-          h('li', null, h('strong', null, 'Recorded in full: '), 'for every call (a proposer session, each llm() call of a harness on either student, each call of the judge\'s critic): the exact prompt piped to the CLI; the role, model, effort and tools it ran with and the sandbox it ran in (which folders it could read and write, and whether it had the network); '
+          h('li', null, h('strong', null, 'Recorded in full: '), 'for every call (a proposer session, each llm() call of a harness on either base model, each call of the judge\'s critic): the exact prompt piped to the CLI; the role, model, effort and tools it ran with and the sandbox it ran in (which folders it could read and write, and whether it had the network); '
             + 'the complete event stream of the session, with every tool call, the result of every tool that ran on this computer (which is what was returned to the model), web searches, reasoning summaries and errors; the final reply; errors and sandbox denials that did not fail the call; and the token usage the CLI reported.'),
           h('li', null, h('strong', null, 'Recorded in part: '), 'hosted web search runs on the provider\'s side, so the event stream holds the queries but, unless the CLI reports them, not the pages and snippets the model was given. '
             + 'A call that failed or was stopped before runtime wrote its usage shows the tokens found in its event stream, marked as such; a session cut off before the CLI printed its totals shows a lower bound.'),
           h('li', null, h('strong', null, 'Not recorded: '), 'the system prompt, tool definitions and environment context that the Codex and Claude Code CLIs add to each request themselves. They never appear on disk. They are included in the token counts, which is why input tokens far exceed the prompt size.'),
-          h('li', null, h('strong', null, 'Cost: '), 'each call\'s tokens at its prices, as the run itself counts cost when it compares harnesses: the workflow\'s prices per student, run.py\'s defaults where no student runs the model, and Claude Code\'s own reported cost where it gives one.'),
-          h('li', null, h('strong', null, 'Where the data comes from: '), 'the folders runtime.py writes for every call: proposer and student calls in the memory folder, the judge\'s calls in the run folder, where the proposer cannot read them. The UI reads them back, so it also shows runs it did not start.')),
+          h('li', null, h('strong', null, 'Weighted tokens: '), 'each call\'s tokens with every kind counted at its weight, as the run itself counts them when it compares harnesses: the token weights of each base model in the workflow, run.py\'s defaults where no base model runs the model. '
+            + 'A call still running shows a lower-bound estimate from its event stream until the CLI reports its exact tokens.'),
+          h('li', null, h('strong', null, 'Where the data comes from: '), 'the folders runtime.py writes for every call: proposer and base model calls in the memory folder, the judge\'s calls in the run folder, where the proposer cannot read them. The UI reads them back, so it also shows runs it did not start.')),
         h('p', { class: 'small muted' }, 'Memory folder: ', h('span', { class: 'mono' }, data.memory_dir || 'not set')))),
     h('div', { class: 'spread' }, filterRow(),
       h('div', { class: 'row' },
         button({ label: 'Export with content', icon: 'download', tip: 'Write the filtered calls to a JSONL file with what was sent and received for each: the prompt, the settings and sandbox, the tool results returned to the model during the session, and the reply. The CLIs\' own system prompts are never written to disk, so they are not in the file.', onClick: () => exportLedger('jsonl', true) }),
-        button({ label: 'Export CSV', icon: 'table', tip: 'Write the filtered calls to a CSV file with times, models, tokens, prices and cost, without the text.', onClick: () => exportLedger('csv', false) }),
+        button({ label: 'Export CSV', icon: 'table', tip: 'Write the filtered calls to a CSV file with times, models, tokens by kind and weighted tokens, without the text.', onClick: () => exportLedger('csv', false) }),
         named(button({ label: 'Refresh', icon: 'refresh', tip: 'Read the call records from disk again.', onClick: () => load(true) }), 'refresh')))));
   drawBody();
 }
@@ -506,7 +506,7 @@ export async function render(container, params) {
   root = { head: h('div', { class: 'stack' }), body: h('div', { class: 'stack' }), first: true };
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'LLM ledger'),
-      h('p', null, 'Every call to a model: the exact text that was sent, the settings and sandbox, what tools returned to the model during the session, the reply, and the tokens, time and cost. Select a row to open it.'))),
+      h('p', null, 'Every call to a model: the exact text that was sent, the settings and sandbox, what tools returned to the model during the session, the reply, and its tokens by kind and time. Select a row to open it.'))),
     h('div', { class: 'stack' }, root.head, root.body));
   draw();
   // After a workflow switch the request made for the new file is already in flight: wait for it, do not repeat it.

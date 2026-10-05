@@ -1,4 +1,4 @@
-"""Claude student adapter, isolation policy, trajectories, and backend routing. Offline only."""
+"""Claude base model adapter, isolation policy, trajectories, and backend routing. Offline only."""
 
 import json
 import threading
@@ -227,7 +227,7 @@ class ClaudeTests(Folder):
             [{**model("slow"), "timeout_seconds": 0}],
             problem_timeout_seconds=3,
         )
-        self.assertEqual(result["status"], "timeout")
+        self.assertEqual((result["status"], result["limit"]), ("limit", "time"))
         reasoning = runtime.read_json(self.solver("call-001", "reasoning.json"))
         self.assertEqual(reasoning["backend"], "claude")
         self.assertEqual(reasoning["summaries"][0]["text"], "Checking the argument.")

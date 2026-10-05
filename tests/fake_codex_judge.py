@@ -37,6 +37,9 @@ import sys
 import time
 from pathlib import Path
 
+if "app-server" in sys.argv[1:]:
+    raise SystemExit(0)  # No rate-limit reader here (tests/fake_codex.py has one).
+
 FIX = "\nFix: the case n = 0 holds by direct substitution."
 BUG = 'The step "clearly the bound holds" is unjustified; it fails for n = 1.'
 arguments = sys.argv[1:]
