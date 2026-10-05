@@ -309,7 +309,7 @@ def load_config(path):
     flag(proposer["network"], "proposer.network")
     number(search.get("iterations"), "search.iterations", integer=True, minimum=1)
     search.setdefault("evaluation_workers", 1)
-    number(search["evaluation_workers"], "search.evaluation_workers", integer=True, minimum=1)
+    number(search["evaluation_workers"], "search.evaluation_workers", integer=True, minimum=0)
     search.setdefault("reevaluate_incumbent", False)
     flag(search["reevaluate_incumbent"], "search.reevaluate_incumbent")
     search.setdefault("cost_scope", "solved")
@@ -953,7 +953,9 @@ def evaluate_round(sources, batch, config, directory, *, incumbent_reuse=None):
         # A record finished by older code (a resumed round) gets its tokens and memory here.
         results[role][index] = storage.with_figures(record, episode, config)
 
-    failures, paused = run_jobs(jobs, evaluate, config["search"]["evaluation_workers"])
+    # 0 = every evaluation at once, however many problems the folder holds.
+    workers = config["search"]["evaluation_workers"] or max(len(jobs), 1)
+    failures, paused = run_jobs(jobs, evaluate, workers)
     unfinished = any(results[role][index] is None for role, index, _, _ in jobs)
     if unfinished and (paused or runtime.INTERRUPT.is_set()):
         # An interruption comes before a failure: the failed evaluation is redone on resume too.

@@ -314,10 +314,11 @@ SCHEMA = [
                 "key": "evaluation_workers",
                 "label": "Parallel evaluations",
                 "type": "int",
-                "min": 1,
+                "min": 0,
                 "default": 1,
                 "help": "How many (harness, problem) evaluations run at once. Each one is a harness "
-                "run on one problem followed by one judge call. 1 = one at a time. It may change "
+                "run on one problem followed by one judge call. 1 = one at a time; 0 = all of them at "
+                "once, however many problems there are. It may change "
                 "between rounds of a run.",
             },
             {

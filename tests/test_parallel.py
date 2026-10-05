@@ -64,7 +64,7 @@ class ParallelTests(unittest.TestCase):
             run.load_config(self.file("default.yaml", text))["search"]["evaluation_workers"], 1
         )
         configured = text.replace("  iterations: 2\n", "  iterations: 2\n  evaluation_workers: 1\n")
-        for value in ("0", "-1", "1.5", "true", "'2'"):
+        for value in ("-1", "1.5", "true", "'2'"):
             with (
                 self.subTest(value=value),
                 self.assertRaisesRegex(ValueError, "evaluation_workers"),
@@ -75,6 +75,11 @@ class ParallelTests(unittest.TestCase):
                         configured.replace("evaluation_workers: 1", f"evaluation_workers: {value}"),
                     )
                 )
+        # 0 is valid: every evaluation at once, however many problems there are.
+        zero = configured.replace("evaluation_workers: 1", "evaluation_workers: 0")
+        self.assertEqual(
+            run.load_config(self.file("zero.yaml", zero))["search"]["evaluation_workers"], 0
+        )
         for filename in ("workflow.yaml", "workflow.smoke.yaml"):
             self.assertEqual(
                 run.load_config(runtime.ROOT / "workflows" / filename)["search"][

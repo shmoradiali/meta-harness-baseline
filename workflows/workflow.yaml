@@ -20,7 +20,7 @@ benchmark:
 search:
   iterations: 4              # rounds; round 1 evaluates the seed harness when seed_harness is set
   run_dir: ../runs/tcs       # use a new folder for each new run
-  evaluation_workers: 1      # evaluations (harness + judge) run at once; 1 = one at a time
+  evaluation_workers: 1      # evaluations (harness + judge) run at once; 1 = one at a time; 0 = all problems at once
   seed_harness: ../seeds/goal         # round 1: one goal run of the problem. '' = the proposer writes round 1
   reevaluate_incumbent: false # false: reuse the incumbent's scored evaluations of these problems
   cost_scope: solved         # tokens/time/memory over the problems each harness solved; or 'all'

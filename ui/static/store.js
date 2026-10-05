@@ -458,7 +458,7 @@ function costLines(values, resume, last, extra = 0) {
       + 'A base model call that fails for a reason that may pass is tried again for up to 15 minutes; after that, or when the usage limit is reached, the whole run pauses with everything saved and Continue resumes it. Tokens of failed attempts count too.'),
     h('li', null, h('strong', null, `Up to ${count(left.judge, 'judge run')}`), ` (${judge.model}, effort ${judge.effort}) through ${routeOf('judge', values)}: `
       + 'one critic call per proof, asked once more when its answer is unusable.'),
-    h('li', null, `${search.evaluation_workers || 1} evaluation${Number(search.evaluation_workers) > 1 ? 's' : ''} at a time. `
+    h('li', null, (Number(search.evaluation_workers) === 0 ? 'Every evaluation at once. ' : `${search.evaluation_workers || 1} evaluation${Number(search.evaluation_workers) > 1 ? 's' : ''} at a time. `)
       + `Timeouts: proposer ${Number(proposer.timeout_seconds) ? fmt.seconds(proposer.timeout_seconds) : 'none'}, `
       + `base model call ${Number((values.target || {}).timeout_seconds) ? fmt.seconds(values.target.timeout_seconds) : 'none'}, `
       + `whole problem ${Number(limits.problem_timeout_seconds) ? fmt.seconds(limits.problem_timeout_seconds) : 'none'} of active time, `
