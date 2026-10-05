@@ -53,7 +53,8 @@ status (the goal's last status, "complete"), turns, seconds. It never returns ea
       server crashed): the caller may retry after a wait, with resume_thread=thread_id_of(directory)
   goal.PermanentError (an InfrastructureError, with permanent = True)   trying again cannot help:
       the provider refused the request, an unexpected tool, an MCP server that is not disabled,
-      the context window or a budget is exhausted ...
+      rules in the user's Codex home (see check_rules), the context window or a budget is
+      exhausted ...
 In every case the goal is left paused and the server (with the model's tool processes) is gone.
 
 The call folder has the files of an exec call: prompt.txt, request.json ("transport":
@@ -119,10 +120,12 @@ INITIALIZE = {
 }
 # What the model may do: think, answer, run commands, change files, search the web, keep a plan.
 # Anything else (an MCP tool, a dynamic tool, a subagent ...) ends the call: its item is written
-# to stdout.jsonl first. The other two items are not the model's doing: they echo what we said and
-# what Codex did to the context. (If a Codex version sends another harmless item, add it there.)
+# to stdout.jsonl first. The other items are not tools that reach anything: two echo what we said
+# and what Codex did to the context, and `sleep` (the sleep_tool feature, on by default) only waits
+# for a background command. `codex exec` does not report it, so it must not end a goal either.
+# (If a Codex version sends another harmless item, add it there.)
 TOOL_ITEMS = {"agentMessage", "reasoning", "commandExecution", "fileChange", "webSearch", "plan"}
-QUIET_ITEMS = {"userMessage", "contextCompaction"}
+QUIET_ITEMS = {"userMessage", "contextCompaction", "sleep"}
 # Failures that trying again cannot fix; the others are transient ("when in doubt, retry").
 PERMANENT_ERRORS = {
     "badRequest",
@@ -135,16 +138,21 @@ PERMANENT_ERRORS = {
     "sessionBudgetExceeded",
 }
 REFUSALS = {"badRequest", "unauthorized", "cyberPolicy", "misalignmentPolicyViolation"}
-# The words of the server's error when the thread to resume is not there (tcs-prover reads these).
+# The words of the server's error when the thread to resume is not there. Only those: a transient
+# failure ("service unavailable") must not make the session start a new thread, which would give
+# up everything paid for so far and pay again.
 MISSING_THREAD = (
     "not found",
     "unknown thread",
     "does not exist",
     "no rollout",
-    "failed to load",
+    "failed to load rollout",
     "could not find",
-    "unavailable",
 )
+# A saved thread id comes from a file (state.json) that a person may have edited: only a plain id
+# is sent to the server. (Codex's are UUIDs; the stand-ins of the tests use words and digits.)
+THREAD_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
+ALLOW_RULES = "MH_ALLOW_CODEX_RULES"  # =1: the user's own Codex rules may apply (see check_rules)
 # The server's token counts (camelCase) and the same counts as `codex exec --json` names them.
 USAGE_KEYS = (
     ("inputTokens", "input_tokens"),
@@ -223,6 +231,22 @@ def mcp_server_names():
     except (OSError, ValueError):
         return []
     return sorted(servers) if isinstance(servers, dict) else []
+
+
+def rule_files(codex_home):
+    """The exec policy files of a Codex home (rules/*.rules) that hold a rule, not only comments."""
+    if not isinstance(codex_home, str) or not codex_home:
+        return []  # a server that names no home (a stand-in) loads no rules
+    found = []
+    for path in sorted(Path(codex_home, "rules").glob("*.rules")):
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            found.append(path)  # not readable here, but Codex may read it
+            continue
+        if any(line.strip() and not line.strip().startswith("#") for line in lines):
+            found.append(path)
+    return found
 
 
 def toml_key(name):
@@ -495,24 +519,46 @@ class GoalSession:
     goal is complete. Whatever happens, the thread is left paused and the server is killed."""
 
     def __init__(self, model, prompt, objective, directory, workspace, setup, options):
-        self.model, self.prompt, self.objective = model, prompt, objective
-        self.directory, self.workspace = directory, workspace
-        self.setup, self.options = setup, options
+        self.model = model
+        self.prompt = prompt
+        self.objective = objective
+        self.directory = directory
+        self.workspace = workspace
+        self.setup = setup
+        self.options = options
         self.summary = model.get("reasoning_summary", "auto")
-        self.server = self.stream = self.thread_id = self.agent = self.rollout = None
-        self.resumed = False
-        self.goal_status, self.reported, self.statuses = None, None, []
-        self.turn, self.running = None, False  # the turn now (or the last one) ...
+        # The server and the thread: set as the session starts.
+        self.server = None  # the appserver.AppServer
+        self.stream = None  # the StreamLog of stdout.jsonl
+        self.thread_id = None
+        self.agent = None  # the server's user agent (goal.json)
+        self.rollout = None  # Codex's own file of the thread
+        self.resumed = False  # the thread was started by an earlier session
+        # The goal.
+        self.goal_status = None  # the goal's status now: from a notice or from one of our requests
+        self.logged_status = None  # the last status written to the log (a repeat is not logged)
+        self.statuses = []  # the log: [{at, status}], notices only
+        # The turns.
+        self.turn = None  # the turn now (or the last one) ...
+        self.running = False  # ... whether it is running ...
         self.answers = []  # ... and the answers of the model in it
         self.our_turns = set()  # the turns we started; any other turn Codex started itself
         self.session_turns = set()  # the turns of this session
         self.turn_records = {}
-        self.meter, self.records = Meter(), []
-        self.compaction_counts, self.compactions = {"notice": 0, "item": 0}, 0
+        # The books.
+        self.meter = Meter()
+        self.records = []  # what each turn that ended spent
+        self.compaction_counts = {"notice": 0, "item": 0}
+        self.compactions = 0
         self.percent = None  # the last whole percent of the account's window written
-        self.warnings, self.refused, self.hook_failed = [], [], False
-        self.started = self.idle_since = time.monotonic()
-        self.ending, self.closing = "running", False
+        self.warnings = []
+        self.refused = []  # the requests of the server that were refused
+        self.hook_failed = False
+        # The clock and the end.
+        self.started = time.monotonic()
+        self.idle_since = self.started  # since when nothing happened (see when_quiet)
+        self.ending = "running"
+        self.closing = False  # the shutdown has begun: nothing stops or fails the session now
 
     def run(self):
         self.write_inputs()
@@ -521,7 +567,7 @@ class GoalSession:
             self.launch()
             self.handshake()
             self.open_thread()
-            self.start_turn(RESUME_TEXT if self.resumed else self.prompt)
+            self.start_turn(self.resume_text() if self.resumed else self.prompt)
             outcome = self.loop()
             self.ending = "complete"
             return outcome
@@ -532,8 +578,10 @@ class GoalSession:
             runtime.write_json(self.directory / "error.json", error_record(error))
             raise
         finally:
-            self.shut_down()
-            self.write_records()
+            try:
+                self.shut_down()
+            finally:  # what the call spent is recorded even when the shutdown was cut short
+                self.write_records()
 
     # --- Start ---------------------------------------------------------------------------
 
@@ -557,7 +605,21 @@ class GoalSession:
         runtime.write_json(self.directory / "launch.json", launch)
         self.stream = StreamLog(self.directory / "stdout.jsonl")
 
+    def check_project_folder(self):
+        """A `.codex` folder in the working folder would be read by Codex as the settings of a
+        project (rules, hooks, MCP servers ...) when the user trusts the repository this run
+        folder lies in; `codex exec` ignores that trust. Only the model can have made one (before
+        a pause), and what it holds would apply outside the sandbox: the session does not start."""
+        folder = self.workspace / ".codex"
+        if folder.exists():
+            raise PermanentError(
+                f"The working folder has a .codex folder ({folder}): Codex would read it as "
+                "project settings, which the model must not choose for itself. Nothing was "
+                "started. Remove the folder to go on"
+            )
+
     def launch(self):
+        self.check_project_folder()
         environment = {**os.environ, "RUST_LOG": "error", "PYTHONDONTWRITEBYTECODE": "1"}
         try:
             self.server = appserver.AppServer(
@@ -589,7 +651,22 @@ class GoalSession:
         except appserver.ServerExited as error:
             raise self.process_exited(error) from error
         self.agent = result.get("userAgent")
+        self.check_rules(result.get("codexHome"))
         self.server.notify("initialized")
+
+    def check_rules(self, codex_home):
+        """Fail closed on the user's exec policy rules. `codex exec` is started with --ignore-rules;
+        `codex app-server` has no such option, and a command that a rule allows runs outside the
+        sandbox (that is what a rule is for). The home is the one the server says it reads."""
+        found = rule_files(codex_home)
+        if found and os.environ.get(ALLOW_RULES) != "1":
+            names = ", ".join(str(path) for path in found)
+            raise PermanentError(
+                f"Codex would apply your rules ({names}) to the model: a command that a rule "
+                "allows runs outside the sandbox, and a goal session cannot ignore rules as "
+                "`codex exec --ignore-rules` does. Nothing was started. Move the rules away, or "
+                f"set {ALLOW_RULES}=1 to accept that"
+            )
 
     def thread_params(self, resume=None):
         params = {
@@ -616,11 +693,33 @@ class GoalSession:
         self.stream.event("thread.started", thread_id=thread, model=self.model["model"])
         self.save()
         self.call_hook(self.options.on_thread, thread)
+        self.check_sandbox(result)
         self.check_mcp()
+
+    def check_sandbox(self, result):
+        """Fail closed when the server says the thread is not under the sandbox we asked for: a
+        Codex that ignored our profile would fall back to the user's own settings (a network, say).
+        Only what the server reports and gets wrong counts; a field it leaves out does not."""
+        profile = result.get("activePermissionProfile")
+        if "permissions" in self.setup.sandbox_param and isinstance(profile, dict):
+            if profile.get("id") != PROFILE:
+                raise PermanentError(
+                    f"Codex runs the session under the permission profile {profile.get('id')!r}, "
+                    f"not {PROFILE!r}; inspect {self.directory}"
+                )
+        sandbox = result.get("sandbox")
+        if isinstance(sandbox, dict) and sandbox.get("networkAccess") is True:
+            if not self.setup.access.get("network"):
+                raise PermanentError(
+                    "Codex gives the session network access that was not asked for; inspect "
+                    f"{self.directory}"
+                )
 
     def resume(self):
         """thread/resume of the saved thread; None when Codex no longer has it."""
         saved = self.options.resume_thread
+        if not isinstance(saved, str) or not THREAD_ID.fullmatch(saved):
+            raise PermanentError(f"Cannot resume {saved!r}: it is not a Codex thread id")
 
         def missing(error):
             return any(words in error.message.lower() for words in MISSING_THREAD)
@@ -682,9 +781,18 @@ class GoalSession:
         result = self.request("thread/goal/set", {"threadId": self.thread_id, **fields})
         self.update_status((result.get("goal") or {}).get("status"))  # the answer, not a notice
 
+    def resume_text(self):
+        """What a resumed thread is told. A long prompt is not the goal's objective (the objective
+        then points at "the first message of this thread"), and the pause may have come before
+        that message was sent: the task is said again, so that the thread cannot be left without
+        it. (When the prompt is the objective, the thread has the task in its goal.)"""
+        if self.objective == self.prompt:
+            return RESUME_TEXT
+        return f"{RESUME_TEXT}\n\n{self.prompt}"
+
     def start_turn(self, text):
         """A turn of our own: the goal is paused, the turn starts, the goal is set active. In this
-        order (as tcs-prover does) Codex does not open a turn of its own first."""
+        order Codex does not open a turn of its own first."""
         self.set_goal(objective=self.objective, status="paused")
         params = {
             "threadId": self.thread_id,
@@ -765,7 +873,7 @@ class GoalSession:
 
     def decide(self):
         """After a message: the outcome when the goal is complete and answered; a turn of our own
-        when the goal gave up or was completed without an answer (as tcs-prover does)."""
+        when the goal gave up (blocked) or was completed without an answer."""
         if self.running:
             return None
         if self.finished():
@@ -874,8 +982,8 @@ class GoalSession:
     def on_goal_updated(self, params):
         goal = params.get("goal") or {}
         status = goal.get("status")
-        if status and status != self.reported:  # the server's own account of the goal's course
-            self.reported = status
+        if status and status != self.logged_status:  # the server's own account of the course
+            self.logged_status = status
             self.statuses.append({"at": time.time(), "status": status})
             self.stream.event("goal.updated", status=status, tokens_used=goal.get("tokensUsed"))
             self.save()
@@ -960,12 +1068,13 @@ class GoalSession:
             self.stream.event("context.compacted", turn_id=self.turn, count=total)
 
     def on_rate_limits(self, params):
-        """The account's usage window: noted whenever its whole percent changes."""
-        rate_limits = params.get("rateLimits") or {}
-        used = (rate_limits.get("primary") or {}).get("usedPercent")
+        """The account's usage window: noted whenever its whole percent changes. Only the windows
+        are noted, not the account's plan or credit balance."""
+        windows = appserver.usage_windows(params.get("rateLimits"))
+        used = (windows.get("primary") or {}).get("usedPercent")
         if isinstance(used, (int, float)) and int(used) != self.percent:
             self.percent = int(used)
-            self.stream.event("rate_limits", rate_limits=rate_limits)
+            self.stream.event("rate_limits", rate_limits=windows)
 
     def warn(self, text):
         self.warnings.append(text)
@@ -979,11 +1088,13 @@ class GoalSession:
         self.closing = True
         if self.server is None:
             return
-        if self.goal_status not in (None, "complete") and self.server.alive():
-            self.pause()
-        self.server.close()
+        try:
+            if self.goal_status not in (None, "complete") and self.server.alive():
+                self.pause_goal()
+        finally:  # also when something that is not an Exception (a second Ctrl+C) cuts the pause
+            self.server.close()
 
-    def pause(self):
+    def pause_goal(self):
         """Best effort, a few seconds at most: pause the goal, interrupt the running turn, and
         let the turn end so that its last token report arrives."""
         try:

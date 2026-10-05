@@ -542,7 +542,7 @@ def _gives_up(call, error):
 
 def _retries(cell, folder, solvers):
     """How many base model calls the newest harness run tried again, from the warnings runtime
-    records in its result.json ("call-NNN failed (attempt k of n); retrying in ...")."""
+    records in its result.json ("call-NNN failed (attempt k); retrying in ...")."""
     if not solvers:
         return
     outcome = _record(folder, solvers[-1], "result.json") or {}
@@ -1658,8 +1658,8 @@ def evaluation_detail(folder, judges=None):
                 "model_tokens": by_model,
                 "memory": memory,
                 "memory_late": _late_sampling(base),
-                # Time the episode spent waiting for the usage limit or the provider (not counted in
-                # its seconds or against its time limit), and each wait.
+                # Time the episode spent waiting to retry failed calls (not counted in its seconds
+                # or against its time limit), and each wait.
                 "paused_seconds": _number((result or {}).get("paused_seconds")),
                 "waits": _waits((result or {}).get("waits")),
                 "result": None if halted else result,

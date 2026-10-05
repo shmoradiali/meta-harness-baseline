@@ -1140,9 +1140,9 @@ class Jobs:
         It gets one SIGINT, which run.py takes as "save everything and exit by yourself", and that
         is all this does, now or later: nothing is waited for, frozen or killed. The job is
         "stopping" until its process has ended, which it does by itself. A second SIGINT would make
-        run.py exit at once without saving, so it is never sent: the record keeps `interrupted_at`,
-        and a UI that was restarted does not send it again either. A pause that takes too long is
-        for the user to end, with force_stop.
+        run.py exit at once, before it has finished saving, so it is never sent: the record keeps
+        `interrupted_at`, and a UI that was restarted does not send it again either. A pause that
+        takes too long is for the user to end, with force_stop.
         """
         with self.lock:
             job = self.jobs.get(job_id)
@@ -1525,7 +1525,7 @@ class Jobs:
         self._outside_search(pid, started)
         with self.relay_lock:
             if (pid, started) in self.relays:
-                return  # Asked already: a second SIGINT would end run.py at once, unsaved.
+                return  # Asked already: a second SIGINT would end run.py at once, mid-save.
             try:
                 os.kill(pid, signal.SIGINT)
             except PermissionError as error:

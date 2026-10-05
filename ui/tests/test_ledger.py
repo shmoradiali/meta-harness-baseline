@@ -559,14 +559,17 @@ class RetryTests(Folders):
             self.statuses(),
             {"solver-001/call-001": ("retried", False), "solver-001/call-002": ("ok", False)},
         )
-        # Once the episode has ended, its warnings say which calls were tried again.
-        warning = "call-001 failed (attempt 1 of 7); retrying in 60 s: Codex did not complete successfully"
-        episode(self.solver, {"status": "ok", "calls": 2, "warnings": [warning]})
-        ledger.forget()
-        self.assertEqual(
-            self.statuses(),
-            {"solver-001/call-001": ("retried", False), "solver-001/call-002": ("ok", False)},
-        )
+        # Once the episode has ended, its warnings say which calls were tried again: in the words
+        # of runtime today ("attempt 1") and of the runs made before the retry window ("1 of 7").
+        for attempt in ("1", "1 of 7"):
+            warning = f"call-001 failed (attempt {attempt}); retrying in 60 s: Codex did not complete successfully"
+            episode(self.solver, {"status": "ok", "calls": 2, "warnings": [warning]})
+            ledger.forget()
+            self.assertEqual(
+                self.statuses(),
+                {"solver-001/call-001": ("retried", False), "solver-001/call-002": ("ok", False)},
+                attempt,
+            )
         # Without that warning an ended episode's failure is a failure.
         episode(self.solver, {"status": "infrastructure_error", "error": "call-001 failed"})
         ledger.forget()

@@ -525,7 +525,7 @@ function actionBar() {
     } else {
       items.push(named('main', action({ label: 'Pause (stop and save)', icon: 'stop', kind: 'danger',
         tip: 'Interrupt run.py once and let it save everything, goal threads included, and exit by itself. Finished work is kept; Continue resumes from there.',
-        explain: 'Saves everything (goal threads included) and exits by itself, within about 90 seconds. Finished work is kept; Continue resumes from there. The UI never kills it for you.',
+        explain: 'Saves everything (goal threads included) and exits by itself, usually well under 90 seconds. Finished work is kept; Continue resumes from there. The UI never kills it for you.',
         onClick: stopSearch })));
     }
   } else if (pause) {

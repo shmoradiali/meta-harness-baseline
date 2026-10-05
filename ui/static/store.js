@@ -750,7 +750,7 @@ export async function stopSearch() {
     lines: [
       h('p', null, job ? 'This pauses the search started from this UI: ' : 'This pauses the search that was started outside this UI: ',
         h('strong', null, name), h('span', { class: 'mono small', style: { display: 'block', marginTop: '4px', overflowWrap: 'anywhere' } }, fmt.short(command, 400))),
-      'run.py is interrupted once and given time to save everything: each goal session\'s thread, the working folders, the calls that finished. It then exits by itself, which takes up to about 90 seconds; nothing is frozen or killed meanwhile.',
+      'run.py is interrupted once and given time to save everything: each goal session\'s thread, the working folders, the calls that finished. It then exits by itself, which usually takes well under 90 seconds; nothing is frozen or killed meanwhile.',
       'Continue resumes from there: finished work is not repeated, a goal goes on in its thread, and a plain call that was running starts again.',
       'The UI only passes the interrupt on and shows how it goes: it never freezes or kills run.py by itself, and the pause goes on whether this page or the UI stays open or not. '
         + 'If saving takes unusually long (past 150 seconds), the page says so and offers Force stop, which you can confirm or leave.',
@@ -910,7 +910,7 @@ export async function stopAddProblems() {
     lines: [
       h('p', null, job ? 'This pauses the evaluation started from this UI: ' : 'This pauses the evaluation that was started outside the UI: ',
         h('strong', null, name), h('span', { class: 'mono small', style: { display: 'block', marginTop: '4px', overflowWrap: 'anywhere' } }, fmt.short((job ? job.command_line : outside.command) || '', 400))),
-      'run.py add-problems is interrupted once and given time to save everything, then exits by itself (up to about 90 seconds). The UI never freezes or kills it by itself; if saving takes unusually long, the page says so and offers Force stop. The search of the run is not touched.',
+      'run.py add-problems is interrupted once and given time to save everything, then exits by itself (usually well under 90 seconds). The UI never freezes or kills it by itself; if saving takes unusually long, the page says so and offers Force stop. The search of the run is not touched.',
       'Finished evaluations are kept. Start it again to continue: it redoes only what is missing, and a goal goes on in its thread.',
     ],
     confirm: 'Pause (stop and save)',

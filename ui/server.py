@@ -1438,8 +1438,8 @@ class App:
             "in_flight": sorted(flying, key=lambda item: item.get("started") or 0),
             "limits": limits,
             "memory": memory,
-            # Calls waiting for the usage limit or the provider (the runner's waiting.json); only a
-            # search (or add-problems) that runs now can have them.
+            # Calls waiting to be tried again after a short outage (the runner's waiting.json); only
+            # a search (or add-problems) that runs now can have them.
             "waiting": measures.waiting(run_dir) if working else None,
             "students": self.ledger_students(context),
             "series": not trimmed,

@@ -1255,11 +1255,14 @@ def proposer_access(config):
 
 
 # ROOT entries a Claude proposer's shell must not read: the judge (its prompts), the controller's
-# code, the UI, and the git history (it still holds earlier copies of the judge's files). The
-# Codex proposer cannot reach ROOT at all.
+# code, the UI, the tests (their stand-ins describe the judge's and the controller's protocol),
+# the archive (old runs keep their judge records) and the git history (it still holds earlier
+# copies of the judge's files). The Codex proposer cannot reach ROOT at all.
 HIDDEN_FROM_PROPOSER = (
     "judge",
     "ui",
+    "tests",
+    "archive",
     "run.py",
     "runtime.py",
     "research.py",
@@ -2200,34 +2203,6 @@ def hold_added_lock(run_dir):
         handle.close()
 
 
-def added_lock(run_dir, refusing, *, hold=False):
-    """With hold=False: check that no add-problems process holds <run_dir>/.added.lock (and keep
-    nothing); with hold=True: hold it, for add-problems itself. `refusing` completes "..., it holds
-    ..." in the error: what cannot happen meanwhile."""
-    path = Path(run_dir) / ADDED_LOCK_FILE
-    if not path.exists() and not hold:
-        yield
-        return
-    Path(run_dir).mkdir(parents=True, exist_ok=True)
-    handle = open(path, "a+", encoding="utf-8")  # noqa: SIM115 -- closed in the finally below.
-    try:
-        if not try_lock(handle):
-            raise ValueError(
-                f"add-problems is running in {run_dir} (it holds {path}): {refusing} until it "
-                "ends; it saves what it finished and can be started again"
-            )
-        if hold:
-            handle.seek(0)
-            handle.truncate()
-            handle.write(f"{os.getpid()}\n")
-            handle.flush()
-            yield
-        else:
-            yield
-    finally:
-        handle.close()
-
-
 def run_search(
     config, problems, run_dir, *, resume, stop_after, accept_runner_changes, accept_new_problems
 ):
@@ -2324,6 +2299,15 @@ def run_rounds(config, problems, run_dir, run_state, memory):
     except runtime.Interruption as stop:
         pause_interrupted(config, run_dir, stop)
         return None
+    except KeyboardInterrupt:
+        # A second Stop while the run was pausing: the process still ends at once, but the
+        # evaluations have saved themselves as paused (Episode.run), so the run is paused all the
+        # same: paused.json says so, and --resume goes on from there.
+        reason = runtime.INTERRUPT.reason()
+        if reason is not None:
+            stop = runtime.Interruption(reason["kind"], reason["detail"])
+            pause_interrupted(config, run_dir, stop)
+        raise
 
 
 def play_rounds(config, problems, run_dir, run_state, memory):
@@ -2449,25 +2433,34 @@ def play_rounds(config, problems, run_dir, run_state, memory):
 
 @contextmanager
 def stop_on_signals():
-    """While a search (or add-problems) runs, Ctrl+C (SIGINT, which is also the UI's Stop) and
-    SIGTERM ask it to pause gracefully: runtime.INTERRUPT is requested ("stopped"), the work in
-    progress is saved, and the process ends normally; --resume goes on from there. A second signal
-    stops at once, as a KeyboardInterrupt does."""
+    """While a search (or add-problems) runs, Ctrl+C (SIGINT, which is also the UI's Stop), SIGTERM
+    and a closed terminal (SIGHUP) ask it to pause gracefully: runtime.INTERRUPT is requested
+    ("stopped"), the work in progress is saved, and the process ends normally; --resume goes on
+    from there. A second Ctrl+C or SIGTERM stops at once, as a KeyboardInterrupt does."""
     pressed = []
+    hangup = getattr(signal, "SIGHUP", None)  # Windows has none
 
     def handler(number, frame):
+        if pressed and number == hangup:
+            return  # a closed terminal says it twice: the kernel, then its shell
         if pressed:
             raise KeyboardInterrupt
         pressed.append(number)
-        runtime.INTERRUPT.request("stopped", "you stopped the run (Ctrl+C, Stop or SIGTERM)")
+        runtime.INTERRUPT.request(
+            "stopped", "you stopped the run (Ctrl+C, Stop, SIGTERM or a closed terminal)"
+        )
         runtime.note(
             "Stopping: the work in progress is being saved so that --resume can go on from "
             "here. Stop again to stop at once."
         )
 
+    numbers = [signal.SIGINT, signal.SIGTERM]
+    # `nohup` ignores SIGHUP on purpose: a run started with it goes on when its terminal closes.
+    if hangup is not None and signal.getsignal(hangup) != signal.SIG_IGN:
+        numbers.append(hangup)
     previous = {}
     try:
-        for number in (signal.SIGINT, signal.SIGTERM):
+        for number in numbers:
             previous[number] = signal.signal(number, handler)
     except (ValueError, OSError):
         pass  # Not the main thread (a test, a library user): no handlers, the old behaviour.

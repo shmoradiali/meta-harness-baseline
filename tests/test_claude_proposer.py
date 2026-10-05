@@ -174,6 +174,10 @@ class CommandLineTests(Layout):
         hidden = {str(path) for path in run.proposer_hidden(config)}
         for name in ("judge", "ui", "run.py", "runtime.py", "research.py", "storage.py"):
             self.assertIn(str(ROOT / name), hidden)
+        # The stand-ins of tests/ describe the judge's and the controller's protocol, and an
+        # archived run keeps the judge's records (its prompts).
+        for name in ("tests", "archive", "goal.py", "appserver.py"):
+            self.assertIn(str(ROOT / name), hidden)
         self.assertIn(str(ROOT / ".git"), hidden)  # its history still holds earlier judge files
         run_dir = Path(config["search"]["run_dir"])
         self.assertTrue({str(run_dir / "judge"), str(run_dir / "sandbox")} <= hidden)

@@ -94,8 +94,7 @@ memory_dir holds every harness evaluated so far, from all runs:
                         summaries), stdout.jsonl (every event and tool call), usage.json (tokens),
                         request.json (model, effort, tools); a call-NNN with error.json and no
                         response.txt is a failed attempt the controller tried again (result.json
-                        "warnings" lists the retries and usage-limit waits), not a separate call
-                        by the harness. A Claude call's stdout.jsonl holds a rate_limit_event
+                        "warnings" lists the retries), not a separate call by the harness. A Claude call's stdout.jsonl holds a rate_limit_event
                         (the account's 5-hour and 7-day utilization). A goal call also has
                         goal.json (the Codex thread id, the goal's status changes, its turns;
                         resumed_from when it continues a goal that a pause interrupted), and its
@@ -327,8 +326,8 @@ per model, with the categories and "weighted", and "tokens" sums the models; the
 result.json repeats "tokens". In a per-model "usage" block that has fresh_input, output is the
 visible output (reasoning apart) and total the sum of the five categories, while input stays
 inclusive (fresh, cached and cache writes); in older blocks (no fresh_input) output includes
-reasoning: compute the categories from input, cached, cache_write, output and reasoning. Time is the wall clock of the
-harness run. Memory is in solver-NNN/resources.json (peak, and who held it: peak_by_role,
+reasoning: compute the categories from input, cached, cache_write, output and reasoning. Time is the active time of the
+harness run (the wall clock without pauses and the waits to retry a call). Memory is in solver-NNN/resources.json (peak, and who held it: peak_by_role,
 peak_top) and resources.jsonl (every 10 s); a base model CLI typically holds most of it, and
 parallel calls add up.
 

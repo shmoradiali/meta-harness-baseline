@@ -29,6 +29,9 @@ POLL_SECONDS = 0.2  # how often a wait looks at its stop condition
 REAP_SECONDS = 10  # how long a killed server may take to exit
 LOG_LIMIT = 100_000  # characters of one message kept in the log (a huge output is cut)
 REFUSED = {"code": -32601, "message": "This client answers no request from the server."}
+# What of an account's rate limits is kept: the usage windows. (The rest is the account's plan and
+# its credit balance: nobody who reads a run's files needs it.)
+WINDOW_KEYS = ("limitId", "limitName", "primary", "secondary", "rateLimitReachedType")
 
 
 class RpcError(Exception):
@@ -211,6 +214,7 @@ class AppServer:
     def record(self, direction, message):
         if self.log is None:
             return
+        message = without_account(message)
         text = json.dumps(message)
         if len(text) > LOG_LIMIT:
             message = {"cut_after": LOG_LIMIT, "length": len(text), "start": text[:LOG_LIMIT]}
@@ -221,6 +225,23 @@ class AppServer:
                 self.log.flush()
             except (OSError, ValueError):
                 pass  # a closed or full log must not stop the session
+
+
+def usage_windows(rate_limits):
+    """The usage windows of a `rateLimits` object (percent used, length, reset time), without the
+    account's plan and credit balance."""
+    if not isinstance(rate_limits, dict):
+        return {}
+    return {key: rate_limits[key] for key in WINDOW_KEYS if key in rate_limits}
+
+
+def without_account(message):
+    """The message as the log keeps it: a rate-limit notice loses the account's plan and credits."""
+    params = message.get("params")
+    if message.get("method") == "account/rateLimits/updated" and isinstance(params, dict):
+        windows = usage_windows(params.get("rateLimits"))
+        return {**message, "params": {**params, "rateLimits": windows}}
+    return message
 
 
 def parse(line):

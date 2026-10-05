@@ -54,7 +54,7 @@ target:                      # the default base model: llm(prompt)
   model: gpt-6.1-sol
   effort: max                # default per call; a harness may pass llm(prompt, effort=...)
   reasoning_summary: auto
-  timeout_seconds: 0         # per call; 0 = unlimited
+  timeout_seconds: 0         # per plain call, not a goal session (see limits below); 0 = unlimited
   windows_sandbox: unelevated
   tools: true                # shell and file tools inside the episode's working folder
   web_search: live

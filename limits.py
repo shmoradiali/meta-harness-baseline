@@ -182,19 +182,6 @@ def weekly_window(limits):
     }
 
 
-def limit_reached(limits):
-    """True when a window of an account/rateLimits/read result is used up (100%), False when every
-    window it reports is below that, None without a reading."""
-    used = [
-        w.get("usedPercent")
-        for w in windows_of(limits)
-        if isinstance(w.get("usedPercent"), (int, float)) and not isinstance(w["usedPercent"], bool)
-    ]
-    if not used:
-        return None
-    return any(value >= 100 for value in used)
-
-
 def claude_from_stream(path):
     """The newest rate_limit_event in a Claude Code stream (stdout.jsonl), or None.
 

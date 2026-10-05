@@ -2563,6 +2563,24 @@ class Request:
     recorded: dict | None = None  # the journal entry of this call from before a pause, if any
 
 
+@dataclass
+class Retry:
+    """What one llm() request has been through so far, across its attempts (Episode.call)."""
+
+    first: int  # the number of its first attempt: the loop knows the request by it
+    attempts: int = 1
+    failures: int = 0  # the transient failures so far
+    waited: float = 0.0  # seconds waited between attempts: the transient window bounds them
+    key: int | None = None  # its entry in WAITS, once it has had to wait
+    outcome: str = "failed"  # how it ended, for the waiting log
+    reply: tuple | None = None  # (first, number, attempts, text, error): what the loop is told
+
+
+def prompt_hash(prompt):
+    """The prompt as the journal records it: a resumed harness's call is matched by this hash."""
+    return hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+
+
 def call_key(entry):
     """What makes two calls the same call when a resumed harness repeats them."""
     return (entry["model"], entry["effort"], bool(entry["goal"]), entry["prompt_sha256"])
@@ -2610,7 +2628,6 @@ class Episode:
         self.accepted = 0  # calls accepted for max_calls, started or waiting
         self.waiting = deque()  # Requests that wait for a free slot
         self.running = {}  # first attempt's number -> (child id, thread), until its reply
-        self.retrying = {}  # first attempt's number -> why it waits to retry (call threads)
         self.failure = None
         self.failed_at = None
         self.ready = False
@@ -2625,10 +2642,11 @@ class Episode:
         self.tracker = None  # the memory sampler's view of this episode's processes
         # Time spent waiting to try a failed call again (some call waits): it is not part of the
         # episode's active time, which the time limit counts. waits: [{from, to, reason, calls}].
-        self.pause_lock = threading.Lock()
+        # (The records call this time "paused_seconds"; it is not the pause of the whole run.)
+        self.wait_lock = threading.Lock()
         self.waiters = 0
-        self.pause_since = None
-        self.paused = 0.0
+        self.wait_since = None
+        self.waited = 0.0
         self.waits = []
         # The journal of the calls (state.json "calls"), the token meter and state.json itself,
         # all guarded by state_lock (call threads and the loop use them).
@@ -2643,7 +2661,7 @@ class Episode:
         # waits, and its calls that this run's harness has not repeated yet.
         self.first_launch = None
         self.carried = 0.0
-        self.paused_before = 0.0
+        self.waited_before = 0.0
         self.recorded = []
         self.differs = False
 
@@ -2656,18 +2674,29 @@ class Episode:
         try:
             if self.resume:
                 self.restore()
-            self.prepare()
-            self.launch()
-            ending = self.loop()
+                # A pause can leave an episode at its limit (the last reports came while it was
+                # stopping): it ends as the limit says, without starting the harness again.
+                ending = self.limit_ending()
+            if ending is None:
+                self.prepare()
+                self.launch()
+                ending = self.loop()
         except KeyboardInterrupt as error:
-            interrupted, ending = error, ("infrastructure_error", "Interrupted")
+            # Stop pressed again while the run pauses: no more waiting, but a paused episode is
+            # kept (it can be resumed), as an "Interrupted" one could not be.
+            interrupted = error
+            ending = ("infrastructure_error", "Interrupted")
+            if INTERRUPT.is_set():
+                ending = ("paused", "")
         except (OSError, ValueError) as error:
             ending = ("infrastructure_error", f"{type(error).__name__}: {error}")
         finally:
             self.shutdown()
-        if ending is None or (ending[0] == "limit" and (self.failure or not self.ready)):
+        if ending is None or (
+            ending[0] == "limit" and (self.failure or (not self.ready and not self.resume))
+        ):
             # A failed call or a harness that never started leaves the episode unscored, even
-            # when the limit was reached afterwards.
+            # when the limit was reached afterwards (a resumed harness did start, before).
             ending = self.ending()
         result = self.record(ending, started)
         if interrupted is not None:
@@ -2681,14 +2710,14 @@ class Episode:
         the waits for failed calls. The time limit counts it."""
         if self.launched_at is None:
             return self.carried
-        return self.carried + time.monotonic() - self.launched_at - self.paused_seconds()
+        return self.carried + time.monotonic() - self.launched_at - self.waited_seconds()
 
     def save_state(self, status="running", pause=None):
         """Write state.json (see STATE_FILE). A failed write is a warning, not a failure."""
         with self.state_lock:
             if self.work is None:
                 return
-            with self.pause_lock:
+            with self.wait_lock:
                 waits = [{**wait, "calls": list(wait["calls"])} for wait in self.waits]
             state = {
                 "version": 1,
@@ -2697,7 +2726,7 @@ class Episode:
                 "launched_at": self.first_launch,
                 "active_seconds": round(self.active_seconds(), 3),
                 "tokens_weighted": round(sum(self.spent.values()), 1),
-                "paused_seconds": round(self.paused_before + self.paused_seconds(), 3),
+                "paused_seconds": round(self.waited_before + self.waited_seconds(), 3),
                 "waits": waits,
                 "calls": list(self.journal.values()),
             }
@@ -2724,7 +2753,7 @@ class Episode:
             journal = {entry["number"]: entry for entry in state["calls"]}
             self.carried = float(state["active_seconds"])
             self.first_launch = state["launched_at"]
-            self.paused_before = float(state.get("paused_seconds", 0))
+            self.waited_before = float(state.get("paused_seconds", 0))
             self.waits = list(state.get("waits", []))
             for entry in journal.values():
                 self.recount(entry)
@@ -2734,6 +2763,9 @@ class Episode:
         folders = [int(p.name[5:]) for p in self.directory.glob("call-*") if p.name[5:].isdigit()]
         self.last_number = max([*journal, *folders], default=0)
         self.recorded = [e for e in journal.values() if e["state"] in ("running", "done")]
+        used = round(sum(self.spent.values()), 1)
+        if self.token_limit and used >= self.token_limit:  # limit_ending() ends the episode
+            self.limit_hit = {"limit": "tokens", "limit_value": self.token_limit, "used": used}
         pause = state.get("pause") or {}
         why = f"{pause.get('kind')}: {pause.get('detail')}" if pause else "it did not end properly"
         self.warnings.append(
@@ -2766,7 +2798,7 @@ class Episode:
                 "model": request.name,
                 "effort": request.profile["effort"],
                 "goal": request.goal,
-                "prompt_sha256": hashlib.sha256(request.prompt.encode("utf-8")).hexdigest(),
+                "prompt_sha256": prompt_hash(request.prompt),
                 "state": "running",
                 "thread_id": again["thread_id"] if again else None,
                 "usage": {},
@@ -2953,11 +2985,9 @@ class Episode:
         if self.limit_hit is None:
             return None
         words = "time" if self.limit_hit["limit"] == "time" else "token"
-        waiting = list(self.retrying.values())
-        if waiting and self.limit_hit["limit"] == "time":
-            # A failed call leaves the episode unscored, also while it waits to retry.
-            text = f"Whole-problem {words} limit exceeded while {waiting[0]}"
-            return "infrastructure_error", text
+        # A limit is a scored result, also while a call is retrying: the time a call waits is not
+        # counted, so the limit is reached only by work, and a fresh attempt must not get a fresh
+        # budget (run() leaves the episode unscored only when a call failed for good).
         return "limit", f"Whole-problem {words} limit exceeded"
 
     def loop(self):
@@ -3100,12 +3130,8 @@ class Episode:
         this run) that this call repeats, or None. The first call that matches none, while
         recorded calls are left, is where the harness's calls differ from the recorded ones: a
         warning, and it and the calls after it are new."""
-        wanted = (
-            request.name,
-            request.profile["effort"],
-            request.goal,
-            hashlib.sha256(request.prompt.encode("utf-8")).hexdigest(),
-        )
+        effort, digest = request.profile["effort"], prompt_hash(request.prompt)
+        wanted = (request.name, effort, request.goal, digest)
         with self.state_lock:
             for entry in self.recorded:
                 if call_key(entry) == wanted:
@@ -3114,7 +3140,7 @@ class Episode:
             if self.recorded and not self.differs:
                 self.differs = True
                 self.warnings.append(
-                    f"The harness's call to {request.name} (effort {wanted[1]}) is not one of the "
+                    f"The harness's call to {request.name} (effort {effort}) is not one of the "
                     "calls recorded before the pause: it and the calls after it are new calls"
                 )
         return None
@@ -3155,98 +3181,112 @@ class Episode:
         failure, a cancel, or the end of the episode (its harness returned, a limit, another
         call's failure) settles the request without an answer. The waits follow retry_pause; they
         do not count against max_calls, the problem's time limit or the episode's active time."""
-        first = entry["number"]
-        attempts, failures, waited, reply = 1, 0, 0.0, None
-        key, outcome = None, "failed"
+        retry = Retry(first=entry["number"])
         try:
-            while True:
-                pids = []
-                number, folder = entry["number"], self.directory / entry["dir"]
-                try:
-                    text = self.model_call(request, entry, folder, pids)
-                    self.end_call(entry, "done")
-                    reply = (first, number, attempts, text, None)
-                    outcome = "succeeded"
-                    return
-                except BaseException as error:  # noqa: BLE001 -- every outcome reaches the loop.
-                    if isinstance(error, Interruption):
-                        INTERRUPT.request(error.kind, error.detail)
-                    if INTERRUPT.is_set():
-                        # A pause is under way: this call is stopped, not failed. Its entry stays
-                        # "running" (with its thread, for a goal session), and the harness, which
-                        # is about to be stopped too, gets no answer.
-                        self.end_call(entry)
-                        outcome = "interrupted"
-                        return
-                    detail = str(error) if isinstance(error, InfrastructureError) else repr(error)
-                    reply = (first, number, attempts, None, detail)
-                    if not retryable(error):
-                        self.end_call(entry, "failed")
-                        outcome = f"failed: {detail[:200]}"
-                        return
-                    self.end_call(entry)
-                    kind = wait_kind(error, folder)
-                    if kind == "usage_limit":
-                        # Account wide: every call would fail the same way. Pause the run.
-                        words = limit_wait_reason(error, folder) or detail
-                        INTERRUPT.request("usage_limit", words)
-                        reply, outcome = None, "interrupted (usage limit)"
-                        return
-                    failures += 1
-                    delay = retry_delay(failures, waited)
-                    if delay is None:
-                        INTERRUPT.request("outage", outage_words(error, failures - 1, waited))
-                        reply, outcome = None, "interrupted (outage)"
-                        return
-                    plan = wait_plan(delay)
-                    if key is None:
-                        key = WAITS.begin("student", folder, detail, kind, plan)
-                    else:
-                        WAITS.update(key, attempts=attempts, last_error=detail[:500], reason=kind)
-                    self.warnings.append(
-                        f"call-{number:03d} failed (attempt {attempts}); retrying "
-                        f"{plan.removeprefix('next attempt ')}: {detail}"
-                    )
-                    if not self.wait(first, number, kind, delay, detail, key):
-                        reply = None if INTERRUPT.is_set() else reply
-                        outcome = "stopped waiting (the episode ended)"
-                        return
-                    waited += delay
-                finally:
-                    if self.tracker is not None:
-                        for pid in pids:
-                            self.tracker.discard(pid)
+            while self.attempt(request, entry, retry):  # True: it failed, and the wait is over
                 if self.stop.is_set() or self.outcome is not None:
-                    outcome = "stopped waiting (the episode ended)"
+                    retry.outcome = "stopped waiting (the episode ended)"
                     return
                 entry = self.begin_call(request, again=entry)
-                attempts += 1
+                retry.attempts += 1
+                folder = str(self.directory / entry["dir"])
                 WAITS.update(
-                    key,
-                    attempts=attempts,
-                    state="trying",
-                    next_check=None,
-                    call=str(self.directory / entry["dir"]),
-                )
-                # Still a failed request until this attempt succeeds (see limit_ending).
-                self.retrying[first] = (
-                    f"call-{entry['number']:03d} was retrying after call-{number:03d} failed: "
-                    f"{detail}"
+                    retry.key, attempts=retry.attempts, state="trying", next_check=None, call=folder
                 )
         except BaseException as error:  # noqa: BLE001 -- e.g. a failed write while waiting.
-            if reply is None:
-                reply = (first, entry["number"], attempts, None, repr(error))
+            if retry.reply is None:
+                retry.reply = (retry.first, entry["number"], retry.attempts, None, repr(error))
         finally:
-            if key is not None:
-                WAITS.end(key, outcome)
-                if outcome == "succeeded":
-                    self.warnings.append(
-                        f"call-{entry['number']:03d} succeeded after waiting out transient "
-                        f"failures ({attempts} attempts)"
-                    )
-            self.retrying.pop(first, None)
-            if reply is not None:
-                self.events.put(("reply", reply))
+            self.settle(retry, entry)
+
+    def attempt(self, request, entry, retry):
+        """One attempt of the request, in the call-NNN folder of journal `entry`. True: it failed
+        for a transient reason and the wait before the next attempt is over. False: the request is
+        settled; `retry` says how (outcome) and what the harness is told (reply)."""
+        folder, pids = self.directory / entry["dir"], []
+        try:
+            text = self.model_call(request, entry, folder, pids)
+            self.end_call(entry, "done")
+            retry.reply = (retry.first, entry["number"], retry.attempts, text, None)
+            retry.outcome = "succeeded"
+            return False
+        except BaseException as error:  # noqa: BLE001 -- every outcome reaches the loop.
+            return self.failed_attempt(entry, folder, error, retry)
+        finally:
+            if self.tracker is not None:
+                for pid in pids:
+                    self.tracker.discard(pid)
+
+    def failed_attempt(self, entry, folder, error, retry):
+        """What a failed attempt leads to: False when the request is settled (a pause, or a failure
+        for good), else what wait_to_retry says."""
+        if isinstance(error, Interruption):
+            INTERRUPT.request(error.kind, error.detail)
+        if INTERRUPT.is_set():
+            # A pause is under way: this call is stopped, not failed. Its entry stays "running"
+            # (with its thread, for a goal session), and the harness, which is about to be stopped
+            # too, gets no answer.
+            self.end_call(entry)
+            retry.outcome, retry.reply = "interrupted", None
+            return False
+        detail = str(error) if isinstance(error, InfrastructureError) else repr(error)
+        retry.reply = (retry.first, entry["number"], retry.attempts, None, detail)
+        if not retryable(error):
+            self.end_call(entry, "failed")
+            retry.outcome = f"failed: {detail[:200]}"
+            return False
+        self.end_call(entry)
+        return self.wait_to_retry(entry, folder, error, detail, retry)
+
+    def wait_to_retry(self, entry, folder, error, detail, retry):
+        """Wait before the next attempt of a request whose attempt failed for a transient reason:
+        True when the wait is over. False when the request is settled instead: the usage limit, or
+        an outage that outlasts the transient window, interrupts the run; or the episode ended."""
+        kind = wait_kind(error, folder)
+        if kind == "usage_limit":
+            # Account wide: every call would fail the same way. Pause the run.
+            INTERRUPT.request("usage_limit", limit_wait_reason(error, folder) or detail)
+            retry.reply, retry.outcome = None, "interrupted (usage limit)"
+            return False
+        retry.failures += 1
+        delay = retry_delay(retry.failures, retry.waited)
+        if delay is None:
+            INTERRUPT.request("outage", outage_words(error, retry.failures - 1, retry.waited))
+            retry.reply, retry.outcome = None, "interrupted (outage)"
+            return False
+        self.note_retry(entry, folder, kind, delay, detail, retry)
+        if not self.wait(entry["number"], kind, delay, retry.key):
+            retry.reply = None if INTERRUPT.is_set() else retry.reply
+            retry.outcome = "stopped waiting (the episode ended)"
+            return False
+        retry.waited += delay
+        return True
+
+    def note_retry(self, entry, folder, kind, delay, detail, retry):
+        """Say, in the waiting log (waiting.json, the console) and the warnings, that the attempt
+        failed and will be tried again."""
+        plan = wait_plan(delay)
+        if retry.key is None:
+            retry.key = WAITS.begin("student", folder, detail, kind, plan)
+        else:
+            WAITS.update(retry.key, attempts=retry.attempts, last_error=detail[:500], reason=kind)
+        self.warnings.append(
+            f"call-{entry['number']:03d} failed (attempt {retry.attempts}); retrying "
+            f"{plan.removeprefix('next attempt ')}: {detail}"
+        )
+
+    def settle(self, retry, entry):
+        """The request is over: close its waiting log and give the loop the reply, if there is
+        one (`entry` is its last attempt)."""
+        if retry.key is not None:
+            WAITS.end(retry.key, retry.outcome)
+            if retry.outcome == "succeeded":
+                self.warnings.append(
+                    f"call-{entry['number']:03d} succeeded after waiting out transient "
+                    f"failures ({retry.attempts} attempts)"
+                )
+        if retry.reply is not None:
+            self.events.put(("reply", retry.reply))
 
     def model_call(self, request, entry, folder, pids):
         """One attempt of a call, in `folder`: the base model's answer. A goal session also gets
@@ -3282,24 +3322,23 @@ class Episode:
         if self.tracker is not None:
             self.tracker.add(process.pid, "student")
 
-    def wait(self, first, number, kind, delay, detail, key):
-        """retry_pause for one failed attempt, its time counted as paused; False if the call is no
+    def wait(self, number, kind, delay, key):
+        """retry_pause for one failed attempt, its time counted as waited; False if the call is no
         longer wanted: the run is interrupted or the episode ends meanwhile (a cancel, the
         harness's return, a limit, another call's failure)."""
-        self.retrying[first] = f"call-{number:03d} was waiting to retry after: {detail}"
-        self.pause_begin(number, kind)
+        self.wait_begin(number, kind)
         try:
             return retry_pause(
                 delay, cancel_event=self.stop, ended=lambda: self.outcome is not None, key=key
             )
         finally:
-            self.pause_end()
+            self.wait_end()
 
-    def pause_begin(self, number, kind):
-        with self.pause_lock:
+    def wait_begin(self, number, kind):
+        with self.wait_lock:
             name = f"call-{number:03d}"
             if self.waiters == 0:
-                self.pause_since = time.monotonic()
+                self.wait_since = time.monotonic()
                 self.waits.append(
                     {"from": round(time.time(), 1), "to": None, "reason": kind, "calls": [name]}
                 )
@@ -3309,19 +3348,19 @@ class Episode:
                     record["calls"].append(name)
             self.waiters += 1
 
-    def pause_end(self):
-        with self.pause_lock:
+    def wait_end(self):
+        with self.wait_lock:
             self.waiters -= 1
-            if self.waiters == 0 and self.pause_since is not None:
-                self.paused += time.monotonic() - self.pause_since
-                self.pause_since = None
+            if self.waiters == 0 and self.wait_since is not None:
+                self.waited += time.monotonic() - self.wait_since
+                self.wait_since = None
                 self.waits[-1]["to"] = round(time.time(), 1)
 
-    def paused_seconds(self):
+    def waited_seconds(self):
         """Seconds during which some call of this run waited to be tried again."""
-        with self.pause_lock:
-            running = time.monotonic() - self.pause_since if self.pause_since is not None else 0.0
-            return self.paused + running
+        with self.wait_lock:
+            running = time.monotonic() - self.wait_since if self.wait_since is not None else 0.0
+            return self.waited + running
 
     def finish(self, first, number, attempts, text, error):
         identifier, _ = self.running.pop(first)
@@ -3453,9 +3492,9 @@ class Episode:
         if status == "paused":
             return self.record_pause()
         elapsed = time.monotonic() - started
-        paused = min(self.paused_seconds(), elapsed)
+        waited = min(self.waited_seconds(), elapsed)
         # The episode's active time: its earlier runs' (a resume) plus this run's, without waits.
-        active = self.carried + elapsed - paused
+        active = self.carried + elapsed - waited
         copied = self.episode is None
         if self.work is not None and self.work.is_dir():
             try:
@@ -3481,7 +3520,7 @@ class Episode:
             calls=len(self.journal),
             # The episode's active time: without the waits for failed calls (paused_seconds).
             seconds=round(active, 3),
-            paused_seconds=round(self.paused_before + paused, 3),
+            paused_seconds=round(self.waited_before + waited, 3),  # the record keeps its name
             waits=self.waits,
             usage=usage,
             cost_usd=round(sum(total["cost_usd"] for total in usage.values()), 6),

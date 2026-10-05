@@ -84,8 +84,8 @@ whole run with everything saved, work in flight included (see Limits and interru
 Round 1 evaluates the seed, `seeds/goal/`, without a proposer call. It is the simplest harness
 there is: one prompt and one call, `llm(prompt, goal=True)`. The meta-harness runs that call as a
 Codex goal (next section) and enforces the limits and the pauses (the section after it), so the
-harness has no loop, no turn count, no status line and no repair step. Set `search.seed_harness: ''`
-to have the proposer write round 1 instead.
+harness has no loop, no count of turns and no checks of its own: it is one call. Set
+`search.seed_harness: ''` to have the proposer write round 1 instead.
 
 `seeds/` is git-ignored, like every folder that belongs to a run, so here is the whole of
 `seeds/goal/harness.py`, the only file the seed needs (`seeds/goal/README.md`, 25 lines, says the
@@ -132,7 +132,8 @@ goal=False)` with `goal=True` runs the call that way, through `codex app-server`
   `ValueError("goal mode needs a Codex base model")` in the harness.
 - A goal call counts as one call (`limits.max_calls`) and takes one `limits.max_parallel_calls`
   slot. There are no subagents and no checkpoint steering; Codex compacts the thread by itself at
-  `target.compact_tokens`. The meta-harness sends no token budget: the limits are the workflow's.
+  `target.compact_tokens`. The meta-harness sends no token budget: the limits are the workflow's,
+  and `target.timeout_seconds` (the timeout of one plain call) does not apply to a goal.
 - A goal session sees exactly what an exec call of the same base model sees: the same permission
   profile (the episode's working folder; `judge/`, `answers/`, `runs/` and `memory/` unreadable;
   web search only), no shell network, and no MCP server, plugin, hook or notify command of your
@@ -140,10 +141,15 @@ goal=False)` with `goal=True` runs the call that way, through `codex app-server`
   server in the `config.toml` of your Codex home (`CODEX_HOME`, default `~/.codex`) is switched
   off by name, and the session fails closed, with a permanent error naming the server, if one is
   still active. Any tool other than the shell, file edits, web search and the plan is a permanent
-  error too.
-- It is a real cost. A goal has no end of its own and can run for hours (one real tcs-prover turn
-  lasted 21 hours); the limits below are what bound it, and the tokens come out of the account's
-  weekly limit. Use it where memory shows that it solves what plain calls do not.
+  error too. Your Codex rules (`rules/*.rules` in the Codex home) can let a command run outside the
+  sandbox, and the app-server cannot ignore them as `codex exec --ignore-rules` does: a goal
+  session therefore refuses to start while such a file has a rule in it (a permanent error naming
+  the file, before anything reaches the model). Move the file away, or set `MH_ALLOW_CODEX_RULES=1`
+  to accept that risk. A `.codex` folder in the working folder (only the model can have made one,
+  before a pause) stops the session the same way: Codex would read it as project settings.
+- It is a real cost. A goal has no end of its own and can run for hours (one real turn lasted 21
+  hours); the limits below are what bound it, and the tokens come out of the account's weekly
+  limit. Use it where memory shows that it solves what plain calls do not.
 - Unlike the other calls, a goal thread is saved by Codex (`~/.codex/sessions`): a goal needs a
   persisted thread, and that is what lets a paused goal continue. Their originator is `mh_goal`,
   so the weekly-limit attribution counts them as this run's own.
@@ -155,7 +161,8 @@ A goal call's folder (`call-NNN/`) has the files of any call (`prompt.txt`, `req
 turns and, for a goal that was resumed, `resumed_from`. `stdout.jsonl` is written in the dialect
 of `codex exec --json`, so every reader works unchanged, plus new events: `usage.updated` (the
 thread's exact running total of tokens), `goal.updated`, `context.compacted` and `rate_limits`.
-`appserver.jsonl` may hold the raw protocol log.
+`appserver.jsonl` may hold the raw protocol log; the account's credit balance is left out of it
+and of the `rate_limits` events, which keep only the usage windows.
 
 ## Limits and interruptions
 
@@ -169,7 +176,7 @@ problem's evaluation (one harness run on one problem). Both are optional, 0 mean
 both belong to the run's identity:
 
 - `problem_timeout_seconds` is ACTIVE time: time spent paused, or waiting to retry a call, does
-  not count.
+  not count (a retry that is running counts like any other work).
 - `problem_token_limit` is weighted tokens, the number the UI shows (see "What is measured"),
   summed over every call of the evaluation, replayed ones included. It is checked on every
   `usage.updated` event of a goal session and after every plain call.
@@ -190,7 +197,8 @@ An interruption is something outside the evaluation that stops model work from g
 - the account's usage limit is reached (every call fails the same way): at once;
 - the provider, the network or the Codex app-server keeps failing for longer than the retry
   window below;
-- you stop the run (Ctrl+C, SIGTERM, or Pause in the UI, a SIGINT): kind `stopped`.
+- you stop the run (Ctrl+C, SIGTERM, a closed terminal (SIGHUP), or Pause in the UI, a SIGINT):
+  kind `stopped`.
 
 It is not an interruption when a base model call fails for good (a configuration problem: an
 unsupported model, a refused request, a policy error: the run fails as before and `--resume`
@@ -235,8 +243,11 @@ a UI can show "Pausing: <detail>"; it goes when `paused.json` is written, and a 
 removes one that a killed search left. A goal session saves its thread id, pauses its goal,
 interrupts its turn and stops its app-server; plain calls are cancelled; harness processes are
 stopped; judge and proposer calls in flight are cancelled (their folders stay as records). Each
-evaluation writes `state.json` with status `paused`. The round waits for its workers (90 s at most, then it forces
-them), keeps every finished result and writes `runs/<name>/paused.json`: `after_round` (the last
+evaluation writes `state.json` with status `paused`. The round waits for its evaluations: with
+`search.evaluation_workers` above 1, 90 s at most, then it cancels those still running (resume
+redoes them); with one worker the evaluation runs in the main thread, nothing bounds the wait, and
+every call stops within seconds of the request. The round keeps every finished result and writes
+`runs/<name>/paused.json`: `after_round` (the last
 complete round), `next_round` (the round in progress), `iterations`, `at`, `reason: "interrupted"`
 and `interruption: {kind, detail, at, paused: [problem ids]}`. `run.py` prints `Paused (interrupted:
 <detail>). Everything is saved. Resume with: run.py search --resume --config <path>` and exits 0,
@@ -275,10 +286,14 @@ resumable and keeps a harness with many calls working, provided it is determinis
 replies; a harness whose calls differ on replay simply starts new calls from the first difference
 (`warnings.json` says so).
 
-**Stop.** Ctrl+C or SIGTERM in `run.py search` or `run.py add-problems` request an interruption of
-kind `stopped` and pause gracefully, within 90 s; a second signal exits at once. The UI's Pause
-(stop and save) only passes the same one SIGINT on: the UI is a window onto the project and a
-remote control for it, never a part of it, so it does not wait for `run.py`, freeze it or kill it,
+**Stop.** Ctrl+C, SIGTERM or a closed terminal (SIGHUP, unless the run was started with `nohup`,
+which ignores it) in `run.py search` or `run.py add-problems` request an interruption of kind
+`stopped` and pause gracefully (the bound is the one above); a second Ctrl+C or SIGTERM exits at
+once: the evaluations then save themselves as paused all the same, `paused.json` is written, and
+`--resume` continues them in place. (A closed terminal can send SIGHUP twice, from the kernel and
+from its shell: the second one changes nothing.) The UI's Pause (stop and save) only passes one
+SIGINT on: the UI is a window onto the project and a remote control for it, never a part of it, so
+it does not wait for `run.py`, freeze it or kill it,
 however long the saving takes, and a run needs no UI to pause, to go on or to finish (a UI that is
 closed, killed or restarted changes nothing about a run; with `--stop-jobs-on-exit` it asks its
 searches once to pause when it exits, which is all it does). What the UI shows is read from the
@@ -314,10 +329,12 @@ which `run.py` passes on the command line and which do not depend on `search.san
   and Write rules deny them and the Bash sandbox cannot write there. `papers/` and the workspace
   are writable.
 - The judge is unreachable: `judge/`, `.git/` (its history still holds earlier copies of the
-  judge's files), the `judge/` and `sandbox/` folders of this run and of every run folder next to
-  it that exists when the proposal starts, the controller's code (`run.py`, `runtime.py`,
-  `research.py`, `storage.py`, `resources.py`, `limits.py`, `monitor.py`, `appserver.py`,
-  `goal.py`) and `ui/` have Read, Edit and Bash-sandbox read and write denied,
+  judge's files), `archive/` (archived runs keep their judge records), `tests/` (the stand-ins
+  there describe the judge's and the controller's protocol), the `judge/` and `sandbox/` folders
+  of this run and of every run folder next to it that exists when the proposal starts, the
+  controller's code (`run.py`, `runtime.py`, `research.py`, `storage.py`, `resources.py`,
+  `limits.py`, `monitor.py`, `appserver.py`, `goal.py`) and `ui/` have Read, Edit and Bash-sandbox
+  read and write denied,
   by path, one by one (never `runs/<name>/` or the repository as a whole: the workspace and the
   default `memory/` live there). A run folder created after the proposal starts is not covered.
   Folder names with `(` or `)` are refused for the folders listed above (they would end the
@@ -552,7 +569,10 @@ power cut, a kill), nothing records one: `state.json` still says `running` (it w
 last call start or end and every 60 s), and `--resume` continues that episode like a paused one.
 Calls that finished are not repeated; what happened after the last save is lost (a goal goes on in
 its thread, a plain call runs again). When the episode's working folder is gone, a warning is
-printed and a new attempt starts.
+printed and a new attempt starts. A `codex app-server` has a process group of its own, so one can
+outlive a run.py that was killed outright. It is expected to end when its pipe to run.py closes
+(not yet checked against the real Codex); if it does not, its goal keeps spending until it is
+complete. The UI's banner lists such stray processes of its jobs; from a terminal, `ps` shows them.
 
 Memory persists across runs, so later proposers learn from earlier ones; let only one run write to a
 memory folder at a time.

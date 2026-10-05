@@ -1974,7 +1974,7 @@ class RetryCellTests(unittest.TestCase):
         write(solver / "call-003" / "stdout.jsonl", "")
         write(solver / "call-003" / "error.json", json.dumps(timeout))
         self.assertIsNone(cell().get("retrying"))
-        warning = "call-001 failed (attempt 1 of 7); retrying in 60 s: Codex did not complete successfully"
+        warning = "call-001 failed (attempt 1); retrying in 60 s: Codex did not complete successfully"
         write(
             solver / "result.json",
             json.dumps({"status": "ok", "warnings": [warning, "OS sandbox disabled"]}),

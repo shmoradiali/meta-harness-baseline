@@ -135,9 +135,10 @@ USAGE_ALIASES = (
 # runtime.CLIENT_ERRORS: HTTP statuses of a request the provider itself refuses. runtime does not
 # retry such a call and names the refusal in the error it raises (not in error.json).
 CLIENT_ERRORS = (400, 403, 404, 422)
-# runtime.Episode.retry_wait's warning in a harness run's result.json: this call failed and the
-# request was tried again in a later call-NNN.
-RETRIED = re.compile(r"call-([0-9]+) failed \(attempt [0-9]+ of [0-9]+\); retrying")
+# runtime.Episode.note_retry's warning in a harness run's result.json: this call failed and the
+# request was tried again in a later call-NNN. "(attempt 2)"; runs of earlier versions wrote
+# "(attempt 2 of 7)".
+RETRIED = re.compile(r"call-([0-9]+) failed \(attempt [0-9]+(?: of [0-9]+)?\); retrying")
 # Failures runtime never retries (runtime.retryable): a cancellation, the call's own time limit, a
 # refusal by the provider and the policy and validation errors of runtime.PERMANENT_FAILURES.
 FINAL_FAILURES = (

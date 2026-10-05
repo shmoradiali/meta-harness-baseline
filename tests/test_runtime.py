@@ -942,23 +942,22 @@ class EpisodeTests(Folder):
         self.assertEqual(waits, [30, 60, 120, 300, 300])
         self.assertLessEqual(sum(waits), runtime.TRANSIENT_WINDOW_SECONDS)
 
-    def test_deadline_during_a_retry_attempt_is_unscored_too(self):
+    def test_deadline_during_a_retry_attempt_is_the_limit_like_any_other(self):
         # The first attempt fails at once; the retry is still running when the deadline passes.
+        # A limit is a scored result. An unscored episode would be started again by a resume with a
+        # fresh budget, and a goal session that had failed once would never end as the limit.
         with patch.object(runtime, "RETRY_DELAYS", (0,)):
             result = self.harness(
                 "def solve(p, llm):\n    return llm(p)\n",
                 [codex_student("fail-then-ok", "--fake-sleep=30")],
                 problem_timeout_seconds=3,
             )
-        self.assertEqual(result["status"], "infrastructure_error")
-        self.assertTrue(
-            result["error"].startswith(
-                "Whole-problem time limit exceeded while call-002 was retrying after call-001 "
-                "failed: InfrastructureError: Process exited 7"
-            ),
-            result["error"],
-        )
+        self.assertEqual(result["status"], "limit", result)
+        self.assertEqual(result["error"], "Whole-problem time limit exceeded")
+        self.assertEqual((result["limit"], result["limit_value"]), ("time", 3))
         self.assertEqual(result["calls"], 2)
+        self.assertFalse(self.solver("proof.md").exists())
+        self.assertEqual(runtime.read_json(self.solver("state.json"))["status"], "limit")
 
     def test_a_broken_log_does_not_lose_the_reply(self):
         class Broken(io.StringIO):

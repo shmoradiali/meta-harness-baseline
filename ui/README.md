@@ -164,9 +164,9 @@ limit (no output)* (category `LIMIT_EXCEEDED`: scored 0, not judged, not run aga
   `prompts/research.md`), the reference answers, the number of rounds and
   `search.evaluation_workers`. Continuing is refused after a change to the problems (problems
   added before round 2 starts are the exception, below), the judge, the base models, the limits,
-  the seed harness, the selection settings or the runner code (`run.py`, `runtime.py`,
-  `storage.py`); Settings > Validate lists what differs, in run.py's own words
-  (`run.resume_check`).
+  the seed harness, the selection settings or the runner code (`run.SOURCES`: `run.py`,
+  `runtime.py`, `storage.py`, `resources.py`, `limits.py`, `appserver.py`, `goal.py`); Settings >
+  Validate lists what differs, in run.py's own words (`run.resume_check`).
 - When only the runner code changed, Continue asks for a confirmation in the page ("earlier
   rounds were evaluated with the old code") and then passes `--accept-runner-changes`.
 - Problem files added to the problem folder after the run started (nothing else differs, apart
@@ -187,11 +187,11 @@ limit (no output)* (category `LIMIT_EXCEEDED`: scored 0, not judged, not run aga
 - When `workflows/workflow.local.yaml` exists, the UI selects it on start unless you last chose
   a file of your own, so Continue works on the run it started without choosing anything.
 
-A failed base model call is tried again up to 6 times (after 1, 5, 15, then 30 minutes) unless the
-provider refused the request; the ledger marks those attempts "Failed, retried". A refusal quotes
-the provider's own words, and the failed job's notes say what to do (choose another model, or
-update Claude Code with `claude update`). The System page shows the installed `codex` and
-`claude` versions.
+A base model call that fails for a reason that may pass is tried again after 30, 60, 120 and 300 s
+(then 300 s again) for 15 minutes in all, unless the provider refused the request; the ledger marks
+those attempts "Failed, retried". A refusal quotes the provider's own words, and the failed job's
+notes say what to do (choose another model, or update Claude Code with `claude update`). The System
+page shows the installed `codex` and `claude` versions.
 
 **Seed harness** (Settings, under Search) is the harness round 1 runs without a proposer
 call, `seeds/goal/` in the shipped workflow (one goal run of the problem). Point it at any folder that holds a
@@ -237,9 +237,10 @@ The UI is a window onto the project and a remote control for it, never a part of
   again: each job's record and log, which searches it asked to pause (`jobs/relays.json`), the preferences.
 - **The controls are relays.** Start and Resume launch `run.py` detached. **Pause (stop and save)** (Overview; the Stop
   button of a job on the System page) sends one SIGINT, which `run.py` takes as "save everything and exit by yourself"
-  (run.py bounds its own pause at 90 s), and the page shows *pausing* until the project itself reports that it paused
-  (its files say so, and its process ends). A second SIGINT would make run.py exit at once without saving, so there is never
-  a second one: the job's record keeps `interrupted_at` (and `jobs/relays.json` the same for a search a terminal
+  (usually within about 90 s: see Limits and interruptions in the main README), and the page shows
+  *pausing* until the project itself reports that it paused
+  (its files say so, and its process ends). A second SIGINT would make run.py exit at once, before it has finished saving, so there is
+  never a second one: the job's record keeps `interrupted_at` (and `jobs/relays.json` the same for a search a terminal
   started), so a UI that was restarted during a pause does not send it again. This holds for a search, a continued
   search, the evaluation of added problems and the demo (`PAUSING_KINDS` in `ui/jobs.py`).
 - **The UI never escalates by itself.** Nothing is waited for, frozen or killed, however long the saving takes. Past

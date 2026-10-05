@@ -10,6 +10,8 @@ const TREE = `runs/<name>/                      one run (search.run_dir)
   paused.json                     only while the run is paused: after_round, next_round, iterations, at,
                                   reason (requested, or interrupted with interruption: kind, detail, at,
                                   the problems saved mid-way)
+  pausing.json                    only while a pause begins: kind, detail, at (gone once paused.json is written)
+  waiting.json                    only while calls wait to be tried again after a short outage (see retry-now)
   .lock                           held by the run.py search working here (its pid inside); one at a time
   added_problems.json             what run.py add-problems did here: pid, problems, status, scores
   .added.lock                     held by the run.py add-problems working here (its pid inside)
@@ -114,7 +116,7 @@ export async function render(container) {
         p(b('Interruptions pause the run too. '), 'When the usage limit is reached, the provider or the network keeps failing for about 15 minutes, or you press ', b('Pause (stop and save)'), ' (or Ctrl-C in a terminal), run.py saves everything: ',
           'each goal session\'s thread, the working folder of every problem it was working on, the calls that finished. It writes ', c('paused.json'), ' with ', c('reason: "interrupted"'), ' and exits with code 0; nothing is killed that could go on. ',
           'The Overview then says ', b('Interrupted: <why>. Everything is saved'), ' and ', b('Continue'), ' resumes the same round (not the next one): a call that finished is not paid for again, a goal goes on in its thread, a plain call that was running starts again, and a judge or proposer call is redone. ',
-          'Pause only passes one interrupt on to run.py and waits (it needs about 90 seconds at most); the UI never kills it for you. If saving takes longer than 150 seconds, the Overview says ', b('Still pausing'), ' and offers ', b('Force stop (unsaved work is lost)'), ', which asks first. After a usage limit, press Continue once the limit is reset.'),
+          'Pause only passes one interrupt on to run.py and waits (saving usually takes well under 90 seconds); the UI never kills it for you. If saving takes longer than 150 seconds, the Overview says ', b('Still pausing'), ' and offers ', b('Force stop (unsaved work is lost)'), ', which asks first. After a usage limit, press Continue once the limit is reset.'),
         list(
           ['The pause is remembered in run.json (', c('stop_after'), ') until it happens: if a round fails and is continued, the run still pauses there. The Continue dialog shows such a pause and can cancel it (it then passes ', c('--stop-after'), ' with the number of rounds).'],
           [BETWEEN_ROUNDS],
@@ -159,6 +161,7 @@ export async function render(container) {
             'The ledger marks such attempts "Failed, retried": normal when a later attempt succeeded. If the failure lasts beyond that, or as soon as the usage limit is reached, the whole run pauses with everything saved and Continue resumes it.'],
           ['Not retried, and not a pause: the call\'s own time limit, a cancellation, a policy error, and a request ', b('the provider refused'), ' (an HTTP 400, 403, 404 or 422, such as a model this account or CLI version cannot use). ',
             'The error then quotes the provider\'s own words. For "not supported when using Codex with a ChatGPT account" choose another model in Settings; for "does not support this model ... Run claude update" update Claude Code with ', c('claude update'), '.'],
+          ['A goal session checks your Codex setup before anything reaches the model, and fails for good (no retry) when ', c('~/.codex/rules/*.rules'), ' holds a rule (a rule can let a command run outside the sandbox, and ', c('codex app-server'), ' cannot ignore rules the way ', c('codex exec'), ' does), when an MCP server of your Codex config is still active, or when the working folder has a ', c('.codex'), ' folder. The error names the file or server; to accept your rules, start the UI (or run.py) with ', c('MH_ALLOW_CODEX_RULES=1'), '.'],
           ['When one evaluation fails for good, no new ones start, the ones already running finish and are kept, and the run stops with the error. Continue reuses every finished evaluation and repeats only the failed ones; a judge failure after a finished harness run is judged again without solving again.'],
           ['A problem that goes over a limit is not a failure: it is stopped with no output, scored 0 (', b('Stopped at the limit'), ') and kept as a finished result.'],
           ['An evaluation that was paused continues in its own attempt folder (', c('solver-001'), '); a proposal or judge run that was interrupted starts again in a new attempt folder (', c('proposal-002'), ', ', c('judge-002'), '); the old attempt stays on disk and in the ledger.'])),
