@@ -158,12 +158,13 @@ class ResumeTests(unittest.TestCase):
         changed["proposer"]["command"] = [*changed["proposer"]["command"], "--fake-reasoning"]
         changed["search"]["iterations"] = 4
         changed["search"]["evaluation_workers"] = 6
+        changed["target"]["effort"] = "high"  # A base model's effort is soft too.
         self.file("answers/a.tex", "A new reference answer")
         self.file("answers/b", "An answer without an extension")
         digest = run.digest
 
         def edited_prompts(path):
-            if Path(path).name in ("proposer.md", "research.md", "research.py"):
+            if Path(path).name in ("proposer.md", "proposer_research.md", "research.py"):
                 return "edited"
             return digest(path)
 
@@ -186,12 +187,40 @@ class ResumeTests(unittest.TestCase):
             {
                 "research.py": "edited",
                 "prompts/proposer.md": "edited",
-                "prompts/research.md": "edited",
+                "prompts/proposer_research.md": "edited",
             },
         )
         self.assertNotEqual(soft["at"], "")
         prompt = (self.candidate(2) / "proposal-001" / "request.json").read_text()
         self.assertIn("another-proposer", prompt)
+
+    def test_base_model_effort_and_ultracode_may_change_between_rounds(self):
+        """As for runs/tcs: run.json holds target2's effort (written before effort and ultracode
+        were soft) and no ultracode; the run continues at another effort with ultracode on."""
+        config = self.config()
+        config["target2"] = {
+            "backend": "claude",
+            "command": ["claude"],
+            "model": "fake-claude",
+            "effort": "high",
+            "tools": True,
+            "shell": False,
+        }
+        saved = run.run_identity(config)
+        saved["config"]["target2"]["effort"] = "high"  # what the earlier runner kept
+        (self.root / "run").mkdir()
+        runtime.write_json(self.root / "run" / "run.json", {"identity": saved})
+        changed = copy.deepcopy(config)
+        changed["target2"].update(effort="max", ultracode=True)
+        changed["target"]["effort"] = "max"
+        self.assertEqual(
+            run.resume_check(changed),
+            {"run_exists": True, "can_resume": True, "differences": [], "parts": []},
+        )
+        changed["target2"]["shell"] = True  # Any other setting of a base model still blocks.
+        check = run.resume_check(changed)
+        self.assertEqual(check["parts"], ["config"])
+        self.assertEqual(check["differences"], ["settings: target2.shell: false -> true"])
 
     def test_hard_changes_block_resume_with_named_parts(self):
         config = self.seeded()
@@ -217,8 +246,6 @@ class ResumeTests(unittest.TestCase):
         cases = (
             ("base models", setting("target", "model", "other"), ["config"],
              "settings: target.model: fake -> other"),
-            ("effort", setting("target", "effort", "high"), ["config"],
-             "settings: target.effort: xhigh -> high"),
             ("second base model", lambda c: c.update(target2={**c["target"], "model": "two"}),
              ["config"], "settings: target2: null -> "),
             ("limits", lambda c: c["limits"].update(max_calls=5), ["config"],
@@ -430,14 +457,16 @@ class ResumeTests(unittest.TestCase):
                 run.main(["search", "--config", str(path), "--stop-after", value])
             self.assertEqual(exit_code.exception.code, 2)
             self.assertIn("--stop-after: must be a positive whole number", usage.getvalue())
-        altered = path.read_text().replace("model: fake\n", "model: fake\n  effort: low\n")
+        # A hard setting of a base model (its effort is soft: SOFT_MODEL_KEYS).
+        altered = path.read_text().replace("model: fake\n", "model: fake\n  web_search: disabled\n")
         path.write_text(altered)
         code, _, errors = self.main("search", "--resume", "--config", str(path))
         self.assertEqual(code, 1)
         self.assertIn(
-            "Resume requires unchanged settings: settings: target.effort: max -> low", errors
+            "Resume requires unchanged settings: settings: target.web_search: live -> disabled",
+            errors,
         )
-        path.write_text(altered.replace("  effort: low\n", ""))
+        path.write_text(altered.replace("  web_search: disabled\n", ""))
         code, output, errors = self.main("search", "--resume", "--config", str(path))
         self.assertEqual(code, 0, errors)
         self.assertIn("Exported harness:", output)

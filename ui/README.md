@@ -26,12 +26,12 @@ what each one is missing, and can create a private `.venv` for you.
 
 | Page | What it answers |
 | --- | --- |
-| Overview | What the run is aiming for, which stage of which round it is in (as a live diagram), whether it is running, paused or interrupted, what each round decided, the problems added to the problem folder since the run started (and their separate evaluation), the tokens used so far (exact for finished calls and for goal sessions, estimated for other calls in flight), the weekly limit, the memory (RAM) of the run, console output. Check, Start (optionally with a pause), Continue / Resume, Pause (stop and save), evaluate the added problems, offline demo. |
+| Overview | What the run is aiming for, which stage of which round it is in (as a live diagram), whether it is running, paused or interrupted, what each round decided, the problems added to the problem folder since the run started (and their separate evaluation), the tokens used so far (exact for finished calls and for goal sessions, estimated for other calls in flight), the weekly limit, the memory (RAM) of the run, console output. Check, Start (optionally with a pause), Continue / Resume, Pause (stop and save), evaluate the added problems, Start research (collect papers before a run, with its own card), offline demo. |
 | Problems | The problem set (`jobs/`: one file per problem, `.md`, `.txt`, `.tex` or no extension) and the reference answers (`answers/<id>.md`, `.txt`, `.tex` or `answers/<id>`): add, edit, rename, delete. |
 | LLM ledger | Every model call: the exact prompt, requested settings, the full event stream including what tools returned to the model, the reply, its tokens by kind (fresh input, cached input, cache write, visible output, reasoning) and weighted tokens, time; goal sessions with their thread, turns and goal status changes. Filter, chart, export. |
 | Harnesses | Each harness in memory: code and prompts, rationale, changes against the incumbent it faced, every evaluation, the proposal that produced it. |
 | Scoreboard | Every problem against every harness, with the judge's verdict, weighted tokens, time and peak memory of each evaluation. |
-| Settings | Every setting `run.py` accepts (problem set, rounds and selection rule, seed harness, folders, proposer with its CLI (Codex or Claude Code) and ultracode switch, both base models with their token weights, limits, judge), the four prompt files, a raw YAML editor. Validate asks `run.py` itself, including whether an existing run can still be continued and, if not, which part of its identity changed. |
+| Settings | Every setting `run.py` accepts (problem set, rounds and selection rule, seed harness, folders, proposer with its CLI (Codex or Claude Code) and ultracode switch, both base models with their token weights, limits, judge), the prompt files (the research prompt and its default task, the proposer's two, the judge's two), a raw YAML editor. Validate asks `run.py` itself, including whether an existing run can still be continued and, if not, which part of its identity changed. |
 | Solve one | `run.py solve` for one harness and one problem, and the judge on the resulting proof. |
 | System | Interpreter choice and setup, installed CLIs, the offline test suites, background jobs. |
 | Guide | How the loop works, pausing and continuing, what leaves the computer, retries and failures, the file layout. |
@@ -161,7 +161,7 @@ limit (no output)* (category `LIMIT_EXCEEDED`: scored 0, not judged, not run aga
   that is continued still pauses there. The Continue dialog shows it and can cancel it (it then
   passes `--stop-after` with the number of rounds).
 - Between rounds you may change the proposer's settings and prompts (`prompts/proposer.md`,
-  `prompts/research.md`), the reference answers, the number of rounds and
+  `prompts/proposer_research.md`), the reference answers, the number of rounds and
   `search.evaluation_workers`. Continuing is refused after a change to the problems (problems
   added before round 2 starts are the exception, below), the judge, the base models, the limits,
   the seed harness, the selection settings or the runner code (`run.SOURCES`: `run.py`,
@@ -198,6 +198,37 @@ call, `seeds/goal/` in the shipped workflow (one goal run of the problem). Point
 `harness.py`, such as the `best/` folder of an earlier run, to start from a harness you
 already have; every later proposal has to beat it.
 
+## Start research
+
+**Start research** (Overview, at any time; in the header beside **Start search** before a run exists)
+collects papers and open-source libraries for a task into the papers folder (`proposer.papers_dir`),
+as a step before a run. Its dialog shows the task (prefilled from `prompts/research_task.md`; what is
+typed there is used for that research only), **Keep the top** (default 10, a whole number from 1), the
+researcher (the proposer's CLI, model, effort and ultracode switch) and the papers folder, and says
+that everything in that folder except `.gitkeep` is moved to the Trash, not deleted. Start runs
+`run.py research --config <file> --task=<text> --keep-top <n>` as a job of its own (kind `research`),
+detached like a search: the next UI adopts it, Pause sends it one SIGINT, and Force stop is offered
+only once a pause takes longer than usual. The prompt is `prompts/research.md` with `{task}`,
+`{keep_top}`, `{papers_dir}` and `{date}` filled in (Settings > Prompt files edits it; a placeholder
+taken out is warned about, not refused). Each research keeps its records in
+`<parent of search.run_dir>/research/<time>/` (`request.json`, `trash.json`, `call-001/` whose
+`prompt.txt` is the exact prompt sent, `work/`, `result.json`); the Overview's **Research** card
+shows the newest one of this papers folder (`/api/state` `research`; a record of another papers
+folder in the same runs folder is not shown): its status (*finished with warnings* when it warned or
+wrote no `index.md`; *failed* when the papers folder holds nothing afterwards), run.py's warnings,
+the researcher's final message, and buttons for `index.md`, the prompt sent, the answer, the CLI's
+messages, the reasoning summary, the call's `warnings.json` and the **Call page**. The researcher's
+call is in the LLM ledger with the role *researcher* (scope *Everything in memory*: it belongs to no
+run), so its call page shows the session live, event by event, with its tokens.
+A paused research is not continued: start it again (it moves the folder's contents to the Trash
+first). Starting it while a search runs whose proposer uses the papers folder (this workflow file's,
+or another one's that names the same folder) is allowed; the dialog warns that the proposer reads the
+papers folder (read-only). The dialog also warns when a research on that papers folder runs now,
+also one started in a terminal (its `request.json` names a live `run.py research`). One research per
+papers folder runs from this UI at a time: the server refuses a second one while the first runs (two
+would move each other's downloads to the Trash), the one refusal of this feature, like the lock that
+keeps two searches out of one run folder.
+
 ## Where the information comes from
 
 The UI keeps no record of its own about a run. Progress, verdicts and the ledger are read
@@ -214,7 +245,7 @@ CLI reports the results too (newer versions do).
 
 ## Stopping
 
-The UI is only the window onto its jobs: every search, add-problems, solve, judge, demo or test run it
+The UI is only the window onto its jobs: every search, add-problems, research, solve, judge, demo or test run it
 starts runs in the background, in a session of its own with its output in a log file under
 the state folder. Closing the UI (Ctrl-C, closing its terminal, killing it, a crash) does not
 stop them; it prints how many keep running. Start the UI again on the same state folder and
@@ -242,10 +273,10 @@ The UI is a window onto the project and a remote control for it, never a part of
   (its files say so, and its process ends). A second SIGINT would make run.py exit at once, before it has finished saving, so there is
   never a second one: the job's record keeps `interrupted_at` (and `jobs/relays.json` the same for a search a terminal
   started), so a UI that was restarted during a pause does not send it again. This holds for a search, a continued
-  search, the evaluation of added problems and the demo (`PAUSING_KINDS` in `ui/jobs.py`).
+  search, the evaluation of added problems, a research and the demo (`PAUSING_KINDS` in `ui/jobs.py`).
 - **The UI never escalates by itself.** Nothing is waited for, frozen or killed, however long the saving takes. Past
   `PAUSE_GRACE_SECONDS` (150 s) the page says *still pausing: the project is saving its state* and offers **Force stop
-  (unsaved work is lost)**, on the Overview, the card of the added problems and the System page. Only a click on it,
+  (unsaved work is lost)**, on the Overview, the cards of the added problems and of the research, and the System page. Only a click on it,
   confirmed in a dialog (`Keep waiting` leaves everything as it is), ends the search: `POST /api/job/force-stop`, or
   `/api/external/force-stop` for a search a terminal started. It needs a pause that was asked for, suspends everything the
   search started, then kills it all, and the record says so (`forced`, note *Force-stopped on request ...*): Continue then
@@ -268,7 +299,7 @@ and Judge (Validate and Check setup only look them up on PATH).
 Apart from that, the UI asks whatever `codex`, `claude` and `git` are on PATH for their
 version (`--version`) when it starts and on the System page.
 The UI writes only: workflow files in `workflows/` (never the two shipped templates) or
-next to a workflow file you opened, the four prompt files when you save them, problem and
+next to a workflow file you opened, the prompt files listed in Settings when you save them, problem and
 answer files from the Problems page (inside the problem and answers folders only), `.venv/`
 when you ask for it, the demo folder under `runs/ui-demo/`, and its own state in `ui/.state/`
 (git-ignored).

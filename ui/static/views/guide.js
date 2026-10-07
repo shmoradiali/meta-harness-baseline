@@ -25,6 +25,13 @@ const TREE = `runs/<name>/                      one run (search.run_dir)
     result.json  schema.json  scratch/  error.json
   best/                           the current winner: harness.py, its prompts, manifest.json
   exports/previous-NNN/best/      earlier winners
+runs/research/<time>/             one Start research (run.py research; next to the run folder): request.json
+                                  (task, keep_top, papers folder, researcher), trash.json (what went to the
+                                  Trash), call-001/ (its call: prompt.txt is the exact prompt sent), work/,
+                                  result.json (complete, paused or failed; warnings; the files kept)
+
+papers/                           the research library (proposer.papers_dir): after Start research, index.md
+                                  and the papers of the top sources; the proposer reads it (read-only)
 
 memory/                           kept across runs (storage.memory_dir)
   harnessN/
@@ -147,9 +154,12 @@ export async function render(container) {
           'A pass means this judge found no defect. It is not a proof certificate.')),
 
       section('What leaves this computer',
-        p('Three kinds of call go to a provider. The LLM ledger lists every one of them with its exact prompt, its event stream and its tokens by kind.'),
+        p('Four kinds of call go to a provider. The LLM ledger lists the calls of a run (proposer, base models, judge) with their exact prompt, event stream and tokens by kind; '
+          + 'a research keeps its call in its own records folder, the Overview\'s Research card shows the prompt it sent and its answer, and the ledger lists that call too (role researcher, scope Everything in memory).'),
         list(
-          [b('Proposer, through the Codex CLI to OpenAI or through Claude Code to Anthropic. '), 'Sent: the proposer instructions (', c('prompts/proposer.md'), '), the base model settings and limits, and, when research is enabled, ', c('prompts/research.md'), '. ',
+          [b('Researcher (Start research), through the proposer\'s CLI, model and effort. '), 'Sent: ', c('prompts/research.md'), ' with ', c('{task}'), ', ', c('{keep_top}'), ', ',
+            c('{papers_dir}'), ' and ', c('{date}'), ' filled in (with ultracode on, the line ', c('ultracode'), ' comes first). It is an agent with hosted web search and a shell: what it reads is returned to the model and so is sent too, and its search queries go out.'],
+          [b('Proposer, through the Codex CLI to OpenAI or through Claude Code to Anthropic. '), 'Sent: the proposer instructions (', c('prompts/proposer.md'), '), the base model settings and limits, and, when research is enabled, ', c('prompts/proposer_research.md'), '. ',
             'The proposer is an agent with a shell: whatever it reads (problems, earlier harnesses, base model trajectories, verdicts, your answers, your papers) is returned to the model and so is sent too. With web search on, its search queries go out as well.'],
           [b('Base models, through Codex or Claude Code. '), 'Sent: exactly the text the harness passes to ', c('llm'), ', and the results of the file tools a base model uses in its folder. With web search on, its queries too. A goal session goes through ', c('codex app-server'), ' and sends the same; Codex saves its thread in ', c('~/.codex/sessions'), '.'],
           [b('Judge, through the Codex CLI. '), 'Sent: the critic instructions, the problem statement and the proof.']),
@@ -159,7 +169,7 @@ export async function render(container) {
         list(
           ['A base model call that fails for a reason that may pass (the provider unavailable or overloaded, the network, a startup stall) is tried again after 30 seconds, 1 minute, 2 minutes and then every 5 minutes, each in a new ', c('call-NNN'), ' folder, for about 15 minutes of waiting in all. The harness sees one ', c('llm()'), ' call; retries do not count against ', c('limits.max_calls'), ', their tokens do count. ',
             'The ledger marks such attempts "Failed, retried": normal when a later attempt succeeded. If the failure lasts beyond that, or as soon as the usage limit is reached, the whole run pauses with everything saved and Continue resumes it.'],
-          ['Not retried, and not a pause: the call\'s own time limit, a cancellation, a policy error, and a request ', b('the provider refused'), ' (an HTTP 400, 403, 404 or 422, such as a model this account or CLI version cannot use). ',
+          ['Not retried, and not a pause: the call\'s own time limit, a cancellation, a policy error, and a request ', b('the provider refused'), ' (an HTTP 400, 404 or 422, such as a model this account or CLI version cannot use; an HTTP 403 is waited out like an outage, because Codex\'s connection has been refused so for minutes at a time). ',
             'The error then quotes the provider\'s own words. For "not supported when using Codex with a ChatGPT account" choose another model in Settings; for "does not support this model ... Run claude update" update Claude Code with ', c('claude update'), '.'],
           ['A goal session checks your Codex setup before anything reaches the model, and fails for good (no retry) when ', c('~/.codex/rules/*.rules'), ' holds a rule (a rule can let a command run outside the sandbox, and ', c('codex app-server'), ' cannot ignore rules the way ', c('codex exec'), ' does), when an MCP server of your Codex config is still active, or when the working folder has a ', c('.codex'), ' folder. The error names the file or server; to accept your rules, start the UI (or run.py) with ', c('MH_ALLOW_CODEX_RULES=1'), '.'],
           ['When one evaluation fails for good, no new ones start, the ones already running finish and are kept, and the run stops with the error. Continue reuses every finished evaluation and repeats only the failed ones; a judge failure after a finished harness run is judged again without solving again.'],

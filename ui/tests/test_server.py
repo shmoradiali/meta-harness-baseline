@@ -1294,6 +1294,428 @@ class AddedProblemsRunTests(ServerCase):
         self.assertFalse(any(row.get("outside_round") for row in harness["evaluations"]))
 
 
+class ResearchTests(ServerCase):
+    """Start research (`run.py research`): the job and its command line, what the dialog is told,
+    what /api/state says, and that a search running on the workflow is only a warning in the page,
+    never a refusal. Nothing real is started: starts are recorded, and the one real job is a
+    stand-in that sleeps."""
+
+    copy_repository = True  # ROOT is a copy: it has prompts/research_task.md and no run.py.
+
+    def setUp(self):
+        super().setUp()
+        proposer = (
+            "proposer: {backend: claude, model: m1, effort: max, ultracode: true, "
+            "papers_dir: papers, web_search: live, network: true}\n"
+        )
+        self.shown = write(self.root / "shown" / "workflow.yaml", WORKFLOW + proposer)
+        self.papers = self.root / "shown" / "papers"
+        self.records = self.root / "shown" / "research"
+        self.searches = []  # The searches the process table shows (none of them real).
+        self.swap(self.app.jobs, "external_searches", lambda: [dict(i) for i in self.searches])
+        self.swap(self.app.jobs, "external_added", lambda: [])
+
+    def start(self, **body):
+        return self.post("/api/job/start", kind="research", config=str(self.shown), **body)
+
+    def state(self):
+        status, state = self.get("/api/state", config=str(self.shown))
+        self.assertEqual(status, 200, state)
+        return state
+
+    def until(self, check, what, seconds=20):
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            if check():
+                return
+            time.sleep(0.05)
+        self.fail(f"waited {seconds} s in vain for: {what}")
+
+    def test_the_dialog_starts_run_py_research_with_the_task_and_the_number(self):
+        started = self.record_starts()
+        task = "-Harnesses for open problems,\nat lower cost"  # A leading "-" is still the task.
+        status, job = self.start(task=task, keep_top=7)
+        self.assertEqual(status, 200, job)
+        (call,) = started
+        self.assertEqual(
+            call["argv"],
+            [self.app.runner(), "-B", "run.py", "research", "--config", str(self.shown)]
+            + ["--task=" + task, "--keep-top", "7"],
+        )
+        self.assertEqual(
+            (call["kind"], call["title"], call["cwd"]), ("research", "Research papers", server.ROOT)
+        )
+        paths = self.app.context(str(self.shown))["paths"]
+        self.assertEqual(
+            call["meta"],
+            {
+                "config": str(self.shown),
+                "run_dir": paths["run_dir"],
+                "memory_dir": paths["memory_dir"],
+                "papers_dir": str(self.papers),
+                "records_dir": str(self.records),  # <parent of search.run_dir>/research
+            },
+        )
+        # One research per papers folder, however it is spelled; a search has a key of its own.
+        spelled = "papers:" + str(self.root / "shown" / "x" / ".." / "papers")
+        self.assertTrue(jobs.same_key(call["key"], spelled))
+        self.assertFalse(jobs.same_key(call["key"], server.App._memory_key(paths["memory_dir"])))
+        # Left out, run.py research uses its own defaults: prompts/research_task.md and 10.
+        self.assertEqual(self.start()[0], 200)
+        self.assertEqual(started[1]["argv"][3:], ["research", "--config", str(self.shown)])
+
+    def test_what_is_typed_is_checked_but_a_running_search_is_no_reason_to_refuse(self):
+        started = self.record_starts()
+        for bad in (0, -2, 1.5, "ten", True):
+            status, answer = self.start(task="t", keep_top=bad)
+            self.assertEqual(status, 400, (bad, answer))
+            self.assertIn("keep_top", answer["error"])
+        for bad in ("", "  \n", 5, ["t"]):
+            status, answer = self.start(task=bad, keep_top=3)
+            self.assertEqual(status, 400, (bad, answer))
+            self.assertIn("task", answer["error"])
+        self.assertEqual(started, [])
+        # A search on this workflow file, here one started in a terminal: the page warns that its
+        # proposer reads the papers folder, and the research is started all the same.
+        began = time.strftime("%a %b %d %H:%M:%S %Y", time.gmtime(time.time() - 60))
+        command = f"/usr/bin/python3.11 -B run.py search --config {self.shown}"
+        self.searches.append(
+            {"pid": 999401, "started": began, "command": command, "config": str(self.shown)}
+        )
+        self.assertTrue(self.state()["live"])
+        status, answer = self.start(task="t", keep_top=3)
+        self.assertEqual((status, len(started)), (200, 1), answer)
+
+    def test_the_dialog_is_told_the_default_task_the_researcher_and_what_goes_to_the_trash(self):
+        status, info = self.get("/api/research", config=str(self.shown))
+        self.assertEqual(status, 200, info)
+        default = (self.repo / "prompts" / "research_task.md").read_text(encoding="utf-8")
+        self.assertTrue(info["task"])
+        self.assertEqual(info["task"], default.strip())
+        self.assertEqual(
+            (info["error"], info["keep_top"], info["papers_dir"], info["records_dir"]),
+            ("", 10, str(self.papers), str(self.records)),
+        )
+        # The researcher is the proposer, with its settings as the workflow file has them.
+        self.assertEqual(
+            info["researcher"],
+            {
+                "backend": "claude",
+                "model": "m1",
+                "effort": "max",
+                "ultracode": True,
+                "web_search": "live",
+                "network": True,
+            },
+        )
+        self.assertEqual(info["papers"], {"count": 0, "names": []})  # No papers folder yet.
+        write(self.papers / ".gitkeep", "")
+        write(self.papers / "INDEX.md", "# Research library\n")
+        write(self.papers / "notes" / "a.md", "A note.\n")
+        info = self.get("/api/research", config=str(self.shown))[1]
+        # What goes to the Trash: everything but .gitkeep.
+        self.assertEqual(info["papers"], {"count": 2, "names": ["INDEX.md", "notes"]})
+
+    def test_the_state_says_what_the_newest_research_did(self):
+        research = self.state()["research"]
+        self.assertEqual(
+            (research["job"], research["record"], research["index"]), (None, None, None)
+        )
+        self.assertEqual(
+            (research["papers_dir"], research["records_dir"]), (str(self.papers), str(self.records))
+        )
+        older = self.records / "2026-10-05_09-00-00"
+        write_json(older / "request.json", {"task": "old", "keep_top": 3})
+        write_json(older / "result.json", {"status": "complete", "files": ["index.md"]})
+        newest = self.records / "2026-10-06_20-15-00"
+        request = {
+            "task": "Harnesses",
+            "keep_top": 5,
+            "papers_dir": str(self.papers),
+            "started_at": "2026-10-06T20:15:00+00:00",
+            "researcher": {"backend": "claude", "model": "m1", "effort": "max", "ultracode": True},
+        }
+        write_json(newest / "request.json", request)
+        moved = {"moved": ["INDEX.md", "notes"], "destination": "the macOS Trash", "error": None}
+        write_json(newest / "trash.json", dict(moved, kept=[".gitkeep"]))
+        write(newest / "call-001" / "prompt.txt", "the exact prompt")
+        write(newest / "call-001" / "stderr.txt", "")  # Empty: nothing to show.
+        write(self.records / "launch-2026-10-06_20-15-00.log", "a log beside the records")
+        (self.records / "zz-not-a-research").mkdir()  # No request.json: not a record.
+        # A newer research of another workflow file that shares the runs folder but has a papers
+        # folder of its own: not this papers folder's record.
+        other = self.records / "2026-10-07_08-00-00"
+        write_json(other / "request.json", dict(request, papers_dir=str(self.root / "elsewhere")))
+        write_json(other / "result.json", {"status": "complete", "files": ["index.md"]})
+        record = self.state()["research"]["record"]
+        self.assertEqual(
+            (record["dir"], record["status"], record["task"], record["keep_top"]),
+            (str(newest), None, "Harnesses", 5),
+        )
+        self.assertEqual(record["papers_dir"], str(self.papers))
+        self.assertEqual(record["researcher"], request["researcher"])
+        self.assertEqual(record["trash"], moved)
+        self.assertEqual(
+            (record["prompt"], record["response"], record["stderr"], record["warnings"]),
+            (str(newest / "call-001" / "prompt.txt"), None, None, []),
+        )
+        # Its call, as the LLM ledger lists it (the card opens the call page by this id).
+        self.assertEqual(record["call"], "r:2026-10-06_20-15-00/call-001")
+        self.assertEqual((record["reasoning"], record["call_warnings"]), (None, None))
+        # Once it has ended: its result, its warnings, its answer, the CLI's messages and the index.
+        result = {
+            "status": "paused",
+            "reason": "you stopped it",
+            "warnings": ["the researcher wrote no index.md in papers"],
+            "final_message": "Stopped while searching.",
+            "files": ["index.md", {"name": "a.pdf"}],
+            "finished_at": "2026-10-06T21:00:00+00:00",
+        }
+        write_json(newest / "result.json", result)
+        write(newest / "call-001" / "response.txt", "done")
+        write(newest / "call-001" / "stderr.txt", "Background tasks still running after 600s.\n")
+        write(newest / "call-001" / "reasoning.md", "Thinking about sources.\n")
+        write_json(newest / "call-001" / "warnings.json", {"killed_tasks": ["wf1 (sweep)"]})
+        write(self.papers / "index.md", "# Index\n")
+        research = self.state()["research"]
+        record = research["record"]
+        self.assertEqual(
+            (record["status"], record["reason"], record["files"], record["finished"]),
+            ("paused", "you stopped it", ["index.md", "a.pdf"], "2026-10-06T21:00:00+00:00"),
+        )
+        self.assertEqual(record["warnings"], result["warnings"])
+        self.assertEqual(record["final_message"], "Stopped while searching.")
+        self.assertEqual(record["stderr"], str(newest / "call-001" / "stderr.txt"))
+        self.assertEqual(record["reasoning"], str(newest / "call-001" / "reasoning.md"))
+        self.assertEqual(record["call_warnings"], str(newest / "call-001" / "warnings.json"))
+        self.assertIsNone(record["error"])
+        write_json(newest / "result.json", {"status": "failed", "error": "no CLI", "files": []})
+        record = self.state()["research"]["record"]
+        self.assertEqual(
+            (record["status"], record["error"], record["files"]), ("failed", "no CLI", [])
+        )
+        write_json(newest / "result.json", result)
+        self.assertTrue(research["own"])  # With no job of this UI, the newest record is shown.
+        self.assertEqual(research["index"], str(self.papers / "index.md"))
+        # The page may read the records and the index: the prompt sent, the answer, the summary.
+        for path, text in (
+            (record["prompt"], "the exact prompt"),
+            (record["response"], "done"),
+            (research["index"], "# Index\n"),
+        ):
+            status, shown = self.get("/api/file", path=path)
+            self.assertEqual((status, shown.get("text")), (200, text), path)
+
+    def test_a_research_job_is_found_by_its_papers_folder_is_no_search_and_pauses(self):
+        self.papers.mkdir(parents=True)
+        sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]
+        meta = {  # Started from another workflow file that shares the papers folder.
+            "config": str(self.root / "other.yaml"),
+            "run_dir": str(self.root / "elsewhere" / "run"),
+            "memory_dir": str(self.root / "elsewhere" / "memory"),
+            "papers_dir": str(self.root / "shown" / "x" / ".." / "papers"),
+            "records_dir": str(self.records),
+        }
+        key = "papers:" + jobs.folder_key(self.papers)
+        job = self.app.jobs.start("research", sleeper, title="t", cwd=self.root, meta=meta, key=key)
+        state = self.state()
+        found = state["research"]["job"]
+        self.assertEqual((found["id"], found["status"]), (job["id"], "running"))
+        self.assertEqual((state["job"], state["live"]), (None, False))  # It is no search.
+        # A second research on the same papers folder is refused while it runs.
+        status, answer = self.start(task="t", keep_top=3)
+        self.assertEqual(status, 400, answer)
+        self.assertIn("only one research may write to a papers folder", answer["error"])
+        # A search may start beside it.
+        started = self.record_starts()
+        self.assertEqual(self.post("/api/job/start", kind="search", config=str(self.shown))[0], 200)
+        self.assertEqual([call["kind"] for call in started], ["search"])
+        # Stop is a pause: one interrupt.
+        self.assertEqual(self.post("/api/job/stop", id=job["id"])[0], 200)
+        self.until(
+            lambda: self.app.jobs.get(job["id"])["status"] == "stopped", "the job to be stopped"
+        )
+        self.assertIsNotNone(self.app.jobs.get(job["id"])["interrupted_at"])
+        # It ended without a record of its own: the page says why, in a research's words.
+        research = self.state()["research"]
+        self.assertEqual((research["job"]["status"], research["record"]), ("stopped", None))
+        self.assertIn(server.STOPPED_RESEARCH, research["diagnosis"]["hints"])
+
+    def research_in_a_terminal(self, name="2026-10-06_20-15-00"):
+        """The records of a research started in a terminal (no job of this UI): request.json with
+        its pid, and its call so far (the CLI has printed its first event)."""
+        folder = self.records / name
+        request = {
+            "task": "Harnesses",
+            "keep_top": 3,
+            "papers_dir": str(self.papers),
+            "pid": 424242,
+            "started_at": "2026-10-06T20:15:00+00:00",
+        }
+        write_json(folder / "request.json", request)
+        call = folder / "call-001"
+        sent = {"model": {"model": "m1", "effort": "max"}, "role": "proposer", "proposer": True}
+        write_json(call / "request.json", dict(sent, backend="claude", tools=["Read"]))
+        write(call / "prompt.txt", "the exact prompt")
+        write_json(call / "launch.json", {"command": ["claude"], "cwd": str(folder / "work")})
+        write(call / "stdout.jsonl", lines({"type": "system", "subtype": "init", "model": "m1"}))
+        return folder
+
+    def processes(self, alive):
+        """The process table the server sees: the terminal's run.py research, while `alive`."""
+        command = "/usr/bin/python3 -B run.py research --config w.yaml"
+        table = {}
+        if alive:
+            table[424242] = {"ppid": 1, "pgid": 424242, "started": "x", "command": command}
+        self.swap(jobs, "process_table", lambda fresh=False: table)
+
+    def test_the_ledger_lists_the_researchers_call_with_the_research_running_or_not(self):
+        folder = self.research_in_a_terminal()
+        identifier = "r:2026-10-06_20-15-00/call-001"
+
+        def row():
+            calls = self.get("/api/ledger", config=str(self.shown))[1]["calls"]
+            return next(call for call in calls if call["id"] == identifier)
+
+        self.processes(alive=True)
+        found = row()
+        self.assertEqual(
+            (found["kind"], found["harness"], found["sub"], found["run_id"], found["status"]),
+            ("researcher", "(research)", "call-001", None, "running"),
+        )
+        # The call page: the exact prompt, and what a researcher call is.
+        status, detail = self.get("/api/call", config=str(self.shown), id=identifier)
+        self.assertEqual(status, 200, detail)
+        self.assertEqual(detail["prompt"], "the exact prompt")
+        self.assertTrue(any("Start research" in text for text in detail["about"]), detail["about"])
+        # Its run.py research is gone and wrote no result: the call was cut short.
+        self.processes(alive=False)
+        self.assertEqual(row()["status"], "interrupted")
+        # Ended (result.json): not running, whatever the process table says.
+        self.processes(alive=True)
+        write_json(folder / "result.json", {"status": "paused", "reason": "stopped", "files": []})
+        self.assertEqual(row()["status"], "interrupted")
+
+    def test_the_dialog_warns_of_another_research_or_a_search_on_the_papers_folder(self):
+        info = self.get("/api/research", config=str(self.shown))[1]
+        self.assertEqual((info["running"], info["searches"]), (None, []))
+        # A research on this papers folder started in a terminal, still running.
+        folder = self.research_in_a_terminal()
+        self.processes(alive=True)
+        info = self.get("/api/research", config=str(self.shown))[1]
+        self.assertEqual(
+            info["running"],
+            {"dir": str(folder), "pid": 424242, "started": "2026-10-06T20:15:00+00:00"},
+        )
+        self.processes(alive=False)  # Its process is gone: nothing runs.
+        self.assertIsNone(self.get("/api/research", config=str(self.shown))[1]["running"])
+        # A search of another workflow file whose proposer uses the same papers folder.
+        other = write(
+            self.root / "other" / "workflow.yaml",
+            WORKFLOW + "proposer: {papers_dir: ../shown/x/../papers}\n",
+        )
+        command = f"/usr/bin/python3.11 -B run.py search --config {other}"
+        self.searches.append(
+            {"pid": 999402, "started": "x", "command": command, "config": str(other), "cwd": None}
+        )
+        self.assertEqual(self.get("/api/research", config=str(self.shown))[1]["searches"], [str(other)])  # fmt: skip
+        # Warnings only: the research starts all the same.
+        started = self.record_starts()
+        self.assertEqual(self.start(task="t", keep_top=3)[0], 200)
+        self.assertEqual(len(started), 1)
+
+    @needs_runner
+    def test_the_research_placeholders_are_the_ones_run_py_fills_in(self):
+        item = next(i for i in settings.PROMPT_FILES if i["path"] == "prompts/research.md")
+        names = run.RESEARCH_PLACEHOLDERS.pattern.split("(", 1)[1].split(")", 1)[0].split("|")
+        self.assertEqual(sorted(item["placeholders"]), sorted("{" + name + "}" for name in names))
+
+
+@needs_runner
+class ResearchRunTests(ServerCase):
+    """Start research end to end: the page's own request starts the real run.py research, with the
+    stand-in Claude Code of tests/ as the researcher (no model is called) and MH_TRASH_DIR as the
+    Trash (nothing goes to the real one); its records and its job say how it ended."""
+
+    def setUp(self):
+        super().setUp()
+        trash = mock.patch.dict(os.environ, {"MH_TRASH_DIR": str(self.root / "trash")})
+        trash.start()
+        self.addCleanup(trash.stop)
+
+    def workflow(self, mode):
+        fake = [sys.executable, "-B", str(ROOT / "tests" / "fake_claude.py"), f"--fake-mode={mode}"]
+        judge = [sys.executable, "-B", str(ROOT / "tests" / "fake_codex_judge.py")]
+        values = settings.field_defaults()
+        values["benchmark"].update(path="jobs")
+        values["search"].update(iterations=1, run_dir="runs/run", seed_harness="", sandbox=False)
+        values["storage"].update(memory_dir="memory", answers_dir="answers")
+        values["proposer"].update(
+            backend="claude", command=fake, model="claude-opus-5-5", effort="low",
+            papers_dir="papers", web_search="live", network=True, timeout_seconds=60,
+        )  # fmt: skip
+        values["proposer"].pop("windows_sandbox")  # A Codex setting: run.py refuses it for Claude.
+        values["target"].update(command=[sys.executable], model="fake", timeout_seconds=60)
+        values["target2"]["model"] = ""
+        values["judge"].update(command=judge, model="fake-judge", timeout_seconds=60)
+        write(self.root / "papers" / ".gitkeep", "")
+        write(self.root / "papers" / "INDEX.md", "# An old library\n")
+        return write(self.root / "workflow.yaml", settings.emit_workflow_yaml(values))
+
+    def finished(self, job_id, seconds=120):
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            job = self.app.jobs.get(job_id)
+            if job["status"] not in ("running", "stopping"):
+                return job
+            time.sleep(0.2)
+        self.fail(f"the job did not end within {seconds} s")
+
+    def log(self, job):
+        return self.get("/api/job/log", id=job["id"])[1]["text"]
+
+    def test_a_research_collects_papers_and_its_card_says_so(self):
+        path = self.workflow("ok")
+        status, job = self.post("/api/job/start", kind="research", config=str(path), task="T", keep_top=2)  # fmt: skip
+        self.assertEqual(status, 200, job)
+        ended = self.finished(job["id"])
+        self.assertEqual((ended["status"], ended["exit_code"]), ("finished", 0), self.log(job))
+        self.assertIn("Research complete:", self.log(job))
+        research = self.get("/api/state", config=str(path))[1]["research"]
+        record = research["record"]
+        self.assertTrue(research["own"])
+        self.assertEqual((record["status"], record["task"], record["keep_top"]), ("complete", "T", 2))
+        self.assertEqual(record["files"], ["doe-2026-fake-paper.pdf", "index.md"])
+        self.assertEqual(record["final_message"], "Fake research complete")
+        self.assertEqual(research["index"], str(self.root / "papers" / "index.md"))
+        # The old library went to the stand-in Trash, the .gitkeep stayed.
+        moved = self.root / "trash" / os.path.basename(record["dir"])
+        self.assertTrue((moved / "INDEX.md").is_file())
+        self.assertTrue((self.root / "papers" / ".gitkeep").is_file())
+        # The ledger lists the researcher's call, finished.
+        calls = self.get("/api/ledger", config=str(path))[1]["calls"]
+        (call,) = [row for row in calls if row["kind"] == "researcher"]
+        self.assertEqual((call["id"], call["status"]), (record["call"], "ok"))
+
+    def test_pause_ends_the_session_and_the_record_says_paused(self):
+        path = self.workflow("slow")
+        status, job = self.post("/api/job/start", kind="research", config=str(path))
+        self.assertEqual(status, 200, job)
+        streams = self.root / "runs" / "research"
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            found = list(streams.glob("*/call-001/stdout.jsonl"))
+            if found and found[0].stat().st_size > 0:
+                break
+            time.sleep(0.1)
+        self.assertEqual(self.post("/api/job/stop", id=job["id"])[0], 200)  # One interrupt.
+        ended = self.finished(job["id"])
+        self.assertEqual((ended["status"], ended["exit_code"]), ("stopped", 0), self.log(job))
+        record = self.get("/api/state", config=str(path))[1]["research"]["record"]
+        self.assertEqual(record["status"], "paused")
+        self.assertIn("you stopped the run", record["reason"])
+
+
 class LedgerApiTests(ServerCase):
     """The ledger, the token totals, one call in full and the export, over HTTP. The record helpers
     come from test_ledger.py (run the suite with `discover -s ui/tests`)."""
@@ -1627,26 +2049,34 @@ class PromptTests(ServerCase):
         status, answer = self.post("/api/prompt/save", path="prompts/proposer.md", text=text)
         self.assertEqual(status, 200, answer)
         self.assertEqual((self.repo / "prompts" / "proposer.md").read_bytes(), text.encode("utf-8"))
-        self.assertEqual(answer["prompts"][0]["text"], text)
+        listed = {item["path"]: item for item in answer["prompts"]}
+        self.assertEqual(listed["prompts/proposer.md"]["text"], text)
         self.assertEqual(list((self.repo / "prompts").glob(".*.tmp")), [])
-        # Each file says whether a change keeps a started run from continuing: the proposer's prompts
-        # may change between rounds, the judge's files are part of a run's identity (run.py's own
-        # lists: SOFT_SOURCES and judge_file). This copy is no git checkout.
+        # Each file says whether a change keeps a started run from continuing: the research files
+        # are read by Start research only, the proposer's prompts may change between rounds, the
+        # judge's files are part of a run's identity (run.py's own lists: SOFT_SOURCES and
+        # judge_file). This copy is no git checkout.
         self.assertEqual(
             [(item["path"], item["identity"], item["blocks_resume"]) for item in answer["prompts"]],
             [
+                ("prompts/research.md", "research", False),
+                ("prompts/research_task.md", "research", False),
                 ("prompts/proposer.md", "proposer", False),
-                ("prompts/research.md", "proposer", False),
+                ("prompts/proposer_research.md", "proposer", False),
                 ("judge/prompts/critic.md", "judge", True),
                 ("judge/prompts/critic_input.md", "judge", True),
             ],
         )
-        self.assertIn("between the rounds", answer["prompts"][0]["identity_text"])
-        self.assertIn("judge_sha256", answer["prompts"][3]["identity_text"])
+        self.assertIn("between the rounds", listed["prompts/proposer.md"]["identity_text"])
+        self.assertIn("judge_sha256", listed["judge/prompts/critic_input.md"]["identity_text"])
+        self.assertIn("no search reads it", listed["prompts/research.md"]["identity_text"])
         if run:
             for item in answer["prompts"]:
                 soft = item["path"] in run.SOFT_SOURCES
                 hashed = item["path"].startswith("judge/") and run.judge_file(item["path"][6:])
+                if item["identity"] == "research":  # Not part of a search run at all.
+                    self.assertEqual((item["blocks_resume"], soft, hashed), (False, False, False))
+                    continue
                 self.assertEqual((item["blocks_resume"], soft), (hashed, not hashed), item["path"])
         self.assertEqual(
             {(item["changed"], item["committed"]) for item in answer["prompts"]}, {(None, False)}
@@ -1672,7 +2102,8 @@ class PromptTests(ServerCase):
         self.assertEqual(self.post("/api/prompt/save", path=relative, text=" \n")[0], 400)
         text = "Read {instructions}.\n\nSTATEMENT:\n{statement}\n\nPROOF:\n{solution}\n"
         status, answer = self.post("/api/prompt/save", path=relative, text=text)
-        self.assertEqual((status, answer["prompts"][3]["text"]), (200, text))
+        listed = {item["path"]: item for item in answer["prompts"]}
+        self.assertEqual((status, listed[relative]["text"]), (200, text))
         # The critic's instructions have no placeholders of their own.
         status, _ = self.post(
             "/api/prompt/save", path="judge/prompts/critic.md", text="Be strict.\n"
@@ -1680,6 +2111,25 @@ class PromptTests(ServerCase):
         self.assertEqual(status, 200)
         for path in ("run.py", "judge/critic.py", "../prompts/proposer.md", None):
             self.assertEqual(self.post("/api/prompt/save", path=path, text="x")[0], 403, path)
+
+    def test_the_research_prompt_without_a_placeholder_is_saved_and_only_warned_about(self):
+        """The research prompt's placeholders are filled in by run.py research. One taken out is
+        not filled in: the page warns about it (missing_placeholders), the save is not refused."""
+        relative = "prompts/research.md"
+        text = "Search for {task}; keep the top {keep_top} in {papers_dir}.\n"  # No {date}.
+        status, answer = self.post("/api/prompt/save", path=relative, text=text)
+        self.assertEqual(status, 200, answer)
+        self.assertEqual((self.repo / relative).read_bytes(), text.encode("utf-8"))
+        item = {entry["path"]: entry for entry in answer["prompts"]}[relative]
+        self.assertEqual(item["placeholders"], ["{task}", "{keep_top}", "{papers_dir}", "{date}"])
+        self.assertEqual((item.get("strict"), item["filled_by"]), (None, "run.py research"))
+        self.assertEqual(settings.missing_placeholders(item, text), ["{date}"])
+        # The dialog's default task is a file of its own, saved as typed; the proposer's research
+        # instructions keep their own entry.
+        for path in ("prompts/research_task.md", "prompts/proposer_research.md"):
+            status, answer = self.post("/api/prompt/save", path=path, text="Proof search.\n")
+            self.assertEqual(status, 200, (path, answer))
+            self.assertEqual((self.repo / path).read_bytes(), b"Proof search.\n")
 
     def test_restore_needs_a_version_in_the_last_commit(self):
         answers = {
@@ -1698,8 +2148,10 @@ class PromptTests(ServerCase):
         self.assertEqual(
             {path: (item["changed"], item["committed"]) for path, item in listed.items()},
             {
-                "prompts/proposer.md": (True, True),
                 "prompts/research.md": (False, True),
+                "prompts/research_task.md": (None, False),  # No git answer, as for critic_input.md.
+                "prompts/proposer.md": (True, True),
+                "prompts/proposer_research.md": (None, False),  # Neither.
                 "judge/prompts/critic.md": (None, False),
                 "judge/prompts/critic_input.md": (None, False),
             },

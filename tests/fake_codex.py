@@ -2,8 +2,10 @@
 
 It accepts and ignores every flag codex_call builds (unknown -c values included), reads the prompt
 from stdin, writes the final message to --output-last-message and prints `codex exec --json`
-events. A run in a proposer workspace (context.json present) writes src/harness.py; any other run
-answers "fake proof N", counting calls in counter.txt in its working folder.
+events. A run in a proposer workspace (context.json present) writes src/harness.py; a run in a
+research session's working folder (research.json present, written by `run.py research`) writes a
+fake paper and index.md into the papers folder research.json names (mode missing: no index.md);
+any other run answers "fake proof N", counting calls in counter.txt in its working folder.
 
 --fake-mode=MODE (default ok):
   ok              a normal completion
@@ -15,6 +17,8 @@ answers "fake proof N", counting calls in counter.txt in its working folder.
                   failures are counted in fake-failures.txt in the working folder. With
                   --fake-status=N the failures are the provider's HTTP N refusal instead (error
                   and turn.failed events, no usage, exit code 1): 400 is permanent, 429 passes.
+                  403 prints what Codex printed while the provider's edge network refused its
+                  websocket (2026-10-05): "unexpected status 403 Forbidden ..."; it passes too.
   failed          turn.failed
   malformed       a JSON line that is not an object
   error-event     a top-level error event ("Reconnecting..."), then a normal completion
@@ -38,6 +42,9 @@ answers "fake proof N", counting calls in counter.txt in its working folder.
                         the real CLI leaves it); counted in fake-limits.txt there
 --fake-stalls=K         the first K runs in a working folder print nothing and sleep 60 s (a
                         startup stall); counted in fake-stalls.txt there
+--fake-signed-out       every run fails as Codex does when it cannot refresh its login (an error
+                        event and turn.failed: "... you have since logged out or signed in to
+                        another account. Please sign in again.", exit code 1)
 --fake-child-mb=MB      start a child process holding about MB of memory while answering
 
 `codex app-server` stand-in (the word app-server among the arguments): JSON-RPC lines on stdio;
@@ -64,6 +71,11 @@ USAGE = {
     "output_tokens": 300,
     "reasoning_output_tokens": 200,
 }
+# Codex's words for its websocket refused at the provider's edge network (its log, 2026-10-05).
+FORBIDDEN = (
+    "unexpected status 403 Forbidden: Unknown error, url: "
+    "wss://chatgpt.com/backend-api/codex/responses, cf-ray: 8f0c1d2e3a4b5c6d-SJC"
+)
 
 arguments = sys.argv[1:]
 
@@ -168,6 +180,16 @@ if option("fake-limits") and first_runs("fake-limits.txt", int(option("fake-limi
     output.write_text("", encoding="utf-8")
     print(f"Warning: no last agent message; wrote empty content to {output}", file=sys.stderr)
     raise SystemExit(1)
+if "--fake-signed-out" in arguments:
+    words = (
+        "Your access token could not be refreshed because you have since logged out or signed in "
+        "to another account. Please sign in again."
+    )
+    emit({"type": "turn.started"})
+    emit({"type": "error", "message": words})
+    emit({"type": "turn.failed", "error": {"message": words}})
+    output.write_text("", encoding="utf-8")
+    raise SystemExit(1)
 emit({"type": "turn.started"})
 if "--fake-reasoning" in arguments and config.get("model_reasoning_summary") != '"none"':
     for event_type, text in (
@@ -190,6 +212,14 @@ if mode == "fail-then-ok":
     if failed < int(option("fake-failures", "1")):
         failures.write_text(str(failed + 1))
         status = option("fake-status")
+        if status == "403":
+            # What Codex printed while the provider's edge network refused its websocket
+            # (2026-10-05): its own reconnects, then the failed turn; exit code 1.
+            emit({"type": "error", "message": f"Reconnecting... 1/5 ({FORBIDDEN})"})
+            emit({"type": "error", "message": FORBIDDEN})
+            emit({"type": "turn.failed", "error": {"message": FORBIDDEN}})
+            note(end=time.time())
+            raise SystemExit(1)
         if status:
             # The provider's own refusal, as the real CLI prints it (a JSON body in an error
             # event and in turn.failed), then exit code 1; no tokens were spent.
@@ -257,7 +287,19 @@ if mode == "todo":
         }
     )
 
-if (workspace / "context.json").is_file():
+if (workspace / "research.json").is_file():
+    request = json.loads((workspace / "research.json").read_text(encoding="utf-8"))
+    papers = Path(request["papers_dir"])
+    (papers / "doe-2026-fake-paper.pdf").write_bytes(b"%PDF-1.4 fake paper\n")
+    if mode != "missing":
+        (papers / "index.md").write_text(
+            f"# Fake research\n\nTask: {request['task']}\n\n"
+            "| rank | title | quality | relevance | date | sum |\n|---|---|---|---|---|---|\n"
+            "| 1 | Fake paper | 8 | 9 | 10 | 27 |\n",
+            encoding="utf-8",
+        )
+    response = "Fake research complete"
+elif (workspace / "context.json").is_file():
     second = json.loads((workspace / "context.json").read_text())["iteration"] > 1
     if mode != "missing" and not (mode == "missing_second" and second):
         source = "def solve(problem, llm):\n    return llm(problem)\n"

@@ -317,11 +317,21 @@ def finish(jobs, stop_jobs=False):
     alive = jobs.running()
     saving = [job for job in alive if job["status"] == "stopping" and job.get("interrupted_at")]
     other = [job for job in alive if job not in saving]
-    if saving:
+    # A research is not continued like a search: it is started again.
+    research = [job for job in saving if job.get("kind") == "research"]
+    searches = [job for job in saving if job not in research]
+    if searches:
         say(
-            f"{len(saving)} job(s) are pausing: {titles(saving)}. A search saves everything by "
+            f"{len(searches)} job(s) are pausing: {titles(searches)}. A search saves everything by "
             "itself and exits; it does not need the UI for that.",
             "Start the UI again (python ui/web_ui.py) to see it paused, then Continue it.",
+        )
+    if research:
+        say(
+            f"{len(research)} job(s) are pausing: {titles(research)}. A research writes its "
+            "records by itself and exits; it does not need the UI for that.",
+            "A research is not continued: start the UI again (python ui/web_ui.py) to see how it "
+            "ended, and Start research again to redo it.",
         )
     if not stop_jobs:
         if other:

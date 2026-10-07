@@ -9,8 +9,9 @@ matter:
   leaves it running. A UI started again on the same state folder finds it by PID and start time,
   follows its log and can stop it. On macOS a `caffeinate -i -w PID` helper keeps the Mac from
   idle sleep while a long job runs; it is not part of the job and ends with it.
-* A search (or the evaluation of added problems) is paused by the UI, never stopped: Pause sends
-  it one SIGINT, which run.py takes as "save everything and exit by yourself", and that is all.
+* A search (or the evaluation of added problems, or a research) is paused by the UI, never
+  stopped: Pause sends it one SIGINT, which run.py takes as "save everything and exit by
+  yourself", and that is all.
   The UI does not wait for it, freeze it or kill it, however long the saving takes: a second
   SIGINT would make run.py exit at once, and a frozen goal session could not be paused. The job
   is shown as stopping until its process has ended; past PAUSE_GRACE_SECONDS the page says that it
@@ -69,8 +70,9 @@ STOP_GRACE_SECONDS = 6.0
 # user's click, never the UI's own decision. (The pages' texts say "150 seconds": static/store.js
 # and static/views/guide.js, and the READMEs.)
 PAUSE_GRACE_SECONDS = 150.0
-# The jobs that are `run.py search` or `run.py add-problems` (the demo is a search with stand-ins).
-PAUSING_KINDS = ("search", "resume", "add_problems", "demo")
+# The jobs that are `run.py search`, `run.py add-problems` or `run.py research` (the demo is a
+# search with stand-ins): their Stop is a pause, one SIGINT.
+PAUSING_KINDS = ("search", "resume", "add_problems", "demo", "research")
 # How old the shared process table may be for callers that only look. A little more than the
 # monitor's period, so that while a job runs the monitor's listing serves every page.
 TABLE_SECONDS = 1.25
@@ -80,7 +82,17 @@ CWD_RETRY_SECONDS = 30.0
 # macOS: while a job of one of these kinds runs, `caffeinate -i -w PID` keeps the Mac from idle sleep.
 CAFFEINATE = "/usr/bin/caffeinate"
 KEEP_AWAKE = sys.platform == "darwin"
-AWAKE_KINDS = ("search", "resume", "add_problems", "demo", "solve", "judge", "tests", "ui-tests")
+AWAKE_KINDS = (
+    "search",
+    "resume",
+    "add_problems",
+    "demo",
+    "research",
+    "solve",
+    "judge",
+    "tests",
+    "ui-tests",
+)
 ENDED_UNSEEN = (
     "This job ended while no UI was running, so its exit code is unknown. "
     "The end of its log shows how it ended."
@@ -95,6 +107,11 @@ FINISHING_STOP = "A Pause or Stop was under way when the UI last exited. This UI
 FORCED = (
     "Force-stopped on request: whatever the run had not saved is lost. "
     "Continue resumes from the last saved state."
+)
+# A research cannot be continued: it is started again.
+FORCED_RESEARCH = (
+    "Force-stopped on request: whatever the research had not saved is lost. The papers folder "
+    "keeps what was downloaded; Start research again to redo it."
 )
 STOPPED_ADOPTED = (
     "Stopped after the UI was restarted. It was started by an earlier run of the UI, "
@@ -904,11 +921,10 @@ class Jobs:
                     if other["status"] in ("running", "stopping") and same_key(
                         other.get("key"), key
                     ):
-                        only = (
-                            "evaluation of added problems may run in a run folder"
-                            if kind == "add_problems"
-                            else "search may write to a memory folder"
-                        )
+                        only = {
+                            "add_problems": "evaluation of added problems may run in a run folder",
+                            "research": "research may write to a papers folder",
+                        }.get(kind, "search may write to a memory folder")
                         raise ValueError(
                             f"'{other['title']}' is still running and uses the same folders. "
                             f"Stop it first: only one {only} at a time."
@@ -1204,7 +1220,9 @@ class Jobs:
                     )
                 # On record before anything is suspended: a UI that goes away in the middle of
                 # the kill has it finished by the next one (see _load and _confirm).
-                job.update(forced=True, note=FORCED)
+                job.update(
+                    forced=True, note=FORCED_RESEARCH if job.get("kind") == "research" else FORCED
+                )
         return self._begin_stop(job_id)
 
     def _begin_stop(self, job_id):

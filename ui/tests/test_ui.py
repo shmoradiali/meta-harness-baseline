@@ -767,11 +767,11 @@ class SeedTests(Temporary):
 class DemoTests(Temporary):
     def test_the_demo_texts_call_the_role_a_base_model(self):
         """What the demo shows a person: its workflow file, the harnesses and rationales its
-        stand-in proposer writes, the library note and the error of a harness that crashes."""
+        stand-in proposer writes and the error of a harness that crashes."""
         spec = importlib.util.spec_from_file_location("demo_stand_in", UI / "demo" / "stand_in.py")
         stand_in = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(stand_in)
-        texts = {"note": stand_in.NOTE, "row": stand_in.ROW}
+        texts = {}
         for iteration in (2, 3, 4):  # The three designs, one after the other.
             files, rationale = stand_in.design(iteration, "")
             texts[f"rationale {iteration}"] = rationale
@@ -855,7 +855,7 @@ class DemoTests(Temporary):
         self.assertEqual(len(judged), len(results))
         self.assertEqual({json.loads(path.read_text())["role"] for path in judged}, {"judge"})
         self.assertTrue((base / "run" / "best" / "harness.py").is_file())
-        self.assertTrue((base / "papers" / "notes" / "demo-verify-and-revise.md").is_file())
+        self.assertEqual(list((base / "papers").iterdir()), [])  # The proposer only reads it.
         context = json.loads((base / "run" / "workspace" / "context.json").read_text())
         self.assertEqual(context["answers"]["tree-edges"], ["tree-edges.md"])
         # The proposer is the Claude Code stand-in with ultracode: the same record as a real Claude

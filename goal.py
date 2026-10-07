@@ -129,7 +129,6 @@ QUIET_ITEMS = {"userMessage", "contextCompaction", "sleep"}
 # Failures that trying again cannot fix; the others are transient ("when in doubt, retry").
 PERMANENT_ERRORS = {
     "badRequest",
-    "unauthorized",
     "cyberPolicy",
     "misalignmentPolicyViolation",
     "tooManyDenials",
@@ -137,7 +136,10 @@ PERMANENT_ERRORS = {
     "contextWindowExceeded",
     "sessionBudgetExceeded",
 }
-REFUSALS = {"badRequest", "unauthorized", "cyberPolicy", "misalignmentPolicyViolation"}
+REFUSALS = {"badRequest", "cyberPolicy", "misalignmentPolicyViolation"}
+# Logged out, or signed in to another account: nothing is wrong with the request. The whole run
+# pauses at once (the thread is saved) and goes on when the user has signed in and resumed.
+LOGIN_WORDS = ("logged out", "sign in again", "signed in to another account", "log in again")
 # The words of the server's error when the thread to resume is not there. Only those: a transient
 # failure ("service unavailable") must not make the session start a new thread, which would give
 # up everything paid for so far and pay again.
@@ -498,6 +500,8 @@ def classify(error):
     text = str(error.get("message") or name) + (f" (HTTP {status})" if status else "")
     if name == "usageLimitExceeded" or runtime.limit_words(text):
         return "usage_limit", name, text
+    if name == "unauthorized" or any(words in text.lower() for words in LOGIN_WORDS):
+        return "usage_limit", name, "Codex is signed out: " + text
     return ("permanent" if name in PERMANENT_ERRORS else "transient"), name, text
 
 

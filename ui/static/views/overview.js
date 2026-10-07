@@ -1,12 +1,13 @@
 // Overview: what the run is aiming for, where it is right now, and what it has done.
 
 import { get, post } from '../api.js';
-import { h, button, action, badge, note, replace, fmt, emptyState, preserve, activate, toast, reportError } from '../ui.js';
+import { h, button, action, badge, note, replace, fmt, emptyState, preserve, activate, toast, reportError, openDialog, document_ } from '../ui.js';
 import {
   store, startSearch, stopSearch, forceStopSearch, runCheck, runDemo, isLive, searchJob, effectiveSettings, routeOf, standIn,
   navigate, configPath, fileFact, BETWEEN_ROUNDS, refreshPlan, startAddProblems, stopAddProblems, forceStopAdded,
   pausingOf, pausingSearch, pausingAdded,
   addedIds, addedRecord, addedJob, addedOutside, addedRunning, addedOffer, outsideRoundOne, roundTwoStarted, interruptionText,
+  startResearch, stopResearch, forceStopResearch, researchState, researchJob, pausingResearch, researcherLabel,
 } from '../store.js';
 import { workflowFigure } from '../diagram.js';
 import { stackedBars, timeChart } from '../charts.js';
@@ -548,6 +549,8 @@ function actionBar() {
       explain: finished ? 'This run is complete. Choose a new run folder in Settings to start another one.'
         : 'Runs every round: propose, evaluate, select. Shows the planned model calls and asks before anything is sent.', onClick: () => startSearch(false) })));
   }
+  // Collecting papers for a task, before a run. A running search is no reason to hold it back: its dialog warns.
+  items.push(researchAction());
   items.push(named('demo', action({ label: 'Run offline demo', icon: 'flask', disabled: busy,
     tip: 'Run a complete search in a separate demo folder with local stand-in programs instead of models. Nothing is sent to a provider.',
     explain: 'Runs the whole loop in a separate folder with local stand-ins instead of models, so you can see every page filled in. Free.', onClick: runDemo })));
@@ -937,11 +940,183 @@ function addedBody(model) {
     h('div', { class: 'small' }, h('strong', null, 'Problems: '), ids));
 }
 
-// The clock of the card (how long it ran or has been running) is kept current in place: redrawing the card on every poll
+// ------------------------------------------------------------------ Start research
+// The papers folder (proposer.papers_dir) filled for a task, before a run: `run.py research` moves its contents to the
+// Trash, then one session of the researcher (the proposer's model) keeps the top sources there and writes index.md. The
+// card shows this UI's newest research job on that folder and the newest record run.py research left (/api/state
+// research), with Pause, Force stop and the files to read.
+function researchAction() {
+  const papers = ((store.context && store.context.paths) || {}).papers_dir || '';
+  return named('research', action({ label: 'Start research', icon: 'search',
+    disabled: researchJob() ? 'A research is running: the Research card below shows it, with Pause.'
+      : !papers ? 'Set a papers folder first: Settings > Proposer > Research library.' : false,
+    tip: 'Run `run.py research`: move the papers folder\'s contents to the Trash, then let the researcher collect papers for a task and write index.md. You confirm first.',
+    explain: `Collects papers and libraries for a task, before a run: ${papers ? folderName(papers) + '/' : 'the papers folder'} goes to the Trash and is filled anew `
+      + 'by one session of the proposer\'s model. Shows what it will do and asks first.',
+    onClick: startResearch }));
+}
+
+// What the action bar shows of it: whether a research runs, and whether there is a papers folder at all.
+const researchKey = () => [Boolean(researchJob()), Boolean(((store.context && store.context.paths) || {}).papers_dir)];
+
+// What the card shows, as plain data (its signature decides whether it is drawn again); null when there is nothing to say.
+function researchModel() {
+  const state = researchState();
+  if (!state || (!state.job && !state.record)) return null;
+  const job = state.job;
+  const running = Boolean(researchJob());
+  const asked = running ? pausingResearch() : null;
+  return {
+    running,
+    job: job ? { id: job.id, status: job.status, started: job.started_at, ended: job.ended_at } : null,
+    // The job's own record (with no job, the newest one): an earlier research's record is not this job's result.
+    record: state.own ? state.record : null,
+    papers: state.papers_dir || '',
+    index: state.index || null,
+    // `now` is left out: this is the card's signature, and it must not change on every poll.
+    pausing: asked ? { since: asked.since, late: asked.late, forced: asked.forced } : null,
+    diagnosis: !running && state.diagnosis ? { summary: state.diagnosis.summary, hints: state.diagnosis.hints || [] } : null,
+  };
+}
+
+const RESEARCH_BADGES = {
+  running: ['running', 'accent live'], pausing: ['pausing', 'warn'], complete: ['finished', 'good'], warned: ['finished with warnings', 'warn'], paused: ['paused', 'warn'],
+  failed: ['failed', 'bad'], stopped: ['stopped', 'warn'], lost: ['status unknown', 'warn'], ended: ['ended', ''], finished: ['ended', ''],
+};
+
+// Pause, then "Pausing…" while it writes its records, then (only once the usual time is over) Force stop, which asks first.
+function researchStopButton(model) {
+  if (model.pausing && model.pausing.forced) {
+    return named('research-stop', button({ label: 'Force-stopping…', icon: 'clock', small: true, kind: 'danger',
+      disabled: 'Force stop was asked for: run.py research and everything it started are being ended now.',
+      tip: 'Force stop was asked for: run.py research and everything it started are being ended now.', onClick: forceStopResearch }));
+  }
+  if (model.pausing && model.pausing.late) {
+    return named('research-stop', button({ label: 'Force stop (unsaved work is lost)', icon: 'stop', small: true, kind: 'danger',
+      tip: 'Still pausing: kill run.py research and every model process it started, now. You are asked to confirm first.', onClick: forceStopResearch }));
+  }
+  if (model.pausing) {
+    return named('research-stop', button({ label: 'Pausing…', icon: 'clock', small: true, kind: 'danger',
+      disabled: 'The interrupt was sent. run.py research is writing its records and exits by itself.',
+      tip: 'The interrupt was sent. run.py research is writing its records and exits by itself.', onClick: stopResearch }));
+  }
+  return named('research-stop', button({ label: 'Pause (stop and save)', icon: 'stop', small: true, kind: 'danger',
+    tip: 'Interrupt run.py research once: it ends the researcher\'s session, writes its records and exits by itself. The papers folder keeps what was downloaded.',
+    onClick: stopResearch }));
+}
+
+// A file of the research in a drawer: index.md rendered (with a switch to its exact text), or the exact prompt sent and answer.
+async function showResearchFile(path, name, raw) {
+  try {
+    const data = await get('/api/file', { path });
+    openDialog({ title: name, drawer: true, subtitle: data.path,
+      body: h('div', { class: 'stack' },
+        data.more ? note('info', `Showing the first ${fmt.bytes(data.text.length)} of ${fmt.bytes(data.size)}.`) : null,
+        document_(data.text, { name, label: name, raw })) });
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+// Point the Console at a job's output and go there.
+function showOutput(id) {
+  consoleJob = id;
+  consoleOffset = 0;
+  consoleText = '';
+  if (parts) {
+    parts.follow = false;
+    parts.console.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  loadConsole();
+}
+
+// A time as run.py records it: epoch seconds, or ISO text.
+const whenOf = (value) => (typeof value === 'number' ? value : epochOf(value));
+
+function researchBody(model) {
+  const record = model.record;
+  // The papers folder this record is about (the workflow file's, which may be spelled another way).
+  const papers = (record && record.papers_dir) || model.papers;
+  const warned = record && record.warnings && record.warnings.length ? record.warnings : [];
+  let status = model.running ? (model.pausing ? 'pausing' : 'running') : (record && record.status) || (model.job ? model.job.status : '');
+  if (status === 'complete' && (warned.length || !model.index)) status = 'warned';
+  const [label, kind] = RESEARCH_BADGES[status] || [status || 'no result', ''];
+  const since = model.job ? model.job.started : whenOf(record && record.started);
+  const until = model.running ? null : (model.job && model.job.ended) || whenOf(record && record.finished);
+  const clock = since ? [h('span', { class: 'small muted' }, `started ${fmt.time(since)}`),
+    h('span', { class: 'small muted', dataset: { since: String(since), until: until ? String(until) : '' } })] : [];
+  const files = record && record.files ? record.files.length : null;
+  let notice;
+  if (model.running) {
+    notice = note('info', h('strong', null, 'Researching. '),
+      `What was in ${papers} went to the Trash first, and the researcher is filling it anew; what run.py research prints is in the Console below, and Call page shows what the session does now.`,
+      model.pausing ? h('div', { class: 'small' }, model.pausing.late
+        ? `Still pausing since ${fmt.time(model.pausing.since)}: it is writing its records. The UI does nothing on its own; wait for it, or force-stop it and lose whatever it has not saved.`
+        : `Pausing since ${fmt.time(model.pausing.since)}: it ends the session, writes its records and exits by itself.`) : null);
+  } else if (record && record.status === 'complete') {
+    notice = note(model.index && !warned.length ? 'good' : 'warn',
+      h('strong', null, `Research finished${files !== null ? `: ${files} ${files === 1 ? 'file' : 'files'} in ${papers}` : ''}. `),
+      model.index ? 'index.md summarizes the sources kept and ranks them.'
+        : `${papers} holds no index.md: the researcher did not write one. Its final message and the CLI's messages (buttons below) may say why.`);
+  } else if (record && record.status === 'paused') {
+    notice = note('warn', h('strong', null, 'Research paused'), record.reason ? `: ${record.reason}` : '', '. ',
+      'The papers folder keeps what was downloaded so far. A research is not continued: Start research again to redo it (it first moves the papers folder\'s contents to the Trash).');
+  } else if (record && record.status === 'failed') {
+    notice = note('bad', h('strong', null, 'Research failed: '), record.error || 'see the Console below',
+      '. The papers folder keeps whatever was downloaded before; Start research again to redo it. Its final message, the warnings and the call page may say why.');
+  } else if (record && record.status) {
+    notice = note('bad', h('strong', null, `Research ended: ${record.status}. `), record.reason || record.error || '');
+  } else if (model.diagnosis) {
+    notice = note('bad', h('strong', null, 'The research did not finish: '), model.diagnosis.summary || 'see the Console below',
+      model.diagnosis.hints.length ? h('ul', { style: { margin: '6px 0 0', paddingLeft: '1.2em' } }, model.diagnosis.hints.map((hint) => h('li', null, hint))) : null);
+  } else {
+    notice = note('warn', h('strong', null, 'No result. '), 'This research left no result.json: it may still be running outside this UI, or its process ended before it could write one.');
+  }
+  const buttons = [
+    model.running ? researchStopButton(model) : null,
+    model.index ? named('research-index', button({ label: 'Open index.md', icon: 'file', small: true, tip: `Show ${model.papers}/index.md: the sources kept, ranked.`,
+      onClick: () => showResearchFile(model.index, 'index.md', false) })) : null,
+    record && record.prompt ? named('research-prompt', button({ label: 'Prompt sent', icon: 'eye', small: true, kind: 'ghost',
+      tip: 'Show the exact prompt this research sent (call-001/prompt.txt in its records).', onClick: () => showResearchFile(record.prompt, 'prompt.txt', true) })) : null,
+    record && record.response ? named('research-answer', button({ label: 'Answer', icon: 'eye', small: true, kind: 'ghost',
+      tip: 'Show the researcher\'s final answer (call-001/response.txt in its records).', onClick: () => showResearchFile(record.response, 'response.txt', true) })) : null,
+    record && record.stderr ? named('research-stderr', button({ label: 'CLI messages', icon: 'eye', small: true, kind: 'ghost',
+      tip: 'Show what the CLI printed besides its answer (call-001/stderr.txt): its warnings, and why it stopped.', onClick: () => showResearchFile(record.stderr, 'stderr.txt', true) })) : null,
+    record && record.reasoning ? named('research-reasoning', button({ label: 'Reasoning', icon: 'eye', small: true, kind: 'ghost',
+      tip: 'Show the reasoning summary the CLI reported (call-001/reasoning.md).', onClick: () => showResearchFile(record.reasoning, 'reasoning.md', true) })) : null,
+    record && record.call_warnings ? named('research-warnings', button({ label: 'Call warnings', icon: 'eye', small: true, kind: 'ghost',
+      tip: 'Show what went wrong in the session without failing it (call-001/warnings.json): denied actions, sub-agent errors, background work killed before it finished or that failed.',
+      onClick: () => showResearchFile(record.call_warnings, 'warnings.json', true) })) : null,
+    record && record.call ? named('research-call', button({ label: 'Call page', icon: 'ledger', small: true, kind: 'ghost',
+      tip: 'Open the researcher\'s call: the prompt sent, every event of the session so far (searches, downloads, sub-agents), its tokens and its files. The LLM ledger lists it under Everything in memory.',
+      onClick: () => openCall(record.call) })) : null,
+    model.job ? named('research-output', button({ label: 'Output', icon: 'list', small: true, kind: 'ghost',
+      tip: 'Show what run.py research printed, in the Console below.', onClick: () => showOutput(model.job.id) })) : null,
+  ].filter(Boolean);
+  const researcher = record && record.researcher && record.researcher.model ? `researcher ${researcherLabel(record.researcher)}` : '';
+  // What went to the Trash before the session started (trash.json), and what run.py research warned about (result.json).
+  const trash = record && record.trash;
+  const moved = !trash ? null : trash.error ? `Moving the papers folder's contents to the Trash failed: ${trash.error}`
+    : trash.moved.length ? `Moved to ${trash.destination || 'the Trash'} first: ${trash.moved.join(', ')}.` : 'Nothing was moved to the Trash: the papers folder held nothing but .gitkeep.';
+  // The session's final message: what it did, or why it stopped short (result.json final_message).
+  const said = record && !model.running && record.final_message ? record.final_message.trim() : '';
+  return h('div', { class: 'stack' },
+    h('div', { class: 'row' }, badge(label, kind), ...clock),
+    notice,
+    warned.length ? note('warn', h('strong', null, 'run.py research warned: '), warned.join('; ')) : null,
+    said ? h('div', { class: 'small' }, h('strong', null, 'The researcher\'s final message: '), fmt.short(said, 600)) : null,
+    moved ? h('div', { class: 'small' }, moved) : null,
+    record && record.task ? h('div', { class: 'small' }, h('strong', null, 'Task: '), fmt.short(record.task, 400)) : null,
+    record && (record.keep_top || researcher) ? h('div', { class: 'small' }, [record.keep_top ? `Keeps the top ${record.keep_top}` : '', researcher].filter(Boolean).join(' · ')) : null,
+    buttons.length ? h('div', { class: 'row' }, buttons) : null,
+    record ? h('div', { class: 'tiny muted mono', style: { overflowWrap: 'anywhere' } }, `Records: ${record.dir}`) : null);
+}
+
+// The clocks of the cards (how long it ran or has been running) are kept current in place: redrawing a card on every poll
 // would replace its buttons between a press and the release.
-function tickAdded() {
+function tickClocks() {
   if (!parts) return;
-  for (const element of parts.added.querySelectorAll('[data-since]')) {
+  for (const element of [...parts.added.querySelectorAll('[data-since]'), ...parts.research.querySelectorAll('[data-since]')]) {
     const since = Number(element.dataset.since);
     const until = element.dataset.until ? Number(element.dataset.until) : null;
     element.textContent = ` · ${until ? 'took' : 'running for'} ${fmt.seconds(Math.max(0, (until || (store.run ? store.run.now : Date.now() / 1000)) - since))}`;
@@ -1223,7 +1398,10 @@ async function readConsole(page) {
     found = (await get('/api/jobs')).jobs;
   } catch (error) { return; }
   if (parts !== page) return;  // The page was left while the request was on its way.
-  jobs = found.filter((job) => !job.config || job.config === configPath() || ['tests', 'judge-tests', 'setup'].includes(job.kind));
+  // This workflow file's jobs, and the research on its papers folder (possibly started from another workflow file).
+  const research = researchState();
+  const researchId = research && research.job ? research.job.id : null;
+  jobs = found.filter((job) => !job.config || job.config === configPath() || job.id === researchId || ['tests', 'judge-tests', 'setup'].includes(job.kind));
   const latest = jobs[0];
   if (!latest) {
     if (page.pre !== null) replace(page.console, h('p', { class: 'small muted' }, 'Nothing has been started from this page yet. Output of Check setup and of the search appears here.'));
@@ -1295,12 +1473,16 @@ export async function render(container) {
   parts = {
     goal: h('div'), actions: h('div'), figure: h('div'), now: h('div'), rounds: h('div', { class: 'stack' }), spend: h('div'), limits: h('div'), memory: h('div'),
     console: h('div', { class: 'stack' }), follow: true,
-    added: h('div'),
+    added: h('div'), research: h('div'),
   };
   parts.addedCard = h('section', { class: 'card', hidden: true, dataset: { card: 'added' } },
     h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Added problems'),
       h('p', null, 'Problem files added to the problem folder after the run started. The run does not list them: add-problems evaluates round 1\'s harness on them in a process of its own, and Continue includes them in round 1.'))),
     parts.added);
+  parts.researchCard = h('section', { class: 'card', hidden: true, dataset: { card: 'research' } },
+    h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Research'),
+      h('p', null, 'Start research fills the papers folder for a task, before a run: its contents go to the Trash first, then one session of the researcher (the proposer\'s model) keeps the top papers and libraries there and writes index.md.'))),
+    parts.research);
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Overview'),
       h('p', null, 'What this run is aiming for, where it is right now, and what it has done so far. Everything is read from the run\'s files, so it is the same whether the search was started here or in a terminal.'))),
@@ -1309,6 +1491,7 @@ export async function render(container) {
       h('section', { class: 'card stack' },
         h('div', { class: 'card-head', style: { marginBottom: '0' } }, h('div', null, h('h2', null, 'Workflow'), h('p', null, 'The loop the search repeats. The highlighted stage is where it is now.'))),
         parts.actions, parts.figure, parts.now),
+      parts.researchCard,
       h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Rounds'), h('p', null, 'One card per round. Select one to see its problems, its harness and every evaluation.'))), parts.rounds),
       parts.addedCard,
       h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Tokens used so far'), h('p', null, 'What this run has used, by kind of token, by role and by base model; calls still running are estimated apart.')),
@@ -1336,7 +1519,7 @@ export function update(topic) {
   const data = store.run;
   if (topic === 'config') { selected = null; signatures = {}; usage = null; seriesAt = 0; episode = null; consoleJob = null; drawUsage(); }
   if (changed('goal', [effectiveSettings(), store.plan, data && data.run && data.run.exists, inMemory(), fileFact('stand_ins')])) replace(parts.goal, goalCard());
-  if (changed('actions', [isLive(), data && data.run && data.run.exists, data && data.run && data.run.current, data && data.run && data.run.paused, plannedRounds(), searchJob() && searchJob().status, pausingKey()])) preserve(parts.actions, () => replace(parts.actions, actionBar()));
+  if (changed('actions', [isLive(), data && data.run && data.run.exists, data && data.run && data.run.current, data && data.run && data.run.paused, plannedRounds(), searchJob() && searchJob().status, pausingKey(), researchKey()])) preserve(parts.actions, () => replace(parts.actions, actionBar()));
   const model = figureModel();
   if (changed('figure', model)) replace(parts.figure, workflowFigure(model));
   // The state carries a clock, so compare what would be shown: an unchanged panel stays as it is.
@@ -1348,7 +1531,12 @@ export function update(topic) {
     parts.addedCard.hidden = !added;
     preserve(parts.added, () => replace(parts.added, added ? addedBody(added) : null));
   }
-  tickAdded();
+  const research = researchModel();
+  if (changed('research', research)) {
+    parts.researchCard.hidden = !research;
+    preserve(parts.research, () => replace(parts.research, research ? researchBody(research) : null));
+  }
+  tickClocks();
   if (topic === 'state') watchProblems(false);
   if (topic === 'state' || topic === 'config') {
     // One more reading when the run stops being live, so the tiles end on its final figures.

@@ -197,7 +197,6 @@ def propose(prompt, work, model, tools, session):
             f"Incumbent when this was written: {incumbent or 'none'}.\n",
         )
     )
-    written += stand_in.library(context.get("papers_dir"))
     for path in written:
         run.call(
             "Write",

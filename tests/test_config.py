@@ -262,6 +262,26 @@ class ConfigTests(unittest.TestCase):
             lambda s: s["proposer"].update(backend="claude", effort="ultra"), "proposer.effort"
         )
 
+    def test_base_model_ultracode(self):
+        on = self.load(lambda s: s.update(target2={"backend": "claude", "ultracode": True}))
+        self.assertIs(on["target2"]["ultracode"], True)
+        self.assertIs(run.student_settings(on["target2"])["ultracode"], True)
+        self.assertNotIn("ultracode", run.student_settings(on["target"]))  # Codex
+        off = self.load(lambda s: s.update(target2={"backend": "claude"}))["target2"]
+        self.assertIs(off["ultracode"], False)
+        self.rejects(
+            lambda s: s.update(target2={"backend": "claude", "ultracode": "yes"}),
+            "target2.ultracode must be true or false",
+        )
+        self.rejects(
+            lambda s: s.update(target2={"backend": "codex", "model": "m", "ultracode": True}),
+            "^target2.ultracode needs target2.backend: claude$",
+        )
+        self.rejects(
+            lambda s: s["target"].update(ultracode=True),
+            "target.ultracode needs target.backend: claude",
+        )
+
     def test_efforts(self):
         for effort in EFFORTS:
             config = self.load(

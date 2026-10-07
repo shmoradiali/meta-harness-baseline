@@ -44,7 +44,7 @@ proposer:
   reasoning_summary: auto
   timeout_seconds: 0         # 0 = unlimited
   # windows_sandbox: unelevated   # Codex backend only
-  papers_dir: ../papers      # the proposer's research library; it reads and adds papers ('' = off)
+  papers_dir: ../papers      # research library (Start research fills it); the proposer only reads it ('' = off)
   web_search: live
   network: true              # shell network (and WebFetch), to download papers and clone repos
 

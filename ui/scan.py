@@ -1031,6 +1031,120 @@ def added_state(run_dir):
     }
 
 
+def _same_folder(first, second):
+    """Whether two paths name one folder on disk, however each is spelled (also before it exists)."""
+    try:
+        return os.path.samefile(str(first), str(second))
+    except (OSError, ValueError):
+        return os.path.normcase(os.path.realpath(str(first))) == os.path.normcase(
+            os.path.realpath(str(second))
+        )
+
+
+def research_folders(root):
+    """The records folders `run.py research` left in <root>, oldest first: one per Start research,
+    named by its local time, with a request.json. Anything else there (a log file someone put
+    beside them, a folder without a request.json) is not a record."""
+    try:
+        return sorted(
+            entry.name
+            for entry in os.scandir(str(root))
+            if entry.is_dir() and os.path.isfile(os.path.join(entry.path, "request.json"))
+        )
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def research_record(root, papers):
+    """The newest record `run.py research` left in <root> (<parent of search.run_dir>/research/)
+    for the papers folder `papers`: one folder per Start research, named by its time, holding
+    request.json (task, keep_top, papers_dir, researcher, started_at, pid), trash.json (what went
+    to the Trash: moved, destination, error), call-001/ (the researcher's call: prompt.txt is the
+    exact prompt sent, response.txt its answer, stderr.txt what the CLI said besides,
+    reasoning.md its reasoning summary, warnings.json what went wrong without failing it), work/
+    and, once it has ended, result.json (status "complete", "paused" with a reason or "failed"
+    with an error, warnings, the final message, files, finished_at). A record of another papers
+    folder (two workflow files may share the runs folder) is not this one's; None when there is
+    none, or no papers folder. `status` is None while result.json is missing: the research is
+    running, or its process ended before writing it. `written` is when request.json was written
+    (epoch seconds), which tells whether a record belongs to a job that started at a known time.
+    `call` is the ledger id of its call (ledger.scan_research)."""
+    if not papers:
+        return None
+    folder = request = None
+    for name in reversed(research_folders(root)):  # The names are times: the newest first.
+        found = _record(str(root), name, "request.json") or {}
+        if isinstance(found.get("papers_dir"), str) and _same_folder(found["papers_dir"], papers):
+            folder, request = os.path.join(str(root), name), found
+            break
+    if folder is None:
+        return None
+    result = _record(folder, "result.json") or {}
+    files = None
+    if isinstance(result.get("files"), list):
+        # The names of the files now in the papers folder (an entry may be an object with a name).
+        files = [item.get("name") if isinstance(item, dict) else item for item in result["files"]]
+        files = [name for name in files if isinstance(name, str)]
+    call = os.path.join(folder, "call-001")
+
+    def when(value):
+        """A time as run.py wrote it: ISO text or epoch seconds."""
+        return value if isinstance(value, str) or _number(value) is not None else None
+
+    def existing(name):
+        """A file of the call that holds something, or None."""
+        path = os.path.join(call, name)
+        try:
+            return path if os.path.isfile(path) and os.path.getsize(path) > 0 else None
+        except OSError:
+            return None
+
+    def texts(value):
+        return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+    try:
+        written = os.path.getmtime(os.path.join(folder, "request.json"))
+    except OSError:
+        written = None
+    researcher = _object(request.get("researcher"))
+    trash = _record(folder, "trash.json")
+    return {
+        "dir": folder,
+        "written": written,
+        "task": _text(request.get("task")),
+        "keep_top": _count(request.get("keep_top")) or None,
+        "papers_dir": request["papers_dir"],
+        "pid": _count(request.get("pid")) or None,
+        "researcher": {
+            key: researcher.get(key)
+            for key in ("backend", "model", "effort", "ultracode")
+            if isinstance(researcher.get(key), (str, bool))
+        },
+        "started": when(request.get("started_at")),
+        # What was moved to the Trash before the session started (trash.json), when it says.
+        "trash": {
+            "moved": texts(trash.get("moved")),
+            "destination": _text(trash.get("destination")),
+            "error": _text(trash.get("error")),
+        }
+        if trash is not None
+        else None,
+        "status": result.get("status") if isinstance(result.get("status"), str) else None,
+        "reason": _text(result.get("reason")),  # why it paused
+        "error": _text(result.get("error")),  # why it failed
+        "warnings": texts(result.get("warnings")),
+        "final_message": _text(result.get("final_message")),  # the session's last words
+        "files": files,
+        "finished": when(result.get("finished_at")),
+        "prompt": existing("prompt.txt"),
+        "response": existing("response.txt"),
+        "stderr": existing("stderr.txt"),
+        "reasoning": existing("reasoning.md"),
+        "call_warnings": existing("warnings.json"),
+        "call": f"r:{os.path.basename(folder)}/call-001" if os.path.isdir(call) else None,
+    }
+
+
 def _run_config(saved):
     """The settings a run records, in one mapping: run.json's identity holds the settings that
     must not change between rounds (without the proposer, search.iterations and

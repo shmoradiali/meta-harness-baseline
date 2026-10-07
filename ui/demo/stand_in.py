@@ -127,8 +127,8 @@ def student(prompt, work):
 
 def judged(prompt):
     """The critic's JSON answer to a filled-in judge/prompts/critic_input.md."""
-    head, _, rest = prompt.partition("\n\nCANDIDATE PROOF:\n")
-    statement = head.rpartition("\nSTATEMENT:\n")[2]
+    head, _, rest = prompt.partition("\n\nSUBMITTED TEXT:\n")
+    statement = head.rpartition("\nPROBLEM STATEMENT:\n")[2]
     candidate = rest.rpartition("\n\nDECISION: ")[0] or rest
     margin = quality(candidate) - difficulty(statement)
     if margin >= 2:
@@ -259,39 +259,6 @@ def solve(problem, llm):
     ),
 )
 DESIGNS = (ONE_CALL, CHECKED, PARALLEL)
-NOTE = """# Verify-and-revise loops for proof writing (demo entry)
-
-Offline demo: nothing was fetched or read; this note only shows where the proposer keeps one.
-
-- Key idea: a separate check call, ideally by another model family, finds gaps the author missed;
-  one revision closes most of them.
-- How to apply: draft, check with the second base model at a lower effort, revise only when the
-  check finds gaps.
-"""
-ROW = (
-    "| 1 | 0.50 medium | Verify-and-revise loops for proof writing (demo entry) | "
-    "https://example.org/demo-reference | verification, model diversity | a separate check finds "
-    "gaps the author missed | demo only: nothing was read | check with the second base model, "
-    "revise once | notes/demo-verify-and-revise.md |\n"
-)
-
-
-def library(papers):
-    """The demo's entry in the research library (papers_dir): a note and a row of INDEX.md."""
-    if not papers:
-        return []
-    folder = Path(papers)
-    note = folder / "notes" / "demo-verify-and-revise.md"
-    if note.exists():
-        return []
-    note.parent.mkdir(parents=True, exist_ok=True)
-    note.write_text(NOTE, encoding="utf-8")
-    index = folder / "INDEX.md"
-    text = index.read_text(encoding="utf-8") if index.is_file() else ""
-    index.write_text(
-        text + ("" if text.endswith("\n") or not text else "\n") + ROW, encoding="utf-8"
-    )
-    return [str(note), str(index)]
 
 
 def design(iteration, scenario):

@@ -69,9 +69,9 @@ class PromptTests(unittest.TestCase):
         instructions = (critic.PROMPTS / "critic.md").read_text(encoding="utf-8")
         prompt = critic.render_prompt(STATEMENT, PROOF)
         self.assertEqual(prompt, filled(template, instructions, STATEMENT, PROOF))
-        self.assertTrue(prompt.startswith("CRITIC INSTRUCTIONS:\nAct as a rigorous proof critic"))
+        self.assertTrue(prompt.startswith("JUDGE INSTRUCTIONS:\nYou are the judge"))
         self.assertIn(
-            f"\n\nSTATEMENT:\n{STATEMENT}\n\nCANDIDATE PROOF:\n{PROOF}\n\nDECISION:", prompt
+            f"\n\nPROBLEM STATEMENT:\n{STATEMENT}\n\nSUBMITTED TEXT:\n{PROOF}\n\nDECISION:", prompt
         )
         self.assertTrue(prompt.endswith("\nReturn only the requested JSON.\n"))
 
@@ -97,46 +97,11 @@ class PromptTests(unittest.TestCase):
             self.assertEqual(critic_input.count(name), 1)
         self.assertEqual(critic_input.count(b"{"), 3)
 
-    def test_prompts_are_verbatim_copies_of_tcs_prover_cac2744(self):
-        try:
-            import yaml
-
-            source = subprocess.run(
-                [
-                    "git",
-                    "-C",
-                    str(TCS_PROVER),
-                    "show",
-                    "cac2744:workflows/author_critic_cheap.yaml",
-                ],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                check=True,
-            ).stdout
-        except (ImportError, OSError, subprocess.CalledProcessError):
-            self.skipTest("tcs-prover at cac2744 or PyYAML is not available")
-        prompts = yaml.safe_load(source)["prompts"]
-        self.assertEqual((critic.PROMPTS / "critic.md").read_bytes(), prompts["critic"].encode())
-        self.assertEqual(
-            (critic.PROMPTS / "critic_input.md").read_bytes(), prompts["critic_input"].encode()
-        )
-        node = yaml.safe_load(source)["nodes"]["critic"]
-        self.assertEqual(
-            critic.SCHEMA,
-            {
-                "type": "object",
-                "properties": {
-                    name: {"type": "string", "enum": kind}
-                    if isinstance(kind, list)
-                    else {"type": kind}
-                    for name, kind in node["response"].items()
-                },
-                "required": list(node["response"]),
-                "additionalProperties": False,
-            },
-        )
-        self.assertEqual(list(node["normalize"]), ["edits", "verdict", "bugs", "solution"])
+    def test_the_judge_asks_only_whether_the_text_solves_the_problem(self):
+        instructions = (critic.PROMPTS / "critic.md").read_text(encoding="utf-8")
+        for words in ("does the submitted text", "no exceptions", "open", "You may not supply the solution yourself"):
+            self.assertIn(words, instructions)
+        self.assertIn('edits is "applied"', (critic.PROMPTS / "critic_input.md").read_text())
 
     def test_schema_file_is_the_strict_critic_schema(self):
         self.assertEqual(
@@ -673,7 +638,8 @@ class SandboxTests(unittest.TestCase):
                 "answers_dir": str(self.file("answers/a.md").parent),
             },
             "benchmark": {"path": str(self.file("jobs/p.md").parent)},
-            "proposer": {"papers_dir": str(self.base / "papers"), "network": False},
+            # The library Start research made: the proposer reads it and writes nothing there.
+            "proposer": {"papers_dir": str(self.file("papers/index.md").parent), "network": False},
         }
         access = run.proposer_access(config)
         workspace = self.base / "run" / "workspace"
@@ -704,6 +670,7 @@ class SandboxTests(unittest.TestCase):
                 "read memory": ("read", self.base / "memory" / "m.md"),
                 "read answers": ("read", self.base / "answers" / "a.md"),
                 "read problems": ("read", self.base / "jobs" / "p.md"),
+                "read papers": ("read", self.base / "papers" / "index.md"),
                 "write papers": ("write", self.base / "papers" / "note.md"),
                 "list judge": ("list", judge),
                 "read judge prompt": ("read", judge / "prompts" / "critic.md"),
@@ -720,7 +687,8 @@ class SandboxTests(unittest.TestCase):
                 "read memory": "allowed",
                 "read answers": "allowed",
                 "read problems": "allowed",
-                "write papers": "allowed",
+                "read papers": "allowed",
+                "write papers": "PermissionError",
                 "list judge": "PermissionError",
                 "read judge prompt": "PermissionError",
                 "read judge code": "PermissionError",

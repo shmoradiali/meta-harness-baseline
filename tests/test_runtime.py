@@ -736,6 +736,41 @@ class EpisodeTests(Folder):
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["calls"], 2)
 
+    def test_a_403_is_waited_out_and_400_404_422_stay_refusals(self):
+        """Codex's websocket was refused with "403 Forbidden" at the provider's edge network for
+        minutes at a time (2026-10-05): no refusal of the request, so it is tried again like any
+        outage, and the run pauses when it lasts. 400, 404 and 422 still fail at once."""
+        source = "def solve(problem, llm):\n    return llm(problem)\n"
+        result = self.harness(source, [codex_student("fail-then-ok", "--fake-status=403")])
+        self.assertEqual((result["status"], result["calls"]), ("ok", 2), result)
+        self.assertEqual(self.solver("proof.md").read_text(), "fake proof 1")
+        (retry,) = [warning for warning in result["warnings"] if "retrying" in warning]
+        self.assertIn("call-001 failed (attempt 1)", retry)
+        self.assertNotIn("refused", json.dumps(result))
+        # It lasts: past the window the run pauses (an outage); nothing fails.
+        fast_retries(self, delays=(0.1,), window=0.25)
+        lasting = codex_student("fail-then-ok", "--fake-status=403", "--fake-failures=99")
+        result = self.harness(source, [lasting], name="lasting")
+        self.assertEqual((result["status"], result["calls"]), ("paused", 3), result)
+        self.assertEqual(result["pause"]["kind"], "outage")
+        self.assertEqual(runtime.INTERRUPT.reason()["kind"], "outage")
+        # The reason names what the provider answered (the CLI's exit code says nothing).
+        self.assertIn(
+            "(the provider answered HTTP 403: unexpected status 403 Forbidden",
+            result["pause"]["detail"],
+        )
+        # The provider's own refusals: no retry, no pause; the episode fails with their words.
+        for status in (400, 404, 422):
+            with self.subTest(status=status):
+                fast_retries(self)  # the pause above is over
+                student = codex_student("fail-then-ok", f"--fake-status={status}")
+                result = self.harness(source, [student], name=f"refused-{status}")
+                self.assertEqual((result["status"], result["calls"]), ("infrastructure_error", 1))
+                self.assertIn(
+                    "the provider refused the request: fake provider refusal", result["error"]
+                )
+                self.assertFalse(runtime.INTERRUPT.is_set())
+
     def test_client_rejection_reads_only_the_providers_own_4xx(self):
         def rejection(*events):
             folder = self.file("call/stdout.jsonl", "\n".join(events) + "\n").parent
@@ -754,8 +789,24 @@ class EpisodeTests(Folder):
             rejection(json.dumps({"type": "turn.failed", "error": {"message": body(404)}})),
             "refused: x",
         )
-        for status in (401, 429, 500, 503):
+        self.assertEqual(
+            rejection(json.dumps({"type": "error", "message": body(422)})), "refused: x"
+        )
+        # 403 is no refusal: Codex's websocket was refused so at the provider's edge network for
+        # minutes at a time (2026-10-05), in these words, reconnect notices first.
+        for status in (401, 403, 429, 500, 503):
             self.assertIsNone(rejection(json.dumps({"type": "error", "message": body(status)})))
+        words = (
+            "unexpected status 403 Forbidden: Unknown error, url: "
+            "wss://chatgpt.com/backend-api/codex/responses, cf-ray: 8f0c1d2e3a4b5c6d-SJC"
+        )
+        self.assertIsNone(
+            rejection(
+                json.dumps({"type": "error", "message": f"Reconnecting... 1/5 ({words})"}),
+                json.dumps({"type": "error", "message": words}),
+                json.dumps({"type": "turn.failed", "error": {"message": words}}),
+            )
+        )
         # Warnings that only look alike carry no status and do not count.
         item = {"type": "item.completed", "item": {"type": "error", "message": body(400)}}
         self.assertIsNone(rejection(json.dumps(item)))
@@ -766,9 +817,54 @@ class EpisodeTests(Folder):
         self.assertEqual(rejection(json.dumps(result)), "bad")
         text = {"type": "result", "is_error": True, "result": "API Error: 404 model missing"}
         self.assertEqual(rejection(json.dumps(text)), "API Error: 404 model missing")
-        retryable = {"type": "result", "is_error": True, "api_error_status": 529}
-        self.assertIsNone(rejection(json.dumps(retryable)))
+        for retryable in (
+            {"type": "result", "is_error": True, "api_error_status": 529},
+            {"type": "result", "is_error": True, "api_error_status": 403, "result": "forbidden"},
+            {"type": "result", "is_error": True, "result": "API Error: 403 forbidden"},
+        ):
+            self.assertIsNone(rejection(json.dumps(retryable)))
         self.assertIsNone(runtime.client_rejection(self.root / "missing"))
+        # And so a failure with only a 403 in its events is no permanent failure; its error says
+        # what the provider answered, which makes it the provider being unavailable.
+        rejection(json.dumps({"type": "turn.failed", "error": {"message": words}}))
+        failed = runtime.InfrastructureError(f"Process exited 1; see {self.root / 'call'}")
+        error = runtime.InfrastructureError(runtime.failure_text(failed, self.root / "call"))
+        self.assertEqual(
+            str(error),
+            f"InfrastructureError: Process exited 1 (the provider answered HTTP 403: {words}); "
+            f"see {self.root / 'call'}",
+        )
+        self.assertTrue(runtime.retryable(error))
+        self.assertEqual(runtime.wait_kind(error, self.root / "call"), "provider_unavailable")
+        self.assertTrue(runtime.waits_out(error, "provider_unavailable"))
+
+    def test_only_the_error_that_ended_the_call_can_be_the_providers_refusal(self):
+        """A reconnect notice that names a status (Codex retrying by itself, which may recover) is
+        not how the call ended: a later failure without a status is no refusal, and a refusal is
+        read from the last error (turn.failed), not from an earlier notice."""
+
+        def ended(*events):
+            folder = self.file("call/stdout.jsonl", "\n".join(map(json.dumps, events)) + "\n")
+            return runtime.client_rejection(folder.parent), runtime.final_error(folder.parent)
+
+        notice = {"type": "error", "message": "Reconnecting... 1/5 (unexpected status 404 Not Found)"}
+        failed = {"type": "turn.failed", "error": {"message": "stream disconnected before completion"}}
+        self.assertEqual(runtime.stream_status(notice["message"]), 404)  # it does name one
+        self.assertEqual(ended(notice, failed), (None, (None, "stream disconnected before completion")))
+        self.assertEqual(ended(notice), (None, None))  # only notices: nothing ended the call yet
+        body = json.dumps({"type": "error", "status": 400, "error": {"message": "bad model"}})
+        refused = {"type": "turn.failed", "error": {"message": body}}
+        self.assertEqual(ended(notice, refused), ("bad model", (400, "bad model")))
+        # Claude Code: the last result with is_error.
+        first = {"type": "result", "is_error": False, "result": "first turn"}
+        last = {"type": "result", "is_error": True, "api_error_status": 529, "result": "Overloaded"}
+        self.assertEqual(ended(first, last), (None, (529, "Overloaded")))
+        # A goal session's error already says it: nothing is added twice.
+        goal = runtime.InfrastructureError("Codex failed: other: Overloaded (HTTP 529)")
+        self.assertEqual(
+            runtime.failure_text(goal, self.root / "call"),
+            f"InfrastructureError: Codex failed: other: Overloaded (HTTP 529); see {self.root / 'call'}",  # fmt: skip
+        )
 
     def test_retries_wait_and_do_not_count_against_max_calls(self):
         started = time.monotonic()

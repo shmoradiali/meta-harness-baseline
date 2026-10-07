@@ -50,9 +50,21 @@ STUDENT_DEFAULTS = {
     for backend in ("codex", "claude")
 }
 MODELS = ["gpt-6.1-sol", "claude-opus-5-5"]
-# Names the page suggests for a model setting (any name the CLI accepts works): the code defaults and the
-# models the shipped workflow.yaml uses.
-SUGGESTED = [*MODELS, "gpt-6.1-sol", "claude-opus-5-5"]
+CLAUDE_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-haiku-4-5-20251001"]
+
+
+def _codex_models():
+    """The models this machine's Codex lists as available (its models_cache.json); the code default if unreadable."""
+    cache = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "models_cache.json"
+    try:
+        found = [m["slug"] for m in json.loads(cache.read_text(encoding="utf-8"))["models"] if m.get("visibility") == "list"]
+    except (OSError, ValueError, KeyError, TypeError):
+        found = []
+    return found or MODELS[:1]
+
+
+# Names the page offers in the dropdown of a model setting (any name the CLI accepts works, through "Other").
+SUGGESTED = [*_codex_models(), *CLAUDE_MODELS]
 INTEGER = re.compile(r"[+-]?[0-9]+")
 
 
@@ -175,6 +187,23 @@ def _student(role):
             "help": "Claude Code only: also allow the Bash tool, so this base model can run code. "
             "Off by default. Needs Tools.",
         },
+        # The second base model only (the Claude Code one): run.py accepts it for either.
+        *(
+            [
+                {
+                    "key": "ultracode",
+                    "label": "Ultracode",
+                    "type": "bool",
+                    "default": False,
+                    "when": {"backend": "claude"},
+                    "help": "Sub-agents (Claude Code's Agent and Workflow tools) for this base "
+                    "model: each call is sent with the line `ultracode` first. They run inside "
+                    "the same sandbox and their tokens count.",
+                }
+            ]
+            if second
+            else []
+        ),
         {
             "key": "web_search",
             "label": "Hosted web search",
@@ -408,8 +437,8 @@ SCHEMA = [
                 "help": "On: the proposer, the base models, the judge and the harness code run in "
                 "OS sandboxes (Codex permission profiles and codex sandbox; needs the codex "
                 "command on PATH, tested on macOS, not available on native Windows). The proposer "
-                "reads memory, answers and the problem set and writes only its workspace and the "
-                "papers folder; a harness and its base models see only their own episode folder; "
+                "reads memory, answers, the problem set and the papers folder and writes only its "
+                "workspace; a harness and its base models see only their own episode folder; "
                 "the judge sees nothing but an empty scratch folder. Off: only Codex's own sandbox "
                 "modes and the prompts' rules apply. A Claude Code proposer or base model keeps "
                 "its own sandbox and permission settings (judge files denied, network by the "
@@ -545,11 +574,13 @@ SCHEMA = [
                 "pick": "dir",
                 "default": "",
                 "placeholder": "../papers",
-                "help": "The proposer's research library, shared across runs: INDEX.md (a ranked "
-                "table of sources) and notes/. The proposer reads it and adds to it; the first search "
-                "creates it with a starter INDEX.md. While it is set, or web search is live, "
-                "prompts/research.md is added to the proposer prompt. Blank = no library. It is not "
-                "part of a run's identity, so it may grow during a run.",
+                "help": "The proposer's research library, shared across runs: index.md (a ranked "
+                "summary of papers and open-source libraries) and the downloaded papers. Start "
+                "research (Overview) moves everything in it but .gitkeep to the Trash and fills it "
+                "anew; the proposer only reads it (read-only, index.md first), and a search "
+                "creates nothing in it but the folder itself. While it is set, or web search is "
+                "live, prompts/proposer_research.md is added to the proposer prompt. Blank = no "
+                "library. It is not part of a run's identity, so it may change during a run.",
             },
             {
                 "key": "web_search",
@@ -659,7 +690,7 @@ SCHEMA = [
                 "type": "text",
                 "required": True,
                 "default": "gpt-6.1-sol",
-                "suggest": MODELS[:1],
+                "suggest": _codex_models(),
                 "help": "Passed to codex exec --model.",
             },
             {
@@ -707,21 +738,51 @@ SECTIONS = [group["section"] for group in SCHEMA]
 # shipped workflow.yaml uses is the field's placeholder.
 BLANK_PATHS = (("benchmark", "path"), ("search", "seed_harness"), ("proposer", "papers_dir"))
 
+# The prompt files Settings edits, in the order a person meets them: Start research (before a run),
+# the proposer, the judge. `placeholders` are the names the program in `filled_by` replaces with
+# their values; `strict` refuses a save without one of them (the judge would lose the statement or
+# the proof), while for the others a missing one is only a warning on the page.
 PROMPT_FILES = [
+    {
+        "path": "prompts/research.md",
+        "title": "Research prompt (Start research)",
+        "identity": "research",
+        "placeholders": ["{task}", "{keep_top}", "{papers_dir}", "{date}"],
+        "filled_by": "run.py research",
+        "placeholders_help": "run.py research replaces {task} with the task of the Start research "
+        "dialog, {keep_top} with its Keep the top number, {papers_dir} with the papers folder and "
+        "{date} with today's date, in one pass; nothing else in the text changes. A placeholder "
+        "you take out is not filled in, so that value does not reach the researcher.",
+        "help": "The whole prompt of Start research (Overview): one session of the researcher, the "
+        "proposer's model, which searches for papers and open-source libraries on the task, keeps "
+        "the top ones in the papers folder and writes index.md there. With ultracode on, the line "
+        "ultracode comes first. Each research keeps the exact prompt it sent in its records "
+        "(call-001/prompt.txt).",
+    },
+    {
+        "path": "prompts/research_task.md",
+        "title": "Research task (the dialog's default)",
+        "identity": "research",
+        "help": "The task the Start research dialog starts with, without its outer blank lines; it "
+        "takes the place of {task} in the research prompt. What you type in the dialog is used for "
+        "that research only and is not saved here.",
+    },
     {
         "path": "prompts/proposer.md",
         "title": "Proposer instructions",
         "identity": "proposer",
         "help": "Sent at the start of every proposer call, followed by the research instructions "
-        "(when the library or web search is on), the base model settings and the per-problem "
-        "limits. The main lever for what kind of harness gets designed.",
+        "(prompts/proposer_research.md, when the library or web search is on), the base model "
+        "settings and the per-problem limits. The main lever for what kind of harness gets "
+        "designed.",
     },
     {
-        "path": "prompts/research.md",
-        "title": "Research instructions",
+        "path": "prompts/proposer_research.md",
+        "title": "Proposer: research instructions",
         "identity": "proposer",
         "help": "Added to the proposer prompt while the research library (papers folder) is set or "
-        "hosted web search is live: how to use and grow the library (INDEX.md and notes/).",
+        "hosted web search is live: how to read the library (read-only, index.md first), cite "
+        "it and keep the journal of sources.",
     },
     {
         "path": "judge/prompts/critic.md",
@@ -735,23 +796,28 @@ PROMPT_FILES = [
         "title": "Judge: input template",
         "identity": "judge",
         "placeholders": ["{instructions}", "{statement}", "{solution}"],
+        "filled_by": "The judge",
+        "strict": True,
         "help": "The judge's whole prompt. {instructions} becomes the critic instructions, "
         "{statement} the problem statement and {solution} the proof, all in one pass.",
     },
 ]
-# What a change to each kind of prompt file means for a run: the proposer's prompts may change between
-# rounds (run.json keeps their hashes under "soft", for information); the judge's files are part of a
-# run's identity (judge_sha256: its .py files, schema.json and judge/prompts/).
+# What a change to each kind of prompt file means for a run: the research files are read only by
+# Start research (run.py research), never by a search; the proposer's prompts may change between
+# rounds (run.json keeps their hashes under "soft", for information); the judge's files are part of
+# a run's identity (judge_sha256: its .py files, schema.json and judge/prompts/).
 IDENTITY = {
+    "research": "Start research only (run.py research): no search reads it",
     "proposer": "what may change between the rounds of a run (run.json soft)",
     "judge": "the judge in a run's identity (judge_sha256: judge/*.py, schema.json, judge/prompts/)",
 }
 # Whether a change to each kind of prompt file keeps a started run from being continued.
-BLOCKS_RESUME = {"proposer": False, "judge": True}
+BLOCKS_RESUME = {"research": False, "proposer": False, "judge": True}
 
 
 def missing_placeholders(item, text):
-    """The placeholders of a prompt file that `text` lacks. critic.render_prompt fills each one in."""
+    """The placeholders of a prompt file that `text` lacks: the program in item["filled_by"]
+    (critic.render_prompt for the judge, run.py research for the research prompt) fills each in."""
     return [name for name in item.get("placeholders", ()) if name not in text]
 
 
@@ -948,6 +1014,58 @@ def _scalar(value):
     return json.dumps("" if value is None else str(value), ensure_ascii=False)
 
 
+# Comments the emitted YAML starts with: the order of the model calls and where each prompt lives.
+HOW_IT_RUNS = [
+    "# " + "-" * 94,
+    "# HOW A RUN WORKS (these comments only explain; the settings below choose models, limits, paths)",
+    "#",
+    "# A run is search.iterations rounds. Each round runs the four steps of `workflow:` in this order:",
+    "#",
+    "#  1. sample    Choose the round's problems from benchmark.path: all of them (batch_size 0) or a",
+    "#               random draw of batch_size.",
+    "#  2. propose   Round 1 has no model call: it starts from the seed harness, search.seed_harness.",
+    "#               Later rounds: the PROPOSER (section proposer) reads memory/, answers/ and papers/",
+    "#               and writes a new challenger harness. Its prompt: prompts/proposer.md (plus",
+    "#               prompts/proposer_research.md when it may research).",
+    "#  3. evaluate  Every problem of the round is solved by the challenger harness, and by the",
+    "#               incumbent (the best harness so far) too when search.reevaluate_incumbent is true;",
+    "#               otherwise the incumbent's earlier results are reused. All problems run at once",
+    "#               when search.evaluation_workers is 0. For one problem, in this order:",
+    "#                 a. The harness's solve(problem, llm) runs. The seed makes ONE call,",
+    "#                    llm(PROMPT, goal=True): a Codex goal session of the BASE MODEL (section",
+    "#                    target) that works until it marks the goal complete. Its prompt is the",
+    "#                    PROMPT text in <search.seed_harness>/harness.py. A harness the proposer",
+    "#                    writes may make several calls, with its own prompts; llm(prompt, model=...)",
+    "#                    reaches the second base model (section target2).",
+    "#                 b. From outside the harness, section limits is enforced: a problem over",
+    "#                    problem_timeout_seconds or problem_token_limit is stopped with no output and",
+    "#                    scores 0 (LIMIT_EXCEEDED); it is never shown to the judge.",
+    "#                 c. The text the harness returns goes to the JUDGE (section judge): one Codex",
+    "#                    call whose prompt is judge/prompts/critic_input.md, filled with the problem",
+    "#                    statement, the text and the instructions in judge/prompts/critic.md.",
+    "#                    PASS and PASS_WITH_FIX score 1, REJECT scores 0.",
+    "#  4. select    The challenger replaces the incumbent if it solves more problems. With equally",
+    "#               many solved: if it used more than cost_margin fewer weighted tokens; then more",
+    "#               than time_margin less time; then less memory. Otherwise the incumbent stays.",
+    "#",
+    "# Any interruption (usage limit, outage, Stop) saves everything, including the Codex thread ids,",
+    "# and pauses the whole run until you press Continue. search.iterations and the pause-after-round",
+    "# setting of the Start dialog decide where the run stops.",
+    "# " + "-" * 94,
+]
+# The step of HOW_IT_RUNS each section is used in.
+USED_IN = {
+    "benchmark": "step 1 (sample)",
+    "search": "every step",
+    "storage": "step 2 (propose) and the memory the proposer reads",
+    "proposer": "step 2 (propose)",
+    "target": "step 3a (the harness's llm() calls)",
+    "target2": "step 3a (llm(prompt, model=...))",
+    "limits": "step 3b (limits)",
+    "judge": "step 3c (judge)",
+}
+
+
 def emit_workflow_yaml(values, *, note=""):
     """Write an explicit, commented YAML. Strings use JSON quoting, which YAML reads unchanged."""
     lines = [
@@ -956,13 +1074,13 @@ def emit_workflow_yaml(values, *, note=""):
     ]
     if note:
         lines.append("# " + note)
-    lines += [
-        "# Fixed loop, repeated search.iterations times. This is not a general DAG engine.",
-        "workflow: [sample, propose, evaluate, select]",
-    ]
+    lines += ["", *HOW_IT_RUNS, "workflow: [sample, propose, evaluate, select]"]
     for group in SCHEMA:
         section = group["section"]
-        lines += ["", f"# {group['title']}: {group['summary']}", f"{section}:"]
+        lines += ["", f"# {group['title']}: {group['summary']}"]
+        if section in USED_IN:
+            lines.append(f"# Used in: {USED_IN[section]}. See HOW A RUN WORKS above.")
+        lines.append(f"{section}:")
         data = values.get(section, {}) if isinstance(values.get(section), dict) else {}
         for field in group["fields"]:
             key = field["key"]

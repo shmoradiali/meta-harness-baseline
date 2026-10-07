@@ -1,10 +1,13 @@
 # Judge
 
-The judge is the critic node of tcs-prover's cost-optimized workflow
-(`workflows/author_critic_cheap.yaml` at tcs-prover commit `cac2744`), run as a single
-Codex call. It reads the problem statement and the proof, fixes every bug it can, and
-rejects only for a bug it cannot fix. `run.py` calls it once for every proof a harness
-returns.
+The judge is a strict checker, run as a single Codex call. It is given the original problem
+statement and the text a harness returned, and decides one thing: does the text, as written,
+actually solve the problem? It may repair the text (fix an error, a missing case or term) and then passes it
+as `PASS_WITH_FIX` if the repaired text solves the problem, but it never supplies the solution
+itself, and it rejects anything else: a text that says the problem is open or unknown, a reduction to an unproved claim, partial
+progress, a plan, a different or weaker statement, or any gap the conclusion depends on.
+(The first version was tcs-prover's critic, which fixed bugs and passed fixed proofs.)
+`run.py` calls it once for every text a harness returns.
 
 ## Scoring
 
@@ -59,8 +62,8 @@ one decision.
 | File                      | Contents                                                       |
 | ------------------------- | -------------------------------------------------------------- |
 | `critic.py`               | `review()`, `render_prompt()` and the command line             |
-| `prompts/critic.md`       | tcs-prover `prompts.critic`, verbatim (no final newline)       |
-| `prompts/critic_input.md` | tcs-prover `prompts.critic_input`, verbatim                    |
+| `prompts/critic.md`       | the judging standard (the instructions)                        |
+| `prompts/critic_input.md` | the judge's input: instructions, statement, text, decision     |
 | `schema.json`             | the closed answer schema of the critic node                    |
 
 `run.py` puts a hash of every file in this folder into the run's identity, so a changed

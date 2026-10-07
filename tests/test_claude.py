@@ -10,6 +10,10 @@ from test_runtime import CLAUDE_COST, Folder, claude_student, codex_student, gon
 import runtime
 
 
+# The stand-in's answer as a base model (it counts its calls in the working folder).
+PROOF = r"^fake Claude proof \d+$"
+
+
 def model(mode="ok"):
     return {**claude_student(mode), "effort": "high", "timeout_seconds": 10}
 
@@ -89,6 +93,106 @@ class ClaudeTests(Folder):
                     self.assertIn("WebSearch", request["tools"])
                 else:
                     self.assertEqual(request["requested_overrides"]["web_search"], "live")
+
+    def test_ultracode_sends_the_keyword_and_allows_sub_agents_in_the_same_confinement(self):
+        for ultracode in (False, True):
+            with self.subTest(ultracode=ultracode):
+                name = f"ultracode-{ultracode}"
+                records = self.root / f"records-{ultracode}"
+                records.mkdir()
+                target = {**model(), "ultracode": ultracode}
+                target["command"] = [*target["command"], f"--fake-record={records}"]
+                self.assertRegex(self.call(target, name), PROOF)
+                directory = self.root / name
+                # The keyword on its own first line; nothing added without ultracode.
+                self.assertEqual(
+                    (directory / "prompt.txt").read_text(encoding="utf-8"),
+                    ("ultracode\n\n" if ultracode else "") + "Prove a fake claim",
+                )
+                command = runtime.read_json(directory / "launch.json")["command"]
+                settings = json.loads(command[command.index("--settings") + 1])
+                tools = command[command.index("--tools") + 1].split(",")
+                for tool in runtime.ULTRACODE_TOOLS:
+                    self.assertEqual(tool in tools, ultracode, tool)
+                    self.assertEqual(tool in settings["permissions"]["allow"], ultracode, tool)
+                self.assertEqual("Agent" in settings["permissions"]["deny"], not ultracode)
+                self.assertEqual("--forward-subagent-text" in command, ultracode)
+                self.assertEqual(settings.get("enableWorkflows"), True if ultracode else None)
+                # Confined as before: its working folder only, no shell, no network.
+                self.assertIn("--restricted", command)
+                self.assertNotIn("--add-dir", command)
+                self.assertNotIn("Bash", tools)
+                self.assertFalse(settings["sandbox"]["enabled"])
+                self.assertEqual(settings["sandbox"]["network"]["deniedDomains"], ["*"])
+                self.assertIn("WebFetch", settings["permissions"]["deny"])
+                request = runtime.read_json(directory / "request.json")
+                self.assertEqual((request["role"], request["ultracode"]), ("student", ultracode))
+                self.assertEqual(
+                    request["environment"],
+                    {
+                        "CLAUDE_CODE_MAX_RETRIES": "15",
+                        "DISABLE_AUTOUPDATER": "1",
+                        "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": "2000",
+                        **({"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"} if ultracode else {}),
+                    },
+                )
+                if ultracode:
+                    (seen,) = [json.loads(path.read_text()) for path in records.glob("*.json")]
+                    self.assertEqual(
+                        seen["environment"]["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"], "0"
+                    )
+                    # The stand-in ran no sub-agent: a note, worded for a base model.
+                    warning = runtime.read_json(directory / "warnings.json")["ultracode_unused"]
+                    self.assertTrue(warning.startswith("The base model never called"), warning)
+                else:
+                    self.assertFalse((directory / "warnings.json").exists())
+
+    def test_ultracode_session_events_are_warnings_but_errors_still_fail(self):
+        def ultracode(mode):
+            return {**model(mode), "ultracode": True}
+
+        # Sub-agent events need ultracode.
+        with self.assertRaisesRegex(runtime.InfrastructureError, "unexpected subagent"):
+            self.call(model("subagent"), "plain-subagent")
+        self.assertRegex(self.call(ultracode("subagent"), "subagent"), PROOF)
+        # A denied action and a failed sub-agent are warnings, as for the proposer.
+        self.assertRegex(self.call(ultracode("denied_event"), "denied"), PROOF)
+        self.assertIn("permission_events", runtime.read_json(self.root / "denied/warnings.json"))
+        self.assertRegex(self.call(ultracode("failed_task"), "failed_task"), PROOF)
+        warnings = runtime.read_json(self.root / "failed_task" / "warnings.json")
+        self.assertIn("Agent stalled", warnings["failed_tasks"][0])
+        # Background work left running: the session waits, wakes again and ends a second turn,
+        # whose result (the session's totals) is the one counted.
+        self.assertRegex(self.call(ultracode("background"), "background"), PROOF)
+        self.assertEqual(len(runtime.read_json(self.root / "background" / "usage.json")), 1)
+        # A failed result, an empty final response and an error event still fail the call.
+        for mode in ("failed", "empty"):
+            with self.subTest(mode=mode), self.assertRaises(runtime.InfrastructureError):
+                self.call(ultracode(mode), f"strict-{mode}")
+
+        def error_event(command, directory, **kwargs):
+            done = {"type": "result", "subtype": "success", "is_error": False, "result": "proof"}
+            events = [{"type": "error"}, done]
+            (directory / "stdout.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+
+        with (
+            patch.object(runtime, "execute", side_effect=error_event),
+            self.assertRaisesRegex(runtime.InfrastructureError, "invocation error"),
+        ):
+            self.call(ultracode("ok"), "error-event")
+
+    def test_an_episodes_replay_key_is_the_harness_prompt_with_ultracode(self):
+        problem = "Prove that 1 + 1 = 2."
+        result = self.harness(
+            "def solve(p, llm):\n    return llm(p)\n",
+            [{**model(), "ultracode": True}],
+            problem=problem,
+        )
+        self.assertEqual(result["status"], "ok", result)
+        sent = self.solver("call-001", "prompt.txt").read_text(encoding="utf-8")
+        self.assertEqual(sent, f"ultracode\n\n{problem}")
+        (entry,) = runtime.read_json(self.solver("state.json"))["calls"]
+        self.assertEqual(entry["prompt_sha256"], runtime.prompt_hash(problem))
 
     def test_tool_and_shell_policy(self):
         # Build a shell-enabled request with an intercepted invocation; run no actual shell tools.

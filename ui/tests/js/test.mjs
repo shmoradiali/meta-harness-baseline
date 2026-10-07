@@ -1330,8 +1330,8 @@ await run('The ledger says "base model" for the role of a call: its table, filte
   assert.match(words, /Base models of this run: first base model gpt-6\.1-sol, second base model claude-opus-5-5\./);
   assert.match(words, /Base model/);
   assert.ok(find(container, (e) => e.tagName === 'OPTION' && e.textContent === 'Base model'), 'the Role filter offers the base model');
-  assert.ok(readable(container).some((piece) => /^Proposer, base model or judge\. Click to sort\.$/.test(piece)), 'the Role column tip');
-  assert.ok(readable(container).some((piece) => /^Proposer, base model or judge calls\.$/.test(piece)), 'the Role filter tip');
+  assert.ok(readable(container).some((piece) => /^Proposer, base model, judge or researcher\. Click to sort\.$/.test(piece)), 'the Role column tip');
+  assert.ok(readable(container).some((piece) => /^Proposer, base model, judge or researcher calls\.$/.test(piece)), 'the Role filter tip');
   assert.ok(readable(container).some((piece) => /The workflow's base models are named first and second base model\./.test(piece)), 'the Model filter tip');
   assert.ok(readable(container).some((piece) => /from the base models' token weights/.test(piece)), 'the weighted tokens tip');
   assert.match(words, /Proposer and judge calls are weighted like the base model that runs the same model; a model no base model runs now keeps/);
@@ -1479,6 +1479,45 @@ await run('A call that failed, was interrupted or is still running says so in th
   assert.match(both.querySelectorAll('section')[1].textContent, /Recorded error: late failure/);
   assert.equal(find(both.querySelectorAll('section')[1], (e) => e.tagName === 'PRE' && /\bcode\b/.test(e.attributes.class || '')).textContent, 'partial text');
   both.close();
+});
+
+await run('The Warnings tab of a call lists the background tasks that were killed or that failed, with the CLI\'s error', async () => {
+  setup('paused.json');
+  const stalled = 'Agent stalled: no progress for 600s (stream watchdog did not recover)';
+  const record = baseCall({ kind: 'proposer', backend: 'claude', model: 'claude-opus-5-5', provider: 'Anthropic', via: 'Claude Code', warnings: 3 });
+  const settings = { role: 'proposer', model: 'claude-opus-5-5', effort: 'max', tools: ['Read', 'Bash', 'Agent'] };
+  const warningsTab = (box) => tabsOf(box).find((b) => b.textContent.startsWith('Warnings'));
+  const box = await openedCall(record, { prompt: 'P', response: 'R', settings, episode: null,
+    warnings: { killed_tasks: ['wf1 (Literature sweep)'], failed_tasks: [`a1 (Proof check): ${stalled}`, 'a2 (Counterexample search)'] } });
+  assert.equal(find(box, (e) => e.tagName === 'H2').textContent, 'Proposer call');
+  assert.equal(warningsTab(box).textContent, 'Warnings3', 'the count of the ledger');
+  warningsTab(box).click();
+  await tick();
+  const words = box.textContent;
+  assert.match(words, /Background tasks killed before they finished \(1\)/);
+  assert.ok(words.includes('wf1 (Literature sweep)'));
+  assert.match(words, /Sub-agents and workflows that failed \(2\)/);
+  assert.ok(words.includes(`a1 (Proof check): ${stalled}`), 'the CLI\'s error is shown as recorded');
+  assert.ok(words.includes('a2 (Counterexample search)'));
+  assert.match(words, /what they had not done is lost/);
+  assert.doesNotMatch(words, /warnings\.json lists nothing/);
+  box.close();
+  // A failed task alone: the tab says so, not that warnings.json is empty.
+  const only = await openedCall({ ...record, warnings: 1 }, { prompt: 'P', response: 'R', settings, episode: null, warnings: { failed_tasks: ['a3 (Sweep)'] } });
+  warningsTab(only).click();
+  await tick();
+  assert.match(only.textContent, /Sub-agents and workflows that failed \(1\)/);
+  assert.doesNotMatch(only.textContent, /Background tasks killed/);
+  assert.doesNotMatch(only.textContent, /warnings\.json lists nothing/);
+  only.close();
+  // Web searches past the session's budget (a count): one note that says how many, not that warnings.json is empty.
+  const searched = await openedCall({ ...record, warnings: 1 }, { prompt: 'P', response: 'R', settings, episode: null, warnings: { web_search_budget_hit: 3 } });
+  warningsTab(searched).click();
+  await tick();
+  assert.match(searched.textContent, /3 web searches were not performed: the session had used up its web search budget/);
+  assert.match(searched.textContent, /CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION/);
+  assert.doesNotMatch(searched.textContent, /warnings\.json lists nothing/);
+  searched.close();
 });
 
 await run('A goal session shows its thread, turns, goal status changes, compactions and exact tokens under Goal details, and its events in the Timeline', async () => {
@@ -2099,4 +2138,322 @@ await run('No page source writes "student" as prose: labels, tips, help texts an
   assert.deepEqual(found, []);
   // main.js has no use for the word at all.
   assert.doesNotMatch(fs.readFileSync(new URL('main.js', root), 'utf8'), /student/i);
+});
+
+// ------------------------------------------------------------------ Start research
+// `run.py research` collects papers before a run. The dialog says what it will do (the task, the number to keep, the
+// researcher, the papers folder and the Trash) and sends what was typed; a search that runs on the workflow file is only
+// warned about. The Overview offers it beside the search, and its Research card shows the job: Pause (one interrupt),
+// Pausing, Force stop once the usual time is over, and afterwards index.md, the prompt sent and the answer.
+const RESEARCH = {
+  error: '', task: 'A harness for mathematical research, emphasizing open problems.', keep_top: 10, papers_dir: '/r/e2e/papers',
+  papers: { count: 3, names: ['INDEX.md', 'files', 'notes'] }, records_dir: '/r/e2e/research',
+  researcher: { backend: 'claude', model: 'claude-opus-5-5', effort: 'max', ultracode: true, web_search: 'live', network: true },
+};
+function researchSetup(change, info) {
+  const data = setup('paused.json', change);
+  answers['/api/research'] = { ...clone(RESEARCH), ...(info || {}) };
+  return data;
+}
+
+await run('Start research: the dialog shows the task, the number, the researcher, the papers folder and the Trash, then sends them', async () => {
+  const data = researchSetup(realModels);
+  const done = store.startResearch();
+  const box = await dialog('Start research?');
+  const words = box.textContent;
+  assert.match(words, /Everything now in \/r\/e2e\/papers \(except \.gitkeep\) will be moved to the Trash, not deleted\./);
+  assert.match(words, /It holds 3 entries now: INDEX\.md, files, notes\./);
+  assert.match(words, /If the move fails, nothing is deleted and the research does not start\./);
+  assert.match(words, /Researcher: Claude Code · claude-opus-5-5 · effort max · ultracode \(the proposer's settings/);
+  assert.match(words, /Papers folder: \/r\/e2e\/papers/);
+  assert.match(words, /This makes real model calls: one long agent session of the researcher through Claude Code to Anthropic, with hosted web search live and shell network on\./);
+  assert.match(words, /\/r\/e2e\/research\/<time>\/, where call-001\/prompt\.txt is the exact prompt sent/);
+  assert.doesNotMatch(words, /A search is running/);
+  assert.equal(field(box, 'researchTask').value, RESEARCH.task);
+  assert.equal(field(box, 'keepTop').value, '10');
+  field(box, 'researchTask').value = 'Proof search with two model families';
+  field(box, 'keepTop').value = '7';
+  press(box, 'Start research');
+  await done;
+  assert.deepEqual(posted.map((p) => [p.path, p.body]),
+    [['/api/job/start', { kind: 'research', config: data.context.path, task: 'Proof search with two model families', keep_top: 7 }]]);
+});
+
+await run('Start research: Keep the top must be a whole number from 1 and the task cannot be empty; the dialog stays open', async () => {
+  researchSetup();
+  const done = store.startResearch();
+  const box = await dialog('Start research?');
+  assert.match(box.textContent, /Offline\. The researcher is a local stand-in program/);
+  const keep = field(box, 'keepTop');
+  for (const value of ['0', '2.5', '', 'ten', '-3']) {
+    keep.value = value;
+    press(box, 'Start research');
+    await tick();
+    assert.ok(box.open, 'the dialog stays open for ' + JSON.stringify(value));
+    assert.match(box.textContent, /Keep the top: enter a whole number from 1 up\./);
+  }
+  keep.value = '3';
+  field(box, 'researchTask').value = '  \n ';
+  press(box, 'Start research');
+  await tick();
+  assert.ok(box.open, 'the dialog stays open for an empty task');
+  assert.match(box.textContent, /Task: enter what the researcher should search for\./);
+  press(box, 'Cancel');
+  await done;
+  assert.deepEqual(posted, []);
+});
+
+await run('Start research while a search runs on the workflow file: a warning, and it starts all the same', async () => {
+  const data = researchSetup((d) => { d.state.live = true; });
+  const done = store.startResearch();
+  const box = await dialog('Start research?');
+  assert.match(box.textContent, /A search is running on this workflow file\. Its proposer reads \/r\/e2e\/papers, which research empties and fills anew while it works/);
+  assert.match(box.textContent, /may find the library half-filled\. Research starts anyway if you go on\./);
+  assert.doesNotMatch(box.textContent, /adds to|has added/);
+  press(box, 'Start research');
+  await done;
+  assert.deepEqual(posted.map((p) => p.body), [{ kind: 'research', config: data.context.path, task: RESEARCH.task, keep_top: 10 }]);
+});
+
+await run('Start research while another workflow file\'s search uses the papers folder, or a research started in a terminal runs: warnings, and it starts all the same', async () => {
+  const data = researchSetup(null, { searches: ['/r/other/workflow.yaml'],
+    running: { dir: '/r/e2e/research/2026-10-06_20-11-37', pid: 12007, started: '2026-10-06T18:11:37+00:00' } });
+  const done = store.startResearch();
+  const box = await dialog('Start research?');
+  assert.match(box.textContent, /A search is running that uses this papers folder \(\/r\/other\/workflow\.yaml\)\. Its proposer reads \/r\/e2e\/papers, which/);
+  assert.match(box.textContent, /A research on this papers folder is running now \(PID 12007, records \/r\/e2e\/research\/2026-10-06_20-11-37\)\. A second one moves what the first has downloaded so far to the Trash/);
+  press(box, 'Start research');
+  await done;
+  assert.deepEqual(posted.map((p) => p.body), [{ kind: 'research', config: data.context.path, task: RESEARCH.task, keep_top: 10 }]);
+});
+
+await run('Start research without a papers folder says why it cannot run, and starts nothing', async () => {
+  researchSetup(null, { papers_dir: '', papers: { count: 0, names: [] } });
+  const done = store.startResearch();
+  const box = await dialog('Cannot start research');
+  assert.match(box.textContent, /sets no papers folder \(Settings > Proposer > Research library, proposer\.papers_dir\)/);
+  press(box, 'Close');
+  await done;
+  assert.deepEqual(posted, []);
+});
+
+const researchCard = (container) => find(container, (e) => e.tagName === 'SECTION' && e.dataset.card === 'research');
+const startResearchButton = (container) => buttonsOf(container).find((b) => b.textContent === 'Start research');
+const NOW = 1791061400;
+const researchJobOf = (extra) => ({ id: 'r1', kind: 'research', status: 'running', pid: 4242, started_at: NOW - 600, ended_at: null,
+  command_line: 'python -B run.py research --config w.yaml --task=T --keep-top 10', config: '/r/e2e/workflow.yaml', ...extra });
+const researchRecordOf = (extra) => ({ dir: '/r/e2e/research/2026-10-06_20-15-00', written: NOW - 599, task: 'A harness for mathematical research',
+  keep_top: 10, papers_dir: '/r/e2e/papers', researcher: { backend: 'claude', model: 'claude-opus-5-5', effort: 'max', ultracode: true },
+  started: '2026-10-06T20:15:00+00:00', trash: null, status: null, reason: null, warnings: [], files: null, finished: null,
+  prompt: '/r/e2e/research/2026-10-06_20-15-00/call-001/prompt.txt', response: null, stderr: null, ...extra });
+function researchState(now, job, record, index, diagnosis) {
+  const data = setup('paused.json');
+  data.state.now = now;
+  data.state.research = { job, record, own: Boolean(record), papers_dir: '/r/e2e/papers', records_dir: '/r/e2e/research', index, ...(diagnosis ? { diagnosis } : {}) };
+  return data;
+}
+
+await run('The Overview offers Start research beside the search, and shows the Research card only once there is a research', async () => {
+  let container = await overviewWith(setup('paused.json'));
+  assert.ok(labels(container).includes('Continue'), labels(container).join('|'));
+  assert.ok(startResearchButton(container), 'a Start research button');
+  assert.notEqual(startResearchButton(container).getAttribute('aria-disabled'), 'true');
+  assert.equal(researchCard(container).hidden, true);
+  overview.dispose();
+  container = await overviewWith(researchState(NOW, null, null, null));
+  assert.equal(researchCard(container).hidden, true);
+  overview.dispose();
+});
+
+await run('The Research card: a running research is paused with one interrupt, shows Pausing, and offers Force stop (which asks first) once the usual time is over', async () => {
+  let container = await overviewWith(researchState(NOW, researchJobOf(), researchRecordOf(), null));
+  let card = researchCard(container);
+  assert.equal(card.hidden, false);
+  assert.match(card.textContent, /running/);
+  assert.match(card.textContent, /Researching\. What was in \/r\/e2e\/papers went to the Trash first, and the researcher is filling it anew/);
+  assert.match(card.textContent, /Task: A harness for mathematical research/);
+  assert.match(card.textContent, /Keeps the top 10 · researcher Claude Code · claude-opus-5-5 · effort max · ultracode/);
+  assert.match(card.textContent, /running for 10m 00s/);
+  assert.deepEqual(labels(card), ['Pause (stop and save)', 'Prompt sent', 'Output']);
+  // One research per papers folder: Start research waits for this one.
+  assert.equal(startResearchButton(container).getAttribute('aria-disabled'), 'true');
+  answers['/api/job/stop'] = { id: 'r1', status: 'stopping' };
+  press(card, 'Pause (stop and save)');
+  const box = await dialog('Pause the research (stop and save)?');
+  assert.match(box.textContent, /started from this UI: PID 4242/);
+  assert.match(box.textContent, /run\.py research is interrupted once: it ends the researcher's session, writes its records and exits by itself\./);
+  assert.match(box.textContent, /A research is not continued: Start research again to redo it/);
+  press(box, 'Pause (stop and save)');
+  await tick(); await tick();
+  assert.deepEqual(posted.map((p) => [p.path, p.body]), [['/api/job/stop', { id: 'r1' }]]);
+  overview.dispose();
+  // The interrupt was sent: Pausing, and nothing to press within the usual time.
+  const asked = researchJobOf({ status: 'stopping', stop_requested: true, interrupted_at: NOW - 30, pausing_until: NOW + 120 });
+  container = await overviewWith(researchState(NOW, asked, researchRecordOf(), null));
+  card = researchCard(container);
+  assert.match(card.textContent, /pausing/);
+  assert.match(card.textContent, /Pausing since .*it ends the session, writes its records and exits by itself\./);
+  assert.ok(labels(card).includes('Pausing…'), labels(card).join('|'));
+  assert.ok(!labels(card).some((label) => /Force stop/.test(label)), 'no Force stop yet');
+  overview.dispose();
+  // Past it: Force stop, which asks first; Keep waiting sends nothing.
+  const late = researchState(NOW + 200, asked, researchRecordOf(), null);
+  answers['/api/job/force-stop'] = { id: 'r1', status: 'stopping' };
+  container = await overviewWith(late);
+  card = researchCard(container);
+  assert.match(card.textContent, /Still pausing since .*The UI does nothing on its own/);
+  press(card, 'Force stop (unsaved work is lost)');
+  let force = await dialog('Force stop the research?');
+  assert.match(force.textContent, /Force stop ends run\.py research and every model process it started at once, with no chance to save\./);
+  assert.match(force.textContent, /The papers folder keeps what was downloaded so far\. A research is not continued/);
+  assert.doesNotMatch(force.textContent, /Continue resumes/);
+  press(force, 'Keep waiting');
+  await tick(); await tick();
+  assert.deepEqual(posted, [], 'Keep waiting sends nothing');
+  press(researchCard(container), 'Force stop (unsaved work is lost)');
+  force = await dialog('Force stop the research?');
+  press(force, 'Force stop (unsaved work is lost)');
+  await tick(); await tick();
+  assert.deepEqual(posted.map((p) => [p.path, p.body]), [['/api/job/force-stop', { id: 'r1' }]]);
+  overview.dispose();
+});
+
+await run('The Research card after it ended: index.md to open, a missing index.md warned about, a pause with its reason, a failure explained', async () => {
+  const ended = researchJobOf({ status: 'finished', exit_code: 0, ended_at: NOW - 60 });
+  const complete = researchRecordOf({ status: 'complete', files: ['index.md', 'a.pdf', 'b.pdf'], finished: '2026-10-06T20:59:00+00:00',
+    response: '/r/e2e/research/2026-10-06_20-15-00/call-001/response.txt' });
+  const finished = researchState(NOW, ended, complete, '/r/e2e/papers/index.md');
+  answers['/api/file'] = { path: '/r/e2e/papers/index.md', size: 40, offset: 0, text: '# Sources kept\n\n| rank | title |\n| --- | --- |\n', more: false };
+  let container = await overviewWith(finished);
+  let card = researchCard(container);
+  assert.match(card.textContent, /finished/);
+  assert.match(card.textContent, /Research finished: 3 files in \/r\/e2e\/papers\. index\.md summarizes the sources kept and ranks them\./);
+  assert.match(card.textContent, /took 9m 00s/);
+  assert.match(card.textContent, /Records: \/r\/e2e\/research\/2026-10-06_20-15-00/);
+  assert.deepEqual(labels(card), ['Open index.md', 'Prompt sent', 'Answer', 'Output']);
+  assert.notEqual(startResearchButton(container).getAttribute('aria-disabled'), 'true');  // It may run again.
+  press(card, 'Open index.md');
+  const drawer = await dialog('index.md');
+  assert.match(drawer.textContent, /Sources kept/);
+  drawer.close();
+  overview.dispose();
+  // Finished without an index.md, as a real research recorded it: a warning, not a failure, with what went to the
+  // Trash, run.py's own warning and the CLI's messages (here: the CLI ended the session's background tasks).
+  const empty = researchRecordOf({ status: 'complete', files: [], finished: '2026-10-06T20:27:45+00:00',
+    warnings: ['the researcher wrote no index.md in /r/e2e/papers'], trash: { moved: ['INDEX.md', 'notes'], destination: 'the macOS Trash', error: null },
+    response: '/r/e2e/research/2026-10-06_20-15-00/call-001/response.txt', stderr: '/r/e2e/research/2026-10-06_20-15-00/call-001/stderr.txt' });
+  const withoutIndex = researchState(NOW, ended, empty, null);
+  answers['/api/file'] = { path: empty.stderr, size: 90, offset: 0, text: 'Background tasks still running after 600s; terminating.\n', more: false };
+  container = await overviewWith(withoutIndex);
+  card = researchCard(container);
+  assert.match(card.textContent, /finished with warnings/);  // Not the plain 'finished' of a research that did its work.
+  assert.match(card.textContent, /Research finished: 0 files in \/r\/e2e\/papers\. \/r\/e2e\/papers holds no index\.md: the researcher did not write one\./);
+  assert.match(card.textContent, /run\.py research warned: the researcher wrote no index\.md in \/r\/e2e\/papers/);
+  assert.match(card.textContent, /Moved to the macOS Trash first: INDEX\.md, notes\./);
+  assert.deepEqual(labels(card), ['Prompt sent', 'Answer', 'CLI messages', 'Output']);
+  press(card, 'CLI messages');
+  const messages = await dialog('stderr.txt');
+  assert.match(messages.textContent, /Background tasks still running after 600s; terminating\./);
+  messages.close();
+  overview.dispose();
+  // Paused: why, what is kept, and that it is started again rather than continued.
+  const paused = researchRecordOf({ status: 'paused', reason: 'the usage limit was reached', files: ['a.pdf'] });
+  container = await overviewWith(researchState(NOW, researchJobOf({ status: 'stopped', stop_requested: true, exit_code: 0, ended_at: NOW - 60 }), paused, null));
+  card = researchCard(container);
+  assert.match(card.textContent, /paused/);
+  assert.match(card.textContent, /Research paused: the usage limit was reached\. The papers folder keeps what was downloaded so far\. A research is not continued: Start research again to redo it/);
+  overview.dispose();
+  // Failed after it started (result.json status failed): run.py's own error.
+  const failed = researchRecordOf({ status: 'failed', error: 'Codex did not complete successfully', files: [] });
+  container = await overviewWith(researchState(NOW, researchJobOf({ status: 'failed', exit_code: 1, ended_at: NOW - 30 }), failed, null));
+  card = researchCard(container);
+  assert.match(card.textContent, /Research failed: Codex did not complete successfully\. The papers folder keeps whatever was downloaded before/);
+  overview.dispose();
+  // Ended before it wrote a result (run.py refused it, say): the end of its log says why.
+  const diagnosis = { summary: 'Error: proposer.papers_dir is blank: there is no papers folder to fill.', hints: [], exit_code: 1 };
+  container = await overviewWith(researchState(NOW, researchJobOf({ status: 'failed', exit_code: 1, ended_at: NOW - 5 }), null, null, diagnosis));
+  card = researchCard(container);
+  assert.match(card.textContent, /failed/);
+  assert.match(card.textContent, /The research did not finish: Error: proposer\.papers_dir is blank/);
+  assert.deepEqual(labels(card), ['Output']);
+  noRoleWord(card, 'the Research card');
+  overview.dispose();
+});
+
+await run('The Research card of a research that collected nothing: failed, with its final message, the warnings, the call files and the call page', async () => {
+  const ended = researchJobOf({ status: 'failed', exit_code: 1, ended_at: NOW - 60 });
+  const base = '/r/e2e/research/2026-10-06_20-15-00/call-001/';
+  const failed = researchRecordOf({ status: 'failed', files: [], error: 'the researcher collected nothing: /r/e2e/papers holds no files',
+    warnings: ['the CLI ended background work that was still running (Background tasks still running after 600s; terminating.); what it had not finished is lost'],
+    final_message: 'The search is still running. When it finishes, I will write index.md.\n',
+    response: base + 'response.txt', stderr: base + 'stderr.txt', reasoning: base + 'reasoning.md', call_warnings: base + 'warnings.json',
+    call: 'r:2026-10-06_20-15-00/call-001' });
+  let container = await overviewWith(researchState(NOW, ended, failed, null));
+  let card = researchCard(container);
+  assert.match(card.textContent, /failed/);
+  assert.match(card.textContent, /Research failed: the researcher collected nothing: \/r\/e2e\/papers holds no files\./);
+  assert.match(card.textContent, /run\.py research warned: the CLI ended background work that was still running/);
+  assert.match(card.textContent, /The researcher's final message: The search is still running\. When it finishes, I will write index\.md\./);
+  assert.deepEqual(labels(card), ['Prompt sent', 'Answer', 'CLI messages', 'Reasoning', 'Call warnings', 'Call page', 'Output']);
+  answers['/api/file'] = { path: base + 'warnings.json', size: 40, offset: 0, text: '{"killed_tasks": ["wf1 (sweep)"]}', more: false };
+  press(card, 'Call warnings');
+  const shown = await dialog('warnings.json');
+  assert.match(shown.textContent, /killed_tasks/);
+  shown.close();
+  noRoleWord(card, 'the Research card');
+  overview.dispose();
+  // Finished, with warnings: the badge says so, and the files are counted in the folder the research wrote to.
+  const warned = researchRecordOf({ status: 'complete', files: ['index.md', 'a.pdf'], papers_dir: '/r/e2e/papers-of-the-record',
+    warnings: ['/r/e2e/papers holds 3 entries besides index.md, more than the top 2 asked for: a.pdf, b.pdf, c.pdf'] });
+  container = await overviewWith(researchState(NOW, researchJobOf({ status: 'finished', exit_code: 0, ended_at: NOW - 60 }), warned, '/r/e2e/papers/index.md'));
+  card = researchCard(container);
+  assert.match(card.textContent, /finished with warnings/);
+  assert.match(card.textContent, /Research finished: 2 files in \/r\/e2e\/papers-of-the-record\. index\.md summarizes the sources kept/);
+  assert.match(card.textContent, /run\.py research warned: \/r\/e2e\/papers holds 3 entries besides index\.md/);
+  overview.dispose();
+});
+
+await run('Settings, prompt files: the research prompt says who reads it, warns about a missing placeholder and still saves; the judge template refuses', async () => {
+  const settingsView = await import(UI + 'views/settings.js');
+  const data = setup('paused.json');
+  store.store.boot = load('boot.json');
+  store.store.run = data.state;
+  const research = { path: 'prompts/research.md', title: 'Research prompt (Start research)', identity: 'research', blocks_resume: false,
+    identity_text: 'Start research only (run.py research): no search reads it', placeholders: ['{task}', '{keep_top}', '{papers_dir}', '{date}'],
+    filled_by: 'run.py research', placeholders_help: 'run.py research replaces {task} with the task of the Start research dialog.',
+    help: 'The whole prompt of Start research.', text: 'Find {task}; keep the top {keep_top} in {papers_dir} ({date}).\n', size: 60, changed: false, committed: true };
+  const judge = { path: 'judge/prompts/critic_input.md', title: 'Judge: input template', identity: 'judge', blocks_resume: true,
+    identity_text: 'the judge in a run\'s identity', placeholders: ['{instructions}', '{statement}', '{solution}'], filled_by: 'The judge', strict: true,
+    help: 'The judge\'s whole prompt.', text: '{instructions}\n{statement}\n{solution}\n', size: 40, changed: false, committed: true };
+  answers['/api/prompts'] = { prompts: [research, judge] };
+  answers['/api/prompt/save'] = (url, options) => ({ prompts: [{ ...research, text: JSON.parse(options.body).text }, judge] });
+  const container = document.createElement('div');
+  await settingsView.render(container, { tab: 'prompts' });
+  await tick(); await tick();
+  const entry = (title) => buttonsOf(container).find((b) => b.textContent.startsWith(title));
+  entry('Research prompt (Start research)').click();
+  assert.match(container.textContent, /Used only by Start research\. No search reads this file/);
+  assert.match(container.textContent, /Placeholders: run\.py research replaces \{task\}/);
+  let area = find(container, (e) => e.tagName === 'TEXTAREA');
+  area.value = 'Find {task}; keep the top {keep_top} in {papers_dir}.\n';
+  area.dispatch('input');
+  assert.match(container.textContent, /Not in the text: \{date\}\. run\.py research fills in each of \{task\}, \{keep_top\}, \{papers_dir\}, \{date\}; one that is not in the text is not filled in/);
+  const save = buttonsOf(container).find((b) => b.textContent === 'Save');
+  assert.notEqual(save.getAttribute('aria-disabled'), 'true');
+  save.click();
+  const box = await dialog('Save prompts/research.md?');
+  assert.match(box.textContent, /The next Start research uses the new text\. No search reads this file/);
+  assert.match(box.textContent, /\{date\} is not in the text, so run\.py research has nothing to fill in there\./);
+  press(box, 'Save prompt');
+  await tick(); await tick();
+  assert.deepEqual(posted.map((p) => [p.path, p.body.path]), [['/api/prompt/save', 'prompts/research.md']]);
+  // The judge's template must keep its placeholders: Save waits until they are back.
+  entry('Judge: input template').click();
+  area = find(container, (e) => e.tagName === 'TEXTAREA');
+  area.value = '{instructions}\n{statement}\n';
+  area.dispatch('input');
+  assert.match(container.textContent, /The judge cannot use this text: it no longer contains \{solution\}/);
+  assert.equal(buttonsOf(container).find((b) => b.textContent === 'Save').getAttribute('aria-disabled'), 'true');
+  press(container, 'Discard');
+  settingsView.dispose();
 });

@@ -1,15 +1,13 @@
-CRITIC INSTRUCTIONS:
+JUDGE INSTRUCTIONS:
 {instructions}
 
-STATEMENT:
+PROBLEM STATEMENT:
 {statement}
 
-CANDIDATE PROOF:
+SUBMITTED TEXT:
 {solution}
 
-DECISION: Fix every bug you can fix rigorously here: correct errors, define missing terms, supply missing cases and arguments, and check each fix. A bug you cannot fix rigorously here is critical.
-- verdict "reject" only if a critical bug remains. Your corrected text is then discarded, so list in bugs every bug you found: its exact location (quote it), why it breaks the argument (give a counterexample when you can), and, for each bug you fixed, the exact fix. Return edits "none" and an empty solution.
-- verdict "pass" if the proof has no bug or you fixed all of them; bugs is then empty.
-- edits: "none" if you changed nothing; "applied" if you fixed at least one bug.
-- solution: when edits is "applied", the complete corrected proof, every line of it, never abbreviated; otherwise an empty string. Never copy an unchanged proof.
+DECISION: Does the submitted text solve the problem statement, with no exception, as written or after repairs you can make rigorously?
+- verdict "pass" if it does. If it needed no repair, edits is "none". If you repaired it, edits is "applied" and solution is the complete repaired text, every line of it, never abbreviated; never copy an unchanged text. bugs is then an empty string.
+- verdict "reject" in every other case. Your repaired text, if any, is then discarded: edits is "none" and solution is an empty string. In bugs, say in plain words why: quote the exact place where the text stops being a solution (for example "the text says the problem is open", "the key step X is unjustified and cannot be repaired", "it proves a weaker statement") and, when you can, give a counterexample.
 Return only the requested JSON.

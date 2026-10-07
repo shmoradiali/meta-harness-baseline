@@ -1,4 +1,5 @@
-"""The proposer's research library and a plain source-access report. No retrieval framework."""
+"""The proposer's research: the read-only library made by Start research (papers_dir) and a plain
+source-access report. No retrieval framework."""
 
 import hashlib
 import json
@@ -19,23 +20,6 @@ COVERAGE = (
     "Sources are proposer-reported, not verified. Web events are recorded separately; "
     "a search result does not prove a page was read. This is not a complete access audit."
 )
-INDEX = """# Research library
-
-Ranked sources for building proof-writing harnesses: papers and open-source designs on proof
-search, verification and critique, model diversity, and cost- and time-efficient reasoning.
-Highest confidence first. One note per source in notes/<slug>.md; read the relevant notes
-before building.
-
-Confidence rubric: the sum of five parts, from 0 to 1: strength of evidence (a controlled
-comparison with numbers 0.35; anecdote or claims only 0.1), relevance to research-level
-natural-language proofs (0.25), independence, peer review or replication (0.15), recency and
-model generation (0.1), open code or exact protocol (0.15). Bands: high at 0.60 or more, medium
-0.45-0.59, low below 0.45. Write the confidence as "0.62 high"; insert a new row at its rank and
-renumber; when a harness tests an idea, add the result to the evidence cell and rescore.
-
-| rank | confidence | title | link | topics | key idea | evidence | how to apply | note |
-|---|---|---|---|---|---|---|---|---|
-"""
 
 
 def digest(path):
@@ -47,19 +31,17 @@ def enabled(config):
 
 
 def prepare_library(config):
-    """Create the papers folder with a starter INDEX.md; an existing library is left as it is.
+    """Make sure the papers folder exists. Nothing in it is created or changed: Start research
+    (run.py research) fills it with index.md and the papers, and the proposer only reads it.
 
-    The library grows during a run, so it is not part of the run's identity.
+    Start research may refill it between rounds, so it is not part of the run's identity.
     """
     if not config["papers_dir"]:
         return None
     library = Path(config["papers_dir"])
     if library.exists() and not library.is_dir():
         raise ValueError(f"proposer.papers_dir is not a folder: {library}")
-    (library / "notes").mkdir(parents=True, exist_ok=True)
-    index = library / "INDEX.md"
-    if not index.exists():
-        index.write_text(INDEX, encoding="utf-8")
+    library.mkdir(parents=True, exist_ok=True)
     return library
 
 
@@ -78,13 +60,12 @@ def begin(attempt, workspace, config):
         },
     )
     library = (
-        f"{config['papers_dir']} (index: {Path(config['papers_dir']) / 'INDEX.md'}; "
-        "notes go in its notes/ folder)"
+        f"{config['papers_dir']} (read-only; start with {Path(config['papers_dir']) / 'index.md'})"
         if config["papers_dir"]
         else "disabled"
     )
     return (
-        (ROOT / "prompts" / "research.md").read_text(encoding="utf-8")
+        (ROOT / "prompts" / "proposer_research.md").read_text(encoding="utf-8")
         + f"\nResearch library: {library}. "
         f"Hosted web search: {config['web_search']}. "
         f"Shell network access: {'on' if config.get('network') else 'off'}. "

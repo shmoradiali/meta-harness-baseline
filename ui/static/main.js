@@ -6,6 +6,7 @@ import { h, icon, button, installTooltips, replace, note, reportError, toast, fm
 import {
   store, subscribe, emit, selectConfig, refreshState, refreshPlan, refreshDoctor, navigate, configPath,
   startSearch, stopSearch, forceStopSearch, searchJob, pausingSearch, pausingWords, isLive, unsavedEdits, offlineDemo, billing,
+  startResearch, researchJob,
 } from './store.js';
 import * as overview from './views/overview.js';
 import * as settings from './views/settings.js';
@@ -134,7 +135,9 @@ function renderStatus() {
   const offer = isLive() ? 'stop' : exists && !finished ? (run.paused ? 'continue' : 'resume') : more ? 'more'
     : !exists && !(run && run.unreadable) ? 'start' : '';
   const state = pausing ? (pausing.forced ? 'forced' : pausing.late ? 'late' : 'pausing') : '';
-  const shown = offer === 'continue' ? `${offer}:${run.paused.after_round}:${run.paused.reason || ''}` : offer === 'more' ? `more:${more}` : offer === 'stop' ? `stop:${state}` : offer;
+  const researching = Boolean(researchJob());
+  const shown = offer === 'continue' ? `${offer}:${run.paused.after_round}:${run.paused.reason || ''}` : offer === 'more' ? `more:${more}` : offer === 'stop' ? `stop:${state}`
+    : offer === 'start' ? `start:${researching}` : offer;
   if (actions.dataset.shown === shown) return;
   actions.dataset.shown = shown;
   const buttons = [];
@@ -160,6 +163,11 @@ function renderStatus() {
       onClick: () => startSearch(true) }));
   } else if (offer === 'start') {
     buttons.push(button({ label: 'Start search', icon: 'play', kind: 'primary', tip: 'Run the search with this workflow file. You will see the planned model calls and confirm before anything is sent.', onClick: () => startSearch(false) }));
+    // Collecting papers comes before a run, so it is offered here too (the Overview offers it at any time).
+    buttons.push(button({ label: 'Start research', icon: 'search',
+      disabled: researching ? 'A research is running: the Overview shows it, with Pause.' : false,
+      tip: 'Move the papers folder\'s contents to the Trash, then let the researcher collect papers for a task and write index.md (`run.py research`). You see what it will do and confirm first.',
+      onClick: startResearch }));
   }
   replace(actions, buttons);
 }

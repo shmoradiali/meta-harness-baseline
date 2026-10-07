@@ -21,14 +21,7 @@ SEED = ROOT / "seeds" / "goal"
 # Braces and template markers inside a statement must reach the prompt unchanged.
 STATEMENT = "Every tournament has a Hamiltonian path. {problem} {} [STATEMENT] $\\{v_i\\}$"
 # The prompt as the user specified it: a first-year undergraduate should be able to read it.
-PROMPT = (
-    "Solve the following problem with a complete, rigorous solution.\n"
-    "When the solution is complete, mark the goal complete and give the full solution as your "
-    "final message.\n"
-    "\n"
-    "PROBLEM:\n"
-    "{problem}"
-)
+PROMPT = 'Solve the following problem: give a complete, rigorous solution.\n\nYour task is to resolve the problem, not to report on it. Saying that it is open, unknown or too hard\nis not a solution, and neither is a partial result, a plan or a reduction to something unproved. If\nyou get stuck, keep working: try another approach. Mark the goal complete only when your final\nmessage is a full solution, and then give the full solution as your final message.\n\nPROBLEM:\n{problem}'
 
 
 def load_harness():
@@ -95,7 +88,7 @@ class SeedHarnessTests(unittest.TestCase):
         self.assertEqual(harness.PROMPT, PROMPT)
         self.assertEqual(harness.PROMPT.count("{problem}"), 1)
         # The words that make the goal end: the model marks it complete, then answers.
-        self.assertIn("mark the goal complete", harness.PROMPT)
+        self.assertIn("Mark the goal complete only when", harness.PROMPT)
         self.assertIn("final message", harness.PROMPT)
 
     def test_the_problem_is_stripped_and_inserted_whole(self):

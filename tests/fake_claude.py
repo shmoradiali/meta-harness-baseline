@@ -6,7 +6,11 @@ result event, answering "fake Claude proof N" (calls counted in counter.txt in i
 
 A run in a proposer workspace (context.json present) acts as the proposer: it writes
 src/harness.py and rationale.md like tests/fake_codex.py (the research journal line included) and
-answers "Fake proposal complete"; any other run answers "fake Claude proof N".
+answers "Fake proposal complete". A run in a research session's working folder (research.json
+present, written by `run.py research`) acts as the researcher, with the proposer's isolation: it
+writes a fake paper and index.md into the papers folder research.json names (mode missing: no
+index.md; mode tidy: it also deletes the folder's .gitkeep) and answers "Fake research complete".
+Any other run answers "fake Claude proof N".
 
 --fake-mode=MODE (default ok): ok, slow (sleeps 30 s mid-stream), hang (starts a grandchild sleeper
   process, then sleeps 60 s), exit, malformed, tools, unexpected_tool (Agent), missing_result, mcp,
@@ -20,16 +24,41 @@ answers "Fake proposal complete"; any other run answers "fake Claude proof N".
   subagent_error   a sub-agent event that carries an API error
   bad_tool         a tool outside the allowed set (NotebookEdit)
   two_results      two result events (the second carries the session totals)
+  background       the first turn ends ("still running") with a workflow left running in the
+                   background. With CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 in the environment the
+                   session waits for it, wakes again and finishes its work (a second result
+                   event); otherwise it does what Claude Code does at its wait ceiling: it kills
+                   the workflow (task_updated "killed"), says so on stderr and exits 0 with only
+                   the first result, its work (files) not done.
+  failed_task      a sub-agent whose task the CLI marks failed, as ultracode's stall watchdog does
+                   (task_updated "failed" with the error "Agent stalled: no progress for 600s
+                   ..."); the session goes on and ends with a success
+  failed_command   a background shell command that exits with an error, which Claude Code 2.1.289
+                   also marks failed (task_type local_bash, no error); the session ends with a
+                   success
+  search_budget    two WebSearch calls whose results are the CLI's "Web search was not performed:
+                   this session has used its web search budget ..." (past
+                   CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION); the session ends with a success
 --fake-echo-prompt      answer with the prompt itself
 --fake-no-cost          leave total_cost_usd out of the result (cost is then priced from tokens)
 --fake-sleep=SECONDS    wait this long before answering
---fake-record=DIR       write DIR/<pid>.json: {"pid", "child" (hang), "start", "end" (when done)}
+--fake-record=DIR       write DIR/<pid>.json: {"pid", "child" (hang), "start", "end" (when done),
+                        "environment" (the variables of ENVIRONMENT as this process got them,
+                        null when unset)}
 --fake-thinking=N       the result's usage reports N thinking tokens (output_tokens_details)
 --fake-limits=K         the first K runs in a working folder end as Claude Code does when the
                         usage limit is reached (a rejected rate_limit_event and an error result
                         "Claude AI usage limit reached|<epoch>", exit code 1); counted in
                         fake-limits.txt there
 --fake-stalls=K         the first K runs in a working folder print nothing and sleep 60 s
+--fake-status=N         the first --fake-failures=K (default 1) runs in a working folder end as
+                        Claude Code does on the provider's HTTP N error: an error result with
+                        api_error_status N ("API Error: N ..."), exit code 1; counted in
+                        fake-failures.txt there
+--fake-signed-out       every run ends as Claude Code 2.1.289 with --print does when its OAuth
+                        token was revoked (HTTP 403): its message with the error code
+                        authentication_failed and an error result, both "Failed to authenticate:
+                        OAuth token revoked. Please log in again ...", exit code 1
 Every run prints one rate_limit_event (five_hour 0.03, seven_day 0.63 used) after its init event.
 """
 
@@ -49,6 +78,28 @@ USAGE = {
     "output_tokens": 400,
 }
 COST = 0.0321
+# The environment variables runtime.claude_once may add to the CLI's (--fake-record keeps them).
+ENVIRONMENT = (
+    "CLAUDE_CODE_MAX_RETRIES",
+    "DISABLE_AUTOUPDATER",
+    "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION",
+    "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB",
+    "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS",
+)
+# Claude Code's error when its stall watchdog aborts a sub-agent (2.1.289).
+STALLED = "Agent stalled: no progress for 600s (stream watchdog did not recover)"
+# Claude Code's words (2.1.289, --print) when its OAuth token was revoked: the API answered 403.
+REVOKED = (
+    "Failed to authenticate: OAuth token revoked. Please log in again or contact your "
+    "administrator."
+)
+# Claude Code's result for a WebSearch past the session's budget (2.1.289).
+SEARCH_BUDGET = (
+    "Web search was not performed: this session has used its web search budget (2000 of 2000 "
+    "WebSearch calls). Continue with the information already gathered instead of issuing more "
+    "searches. If more searches are genuinely needed, ask the user to raise "
+    "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION."
+)
 
 arguments = sys.argv[1:]
 
@@ -65,7 +116,9 @@ assert "--safe-mode" in arguments and "--restricted" in arguments
 assert "--no-session-persistence" in arguments
 assert "--dangerously-skip-permissions" not in arguments
 workspace = Path.cwd()
-proposer = (workspace / "context.json").is_file()
+researcher = (workspace / "research.json").is_file()
+# The researcher runs as the proposer role does (the same settings and isolation).
+proposer = (workspace / "context.json").is_file() or researcher
 if not proposer:
     assert settings["sandbox"]["network"]["allowedDomains"] == []
 assert not settings["sandbox"]["allowUnsandboxedCommands"]
@@ -77,7 +130,9 @@ def note(**fields):
     if option("fake-record"):
         path = Path(option("fake-record")) / f"{os.getpid()}.json"
         previous = json.loads(path.read_text()) if path.exists() else {}
-        path.write_text(json.dumps({**previous, "pid": os.getpid(), "start": started, **fields}))
+        environment = {name: os.environ.get(name) for name in ENVIRONMENT}
+        record = {"pid": os.getpid(), "start": started, "environment": environment, **fields}
+        path.write_text(json.dumps({**previous, **record}))
 
 
 def emit(event):
@@ -149,6 +204,38 @@ if option("fake-limits") and first_runs("fake-limits.txt", int(option("fake-limi
         }
     )
     raise SystemExit(1)
+if option("fake-status") and first_runs("fake-failures.txt", int(option("fake-failures", "1"))):
+    status = int(option("fake-status"))
+    body = {"type": "error", "error": {"type": "fake_error", "message": "fake provider error"}}
+    emit(
+        {
+            "type": "result",
+            "subtype": "success",
+            "is_error": True,
+            "api_error_status": status,
+            "result": f"API Error: {status} {json.dumps(body)}",
+            "usage": {"input_tokens": 0, "output_tokens": 0},
+            "total_cost_usd": 0,
+            "num_turns": 1,
+        }
+    )
+    raise SystemExit(1)
+if "--fake-signed-out" in arguments:
+    message = {"id": "msg_auth", "content": [{"type": "text", "text": REVOKED}]}
+    emit({"type": "assistant", "error": "authentication_failed", "message": message})
+    emit(
+        {
+            "type": "result",
+            "subtype": "success",
+            "is_error": True,
+            "api_error_status": 403,
+            "result": REVOKED,
+            "usage": {"input_tokens": 0, "output_tokens": 0},
+            "total_cost_usd": 0,
+            "num_turns": 1,
+        }
+    )
+    raise SystemExit(1)
 emit(rate_limit_event())
 emit(
     {
@@ -207,11 +294,23 @@ if mode == "tools":
         {"type": "tool_use", "name": name, "id": name, "input": {"query": f"fake {name}"}}
         for name in names
     ]
+if mode == "search_budget":
+    content += [
+        {"type": "tool_use", "name": "WebSearch", "id": f"search{n}", "input": {"query": f"q{n}"}}
+        for n in (1, 2)
+    ]
 if mode == "unexpected_tool":
     content.append({"type": "tool_use", "name": "Agent", "id": "agent", "input": {}})
 if mode == "bad_tool":
     content.append({"type": "tool_use", "name": "NotebookEdit", "id": "bad", "input": {}})
 emit({"type": "assistant", "message": {"id": "msg_1", "content": content, "usage": USAGE}})
+if mode == "search_budget":
+    # As the CLI returns them: one result as text, one as a list of text blocks.
+    results = [
+        {"type": "tool_result", "tool_use_id": "search1", "content": f'Web search results for query: "q1"\n\n{SEARCH_BUDGET}'},  # fmt: skip
+        {"type": "tool_result", "tool_use_id": "search2", "content": [{"type": "text", "text": SEARCH_BUDGET}]},  # fmt: skip
+    ]
+    emit({"type": "user", "message": {"content": results}})
 if mode == "tools" and proposer:
     emit(
         {
@@ -271,9 +370,60 @@ if mode == "mcp":
     emit({"type": "system", "subtype": "init", "mcp_servers": [{"name": "unexpected"}]})
 if mode == "denied_event":
     emit({"type": "system", "subtype": "permission_denied"})
+if mode == "background":
+    workflow = {"type": "system", "task_id": "wf1", "tool_use_id": "toolu_wf1"}
+    emit({**workflow, "subtype": "task_started", "description": "Fake literature sweep"})
+    turn = {
+        "type": "result",
+        "subtype": "success",
+        "is_error": False,
+        "result": "The search is still running. When it finishes, I'll write index.md.",
+        "usage": USAGE,
+        "total_cost_usd": COST,
+        "num_turns": 1,
+    }
+    emit(turn)
+    if os.environ.get("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS") != "0":
+        emit({**workflow, "subtype": "task_updated", "patch": {"status": "killed"}})
+        emit({**workflow, "subtype": "task_notification", "status": "stopped"})
+        print(
+            "Background tasks still running after 600s; terminating. Set "
+            "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.",
+            file=sys.stderr,
+            flush=True,
+        )
+        note(end=time.time())
+        raise SystemExit(0)
+    emit({**workflow, "subtype": "task_notification", "status": "completed"})
+if mode == "failed_task":
+    agent = {"type": "system", "task_id": "agent1", "tool_use_id": "toolu_agent1"}
+    started = {"subtype": "task_started", "description": "Fake proof check"}
+    emit({**agent, **started, "task_type": "local_agent"})
+    emit({**agent, "subtype": "task_updated", "patch": {"status": "running"}})
+    emit({**agent, "subtype": "task_updated", "patch": {"status": "failed", "error": STALLED}})
+    emit({**agent, "subtype": "task_notification", "status": "failed", "summary": STALLED})
+if mode == "failed_command":
+    shell = {"type": "system", "task_id": "bash1", "tool_use_id": "toolu_bash1"}
+    emit({**shell, "subtype": "task_started", "description": "Run the tests", "task_type": "local_bash"})  # fmt: skip
+    emit({**shell, "subtype": "task_updated", "patch": {"status": "failed"}})
+    emit({**shell, "subtype": "task_notification", "status": "failed", "summary": "exit code 1"})
 counter = Path("counter.txt")
 count = int(counter.read_text()) + 1 if counter.exists() else 1
-if proposer:
+if researcher:
+    request = json.loads((workspace / "research.json").read_text(encoding="utf-8"))
+    papers = Path(request["papers_dir"])
+    if mode == "tidy":  # "nothing else" taken literally: the .gitkeep goes too
+        (papers / ".gitkeep").unlink(missing_ok=True)
+    (papers / "doe-2026-fake-paper.pdf").write_bytes(b"%PDF-1.4 fake paper\n")
+    if mode != "missing":
+        (papers / "index.md").write_text(
+            f"# Fake research\n\nTask: {request['task']}\n\n"
+            "| rank | title | quality | relevance | date | sum |\n|---|---|---|---|---|---|\n"
+            "| 1 | Fake paper | 8 | 9 | 10 | 27 |\n",
+            encoding="utf-8",
+        )
+    response = "Fake research complete"
+elif proposer:
     response = "Fake proposal complete"
     second = json.loads((workspace / "context.json").read_text())["iteration"] > 1
     if mode != "missing" and not (mode == "missing_second" and second):

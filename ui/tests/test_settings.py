@@ -163,8 +163,10 @@ class SchemaTests(Temporary):
         offered = {
             group["section"]: {item["key"] for item in group["fields"]} for group in settings.SCHEMA
         }
-        self.assertEqual(offered, run.SECTIONS)
-        self.assertEqual(offered["target"], run.STUDENT)
+        # run.py accepts ultracode for either base model; the form offers it for the second one
+        # (the Claude Code one) only.
+        self.assertEqual(offered, {**run.SECTIONS, "target": run.STUDENT - {"ultracode"}})
+        self.assertEqual(offered["target"], run.STUDENT - {"ultracode"})
         self.assertEqual(offered["target2"], run.STUDENT)
         self.assertEqual(settings.SECTIONS, list(SHIPPED)[1:])  # The shipped order, after workflow.
         self.assertEqual(settings.PRICES, list(run.PRICES))
@@ -189,9 +191,9 @@ class SchemaTests(Temporary):
         for name in ("JUDGE_SCHEMA", "JUDGE_FLAGS", "JUDGE_EXAMPLE", "SERVICE_TIERS"):
             self.assertFalse(hasattr(settings, name), name)
 
-    # What the shipped workflow.yaml sets on purpose and run.py does not fill in for a key the file leaves
-    # out (the models of the roles, the second base model's effort), and the shipped proposer's keys: it runs
-    # Claude Code, so it has ultracode and no windows_sandbox.
+    # What the shipped workflow.yaml sets on purpose and run.py does not fill in for a key the file
+    # leaves out (the models of the roles, the second base model's effort and ultracode), and the
+    # shipped proposer's keys: it runs Claude Code, so it has ultracode and no windows_sandbox.
     CHOSEN = frozenset(
         {
             ("proposer", "backend"),
@@ -200,6 +202,7 @@ class SchemaTests(Temporary):
             ("target", "model"),
             ("target2", "model"),
             ("target2", "effort"),
+            ("target2", "ultracode"),
         }
     )
 
@@ -231,6 +234,8 @@ class SchemaTests(Temporary):
                 expected = expected - {"ultracode"} | {
                     "windows_sandbox"
                 }  # The form's proposer is Codex.
+            if section == "target2":
+                expected |= {"ultracode"}  # Claude Code's, whether or not the file sets it.
             self.assertEqual(set(values), expected, section)
 
     @needs_runner
@@ -293,7 +298,7 @@ class SchemaTests(Temporary):
             ],
             ("search", "sandbox"): ["OS sandboxes", "codex sandbox", "empty scratch folder"],
             ("search", "reevaluate_incumbent"): ["reused"],
-            ("proposer", "papers_dir"): ["research library", "INDEX.md", "notes/"],
+            ("proposer", "papers_dir"): ["research library", "index.md", "only reads it"],
             ("proposer", "network"): ["shell", "WebFetch"],
             ("proposer", "backend"): ["Codex", "Claude Code", "judge's files denied"],
             ("proposer", "ultracode"): ["ultracode", "sub-agents", "multiply", "Not tried"],
@@ -383,35 +388,61 @@ class SchemaTests(Temporary):
             self.assertIn("base model", message)
             self.assertNotIn("student", message.lower())
 
-    def test_the_prompt_files_are_the_four_v2_files(self):
+    def test_the_prompt_files_are_the_research_proposer_and_judge_files(self):
         self.assertEqual(
             [item["path"] for item in settings.PROMPT_FILES],
             [
-                "prompts/proposer.md",
                 "prompts/research.md",
+                "prompts/research_task.md",
+                "prompts/proposer.md",
+                "prompts/proposer_research.md",
                 "judge/prompts/critic.md",
                 "judge/prompts/critic_input.md",
             ],
         )
+        files = {item["path"]: item for item in settings.PROMPT_FILES}
         for item in settings.PROMPT_FILES:
             self.assertTrue((ROOT / item["path"]).is_file(), item["path"])
             self.assertIn(item["identity"], settings.IDENTITY)
-        template = settings.PROMPT_FILES[3]
+            self.assertIn(item["identity"], settings.BLOCKS_RESUME)
+            if item.get("placeholders"):  # Who fills them in, named on the page.
+                self.assertTrue(item["filled_by"], item["path"])
+        template = files["judge/prompts/critic_input.md"]
         self.assertEqual(template["placeholders"], ["{instructions}", "{statement}", "{solution}"])
+        self.assertIs(template["strict"], True)  # A save without one of them is refused.
         shipped = (ROOT / template["path"]).read_text(encoding="utf-8")
         self.assertEqual(settings.missing_placeholders(template, shipped), [])
         self.assertEqual(
             settings.missing_placeholders(template, "{statement} only"),
             ["{instructions}", "{solution}"],
         )
-        self.assertEqual(settings.missing_placeholders(settings.PROMPT_FILES[0], ""), [])
+        self.assertEqual(settings.missing_placeholders(files["prompts/proposer.md"], ""), [])
+        # The research prompt: run.py research fills in four names; a missing one is a warning.
+        research = files["prompts/research.md"]
+        self.assertEqual(
+            research["placeholders"], ["{task}", "{keep_top}", "{papers_dir}", "{date}"]
+        )
+        self.assertNotIn("strict", research)
+        self.assertEqual(research["identity"], "research")
+        self.assertIs(settings.BLOCKS_RESUME["research"], False)
+        shipped = (ROOT / research["path"]).read_text(encoding="utf-8")
+        self.assertEqual(settings.missing_placeholders(research, shipped), [])
+        for name in ("{task}", "{keep_top}", "{papers_dir}", "{date}"):
+            self.assertIn(name, research["placeholders_help"])
+        # The help texts name the proposer's research instructions by their new file.
+        text = json.dumps([settings.SCHEMA, settings.PROMPT_FILES, settings.HOW_IT_RUNS])
+        self.assertIn("prompts/proposer_research.md", text)
+        self.assertNotIn("prompts/research.md is added", text)
+        self.assertNotIn("prompts/research.md when", text)
 
     @needs_runner
     def test_the_placeholders_are_the_ones_the_critic_fills_in(self):
         from judge import critic
 
+        files = {item["path"]: item for item in settings.PROMPT_FILES}
+        template = files["judge/prompts/critic_input.md"]
         self.assertEqual(
-            sorted(settings.PROMPT_FILES[3]["placeholders"]),
+            sorted(template["placeholders"]),
             sorted("{" + name + "}" for name in critic.PLACEHOLDER.pattern[3:-3].split("|")),
         )
         self.assertEqual(critic.PROMPTS, ROOT / "judge" / "prompts")
@@ -550,6 +581,24 @@ class FormTests(Temporary):
         self.assertIn("proposer.backend", errors)
         self.assertFalse({"ultracode", "windows_sandbox"} & set(values["proposer"]))
 
+    @needs_runner
+    def test_the_second_base_models_ultracode_is_kept_and_read_by_run_py(self):
+        self.assertEqual(field("target2", "ultracode")["when"], {"backend": "claude"})
+        self.assertIs(field("target2", "ultracode")["default"], False)
+        second = {**SHIPPED["target2"], "effort": "max", "ultracode": True}
+        form = settings.to_form({**SHIPPED, "target2": second})
+        self.assertEqual(form["_unknown"], [])
+        values, errors = settings.from_form(form)
+        self.assertEqual(errors, {})
+        text = settings.emit_workflow_yaml(values)
+        self.assertIn("\n  ultracode: true\n", text.split("\ntarget2:")[1].split("\nlimits:")[0])
+        config = run.load_config(write(self.root / "workflows" / "w.yaml", text))
+        loaded = config["target2"]
+        self.assertEqual((loaded["effort"], loaded["ultracode"]), ("max", True))
+        # Not written for a Codex second base model: run.py refuses it there.
+        form["target2"].update(backend="codex", model="gpt-other")
+        self.assertNotIn("ultracode", settings.from_form(form)[0]["target2"])
+
     def test_the_shipped_workflow_goes_through_the_form_unchanged(self):
         """Claude Code as the proposer, with ultracode: every shipped key survives to_form and from_form."""
         values, errors = settings.from_form(settings.to_form(SHIPPED))
@@ -563,7 +612,10 @@ class FormTests(Temporary):
             ("claude", "claude-opus-5-5", True),
         )
         for section in ("proposer", "target", "target2"):
-            self.assertEqual(values[section], SHIPPED[section], section)
+            expected = dict(SHIPPED[section])
+            if section == "target2":
+                expected.setdefault("ultracode", False)  # The form writes its default if left out.
+            self.assertEqual(values[section], expected, section)
         text = settings.emit_workflow_yaml(values)
         self.assertEqual(yaml.safe_load(text)["proposer"], SHIPPED["proposer"])
         self.assertNotIn("windows_sandbox", text.split("target:")[0])

@@ -648,6 +648,27 @@ class RetryTests(Folders):
         row = self.row("student")
         self.assertEqual((row["refused"], row["retry_pending"]), (None, True))
 
+    def test_a_403_is_no_refusal_and_waits_for_its_retry(self):
+        """runtime waits out an HTTP 403 like an outage (Codex's websocket was refused so at the
+        provider's edge network, 2026-10-05): the ledger must not call it a refusal."""
+        words = (
+            "unexpected status 403 Forbidden: Unknown error, url: "
+            "wss://chatgpt.com/backend-api/codex/responses, cf-ray: 8f0c1d2e3a4b5c6d-SJC"
+        )
+        events = [
+            {"type": "thread.started", "thread_id": "t"},
+            {"type": "error", "message": f"Reconnecting... 1/5 ({words})"},
+            {"type": "turn.failed", "error": {"message": words}},
+        ]
+        self.failed("call-001", events=events)
+        row = self.row("student")
+        self.assertEqual(
+            (row["status"], row["retry_pending"], row["refused"]), ("error", True, None)
+        )
+        self.assertNotIn("refused", row["error"])
+        codex_call(self.solver / "call-002", codex_events())
+        self.assertEqual(self.statuses()["solver-001/call-001"], ("retried", False))
+
     def test_the_refusal_words_are_runtime_s(self):
         if runtime is None:
             self.skipTest("needs the Python that can import runtime.py (3.11+)")
@@ -681,6 +702,16 @@ class RetryTests(Folders):
                 }
             ],
             [{"type": "error", "message": "Reconnecting... 1/5"}],
+            # Only the error that ended the call counts: not a reconnect notice that names a
+            # status (Codex retrying by itself), but a refusal after one.
+            [
+                {"type": "error", "message": "Reconnecting... 1/5 (unexpected status 404 Not Found)"},  # fmt: skip
+                {"type": "turn.failed", "error": {"message": "stream disconnected before completion"}},  # fmt: skip
+            ],
+            [
+                {"type": "error", "message": "Reconnecting... 1/5 (unexpected status 404 Not Found)"},  # fmt: skip
+                {"type": "turn.failed", "error": {"message": json.dumps({"status": 400, "error": {"message": "bad"}})}},  # fmt: skip
+            ],
         ]
         for events in cases:
             with self.subTest(events=events):
@@ -691,6 +722,19 @@ class RetryTests(Folders):
                     text = event.get("message") or event.get("result") or ""
                     if isinstance(text, str):
                         self.assertEqual(ledger.stream_status(text), runtime.stream_status(text))
+        # The last case: the refusal after the notice.
+        self.assertEqual(
+            [ledger.refusal(folder), runtime.client_rejection(folder)], ["bad", "bad"]
+        )
+
+    def test_a_refusal_is_read_from_the_end_of_a_long_stream(self):
+        """How the call ended is at the end of its stream, however long the stream is."""
+        folder = self.root / "long"
+        filler = [{"type": "item.completed", "item": {"type": "reasoning", "text": "x" * 500}}] * 20
+        body = json.dumps({"status": 422, "error": {"message": "unsupported parameter"}})
+        write(folder / "stdout.jsonl", lines([*filler, {"type": "turn.failed", "error": {"message": body}}]))  # fmt: skip
+        self.assertEqual(ledger.refusal(folder, limit=2_000), "unsupported parameter")
+        self.assertEqual(ledger.tail_text(folder / "missing.jsonl"), "")
 
 
 class JudgeTests(Folders):
@@ -1955,6 +1999,23 @@ class ClaudeProposerTests(Folders):
                                             "permission_events": [{"subtype": "permission_denied"}],
                                             "subagent_errors": ["rate_limit"]})  # fmt: skip
         self.assertEqual(self.row("proposer")["warnings"], 3)
+
+    def test_background_tasks_killed_or_failed_count_as_warnings(self):
+        call = claude_proposal(self.harness / "proposal-001", claude_events())
+        stalled = "Agent stalled: no progress for 600s (stream watchdog did not recover)"
+        write_json(call / "warnings.json", {"killed_tasks": ["wf1 (Literature sweep)"],
+                                            "failed_tasks": [f"a1 (Proof check): {stalled}",
+                                                             "a2 (Counterexample search)"]})  # fmt: skip
+        ledger.forget()
+        self.assertEqual(self.row("proposer")["warnings"], 3)
+
+    def test_web_searches_past_the_budget_count_as_one_warning(self):
+        """web_search_budget_hit holds how many searches the CLI did not perform: one note."""
+        call = claude_proposal(self.harness / "proposal-001", claude_events())
+        write_json(call / "warnings.json", {"web_search_budget_hit": 7,
+                                            "failed_tasks": ["a1 (Proof check)"]})  # fmt: skip
+        ledger.forget()
+        self.assertEqual(self.row("proposer")["warnings"], 2)
 
     def test_ultracode_notes_count_as_warnings(self):
         call = claude_proposal(self.harness / "proposal-001", claude_events())

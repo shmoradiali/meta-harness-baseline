@@ -9,6 +9,7 @@ import json
 import math
 import os
 import random
+import re
 import shlex
 import shutil
 import signal
@@ -75,6 +76,9 @@ DEFAULT_PRICES = {
 # The price_* settings of target and target2 may change between the rounds of one run: weighted
 # tokens are always computed again from the stored token counts with the current settings.
 SOFT_STUDENT_KEYS = PRICES
+# How target and target2 run may change between the rounds of one run too: their default effort and
+# ultracode (the user's choice; each call's request.json records what it ran with).
+SOFT_MODEL_KEYS = ("effort", "ultracode")
 MEMORY_MARGIN = 0.1  # search.memory_margin's default (a run started before the key used it too)
 LIMITS_EVERY = 60  # seconds between Codex weekly-limit readings while a search runs
 # A paused run waits this long for its running evaluations to stop and save their state, then
@@ -92,7 +96,7 @@ SOURCES = (
     "appserver.py",
     "goal.py",
 )
-SOFT_SOURCES = ("research.py", "prompts/proposer.md", "prompts/research.md")
+SOFT_SOURCES = ("research.py", "prompts/proposer.md", "prompts/proposer_research.md")
 SOFT_SEARCH_KEYS = ("iterations", "evaluation_workers")
 LOCK_FILE = ".lock"  # <run_dir>/.lock: held by the search running there
 # <run_dir>/pausing.json {"kind", "detail", "at"}: the search has been asked to pause (Ctrl+C, a
@@ -121,6 +125,7 @@ STUDENT = {
     "windows_sandbox",
     "tools",
     "shell",
+    "ultracode",
     "web_search",
     "compact_tokens",
     *PRICES,
@@ -222,11 +227,12 @@ def check_model(role, model, resolve):
         for key in ("windows_sandbox", "compact_tokens"):
             if key in model:
                 raise ValueError(f"{role}.{key} applies only to the Codex backend")
-        if role == "proposer":
+        # Ultracode: the proposer's session, or every call of a base model, starts with the keyword
+        # that lets it run sub-agents.
+        model.setdefault("ultracode", False)
+        flag(model["ultracode"], f"{role}.ultracode")
+        if role != "proposer":
             # The Claude proposer always has a shell (inside Claude Code's Bash sandbox).
-            model.setdefault("ultracode", False)
-            flag(model["ultracode"], f"{role}.ultracode")
-        else:
             model.setdefault("shell", False)
             flag(model["shell"], f"{role}.shell")
     else:
@@ -234,8 +240,9 @@ def check_model(role, model, resolve):
             raise ValueError(f"{role}.shell applies only to the Claude backend")
         if "ultracode" in model:
             raise ValueError(
-                f"{role}.ultracode needs {role}.backend: claude "
-                "(backend defaults to codex when omitted)"
+                f"{role}.ultracode needs {role}.backend: claude"
+                # target2's backend defaults to claude.
+                + ("" if role == "target2" else " (backend defaults to codex when omitted)")
             )
         if role != "judge":
             model.setdefault("windows_sandbox", "unelevated")
@@ -499,10 +506,12 @@ def student_settings(model):
         "name": model["model"],
         "backend": backend,
         "effort": model["effort"],
-        "efforts": list(EFFORTS),
         "tools": tools,
         # Codex base models get the shell with their tools; Claude ones only when shell is set.
         "shell": tools and (backend == "codex" or model.get("shell", False)),
+        # A Claude base model with ultracode: each call starts with the keyword, so it may run
+        # sub-agents (Claude Code's Agent and Workflow tools) in its own sandbox.
+        **({"ultracode": model.get("ultracode", False)} if backend == "claude" else {}),
         "web_search": model.get("web_search", "live"),
         "timeout_seconds": model.get("timeout_seconds", 0),
         # The price_* settings as given (kept for older readers) and what they mean: the weight
@@ -1237,12 +1246,13 @@ def hidden_folders(config):
 
 
 def proposer_access(config):
-    """The proposer's sandbox: memory, answers and the problem set to read; papers to write.
+    """The proposer's sandbox: memory, answers, the problem set and the papers library (made by
+    Start research) to read; nothing to write but its workspace.
 
     Neither the judge's folder nor the run's judge records are readable. Without the OS sandbox,
-    Codex's own sandbox still gets the papers folder as a writable root and the network setting.
+    Codex's own sandbox still gets the network setting (and no writable root but the workspace).
     A Claude proposer gets the same Access, with proposer_hidden() as its no-access list: memory,
-    answers and the problems become read-only folders, papers the only writable one.
+    answers, the problems and papers become read-only folders.
     """
     papers = config["proposer"]["papers_dir"]
     return Access(
@@ -1250,8 +1260,8 @@ def proposer_access(config):
             config["storage"]["memory_dir"],
             config["storage"]["answers_dir"],
             config["benchmark"]["path"],
+            *((papers,) if papers else ()),
         ),
-        write=(papers,) if papers else (),
         network=config["proposer"]["network"],
     )
 
@@ -1265,6 +1275,7 @@ HIDDEN_FROM_PROPOSER = (
     "ui",
     "tests",
     "archive",
+    "drafts",  # the next version's workflow and prompts, under review (its judge prompt too)
     "run.py",
     "runtime.py",
     "research.py",
@@ -1278,9 +1289,9 @@ HIDDEN_FROM_PROPOSER = (
 )
 ULTRACODE_NOTE = (
     "\nUltracode is on: you may use the Workflow and Agent tools to run sub-agents, for example "
-    "to research several designs in parallel or to review your harness independently before you "
-    "finish. They obey the same file and network rules as you, and their tokens count. You still "
-    "write src/harness.py and rationale.md yourself.\n"
+    "to examine the trajectories of many problems in parallel, to study several designs, or to "
+    "review your harness for leakage independently. They obey the same file and network rules as "
+    "you, and their tokens count. You still write src/harness.py and rationale.md yourself.\n"
 )
 
 
@@ -1294,6 +1305,12 @@ def proposer_hidden(config):
         if other != run_dir:
             hidden += [other / name for name in ("judge", "sandbox") if (other / name).exists()]
     return hidden
+
+
+def proposer_limits(config):
+    """The per-problem limits as the proposer is told them: max_calls is left out (the user wants
+    no call limit; 0, its default, means none)."""
+    return {key: value for key, value in config["limits"].items() if key != "max_calls"}
 
 
 def proposer_context(config, problems, *, iteration, harness, incumbent, run_id):
@@ -1310,7 +1327,7 @@ def proposer_context(config, problems, *, iteration, harness, incumbent, run_id)
         "problems_path": config["benchmark"]["path"],
         "answers": {p["id"]: storage.answer_files(answers, p["id"]) for p in problems},
         "students": [student_settings(model) for model in students(config)],
-        "limits": config["limits"],
+        "limits": proposer_limits(config),
         "selection": {
             "order": ["solved", "tokens", "seconds", "memory"],
             "cost_scope": search["cost_scope"],
@@ -1353,7 +1370,7 @@ def propose(config, candidate, workspace, instructions):
         prompt += research.begin(attempt, workspace, config["proposer"])
     prompt += (
         f"\nBase model settings: {json.dumps([student_settings(m) for m in students(config)])}\n"
-        f"Per-problem limits: {json.dumps(config['limits'])}\n"
+        f"Per-problem limits: {json.dumps(proposer_limits(config))}\n"
     )
     status = "failed_or_interrupted"
 
@@ -1456,15 +1473,16 @@ def relative(folders, memory):
 
 def hard_settings(config):
     """The configuration without what may change between rounds of one run: the whole proposer
-    section, search.iterations, search.evaluation_workers and the base models' price_* token
-    weights (weighted tokens are always computed again with the current ones)."""
+    section, search.iterations, search.evaluation_workers, the base models' price_* token
+    weights (weighted tokens are always computed again with the current ones) and their effort
+    and ultracode (SOFT_MODEL_KEYS)."""
     settings = json.loads(json.dumps(config))
     settings.pop("proposer", None)
     for key in SOFT_SEARCH_KEYS:
         settings.get("search", {}).pop(key, None)
     for role in ("target", "target2"):
         if isinstance(settings.get(role), dict):
-            for key in SOFT_STUDENT_KEYS:
+            for key in (*SOFT_STUDENT_KEYS, *SOFT_MODEL_KEYS):
                 settings[role].pop(key, None)
     return settings
 
@@ -2315,7 +2333,7 @@ def run_rounds(config, problems, run_dir, run_state, memory):
 def play_rounds(config, problems, run_dir, run_state, memory):
     """The rounds of run_rounds."""
     iterations = config["search"]["iterations"]
-    # A growing library, shared across runs: the proposer reads and adds to it.
+    # The library Start research made, shared across runs: the proposer only reads it.
     research.prepare_library(config["proposer"])
     workspace = run_dir / "workspace"
     workspace.mkdir(exist_ok=True)
@@ -2433,12 +2451,19 @@ def play_rounds(config, problems, run_dir, run_state, memory):
     return best
 
 
+STOPPING = (
+    "Stopping: the work in progress is being saved so that --resume can go on from here. Stop "
+    "again to stop at once."
+)
+
+
 @contextmanager
-def stop_on_signals():
-    """While a search (or add-problems) runs, Ctrl+C (SIGINT, which is also the UI's Stop), SIGTERM
-    and a closed terminal (SIGHUP) ask it to pause gracefully: runtime.INTERRUPT is requested
-    ("stopped"), the work in progress is saved, and the process ends normally; --resume goes on
-    from there. A second Ctrl+C or SIGTERM stops at once, as a KeyboardInterrupt does."""
+def stop_on_signals(message=STOPPING):
+    """While a search (or add-problems, or research) runs, Ctrl+C (SIGINT, which is also the UI's
+    Stop), SIGTERM and a closed terminal (SIGHUP) ask it to pause gracefully: runtime.INTERRUPT is
+    requested ("stopped"), `message` is printed, the work in progress is saved, and the process
+    ends normally; --resume goes on from there. A second Ctrl+C or SIGTERM stops at once, as a
+    KeyboardInterrupt does."""
     pressed = []
     hangup = getattr(signal, "SIGHUP", None)  # Windows has none
 
@@ -2451,10 +2476,7 @@ def stop_on_signals():
         runtime.INTERRUPT.request(
             "stopped", "you stopped the run (Ctrl+C, Stop, SIGTERM or a closed terminal)"
         )
-        runtime.note(
-            "Stopping: the work in progress is being saved so that --resume can go on from "
-            "here. Stop again to stop at once."
-        )
+        runtime.note(message)
 
     numbers = [signal.SIGINT, signal.SIGTERM]
     # `nohup` ignores SIGHUP on purpose: a run started with it goes on when its terminal closes.
@@ -2471,6 +2493,338 @@ def stop_on_signals():
     finally:
         for number, handler_before in previous.items():
             signal.signal(number, handler_before)
+
+
+# --- Start research: collect papers from scratch (run.py research) -----------------------------
+
+# The proposer's settings that the researcher uses, as request.json records them.
+RESEARCHER_KEYS = (
+    "backend",
+    "command",
+    "model",
+    "effort",
+    "ultracode",
+    "reasoning_summary",
+    "timeout_seconds",
+    "web_search",
+    "network",
+)
+# The placeholders of prompts/research.md; nothing else in it is replaced.
+RESEARCH_PLACEHOLDERS = re.compile(r"\{(task|keep_top|papers_dir|date)\}")
+# macOS 15 and later: moves files to the user's Trash, from where Finder can put them back.
+TRASH = "/usr/bin/trash"
+RESEARCH_STOPPING = (
+    "Stopping: the research session is being ended; start research again to redo it. Stop again "
+    "to stop at once."
+)
+
+
+def research_prompt(task, keep_top, papers, date):
+    """prompts/research.md with {task}, {keep_top}, {papers_dir} and {date} filled in, in one
+    pass: nothing else in the template changes, and the inserted text is not searched again (a
+    task that mentions {date} keeps those words)."""
+    values = {"task": task, "keep_top": str(keep_top), "papers_dir": str(papers), "date": date}
+    template = (ROOT / "prompts" / "research.md").read_text(encoding="utf-8")
+    return RESEARCH_PLACEHOLDERS.sub(lambda found: values[found.group(1)], template)
+
+
+def papers_files(papers):
+    """The files now in the papers folder, as paths relative to it. Hidden files and folders (a
+    name that starts with a dot: the .gitkeep, a Finder .DS_Store, a .git folder) are left out."""
+    files = []
+    for folder, folders, names in os.walk(papers):
+        folders[:] = [name for name in folders if not name.startswith(".")]
+        files += [
+            (Path(folder) / name).relative_to(papers).as_posix()
+            for name in names
+            if not name.startswith(".")
+        ]
+    return sorted(files)
+
+
+def papers_sources(papers):
+    """The names at the top of the papers folder other than index.md and hidden ones: one per
+    source kept (a paper's PDF, or a folder that holds a paper's HTML page or LaTeX source)."""
+    return sorted(
+        path.name
+        for path in papers.iterdir()
+        if not path.name.startswith(".") and path.name.lower() != "index.md"
+    )
+
+
+def move_to_trash(papers, records):
+    """Move everything in the papers folder except .gitkeep to the macOS Trash, with one call of
+    /usr/bin/trash for all of it; nothing is deleted. When the environment variable MH_TRASH_DIR
+    is set (the tests, a demo), the entries go into the folder MH_TRASH_DIR/<records folder name>
+    instead. records/trash.json says what was moved, and where to; it is also returned. Raises
+    OSError when something could not be moved (the research must not start then)."""
+    entries = sorted(path for path in papers.iterdir() if path.name != ".gitkeep")
+    folder = os.environ.get("MH_TRASH_DIR")
+    destination = Path(folder) / records.name if folder else None
+    record = {
+        "papers_dir": str(papers),
+        "destination": str(destination) if folder else "the macOS Trash",
+        "moved": [],
+        "kept": [],
+        "error": None,
+        "at": now(),
+    }
+    try:
+        if entries and folder:
+            destination.mkdir(parents=True)
+            for path in entries:
+                shutil.move(path, destination / path.name)
+        elif entries:
+            # -s: an exit code that says when a move failed (without it, trash exits 0 anyway).
+            done = subprocess.run(
+                [TRASH, "-s", *map(str, entries)], capture_output=True, text=True, check=False
+            )
+            if done.returncode:
+                raise OSError(f"{TRASH} exited {done.returncode}: {done.stderr.strip()}")
+        left = [path.name for path in entries if os.path.lexists(path)]
+        if left:
+            raise OSError(f"still in the folder: {', '.join(left)}")
+    except OSError as error:
+        record["error"] = str(error)
+        raise OSError(
+            f"Could not move the contents of {papers} to the Trash ({error}); nothing was "
+            "deleted, and the research did not start"
+        ) from error
+    finally:
+        record["moved"] = [path.name for path in entries if not os.path.lexists(path)]
+        record["kept"] = [".gitkeep"] if (papers / ".gitkeep").exists() else []
+        write_json(records / "trash.json", record)
+    return record
+
+
+def researcher_hidden(config):
+    """Folders a Claude researcher gets no access to: everything in this project's folder but
+    .venv (the code and its compiled files, README.md, the judge, the UI, the tests, the git
+    history, prompts, workflows, seeds, and the runs, memory, answers, jobs and papers folders
+    there), and wherever the workflow puts them, memory, answers, the problem set, the runs folder
+    (every run, and the other research records) and the proposer's hidden folders
+    (proposer_hidden). It has no reason to see the problems or this project's files, and must not
+    put them in a web query. .venv stays readable: a shell whose PATH starts with .venv/bin must
+    still run Python. A hidden folder that holds the papers folder (this project's folder or the
+    runs folder may: papers/, runs/smoke/papers) is hidden except for the papers folder, and
+    claude_call keeps the session's own working folder open the same way."""
+    storage_folders = (config["storage"]["memory_dir"], config["storage"]["answers_dir"])
+    hidden = [path for path in ROOT.iterdir() if path.name != ".venv"]
+    hidden += proposer_hidden(config)
+    hidden += [Path(folder) for folder in (*storage_folders, config["benchmark"]["path"]) if folder]
+    hidden.append(Path(config["search"]["run_dir"]).parent)
+    return runtime.hidden_paths(hidden, config["proposer"]["papers_dir"])
+
+
+def session_warnings(call):
+    """What the researcher's call recorded in its warnings.json (runtime), in words for
+    result.json: background work that was killed before it finished (what it had not done is lost,
+    although the session ended with a success), and the names of its other warnings."""
+    path = call / "warnings.json"
+    recorded = runtime.read_json(path) if path.is_file() else {}
+    recorded = recorded if isinstance(recorded, dict) else {}
+    warnings = [
+        f"the CLI ended background work that was still running ({line.strip()}); what it had not "
+        "finished is lost"
+        for line in recorded.get("background_tasks_ended") or []
+    ]
+    if recorded.get("killed_tasks"):
+        killed = ", ".join(map(str, recorded["killed_tasks"]))
+        warnings.append(f"background tasks were killed before they finished: {killed}")
+    # result_events only says that the session woke again for its background work.
+    others = sorted(set(recorded) - {"background_tasks_ended", "killed_tasks", "result_events"})
+    if others:
+        warnings.append(f"the session recorded these warnings too: {', '.join(others)}; see {path}")
+    return warnings
+
+
+def research_job(config, *, task=None, keep_top=10, config_path=None):
+    """`run.py research`: collect papers from scratch before a search. One session of the
+    researcher (the proposer's settings: backend, model, effort, ultracode, web search, network)
+    gets prompts/research.md: search for others' work on `task`, keep the best `keep_top` sources
+    in the papers folder (proposer.papers_dir) and write index.md there.
+
+    First, everything in the papers folder except .gitkeep is moved to the Trash (move_to_trash;
+    never deleted). The records are in <the folder that holds search.run_dir>/research/<local
+    date and time>/: request.json (what was asked), trash.json (what was moved), call-001/ (the
+    call's own records; its prompt.txt is exactly the text sent), work/ (the session's working
+    folder; its research.json repeats the request) and result.json (status complete, paused or
+    failed, the warnings, the session's final message and the files now in the papers folder).
+    Only the papers folder is writable.
+
+    An interruption (the usage limit, an outage that lasts, Stop) pauses it: result.json says
+    why. The session cannot be continued, so starting research again redoes it; the papers folder
+    keeps what was downloaded so far. A session that ends with nothing in the papers folder has
+    failed; one that collected something is complete, and what looks wrong (no index.md, more
+    sources than asked for, background work killed before it finished, a deleted .gitkeep, which
+    is put back) is a warning. Returns the exit code: 0 when complete or paused, 1 when it failed.
+    What makes it impossible to start (no papers folder set, no researcher command) raises before
+    anything is moved."""
+    researcher = config["proposer"]
+    if not researcher["papers_dir"]:
+        raise ValueError("Set proposer.papers_dir: research collects the papers into that folder")
+    papers = Path(researcher["papers_dir"])
+    if papers.exists() and not papers.is_dir():
+        raise ValueError(f"proposer.papers_dir is not a folder: {papers}")
+    if not (task or "").strip():
+        task = (ROOT / "prompts" / "research_task.md").read_text(encoding="utf-8")
+    task = task.strip()
+    backend = researcher.get("backend", "codex")
+    if backend == "claude":
+        check_claude_target(researcher, "proposer")
+    if not shutil.which(researcher["command"][0]):
+        raise ValueError(f"Executable not found for proposer: {researcher['command'][0]}")
+    folder = Path(config["search"]["run_dir"]).parent / "research"
+    if folder.is_relative_to(papers):
+        raise ValueError(f"The research records ({folder}) cannot be inside proposer.papers_dir")
+    started = datetime.now()  # local time: the name of the records folder and the prompt's {date}
+    while (folder / started.strftime("%Y-%m-%d_%H-%M-%S")).exists():
+        time.sleep(0.25)  # a research started in this same second: wait for the next one
+        started = datetime.now()
+    date, records = started.strftime("%Y-%m-%d"), folder / started.strftime("%Y-%m-%d_%H-%M-%S")
+    ultracode = researcher.get("ultracode", False)
+    prompt = research_prompt(task, keep_top, papers, date)
+    if ultracode:
+        # The keyword on its own first line is what turns ultracode on, as for the proposer.
+        prompt = f"ultracode\n\n{prompt}"
+    request = {
+        "task": task,
+        "keep_top": keep_top,
+        "papers_dir": str(papers),
+        "date": date,
+        "researcher": {key: researcher[key] for key in RESEARCHER_KEYS if key in researcher},
+        "config": str(config_path) if config_path else None,
+        "started_at": now(),
+        "pid": os.getpid(),
+    }
+    # The papers folder first: when it cannot be made, no records folder is left without a result.
+    papers.mkdir(parents=True, exist_ok=True)
+    records.mkdir(parents=True)
+
+    def finish(status, **fields):
+        """result.json: how the research ended, and the files now in the papers folder."""
+        result = {"status": status, **fields, "files": papers_files(papers), "finished_at": now()}
+        write_json(records / "result.json", result)
+        return result
+
+    call = records / "call-001"
+    runtime.WAITS.configure(records)  # waiting.json and retry-now there, as for a search
+    try:
+        write_json(records / "request.json", request)
+        print(
+            f"Research: {researcher['model']} ({backend}, effort {researcher['effort']}"
+            + (", ultracode on" if ultracode else "")
+            + f") keeps the top {keep_top} sources in {papers}.\nTask: {task}\nRecords: {records}",
+            flush=True,
+        )
+        runtime.INTERRUPT.check()  # stopped already: nothing is moved
+        trash = move_to_trash(papers, records)
+        print(
+            f"Moved to {trash['destination']}: {', '.join(trash['moved'])}."
+            if trash["moved"]
+            else f"Nothing to move to the Trash: {papers} is empty.",
+            flush=True,
+        )
+        work = records / "work"
+        work.mkdir()
+        # The request again, in the session's working folder (the stand-ins in tests/ know a
+        # research session by this file, as they know a proposer's by context.json).
+        write_json(
+            work / "research.json",
+            {key: request[key] for key in ("task", "keep_top", "papers_dir", "date")},
+        )
+        print(
+            f"The researcher session starts; the prompt sent: {call / 'prompt.txt'}. It runs with "
+            "the proposer's settings and confinement, so the runtime's own messages below call it "
+            "the proposer.",
+            flush=True,
+        )
+        access = Access(write=(str(papers),), network=researcher["network"])
+        if backend == "claude":
+            claude_call(
+                researcher,
+                prompt,
+                call,
+                work,
+                role="proposer",
+                access=access,
+                deny_read=researcher_hidden(config),
+                ultracode=ultracode,
+            )
+        else:
+            codex_call(
+                researcher,
+                prompt,
+                call,
+                work,
+                role="proposer",
+                access=access,
+                sandbox=config["search"]["sandbox"],
+            )
+    except (runtime.Interruption, KeyboardInterrupt) as stop:
+        if isinstance(stop, runtime.Interruption):
+            kind, why = stop.kind, stop.detail or stop.kind
+        else:
+            kind, why = "stopped", "you stopped it at once (a second Stop)"
+        finish("paused", kind=kind, reason=why)
+        print(
+            f"Research paused: {why}. Start research again to redo it; {papers} keeps what was "
+            "downloaded so far.",
+            flush=True,
+        )
+        return 0
+    except (OSError, ValueError, subprocess.SubprocessError, InfrastructureError) as error:
+        finish("failed", error=str(error))
+        print(f"Research failed: {error}", file=sys.stderr, flush=True)
+        return 1
+    finally:
+        runtime.WAITS.configure(None)
+        runtime.INTERRUPT.clear()  # a later research or search in this process starts clean
+    # The session's final message, in the log and in result.json: it says what the researcher did,
+    # or why it stopped short.
+    answer = call / "response.txt"
+    message = answer.read_text(encoding="utf-8", errors="replace") if answer.is_file() else ""
+    print(f"The researcher's final message ({answer}):\n{message.strip()}", flush=True)
+    warnings = session_warnings(call)
+    if ".gitkeep" in trash.get("kept", []) and not (papers / ".gitkeep").exists():
+        papers.mkdir(parents=True, exist_ok=True)
+        (papers / ".gitkeep").write_text("", encoding="utf-8")  # git keeps the empty folder by it
+        warnings.append(f"the researcher deleted {papers / '.gitkeep'}; it was put back (empty)")
+    index = papers / "index.md"
+    files = papers_files(papers)
+    others = [name for name in files if name.lower() != "index.md"]
+    fields = {"final_message": message, "response": str(answer)}
+    if not files:
+        # Nothing at all was collected: the research did not do its work, whatever the session's
+        # result said (the CLI may have ended it while its background work was still running).
+        error = f"the researcher collected nothing: {papers} holds no files"
+        finish("failed", error=error, warnings=warnings, **fields)
+        for warning in warnings:
+            print(f"Warning: {warning}.", file=sys.stderr, flush=True)
+        print(f"Research failed: {error}.", file=sys.stderr, flush=True)
+        return 1
+    if not index.is_file():
+        warnings.append(f"the researcher wrote no index.md in {papers}")
+    sources = papers_sources(papers)
+    if len(sources) > keep_top:
+        warnings.append(
+            f"{papers} holds {len(sources)} entries besides index.md, more than the top "
+            f"{keep_top} asked for: {', '.join(sources)}"
+        )
+    index_path = str(index) if index.is_file() else None
+    finish("complete", index=index_path, warnings=warnings, **fields)
+    for warning in warnings:
+        print(f"Warning: {warning}.", file=sys.stderr, flush=True)
+    print(
+        f"Research complete: {papers} holds "
+        + (
+            f"index.md and {len(others)} other file(s)."
+            if index.is_file()
+            else f"{len(others)} file(s) and no index.md."
+        ),
+        flush=True,
+    )
+    return 0
 
 
 def new_output(path):
@@ -2494,9 +2848,20 @@ def positive(text):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("check", "search", "solve", "judge", "add-problems"):
+    for name in ("check", "search", "solve", "judge", "add-problems", "research"):
         command = commands.add_parser(name)
         command.add_argument("--config", type=Path, default=ROOT / "workflows" / "workflow.yaml")
+        if name == "research":
+            command.add_argument(
+                "--task", help="what to search for (default: the text of prompts/research_task.md)"
+            )
+            command.add_argument(
+                "--keep-top",
+                type=positive,
+                default=10,
+                metavar="N",
+                help="how many sources (papers and libraries together) to keep (default 10)",
+            )
         if name == "search":
             command.add_argument("--resume", action="store_true")
             command.add_argument(
@@ -2531,6 +2896,15 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         config = load_config(args.config)
+        if args.command == "research":
+            # It needs only the researcher (the proposer's settings) and the papers folder.
+            with stop_on_signals(RESEARCH_STOPPING):
+                return research_job(
+                    config,
+                    task=args.task,
+                    keep_top=args.keep_top,
+                    config_path=args.config.resolve(),
+                )
         if args.command == "judge":
             check_commands(config, ("judge",))
         else:
@@ -2682,7 +3056,8 @@ def main(argv=None):
         print(f"Error: {error}", file=sys.stderr)
         return 1
     except runtime.Interruption as error:
-        # Only `judge` gets here (search and add-problems pause instead; solve returns a record).
+        # Only `judge` gets here (search, add-problems and research pause instead; solve returns
+        # a record).
         print(f"Interrupted ({error}); nothing was saved to continue from.", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

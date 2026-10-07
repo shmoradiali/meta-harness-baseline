@@ -79,9 +79,9 @@ if option("fake-echo"):
 
 # The reviewed proof sits between these two lines of critic_input.md; a retry prompt repeats it.
 original = prompt.split("\n\nSTRUCTURED OUTPUT RECOVERY RETRY\n", 1)[0]
-start = original.find("CANDIDATE PROOF:\n")
+start = original.find("SUBMITTED TEXT:\n")
 end = original.rfind("\n\nDECISION: ")
-proof = original[start + len("CANDIDATE PROOF:\n") : end] if 0 <= start < end else ""
+proof = original[start + len("SUBMITTED TEXT:\n") : end] if 0 <= start < end else ""
 
 modes = json.loads(option("fake-by-proof", "{}"))
 mode = next((m for text, m in modes.items() if text in proof), option("fake-judge", "pass"))

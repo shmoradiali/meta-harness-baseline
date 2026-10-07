@@ -434,7 +434,7 @@ class BaselineTests(unittest.TestCase):
         self.assertNotIn("price_input", identity["config"]["target"])
         self.assertEqual(
             set(state["soft"]["source_sha256"]),
-            {"research.py", "prompts/proposer.md", "prompts/research.md"},
+            {"research.py", "prompts/proposer.md", "prompts/proposer_research.md"},
         )
         altered = copy.deepcopy(config)
         altered["target"]["timeout_seconds"] += 1
@@ -756,41 +756,45 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(len(report["proposals"][0]["web_events"]), 1)
         self.assertTrue((self.root / "run" / "research_sources.txt").exists())
         prompt = (self.candidate(1) / "proposal-001" / "prompt.txt").read_text()
-        self.assertIn(f"Research library: {self.root / 'papers'} ", prompt)
+        papers = self.root / "papers"
+        self.assertIn(
+            f"Research library: {papers} (read-only; start with {papers / 'index.md'}). "
+            "Hosted web search: live. ",
+            prompt,
+        )
         self.assertIn("Hosted web search: live.", prompt)
         self.assertIn("Shell network access: off.", prompt)
         self.assertIn(
             "This proposal's journal: source_access/harness1-proposal-001.jsonl.\n", prompt
         )
 
-    def test_papers_library_is_created_once_and_is_not_part_of_the_identity(self):
+    def test_papers_library_is_read_only_and_not_part_of_the_identity(self):
         config = self.config()
         config["search"]["iterations"] = 1
         library = self.root / "papers"
         config["proposer"]["papers_dir"] = str(library)
         with patch.object(run, "judge_proof", return_value=review(1)):
             self.search(config)
-        index = (library / "INDEX.md").read_text()
-        self.assertTrue(index.startswith("# Research library"))
-        self.assertIn(
-            "| rank | confidence | title | link | topics | key idea | evidence | how to apply "
-            "| note |",
-            index,
-        )
-        self.assertTrue((library / "notes").is_dir())
+        # The search only makes sure the folder exists; Start research writes index.md.
+        self.assertEqual(list(library.iterdir()), [])
         identity = runtime.read_json(self.root / "run" / "run.json")["identity"]
         self.assertNotIn("paper_sha256", identity)
-        # The proposer grows the library during a run; resume still works and keeps its rows.
-        (library / "INDEX.md").write_text(
-            index + "| 1 | high | A paper | url | x | y | z | w | n |\n"
-        )
-        self.file("papers/notes/a-paper.md", "A note")
+        # Start research may refill the library between rounds; resume works and leaves it alone.
+        self.file("papers/index.md", "# Curated library\n")
+        self.file("papers/doe-2026-paper.pdf", "%PDF")
         with patch.object(run, "judge_proof", return_value=review(1)):
             self.search(config, resume=True)
-        self.assertIn("A paper", (library / "INDEX.md").read_text())
+        self.assertEqual(
+            sorted(p.name for p in library.iterdir()), ["doe-2026-paper.pdf", "index.md"]
+        )
+        self.assertEqual((library / "index.md").read_text(), "# Curated library\n")
+        # The proposer reads the library and writes only its workspace.
         request = runtime.read_json(self.candidate(1) / "proposal-001" / "request.json")
-        self.assertEqual(request["access"]["requested"]["write"], [str(library)])
-        self.assertIn(str(library), request["access"]["writable_roots"])
+        self.assertEqual(request["access"]["requested"]["write"], [])
+        self.assertIn(str(library), request["access"]["requested"]["read"])
+        self.assertEqual(
+            request["access"]["writable_roots"], [str(self.root / "run" / "workspace")]
+        )
 
     def test_interrupted_research_recovery_and_partial_journal(self):
         workspace = self.root / "workspace"
@@ -806,12 +810,21 @@ class BaselineTests(unittest.TestCase):
         self.assertTrue(any("Malformed" in w for w in report["warnings"]))
 
     def test_existing_library_is_left_alone(self):
-        library = self.file("papers/INDEX.md", "# My library\n").parent
+        library = self.file("papers/index.md", "# My library\n").parent
         self.assertEqual(research.prepare_library({"papers_dir": str(library)}), library)
-        self.assertEqual((library / "INDEX.md").read_text(), "# My library\n")
+        self.assertEqual([p.name for p in library.iterdir()], ["index.md"])
+        self.assertEqual((library / "index.md").read_text(), "# My library\n")
         self.assertIsNone(research.prepare_library({"papers_dir": ""}))
         with self.assertRaisesRegex(ValueError, "not a folder"):
-            research.prepare_library({"papers_dir": str(library / "INDEX.md")})
+            research.prepare_library({"papers_dir": str(library / "index.md")})
+
+    def test_prepare_library_writes_no_index(self):
+        """Only Start research writes the library: a missing folder is made, and left empty (on
+        macOS a starter INDEX.md would be the curated index.md)."""
+        library = self.root / "new" / "papers"
+        self.assertEqual(research.prepare_library({"papers_dir": str(library)}), library)
+        self.assertTrue(library.is_dir())
+        self.assertEqual(list(library.iterdir()), [])
 
     # --- Proposer calls ---------------------------------------------------------------------
 

@@ -390,6 +390,14 @@ class StartTests(Scratch):
         helper.assert_called_once_with(job["pid"])
         self.assertNotIn("caffeinate_pid", short)
 
+    def test_a_research_is_a_long_job_that_keeps_the_mac_awake_too(self):
+        self.assertIn("research", jobs.AWAKE_KINDS)
+        manager = self.manager()
+        with mock.patch.object(jobs, "keep_awake", return_value=4343) as helper:
+            job = manager.start("research", SLEEP, title="t", cwd=self.root)
+        self.assertEqual(job["caffeinate_pid"], 4343)
+        helper.assert_called_once_with(job["pid"])
+
 
 @posix
 class StopTests(Scratch):
@@ -617,11 +625,13 @@ class PauseTests(Scratch):
         cleaned = manager.kill_strays(job["id"])  # The user's click.
         self.assertEqual((cleaned["strays"], self.live_sessions()), ([], []))
 
-    def test_the_add_problems_job_and_the_demo_are_paused_too(self):
-        self.assertEqual(sorted(jobs.PAUSING_KINDS), ["add_problems", "demo", "resume", "search"])
+    def test_the_add_problems_job_the_demo_and_a_research_are_paused_too(self):
+        self.assertEqual(
+            sorted(jobs.PAUSING_KINDS), ["add_problems", "demo", "research", "resume", "search"]
+        )
         self.patch(jobs, "PAUSE_GRACE_SECONDS", 30.0)
         manager = self.manager()
-        for kind in ("add_problems", "demo"):
+        for kind in ("add_problems", "demo", "research"):
             job = manager.start(kind, self.pauser("clean", 0.5), title=kind, cwd=self.root)
             self.ready(manager, job)
             manager.stop(job["id"])
@@ -654,6 +664,28 @@ class PauseTests(Scratch):
         stopped = self.wait_for(manager, job["id"], ("stopped",))
         self.assertEqual((stopped["exit_code"], stopped["strays"]), (-signal.SIGKILL, []))
         self.assertEqual((stopped["forced"], stopped["note"]), (True, jobs.FORCED))
+        self.assertEqual(self.live_sessions(), [])
+
+    def test_a_research_that_does_not_pause_is_ended_only_by_force_stop_and_says_how_to_go_on(self):
+        """Pause is one SIGINT; only the click on Force stop kills a research, and its note says
+        what a research does after that (start again), not what a search does (Continue)."""
+        self.patch(jobs, "PAUSE_GRACE_SECONDS", 1.0)
+        manager = self.manager()
+        job = manager.start("research", self.deaf(), title="t", cwd=self.root)
+        self.keep_clean(job["pid"])
+        self.until(lambda: len(self.sessions()) >= 2, "the job to start sessions")
+        with self.assertRaisesRegex(ValueError, "Pause it first"):
+            manager.force_stop(job["id"])
+        self.assertEqual(manager.stop(job["id"])["status"], "stopping")
+        time.sleep(1.5)  # Past the usual time to pause: still left alone.
+        waiting = manager.get(job["id"])
+        self.assertEqual((waiting["status"], jobs.alive(job["pid"])), ("stopping", True))
+        manager.force_stop(job["id"])
+        stopped = self.wait_for(manager, job["id"], ("stopped",))
+        self.assertEqual((stopped["forced"], stopped["note"]), (True, jobs.FORCED_RESEARCH))
+        self.assertIn("Start research again", stopped["note"])
+        self.assertNotIn("Continue", stopped["note"])
+        self.assertFalse(jobs.alive(job["pid"]))
         self.assertEqual(self.live_sessions(), [])
 
     def test_force_stop_is_for_a_pause_that_was_asked_for(self):
@@ -1282,6 +1314,31 @@ class FolderKeyTests(Scratch):
         manager.start(
             "search", SLEEP, title="again", cwd=self.root, key="memory:" + jobs.folder_key(memory)
         )
+
+    def test_one_research_per_papers_folder_and_it_runs_beside_a_search(self):
+        """Two researches on one papers folder would move each other's papers to the Trash; a
+        search has a key of its own, so a research beside it is never refused for it."""
+        manager = self.manager()
+        papers, memory = self.root / "papers", self.root / "memory"
+        papers.mkdir()
+        memory.mkdir()
+        search = manager.start(
+            "search", SLEEP, title="search", cwd=self.root, key="memory:" + jobs.folder_key(memory)
+        )
+        key = "papers:" + jobs.folder_key(papers)
+        research = manager.start("research", SLEEP, title="first", cwd=self.root, key=key)
+        self.assertEqual(
+            (manager.get(search["id"])["status"], manager.get(research["id"])["status"]),
+            ("running", "running"),
+        )
+        spelled = "papers:" + str(self.root / "x" / ".." / "papers")
+        only = "only one research may write to a papers folder"
+        for again in (key, spelled):
+            with self.assertRaisesRegex(ValueError, only):
+                manager.start("research", SLEEP, title="second", cwd=self.root, key=again)
+        other = self.root / "papers2"
+        other.mkdir()
+        manager.start("research", SLEEP, title="third", cwd=self.root, key="papers:" + str(other))
 
 
 class Output:

@@ -224,7 +224,7 @@ function drawTable(page) {
         h('td', null, h('div', { class: 'row' },
           focus('output-' + job.id, button({ label: 'Output', small: true, kind: 'ghost', icon: 'eye', tip: 'Show what this job printed.', onClick: () => showOutput(job.id) })),
           job.status === 'running' ? focus('stop-' + job.id, button({ label: 'Stop', small: true, kind: 'danger', icon: 'stop',
-            tip: ['search', 'resume', 'add_problems', 'demo'].includes(job.kind)
+            tip: ['search', 'resume', 'add_problems', 'demo', 'research'].includes(job.kind)
               ? 'Pause this job: interrupt it once and let it save everything and exit by itself. Nothing is killed unless you ask for it later (Force stop).'
               : 'Interrupt this job and terminate every process it started.',
             onClick: async () => { try { await post('/api/job/stop', { id: job.id }); toast('Stopping…'); refreshState(); loadJobs(); } catch (error) { reportError(error); } } })) : null,
@@ -244,7 +244,7 @@ function pauseState(job) {
 
 // The one way the UI kills a search: this click, and the confirmation that follows it. Nothing is done before.
 async function forceStop(job, asked) {
-  const what = job.kind === 'add_problems' ? 'evaluation of the added problems' : 'search';
+  const what = { add_problems: 'evaluation of the added problems', research: 'research' }[job.kind] || 'search';
   const question = forceStopQuestion(what, 'run.py', job, asked);
   if (!(await confirmAction(question))) return;
   try {

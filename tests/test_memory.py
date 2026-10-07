@@ -163,7 +163,6 @@ class MemoryTests(unittest.TestCase):
                 "name": "fake",
                 "backend": "codex",
                 "effort": "xhigh",
-                "efforts": ["low", "medium", "high", "xhigh", "max"],
                 "tools": True,
                 "shell": True,
                 "web_search": "live",
@@ -179,7 +178,8 @@ class MemoryTests(unittest.TestCase):
         )
         self.assertEqual(context["students"][1]["token_weights"]["cached_input"], 0.025)
         self.assertEqual(context["students"][1]["prices"]["cached_input"], 0.25)
-        self.assertEqual(context["limits"], config["limits"])
+        self.assertEqual(context["limits"], run.proposer_limits(config))
+        self.assertNotIn("max_calls", context["limits"])
         self.assertEqual(
             context["selection"],
             {
@@ -195,7 +195,8 @@ class MemoryTests(unittest.TestCase):
         self.assertTrue(prompt.startswith((runtime.ROOT / "prompts/proposer.md").read_text()))
         self.assertIn('Base model settings: [{"name": "fake", "backend": "codex"', prompt)
         self.assertIn('{"name": "fake-claude", "backend": "claude"', prompt)
-        self.assertIn('Per-problem limits: {"max_calls": 0', prompt)
+        self.assertIn('Per-problem limits: {"problem_timeout_seconds": ', prompt)
+        self.assertNotIn('"max_calls"', prompt)
         self.assertNotIn('"command":', prompt)
         self.assertNotIn("## Research", prompt)  # Research is off in this configuration.
         # Both base models reach the harness, the default first.
@@ -319,7 +320,8 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("REPAIRED", storage.index_markdown(index))
 
     def test_proposer_access_profile(self):
-        """The proposer reads memory, answers and problems, writes papers, never the judge."""
+        """The proposer reads memory, answers, problems and papers, never the judge; it writes only
+        its workspace."""
         for network in (True, False):
             with self.subTest(network=network):
                 self.setUp()
@@ -344,8 +346,10 @@ class MemoryTests(unittest.TestCase):
                 self.assertEqual(entries[real("memory")], "read")
                 self.assertEqual(entries[real("answers")], "read")
                 self.assertEqual(entries[real("problems.csv")], "read")
-                self.assertEqual(entries[real("papers")], "write")
+                self.assertEqual(entries[real("papers")], "read")
                 self.assertEqual(entries[":workspace_roots"], {".": "write"})
+                modes = [mode for name, mode in entries.items() if not name.startswith(":")]
+                self.assertNotIn("write", modes)
                 hidden = [
                     runtime.ROOT / "judge",
                     Path(real("run")) / "judge",

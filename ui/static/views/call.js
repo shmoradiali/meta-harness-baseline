@@ -27,15 +27,16 @@ export function statusBadge(status) {
   return badge(statusName(status), (STATUS[status] || [''])[0]);
 }
 
-// The records name the base model's role "student"; the pages say "base model".
-const ROLE = { proposer: 'Proposer', student: 'Base model', judge: 'Judge' };
+// The records name the base model's role "student"; the pages say "base model". The researcher (Start research) runs
+// with the proposer's settings, so its request.json says "proposer"; the ledger's row says "researcher".
+const ROLE = { proposer: 'Proposer', student: 'Base model', judge: 'Judge', researcher: 'Researcher' };
 
 export function roleName(kind) {
   return ROLE[kind] || kind;
 }
 
 // Who a call was sent to, in the words of the two blocks of the exchange.
-const RECEIVER = { proposer: 'the proposer', student: 'the base model', judge: 'the judge' };
+const RECEIVER = { proposer: 'the proposer', student: 'the base model', judge: 'the judge', researcher: 'the researcher' };
 
 // Which of the workflow's base models made a call: target is the first, target2 the second.
 export function studentName(number) {
@@ -432,7 +433,8 @@ function settingsView(record, detail) {
   const launch = detail.launch && typeof detail.launch === 'object' ? detail.launch : null;
   return h('div', { class: 'stack' },
     kv([
-      ['Role', settings.role ? roleName(settings.role) : roleName(record.kind)],
+      ['Role', record.kind === 'researcher' ? 'Researcher (Start research), with the proposer\'s settings and confinement'
+        : settings.role ? roleName(settings.role) : roleName(record.kind)],
       ['Model', settings.model || record.model || null],
       ['Effort', effort ? effort + (configured ? ` (chosen for this call by the harness; the base model's setting is ${configured})` : '') : null],
       ['Base model', studentName(record.student) || null],
@@ -466,10 +468,21 @@ function warningsView(warnings) {
   // A Claude Code proposer's: actions its permission rules refused, and API errors of its sub-agents.
   const refused = ['permission_denials', 'permission_events'].flatMap((key) => (warnings && Array.isArray(warnings[key]) ? warnings[key] : []));
   const subErrors = (warnings && Array.isArray(warnings.subagent_errors)) ? warnings.subagent_errors : [];
+  // Background work (sub-agents, workflows, shells) killed before it finished: what it had not done is lost.
+  const ended = (warnings && Array.isArray(warnings.background_tasks_ended)) ? warnings.background_tasks_ended : [];
+  const killed = (warnings && Array.isArray(warnings.killed_tasks)) ? warnings.killed_tasks : [];
+  // Sub-agents and workflows that failed (ultracode aborts a sub-agent after 600 s without progress). A background
+  // command that exits with an error is not one: the model got its output as for any command.
+  const failedTasks = (warnings && Array.isArray(warnings.failed_tasks)) ? warnings.failed_tasks : [];
+  // WebSearch calls past the session's budget: each returned "Web search was not performed" as an ordinary result.
+  const searches = warnings && Number(warnings.web_search_budget_hit) > 0 ? Number(warnings.web_search_budget_hit) : 0;
   const notes = [
     ['ultracode_unavailable', 'Ultracode: the session had no Workflow or Agent tool.'],
     ['ultracode_unused', 'Ultracode: the proposer never started a sub-agent or workflow.'],
     ['empty_final_response', 'The proposer ended without a final message; its files were kept.'],
+    ['web_search_budget_hit', `${fmt.int(searches)} web search${searches === 1 ? ' was' : 'es were'} not performed: the session had used up its web search budget `
+      + '(Claude Code\'s CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION, shared with its sub-agents). The model got "Web search was not performed: this session has used its web search budget" as the result. '
+      + 'Counted in the event stream, which holds the main thread\'s tool results only: those of workflow agents and sub-agents are not in it.'],
   ].filter(([key]) => warnings && warnings[key]);
   const unexpected = (warnings && Array.isArray(warnings.subagent_unexpected_tools)) ? warnings.subagent_unexpected_tools : [];
   const results = (warnings && Array.isArray(warnings.result_events)) ? warnings.result_events : [];
@@ -479,10 +492,19 @@ function warningsView(warnings) {
     denials.length ? h('div', { class: 'stack' }, h('h3', null, `Denied by the sandbox (${denials.length})`), codeBlock(denials.join('\n'), { wrap: true, label: 'stderr lines' })) : null,
     refused.length ? h('div', { class: 'stack' }, h('h3', null, `Refused by Claude Code's permissions (${refused.length})`), refused.map((item, index) => jsonBlock(item, `denial ${index + 1}`))) : null,
     subErrors.length ? h('div', { class: 'stack' }, h('h3', null, `Errors of sub-agents (${subErrors.length})`), subErrors.map((item, index) => jsonBlock(item, `sub-agent error ${index + 1}`))) : null,
+    ended.length ? note('warn', h('strong', null, 'The CLI ended background work that was still running. '),
+      'Claude Code kills the sub-agents and workflows a session left running some time after its turn ended (unless told to wait), '
+      + 'and still reports success: what they had not finished is lost. It said: ', h('span', { class: 'mono small' }, ended.join(' '))) : null,
+    killed.length ? h('div', { class: 'stack' }, h('h3', null, `Background tasks killed before they finished (${killed.length})`), codeBlock(killed.join('\n'), { wrap: true, label: 'task id (description)' })) : null,
+    failedTasks.length ? h('div', { class: 'stack' }, h('h3', null, `Sub-agents and workflows that failed (${failedTasks.length})`),
+      h('p', { class: 'small muted' }, 'Sub-agents or workflows that Claude Code marked failed, with its error (for example a sub-agent it aborted after 600 s without progress). '
+        + 'The session went on without them: what they had not done is lost. (A background command that exits with an error is not listed: the model got its output.)'),
+      codeBlock(failedTasks.join('\n'), { wrap: true, label: 'task id (description): error' })) : null,
     notes.length ? h('div', { class: 'stack' }, notes.map(([, text]) => note('warn', text))) : null,
     unexpected.length ? h('div', { class: 'stack' }, h('h3', null, `Tools a sub-agent used outside the allowed set (${unexpected.length})`), codeBlock(unexpected.join('\n'), { wrap: true, label: 'tool names' })) : null,
     results.length ? h('div', { class: 'stack' }, h('h3', null, `Result events of the session (${results.length})`), jsonBlock(withoutMoney(results), 'turns of each result, as the CLI reported them')) : null,
-    errors.length || denials.length || refused.length || subErrors.length || notes.length || unexpected.length || results.length ? null : note('info', 'warnings.json lists nothing.'));
+    errors.length || denials.length || refused.length || subErrors.length || ended.length || killed.length || failedTasks.length || notes.length || unexpected.length || results.length
+      ? null : note('info', 'warnings.json lists nothing.'));
 }
 
 function filesView(files) {
@@ -520,7 +542,7 @@ export async function openCall(id) {
       { id: 'usage', label: 'Tokens', tip: 'Token usage as the CLI reported it, by kind, and the call\'s weighted tokens.' },
       { id: 'access', label: 'Sandbox', tip: 'Where this call could read and write, and whether it had the network.' },
       { id: 'settings', label: 'Settings', tip: 'The model, effort and tools of the call, the harness run it belongs to, its command line, and what this record does and does not show.' },
-      warnings ? { id: 'warnings', label: 'Warnings', count: record.warnings, tip: 'Errors and sandbox denials that did not fail the call (warnings.json).' } : null,
+      warnings ? { id: 'warnings', label: 'Warnings', count: record.warnings, tip: 'What went wrong without failing the call (warnings.json): errors, denied actions, background work that was killed or failed, web searches past the budget.' } : null,
       { id: 'files', label: 'Files', count: files.length, tip: 'The raw files this call left on disk.' },
     ].filter(Boolean), tab, (next) => { tab = next; draw(); }));
     if (tab === 'exchange') {

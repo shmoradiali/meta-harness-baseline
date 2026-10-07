@@ -33,6 +33,46 @@ runs one harness on one problem and `run.py judge` judges one proof. `python ui/
 starts the web UI: a window onto the runs, read from their own files, and a remote control for
 them (start, pause, continue). A run never depends on it (see Stop below).
 
+## Start research: collect papers before a run
+
+```bash
+.venv/bin/python run.py research --config workflows/workflow.local.yaml [--task TEXT] [--keep-top N]
+```
+
+(**Start research** on the UI's Overview runs the same command.) It moves everything in the papers
+folder (`proposer.papers_dir`) except `.gitkeep` to the macOS Trash with one `/usr/bin/trash` call,
+never deleting anything (Finder > Put Back restores it; with the environment variable
+`MH_TRASH_DIR` set, as the tests do, the entries go to the folder `<records folder name>/` inside
+it instead). If the move fails, nothing starts. Then one agent session of the researcher, which
+uses the proposer's settings (backend, model, effort, ultracode, web search, network, timeout),
+gets `prompts/research.md` with `{task}`, `{keep_top}`, `{papers_dir}` and `{date}` filled in (the
+task defaults to `prompts/research_task.md`, the number to 10); with ultracode on, the line
+`ultracode` comes first and nothing else is added. It searches for papers and open-source
+libraries, keeps the top N in the papers folder and writes `index.md` there.
+
+- Confinement (Claude Code): only the papers folder and the session's working folder are
+  writable; everything else in this project's folder but `.venv` is unreadable (code, README,
+  judge, prompts, workflows, seeds, runs, memory, answers, jobs), and so are the workflow's own
+  memory, answers, problem set and runs folder wherever they are. The researcher reuses the
+  proposer's call path, so the runtime's own console lines (waiting, warnings) call it the proposer.
+- Ultracode: the CLI is started with `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, so it waits for the
+  sub-agents and workflows the session leaves running when its turn ends (by default Claude Code
+  kills them 600 s later and still reports success). The proposer's ultracode calls get the same
+  setting. A kill is recorded in the call's `warnings.json` and in the research's warnings.
+- Records: `<parent of search.run_dir>/research/<local date and time>/` (`runs/research/` with
+  `workflows/workflow.yaml`): `request.json` (task, number, papers folder, researcher, pid), `trash.json`
+  (what was moved, and where), `call-001/` (the call's records: `prompt.txt` is exactly the text
+  sent, `response.txt` the final message), `work/` (the session's working folder) and
+  `result.json`. Only the folders there that hold a `request.json` are records (the UI keeps a
+  research's console log in its own state folder, like any job's).
+- `result.json` `status`: `complete` (warnings for a missing `index.md`, more sources than asked
+  for, background work killed before it finished, or a `.gitkeep` the researcher deleted, which is
+  put back; the call's other warnings, such as sub-agents that failed (`failed_tasks`) or web
+  searches past the budget, are named with the path of its `warnings.json`), `failed` (the papers
+  folder holds nothing at all after the session, or the session failed; exit code 1) or `paused`
+  (usage limit, a signed-out CLI, a lasting outage, Stop). It also keeps the session's final
+  message. A research is never continued: start it again to redo it.
+
 ## The loop
 
 Each round (`search.iterations`, default 4):
@@ -99,8 +139,12 @@ done and gives its final answer. The meta-harness runs the goal and enforces the
 and the pauses; this file only says what to ask.
 """
 
-PROMPT = """Solve the following problem with a complete, rigorous solution.
-When the solution is complete, mark the goal complete and give the full solution as your final message.
+PROMPT = """Solve the following problem: give a complete, rigorous solution.
+
+Your task is to resolve the problem, not to report on it. Saying that it is open, unknown or too hard
+is not a solution, and neither is a partial result, a plan or a reduction to something unproved. If
+you get stuck, keep working: try another approach. Mark the goal complete only when your final
+message is a full solution, and then give the full solution as your final message.
 
 PROBLEM:
 {problem}"""
@@ -194,7 +238,8 @@ for a harness that crashed.
 
 An interruption is something outside the evaluation that stops model work from going on:
 
-- the account's usage limit is reached (every call fails the same way): at once;
+- the account's usage limit is reached, or a CLI is signed out (every call fails the same way
+  until you sign in again): at once, kind `usage_limit`;
 - the provider, the network or the Codex app-server keeps failing for longer than the retry
   window below;
 - you stop the run (Ctrl+C, SIGTERM, a closed terminal (SIGHUP), or Pause in the UI, a SIGINT):
@@ -208,7 +253,7 @@ Any model call of the workflow can raise one: a base model call, a goal session,
 proposer, with either backend. Then the meta-harness stores everything and pauses everything.
 
 **The retry window.** A call that fails for a transient reason (the provider unavailable or
-overloaded, HTTP 5xx or 429, the network or the stream, an app-server crash, a startup stall
+overloaded, HTTP 5xx, 429 or 403, the network or the stream, an app-server crash, a startup stall
 (`runtime.STARTUP_WATCHDOG`, 120 s of silence), an unexplained non-zero exit) is tried again after
 30, 60, 120 and then 300 s each time, for 900 s of waiting at most
 (`runtime.TRANSIENT_WINDOW_SECONDS`). That is the only retrying there is: no unbounded waiting, no
@@ -229,12 +274,23 @@ UI's button does) and every waiting call is tried again at once; the runner dele
 `usageLimited`; Claude Code "usage limit reached", "hit your ... limit", "out of extra usage", a
 rejected `rate_limit_event`; looked for only in the call's error events and in the error lines of
 its stderr, never in the model's text, and not when the provider refused the request with HTTP
-400/403/404/422) interrupts at once. Permanent, which fail at once because they are configuration
-problems: the provider's own HTTP 400/403/404/422 refusal (an unsupported model, an invalid
-request), policy and validation errors (an unexpected or denied tool, a wrong model name, an MCP
-server that is still active), a cancellation, the call's own timeout (`timeout_seconds`) and, for a
-goal session, a full context window or an exhausted session budget. An ordinary rate limit (HTTP
-429 without those words) is transient.
+400/404/422) interrupts at once. So does a signed-out CLI, found in the same places (Codex "...
+logged out or signed in to another account. Please sign in again.", "Please log out and sign in
+again", "Run codex login"; Claude Code "Not logged in · Please run /login", "Failed to
+authenticate: ...", for example its OAuth token revoked with an HTTP 403, "Login expired"): the
+pause's detail says "the CLI is signed out: <its words>" (a goal session's "Codex is signed out:
+..."); sign in again, then continue. When the call's events name an HTTP status, its error says
+what the provider answered ("(the provider answered HTTP 403: <its words>)"), and so do the
+waiting line, `waiting.json` and the reason of an outage. Permanent, which fail at once because
+they are configuration problems: the provider's own HTTP 400/404/422 refusal (an unsupported
+model, an invalid request), read only from the error that ended the call (not from Codex's
+"Reconnecting..." notices, which say that it is trying again by itself), policy and validation
+errors (an unexpected or denied tool, a wrong model name, an MCP server that is still active), a
+cancellation, the call's own timeout (`timeout_seconds`) and, for a goal session, a full context
+window or an exhausted session budget. An ordinary rate limit (HTTP 429 without those words) is
+transient, and so is HTTP 403: Codex's websocket was refused with "403 Forbidden" at the
+provider's edge network for minutes at a time (10 times on 2026-10-05), so a 403 is waited out in
+the window and then pauses the run; it never fails the call.
 
 **The pause.** The first interruption wins (`runtime.INTERRUPT`) and every loop that waits notices
 it within about half a second. At once, `runs/<name>/pausing.json` (`kind`, `detail`, `at`) says that
@@ -302,6 +358,61 @@ from the UI. The page says *pausing* until `run.py` has paused, and past 150 s *
 project is saving its state* with a **Force stop (unsaved work is lost)** button: only a click on
 it, confirmed in a dialog, kills `run.py` and everything it started (Continue then resumes from the
 last saved state).
+
+## Limits of the CLIs
+
+The CLIs have built-in limits that can end a long session or quietly weaken it. The runner sets
+these in the environment of every Claude Code call (proposer, researcher, Claude base model;
+`runtime.CLAUDE_ENVIRONMENT`), and the call's `request.json` records them under `environment`
+(a proposer's also has `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, which keeps its shell commands from
+seeing the CLI's environment):
+
+- `CLAUDE_CODE_MAX_RETRIES=15`: the CLI's own retries of a failed API request, at their maximum
+  (default 10, about 160 s; 15 is about 320 s). After them the session ends with an API error and
+  cannot be resumed: the call starts again from nothing. 3 overloaded (529) answers in a row, or a
+  retry-after above 60 s, still end it sooner.
+- `DISABLE_AUTOUPDATER=1`: the runner's own calls never update Claude Code. Another Claude Code
+  session on this machine still can, between two calls of a run: `claude` on PATH
+  (`~/.local/bin/claude`) is a link that an update moves to the new version, with its own
+  defaults. A call's `request.json` has `cli_path`, the file it ran (the version's folder; `codex
+  exec` calls have it too, goal sessions not). For a run whose CLI must not change, give
+  `command:` the full path of a version's file (`~/.local/share/claude/versions/<version>`, with
+  `~` written out: the command is not run by a shell).
+- `CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION=2000` when WebSearch is allowed: by default 200 per
+  session, sub-agents included; after that every search returns "Web search was not performed"
+  as an ordinary result. 2000 is still a cap: such results are counted in the call's
+  `warnings.json` (`web_search_budget_hit`) and shown on the call page, but only those in the event
+  stream, which holds the main thread's tool results and not those of workflow agents or
+  sub-agents. The session's total of web search requests is in `usage.json` (`modelUsage`,
+  `webSearchRequests`, sub-agents included; one WebSearch call makes up to 8).
+- `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` with ultracode: by default the CLI kills the sub-agents
+  and workflows still running 600 s after the turn ended, and reports success.
+
+In a proposer's or researcher's call that completes, a sub-agent, workflow or background command
+killed before it finished (`killed_tasks`) and a sub-agent or workflow that failed (`failed_tasks`,
+with the CLI's error) are recorded in the call's `warnings.json` and shown on the call page. A
+background command that exits with an error is not (Claude Code marks it failed too, but the model
+gets its output as for any command), and an attempt that fails keeps its events only in
+`failed-NN/stdout.jsonl`.
+
+What remains (Claude Code 2.1.289, Codex 0.160.0):
+
+- Claude Bash: a foreground command is killed after 2 min by default, 10 min at most; a background
+  one after 30 min.
+- Claude stream watchdogs: a stream with no event for 300 s, or no byte for 180 s, is cut (a partial
+  reply ends with "API Error: The response stopped arriving"); a non-streaming retry is cut at 300 s.
+- Claude ultracode: a sub-agent with no progress for 600 s is aborted (a failed task); a stalled
+  workflow agent is rerun 5 times at most; 1000 `agent()` calls per workflow; 8 workflow agents at
+  once (on a 10-core Mac); sub-agents nest 3 deep.
+- Codex: the model sees at most about 10000 tokens of each tool output (the middle is cut; the
+  records of an exec call keep all of it, a goal session's 200000 characters per command); a turn
+  fails after 5 stream retries in about 6 s.
+- Compaction: Codex at `compact_tokens` (150000 for the base model in the shipped workflows;
+  244800, 90 % of 272000, without it, as for the judge); Claude near its 1M-token window, and it
+  may clear old tool results after 65 min idle.
+- The project: a failed call is retried after 30, 60, 120 and 300 s, for 900 s of waiting at most,
+  then the run pauses (`runtime.RETRY_DELAYS`, `TRANSIENT_WINDOW_SECONDS`); the judge gets 3600 s per
+  attempt (`judge.timeout_seconds`) and 2 attempts.
 
 ## Who can see what
 
@@ -499,11 +610,11 @@ and stops at once.
 | `resources.py`, `limits.py` | Memory (RAM) sampling; the Codex weekly limit and Claude's rate-limit events |
 | `monitor.py` | The same measurements, from outside, for a search started by older code |
 | `storage.py`, `research.py` | Memory folders and index; the proposer's research journal |
-| `prompts/` | Proposer and research instructions |
+| `prompts/` | The proposer's instructions (`proposer.md`, `proposer_research.md`); Start research's prompt (`research.md`) and default task (`research_task.md`) |
 | `seeds/goal/` | The starting harness: one goal run of the problem |
 | `judge/` | The critic judge |
 | `jobs/`, `answers/` | Your problems and reference answers |
-| `papers/` | The proposer's library: `INDEX.md` (ranked) and `notes/` |
+| `papers/` | The proposer's library: `INDEX.md` (ranked) and `notes/`; Start research replaces it with `index.md` and the top papers |
 | `memory/harnessN/` | Each harness: `src/`, rationale, proposals, evaluations with trajectories |
 | `runs/<name>/` | Run state, `rounds.json`, `paused.json` (`pausing.json` while one begins), `best/`, the proposer's workspace, judge records |
 
@@ -530,7 +641,7 @@ rounds' evaluations comparable:
 
 These may change between rounds (for example while a run is paused): the proposer's settings
 (backend, model, effort, ultracode, papers, network, timeout), `prompts/proposer.md`,
-`prompts/research.md` and `research.py`, the answers, the number of rounds
+`prompts/proposer_research.md` and `research.py`, the answers, the number of rounds
 (`search.iterations`, raised or lowered), `search.evaluation_workers` and the `price_*` keys of
 `target` and `target2` (weighted tokens are always computed again with the current ones). `run.json` records them
 under `soft`, refreshed at every start and resume, for information (an answers folder that

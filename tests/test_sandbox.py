@@ -182,11 +182,12 @@ class SandboxTests(unittest.TestCase):
     def test_codex_accepts_each_role_profile(self):
         """The exact -c flags codex_call builds, rendered without a model call."""
         memory, answers, jobs = (self.folder(name) for name in ("memory", "answers", "jobs"))
-        papers, work = self.root / "papers", self.folder("work")
+        papers, work = self.folder("papers"), self.folder("work")
         cases = {
             "student": (runtime.Access(write=(work,)), "write"),
+            # run.proposer_access: the papers library is read-only, like memory and answers.
             "proposer": (
-                runtime.Access(read=(memory, answers, jobs), write=(papers,), network=True),
+                runtime.Access(read=(memory, answers, jobs, papers), network=True),
                 "write",
             ),
             "judge": (runtime.Access(), "read"),

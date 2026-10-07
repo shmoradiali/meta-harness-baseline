@@ -9,7 +9,8 @@ import { openCall, statusBadge, statusName, roleName, stepName, studentName, nam
 import { KINDS, tokensOf, tokenTip, liveText, weightsText } from '../usage.js';
 
 const PAGE = 100;
-const ROLES = ['proposer', 'student', 'judge'];
+// The researcher's calls are those of Start research (run.py research), outside every run.
+const ROLES = ['proposer', 'student', 'judge', 'researcher'];
 const BY_ROLE = ROLES.map((role, index) => ({ key: role, label: roleName(role), color: `var(--series-${index + 1})` }));
 const MENUS = ['kind', 'model', 'iteration', 'harness', 'problem', 'comparison', 'status'];
 
@@ -115,7 +116,7 @@ function filterRow() {
     element.value = filters[key];
     return h('label', null, label, element);
   };
-  const scope = h('select', { tip: 'This run only, or every call recorded for the memory folder across all runs, plus single solves and judge runs started from Solve one.',
+  const scope = h('select', { tip: 'This run only, or every call recorded for the memory folder across all runs, plus single solves and judge runs started from Solve one and the researcher\'s calls of Start research.',
     onchange: (event) => { filters.scope = event.target.value; page = 0; drawBody(); } },
   h('option', { value: 'run' }, 'This run'), h('option', { value: 'all' }, 'Everything in memory'));
   scope.value = filters.scope;
@@ -123,7 +124,7 @@ function filterRow() {
     oninput: (event) => { filters.text = event.target.value; page = 0; drawBody(); } });
   return h('div', { class: 'filters' },
     h('label', null, 'Scope', scope),
-    select('kind', 'Role', calls.map((c) => c.kind), 'All roles', 'Proposer, base model or judge calls.', roleName),
+    select('kind', 'Role', calls.map((c) => c.kind), 'All roles', 'Proposer, base model, judge or researcher calls.', roleName),
     select('model', 'Model', calls.map((c) => c.model), 'All models', 'Only calls made with this model. The workflow\'s base models are named first and second base model.', modelLabel),
     select('round', 'Round', calls.map((c) => c.iteration), 'All rounds', 'Only calls made in the round with this number. Rounds are numbered per run, so under "Everything in memory" this matches that round of every run.'),
     select('comparison', 'In the round of', calls.map((c) => c.comparison), 'Any challenger',
@@ -163,8 +164,10 @@ function tiles(sum) {
     sum.flying ? tile('In flight (estimate)', `≥ ${fmt.compact(sum.flight)}`, `${fmt.int(sum.flying)} running call${sum.flying === 1 ? '' : 's'}, not in the other tiles`,
       'A lower bound from the event streams of the calls still running (what the model wrote and what tools returned, about 3.5 characters a token). The exact figures arrive when each call ends.') : null,
     tile('Model time', fmt.seconds(sum.seconds), 'summed across calls', 'Wall-clock time of the calls, added up. Calls run in parallel, so this can exceed the run\'s duration.'),
-    sum.warned ? tile('With warnings', fmt.int(sum.warned), 'errors or sandbox denials that did not fail the call',
-      'Calls whose warnings.json lists error events, error items or tool actions the sandbox denied. Open a call and see its Warnings tab.') : null);
+    sum.warned ? tile('With warnings', fmt.int(sum.warned), 'things that went wrong without failing the call',
+      'Calls whose warnings.json lists something: error events or error items, tool actions the sandbox or the permissions denied, API errors of sub-agents, '
+      + 'background work killed before it finished, sub-agents or workflows that failed, web searches past the session\'s budget, or an ultracode note. '
+      + 'A call\'s count adds them up (a sub-agent that died on an API error can be counted twice: its error and its failed task). Open a call and see its Warnings tab.') : null);
 }
 
 // What the totals above leave out or only bound from below, said in full.
@@ -236,8 +239,8 @@ function keepSwitch(figure, key) {
 
 function charts(calls) {
   const blankTokens = () => Object.fromEntries(KINDS.map((kind) => [kind.key, 0]));
-  const blankRoles = () => ({ proposer: 0, student: 0, judge: 0 });
-  const tokens = { proposer: blankTokens(), student: blankTokens(), judge: blankTokens() };
+  const blankRoles = () => ({ proposer: 0, student: 0, judge: 0, researcher: 0 });
+  const tokens = { proposer: blankTokens(), student: blankTokens(), judge: blankTokens(), researcher: blankTokens() };
   const models = new Map();
   const rounds = new Map();
   for (const call of calls) {
@@ -293,7 +296,7 @@ function tokenCell(key) {
 
 const COLUMNS = [
   { key: 'started', label: 'Started', tight: true, value: (c) => c.started || 0, cell: (c) => fmt.time(c.started), tip: 'When the call began (local time).' },
-  { key: 'kind', label: 'Role', value: (c) => roleName(c.kind), cell: (c) => roleName(c.kind), tip: 'Proposer, base model or judge.' },
+  { key: 'kind', label: 'Role', value: (c) => roleName(c.kind), cell: (c) => roleName(c.kind), tip: 'Proposer, base model, judge or researcher.' },
   { key: 'sub', label: 'Step', tight: true, value: (c) => stepName(c),
     cell: (c) => (c.verdict ? h('div', null, h('div', null, stepName(c)), h('div', { class: 'tiny muted' }, VERDICTS[c.verdict] || c.verdict)) : stepName(c)),
     hint: (c) => c.note || null,

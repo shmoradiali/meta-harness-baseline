@@ -59,6 +59,11 @@ STOPPED_ADDED = (
     "start it again to evaluate the rest (only what is missing is redone). The run's own search is "
     "not affected."
 )
+STOPPED_RESEARCH = (
+    "The research was paused or stopped. The papers folder keeps what was downloaded so far and "
+    "its records keep the session. A research is not continued: Start research again to redo it "
+    "(it first moves the papers folder's contents to the Trash)."
+)
 FROZEN = (
     "A harness this run had already frozen was changed afterwards: a file in its src folder in the memory "
     "folder was edited, added or removed (a stray file such as .DS_Store counts). Put that folder back as it "
@@ -1054,8 +1059,13 @@ class App:
             dict(entry, here=bool(self.ours(entry, context, scan.ADDED_LOCK_FILE)))
             for entry in self.jobs.external_added()
         ]
-        job = added_job = None
+        job = added_job = research_job = None
         for candidate in self.jobs.list(200):
+            if candidate["kind"] == "research":
+                # Found by its papers folder, which the workflow files of other runs may share.
+                if research_job is None and self.same_papers(candidate, paths["papers_dir"]):
+                    research_job = candidate
+                continue
             if candidate.get("run_dir") != paths["run_dir"]:
                 continue
             if job is None and candidate["kind"] in SEARCH_KINDS:
@@ -1083,6 +1093,8 @@ class App:
             "added": (run or {}).get("added"),
             "added_job": added_job,
             "external_added": external_added,
+            # Start research: this UI's newest research job on the papers folder, the newest record.
+            "research": self.research_state(context, research_job),
             "run": run,
             "memory_harnesses": self.harness_count(memory),
             "config_modified": context["modified"],
@@ -1103,6 +1115,114 @@ class App:
             if not self.described(added_job, (run or {}).get("added")):
                 state["added_diagnosis"] = self.diagnose(added_job, context)
         return state
+
+    @staticmethod
+    def research_folder(paths):
+        """Where `run.py research` keeps one folder of records per research: <parent of
+        search.run_dir>/research ('' without a run folder)."""
+        run_dir = paths.get("run_dir")
+        if not run_dir:
+            return ""
+        return os.path.join(os.path.dirname(run_dir.rstrip("/\\")), "research")
+
+    def research_state(self, context, job):
+        """What the Overview shows of Start research: `job`, the newest research job of this UI on
+        this workflow's papers folder; the newest record run.py research left for that papers
+        folder (scan.research_record, the job's own or an earlier one); index.md when the papers
+        folder holds one; and, for a job that ended without a result of its own, why (from the end
+        of its log)."""
+        paths = context["paths"]
+        folder = (job or {}).get("records_dir") or self.research_folder(paths)
+        self.allow(folder)  # The page reads the prompt sent and the answer from there.
+        record = scan.research_record(folder, paths["papers_dir"]) if folder else None
+        # The job's own record was written when the job started or later; an older one is an
+        # earlier research's. Without a job, the newest record is the one to show.
+        began = (job or {}).get("started_at") or 0
+        own = bool(record) and (record["written"] or 0) + 1 >= began
+        index = os.path.join(paths["papers_dir"], "index.md") if paths["papers_dir"] else ""
+        state = {
+            "job": job,
+            "record": record,
+            "own": own,
+            "papers_dir": paths["papers_dir"],
+            "records_dir": folder,
+            "index": index if index and os.path.isfile(index) else None,
+        }
+        # A job that ended without a result of its own (run.py refused it, it failed before the
+        # end, or it was killed) is explained from the end of its log.
+        ended = job and job["status"] in ("failed", "lost", "ended", "stopped")
+        if ended and not (own and record["status"]):
+            state["diagnosis"] = self.diagnose(job, context)
+        return state
+
+    @staticmethod
+    def same_papers(job, papers):
+        """Whether a research job works on this papers folder, however each spells it."""
+        return bool(papers and job.get("papers_dir")) and same_place(job["papers_dir"], papers)
+
+    @staticmethod
+    def research_alive(folder):
+        """Whether the run.py research whose records are in `folder` still runs: it has written no
+        result.json yet, and the PID its request.json names is a live `run.py research` process
+        (a job of this UI or one started in a terminal). True when the processes cannot be listed:
+        a research is never called over on a guess."""
+        if os.path.isfile(os.path.join(folder, "result.json")):
+            return False
+        pid = ledger.read_object(os.path.join(folder, "request.json")).get("pid")
+        table = jobs.process_table()
+        if table is None:
+            return True
+        info = table.get(pid) if isinstance(pid, int) else None
+        command = (info or {}).get("command") or ""
+        return "run.py" in command and " research" in command and "<defunct>" not in command
+
+    def api_research(self, query):
+        """What the Start research dialog shows before anything starts: the default task
+        (prompts/research_task.md without its outer blank space), the researcher (the proposer's
+        settings, which run.py research uses), the papers folder with what it holds now (all of it
+        but .gitkeep goes to the Trash), where the records go, and `running`: a research on this
+        papers folder that runs now (also one started in a terminal, which this UI has no job of),
+        for the dialog to warn about; it is no reason to refuse."""
+        context = self.context(one(query, "config"))
+        papers = context["paths"]["papers_dir"]
+        task = ledger.read_text(ROOT / "prompts" / "research_task.md")[0]
+        try:
+            held = sorted(name for name in os.listdir(papers) if name != ".gitkeep")
+        except (OSError, ValueError):
+            held = []  # No papers folder, or not there yet: nothing to move.
+        proposer = context["form"]["proposer"]
+        keys = ("backend", "model", "effort", "ultracode", "web_search", "network")
+        folder = self.research_folder(context["paths"])
+        record = scan.research_record(folder, papers) if folder else None
+        running = None
+        if record and not record["status"] and self.research_alive(record["dir"]):
+            running = {key: record.get(key) for key in ("dir", "pid", "started")}
+        return {
+            "error": context["error"],
+            "task": task.strip(),
+            "keep_top": 10,
+            "papers_dir": papers,
+            "papers": {"count": len(held), "names": held[:12]},
+            "researcher": {key: proposer.get(key) for key in keys},
+            "records_dir": folder,
+            "running": running,
+            "searches": self.searches_on(papers) if papers else [],
+        }
+
+    def searches_on(self, papers):
+        """The workflow files of the searches running now (this UI's jobs and ones started in a
+        terminal) whose proposer uses this papers folder: it reads it (read-only)."""
+        configs = [job.get("config") for job in self.jobs.running(SEARCH_KINDS)]
+        for entry in self.jobs.external_searches():
+            found = [path for path in jobs.workflow_candidates(entry) if os.path.isfile(path)]
+            configs.append(found[0] if found else None)
+        using = []
+        for config in dict.fromkeys(path for path in configs if path):
+            values = settings.load_yaml(config)[1]
+            other = settings.resolve_paths(values, config)["papers_dir"]
+            if other and same_place(other, papers):
+                using.append(config)
+        return using
 
     @staticmethod
     def described(job, record):
@@ -1133,11 +1253,13 @@ class App:
 
     def diagnose(self, job, context=None):
         """Turn the end of a failed job's console into a plain explanation and a next step."""
-        stopped = STOPPED_ADDED if job.get("kind") == "add_problems" else STOPPED
+        kind = job.get("kind")
+        stopped = {"add_problems": STOPPED_ADDED, "research": STOPPED_RESEARCH}.get(kind, STOPPED)
         if job.get("stop_requested"):
             # A search that was force-stopped (the user's click, after a pause that took too
-            # long) saved nothing more: Continue goes on from what was last saved.
-            killed = [jobs.FORCED] if job.get("forced") else []
+            # long) saved nothing more: Continue goes on from what was last saved. (A research is
+            # not continued: STOPPED_RESEARCH says what to do.)
+            killed = [jobs.FORCED] if job.get("forced") and kind != "research" else []
             return {
                 "summary": "Stopped on request.",
                 "hints": [stopped, *killed],
@@ -1209,6 +1331,10 @@ class App:
             calls += ledger.scan_memory(memory, runs=runs, books=books)
         calls += ledger.scan_loose(STATE_DIR / "solve", "s", "(single solve)", books=books)
         calls += ledger.scan_loose(STATE_DIR / "judge", "u", "(single judge)", books=books)
+        # The researcher's calls of Start research, next to the run folder (not part of any run).
+        research = self.research_folder(context["paths"])
+        if research:
+            calls += ledger.scan_research(research, books=books)
         busy = {
             os.path.basename(job.get("solve_dir") or job.get("judge_dir") or "")
             for job in self.jobs.running()
@@ -1232,7 +1358,14 @@ class App:
             if call.get("status") == "running":
                 identifier = str(call.get("id") or "")
                 loose = identifier[:2] in ("s:", "u:")
-                active = (identifier.split(":", 1)[1].split("/")[0] in busy) if loose else writing
+                if identifier.startswith("r:"):
+                    # A research runs while its run.py research does (scan_research).
+                    name = identifier[2:].split("/")[0]
+                    active = self.research_alive(os.path.join(research, name))
+                else:
+                    active = (
+                        (identifier.split(":", 1)[1].split("/")[0] in busy) if loose else writing
+                    )
                 if not active:
                     # Nothing that could still record this call runs any more (run.py itself was killed):
                     # the ledger reads what its event stream holds instead.
@@ -2250,16 +2383,19 @@ class App:
         relative = body.get("path")
         item = next((i for i in settings.PROMPT_FILES if i["path"] == relative), None)
         if not item:
-            raise ApiError(403, "Only the four prompt files listed in Settings can be edited here.")
+            raise ApiError(403, "Only the prompt files listed in Settings can be edited here.")
         text = str(body.get("text") or "")
         if not text.strip():
             raise ApiError(400, "A prompt file cannot be empty.")
+        # Only a strict file (the judge's template) must keep every placeholder; for the others the
+        # page warns about a missing one, and the text is saved as typed.
         missing = settings.missing_placeholders(item, text)
-        if missing:
+        if missing and item.get("strict"):
+            names = ", ".join(item["placeholders"])
             raise ApiError(
                 400,
-                f"The judge fills in the placeholders {', '.join(item['placeholders'])} of this file, "
-                f"so each must stay in it. Missing: {', '.join(missing)}.",
+                f"{item['filled_by']} fills in the placeholders {names} of this file, so each must "
+                f"stay in it. Missing: {', '.join(missing)}.",
             )
         data = utf8(text)  # Bytes, so that the text is stored exactly as typed on every platform.
         path = ROOT / relative
@@ -2384,6 +2520,38 @@ class App:
             key=self._added_key(run_dir),
         )
 
+    def _start_research(self, python, context, body, meta):
+        """`run.py research`: the papers folder's contents go to the Trash, then one session of the
+        researcher (the proposer's model) collects papers and writes index.md, for the task and the
+        number to keep that were typed in the dialog (left out, run.py takes the task from
+        prompts/research_task.md and keeps 10). A search running meanwhile is no reason to refuse:
+        the dialog warns that its proposer reads the papers folder."""
+        argv = [python, "-B", "run.py", "research", "--config", context["path"]]
+        task = body.get("task")
+        if task is not None:
+            if not isinstance(task, str) or not task.strip():
+                raise ApiError(400, "'task' must be the text of the task, and not empty.")
+            # One argument, so that a task that starts with "-" cannot be taken for an option.
+            argv.append("--task=" + task)
+        keep = number(body.get("keep_top"), "keep_top", None)
+        if keep is not None:
+            if keep < 1:
+                raise ApiError(400, "'keep_top' must be a whole number, 1 or more.")
+            argv += ["--keep-top", str(keep)]
+        paths = context["paths"]
+        papers = paths["papers_dir"]
+        return self._start(
+            "research",
+            argv,
+            title="Research " + (os.path.basename(papers.rstrip("/\\")) or "papers"),
+            cwd=ROOT,
+            meta=dict(meta, papers_dir=papers, records_dir=self.research_folder(paths)),
+            env=self._stand_in_env(context, "proposer"),
+            # One research per papers folder at a time: two would move each other's papers to the
+            # Trash. A search has another key, so the two may run side by side.
+            key="papers:" + jobs.folder_key(papers) if papers else None,
+        )
+
     def post_job_start(self, body):
         kind = body.get("kind")
         if kind == "setup":
@@ -2414,6 +2582,8 @@ class App:
             return self._start(kind, argv, title=f"Check {context['label']}", cwd=ROOT, meta=meta)
         if kind == "add_problems":
             return self._start_added(python, context, meta)
+        if kind == "research":
+            return self._start_research(python, context, body, meta)
         if kind in ("search", "resume"):
             argv = [python, "-B", "run.py", "search", "--config", context["path"]]
             if kind == "resume":
@@ -2991,6 +3161,7 @@ GET_ROUTES = {
     "/api/jobs": App.api_jobs,
     "/api/job/log": App.api_job_log,
     "/api/prompts": App.api_prompts,
+    "/api/research": App.api_research,
 }
 POST_ROUTES = {
     "/api/config/preview": App.post_config_preview,

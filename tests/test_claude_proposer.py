@@ -25,6 +25,13 @@ import runtime
 from runtime import Access, InfrastructureError
 
 ROOT = runtime.ROOT
+# Added to the environment of every Claude Code call: the CLI's own API retries at their maximum
+# (15; 10 by default) and no self-update during a run ...
+LIMITS_ENVIRONMENT = {"CLAUDE_CODE_MAX_RETRIES": "15", "DISABLE_AUTOUPDATER": "1"}
+# ... of a call that may use WebSearch: 2000 searches per session (200 by default, then nothing) ...
+WEB_SEARCHES = {"CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": "2000"}
+# ... and of a proposer call: its shell commands do not get the CLI's environment.
+SCRUB = {"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"}
 
 
 def claude_proposer(mode="ok", *extra, ultracode=False):
@@ -68,9 +75,9 @@ class Layout(unittest.TestCase):
         (self.run_dir / "judge").mkdir()  # run/sandbox does not exist yet
 
     def access(self, *, problems=None, network=False):
+        """The proposer's Access (run.proposer_access): it writes only its workspace."""
         return Access(
-            read=(self.memory, self.answers, problems or self.problems),
-            write=(self.papers,),
+            read=(self.memory, self.answers, problems or self.problems, self.papers),
             network=network,
         )
 
@@ -143,11 +150,10 @@ class CommandLineTests(Layout):
             for kind in ("Read", "Edit"):
                 self.assertIn(f"{kind}(/{path}/**)", deny)
                 self.assertIn(f"{kind}(/{path})", deny)
-        # Memory, answers and problems: readable, never writable.
-        for path in (self.memory, self.answers, self.problems):
+        # Memory, answers, problems and papers: readable, never writable.
+        for path in (self.memory, self.answers, self.problems, self.papers):
             self.assertIn(f"Edit(/{path}/**)", deny)
             self.assertNotIn(f"Read(/{path}/**)", deny)
-        self.assertNotIn(f"Edit(/{self.papers}/**)", deny)
         sandbox = settings["sandbox"]
         self.assertTrue(sandbox["enabled"] and sandbox["failIfUnavailable"])
         self.assertFalse(sandbox["allowUnsandboxedCommands"])
@@ -158,15 +164,14 @@ class CommandLineTests(Layout):
         self.assertIn(str(self.run_dir / "judge"), filesystem["denyRead"])
         self.assertNotIn(str(self.run_dir / "sandbox"), filesystem["denyRead"])
         self.assertIn(f"Read(/{self.run_dir / 'sandbox'}/**)", deny)
-        for path in (self.memory, self.answers, self.problems, ROOT / "judge"):
+        for path in (self.memory, self.answers, self.problems, self.papers, ROOT / "judge"):
             self.assertIn(str(path), filesystem["denyWrite"])
-        self.assertEqual(filesystem["allowWrite"], [str(self.papers)])
-        self.assertNotIn(str(self.papers), filesystem["denyWrite"])
+        self.assertEqual(filesystem["allowWrite"], [])
         # Neither ROOT as a whole (memory defaults to ROOT/memory) nor the run folder is denied.
         for path in (ROOT, self.run_dir, self.workspace):
             self.assertNotIn(str(path), filesystem["denyRead"] + filesystem["denyWrite"])
             self.assertNotIn(f"Read(/{path}/**)", deny)
-        self.assertEqual(got["kwargs"]["env"], {"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"})
+        self.assertEqual(got["kwargs"]["env"], {**LIMITS_ENVIRONMENT, **SCRUB})
         self.assertNotIn("--max-turns", command)
 
     def test_controller_code_and_ui_are_hidden_by_run_py(self):
@@ -292,12 +297,22 @@ class CommandLineTests(Layout):
         self.assertEqual(option(got["command"], "--effort"), "max")  # not the xhigh of the key
         self.assertNotIn("ultracode", got["settings"])
         self.assertTrue(got["settings"]["sandbox"]["failIfUnavailable"])
+        # The CLI waits for the sub-agents and workflows left running when a turn ends, however
+        # long they take, instead of killing them 600 s later.
+        self.assertEqual(
+            got["kwargs"]["env"],
+            {**LIMITS_ENVIRONMENT, **SCRUB, "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"},
+        )
 
-    def test_ultracode_is_for_the_proposer_only(self):
+    def test_ultracode_is_for_either_role_and_the_role_must_be_known(self):
         workspace = self.root / "scratch"
         workspace.mkdir()
-        with self.assertRaisesRegex(ValueError, "only for the proposer"):
-            runtime.claude_call(claude_proposer(), "P", self.root / "x", workspace, ultracode=True)
+        # A base model's call may run sub-agents too (tests/test_claude.py has the details).
+        answer = runtime.claude_call(
+            claude_proposer(), "P", self.root / "x", workspace, ultracode=True
+        )
+        self.assertEqual(answer, "fake Claude proof 1")
+        self.assertIn("Agent", runtime.read_json(self.root / "x" / "request.json")["tools"])
         with self.assertRaisesRegex(ValueError, "Unknown Claude role"):
             runtime.claude_call(claude_proposer(), "P", self.root / "y", workspace, role="judge")
 
@@ -310,22 +325,26 @@ class CommandLineTests(Layout):
         )
         self.assertIn("Workflow", request["tools"])
         access = request["access"]
-        self.assertEqual(access["requested"]["write"], [str(self.papers)])
+        self.assertEqual(access["requested"]["write"], [])
         self.assertEqual(
             access["requested"]["read"],
-            [str(p) for p in (self.memory, self.answers, self.problems)],
+            [str(p) for p in (self.memory, self.answers, self.problems, self.papers)],
         )
         self.assertFalse(access["network"])
-        self.assertIn(str(self.papers), access["writable_roots"])
-        self.assertIn(str(self.workspace), access["writable_roots"])
+        self.assertEqual(access["writable_roots"], [str(self.workspace)])
         self.assertIn(str(ROOT / "judge"), access["hidden"])
         self.assertEqual(
             sorted(access["read_only"]),
-            sorted(map(str, (self.memory, self.answers, self.problems))),
+            sorted(map(str, (self.memory, self.answers, self.problems, self.papers))),
         )
         self.assertIn(f"Read(/{ROOT / 'judge'}/**)", request["deny_rules"])
         self.assertIn(str(ROOT / "judge"), request["deny_read"])
         self.assertEqual(request["requested_overrides"]["permissions"]["defaultMode"], "dontAsk")
+        # The environment variables added to the CLI's are on record too.
+        self.assertEqual(
+            request["environment"],
+            {**LIMITS_ENVIRONMENT, **SCRUB, "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"},
+        )
 
     def test_the_student_call_is_unchanged(self):
         from test_runtime import claude_student
@@ -346,12 +365,54 @@ class CommandLineTests(Layout):
         with patch.object(runtime, "execute", side_effect=execute):
             runtime.claude_call(claude_student(), "P", self.root / "s", workspace)
         self.assertNotIn("--add-dir", captured["command"])
-        self.assertNotIn("env", captured["kwargs"])
+        # The CLI's limits only (its web search is live); no environment scrub for its tools.
+        self.assertEqual(captured["kwargs"]["env"], {**LIMITS_ENVIRONMENT, **WEB_SEARCHES})
         settings = json.loads(option(captured["command"], "--settings"))
         self.assertNotIn("filesystem", settings["sandbox"])
         self.assertEqual(settings["sandbox"]["network"]["deniedDomains"], ["*"])
         self.assertNotIn("strictAllowlist", settings["sandbox"]["network"])
         self.assertEqual(runtime.read_json(self.root / "s" / "request.json")["role"], "student")
+
+    def test_every_claude_call_gets_the_cli_limits_in_its_environment(self):
+        """What the CLI process really gets (tests/fake_claude.py records it), and what the
+        call's request.json says it got: for every call the CLI's API retries at their maximum
+        and no self-update; with WebSearch allowed, a search budget of 2000 per session; for the
+        proposer, the scrub of its shell's environment."""
+        from test_runtime import claude_student
+
+        names = (*LIMITS_ENVIRONMENT, *WEB_SEARCHES, *SCRUB, "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS")
+        workspace = self.root / "base-model"
+        workspace.mkdir()
+        cases = {
+            "proposer": (claude_proposer(), {**LIMITS_ENVIRONMENT, **SCRUB}),
+            "proposer-web": (
+                {**claude_proposer(), "web_search": "live"},
+                {**LIMITS_ENVIRONMENT, **WEB_SEARCHES, **SCRUB},
+            ),
+            "base-model": (claude_student(), {**LIMITS_ENVIRONMENT, **WEB_SEARCHES}),
+            "base-model-no-web": (
+                {**claude_student(), "web_search": "disabled"},
+                LIMITS_ENVIRONMENT,
+            ),
+        }
+        for name, (model, expected) in cases.items():
+            with self.subTest(call=name), patch.dict(os.environ):
+                for variable in names:  # whatever the shell that runs the tests has set
+                    os.environ.pop(variable, None)
+                records = self.root / f"records-{name}"
+                records.mkdir()
+                model = {**model, "command": [*model["command"], f"--fake-record={records}"]}
+                if name.startswith("proposer"):
+                    self.call(model, name=name)
+                else:  # as a harness's llm() call reaches it (Episode.model_call)
+                    runtime.target_call(model, "P", self.root / name, workspace)
+                request = runtime.read_json(self.root / name / "request.json")
+                self.assertEqual(request["environment"], expected)
+                (record,) = [runtime.read_json(path) for path in records.glob("*.json")]
+                seen = {key: value for key, value in record["environment"].items() if value}
+                self.assertEqual(seen, expected)
+                # The file the call ran, links resolved (for `claude`: its version's folder).
+                self.assertEqual(request["cli_path"], os.path.realpath(sys.executable))
 
     def test_check_claude_target_names_the_proposer(self):
         model = claude_proposer()
@@ -453,6 +514,96 @@ class EventTests(Layout):
             2,
         )
 
+    def test_background_work_is_waited_for_with_ultracode_and_a_kill_is_a_warning(self):
+        """tests/fake_claude.py mode background: a workflow left running when the turn ends. The
+        ultracode call tells the CLI to wait for it (the session wakes and finishes); a session
+        whose background work was killed at the CLI's wait ceiling records that as warnings."""
+        with patch.dict(os.environ):
+            os.environ.pop("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS", None)
+            self.assertEqual(
+                self.run_call("background", ultracode=True), "Fake proposal complete"
+            )
+            warnings = runtime.read_json(self.attempt("background", True) / "warnings.json")
+            self.assertNotIn("background_tasks_ended", warnings)
+            self.assertNotIn("killed_tasks", warnings)
+            self.assertEqual(len(warnings["result_events"]), 2)  # it woke again
+            self.assertTrue((self.workspace / "src" / "harness.py").is_file())
+            (self.workspace / "src" / "harness.py").unlink()
+            answer = self.run_call("background", ultracode=False)
+        self.assertIn("The search is still running.", answer)
+        warnings = runtime.read_json(self.attempt("background", False) / "warnings.json")
+        self.assertEqual(warnings["killed_tasks"], ["wf1 (Fake literature sweep)"])
+        (line,) = warnings["background_tasks_ended"]
+        self.assertTrue(line.startswith("Background tasks still running after 600s; terminating."))
+        self.assertFalse((self.workspace / "src" / "harness.py").exists())  # its work not done
+        self.assertNotIn("failed_tasks", warnings)
+        self.assertEqual(runtime.ended_tasks([{"type": "assistant"}], "killed"), [])
+
+    def test_a_failed_sub_agent_is_a_warning(self):
+        """ultracode's stall watchdog aborts a sub-agent after 600 s without progress: the CLI
+        marks its task failed and the session goes on to a success, but the agent's work is lost.
+        warnings.json says so (failed_tasks), with the CLI's error."""
+        self.assertEqual(self.run_call("failed_task", ultracode=True), "Fake proposal complete")
+        warnings = runtime.read_json(self.attempt("failed_task", True) / "warnings.json")
+        self.assertEqual(
+            warnings["failed_tasks"],
+            ["agent1 (Fake proof check): Agent stalled: no progress for 600s (stream watchdog did not recover)"],  # fmt: skip
+        )
+        self.assertNotIn("killed_tasks", warnings)
+        self.assertTrue((self.workspace / "src" / "harness.py").is_file())  # the proposal counts
+        # A background command that exits with an error is "failed" too, but nothing was lost:
+        # the model got its output as for any command. It is no warning.
+        self.assertEqual(self.run_call("failed_command", ultracode=True), "Fake proposal complete")
+        warnings = runtime.read_json(self.attempt("failed_command", True) / "warnings.json")
+        self.assertNotIn("failed_tasks", warnings)
+        self.assertEqual(list(warnings), ["ultracode_unused"])
+
+    def test_ended_tasks_reads_task_updated_events_only(self):
+        def updated(task, **patch):
+            return {"type": "system", "subtype": "task_updated", "task_id": task, "patch": patch}
+
+        def started(task, description, kind):
+            return {"type": "system", "subtype": "task_started", "task_id": task,
+                    "description": description, "task_type": kind}  # fmt: skip
+
+        events = [
+            {"type": "system", "subtype": "task_started", "task_id": "a", "description": "Sweep"},
+            started("e", "Run the tests", "local_bash"),
+            updated("a", status="running"),
+            updated("a", status="failed", error="Agent stalled"),
+            updated("b", status="failed"),  # no task_started, no error: the id alone
+            updated("c", status="killed"),
+            # The CLI also sends a task_notification when a long foreground command exits with
+            # an error; the model saw that as its tool result, so it is not counted.
+            {"type": "system", "subtype": "task_notification", "task_id": "d", "status": "failed"},
+            # Nor a background command that failed (exited with an error), unlike one killed.
+            updated("e", status="failed"),
+            updated("e", status="killed"),
+            {"type": "assistant", "message": {"content": []}},
+        ]
+        self.assertEqual(runtime.ended_tasks(events, "failed"), ["a (Sweep): Agent stalled", "b"])
+        self.assertEqual(runtime.ended_tasks(events, "killed"), ["c", "e (Run the tests)"])
+        self.assertEqual(runtime.ended_tasks(events, "completed"), [])
+
+    def test_web_searches_past_the_session_budget_are_a_warning(self):
+        """Past CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION every WebSearch returns "Web search was
+        not performed: this session has used its web search budget ..." as an ordinary result:
+        warnings.json counts them (web_search_budget_hit), for a proposer and a base model."""
+        from test_runtime import claude_student
+
+        self.assertEqual(self.run_call("search_budget", ultracode=False), "Fake proposal complete")
+        warnings = runtime.read_json(self.attempt("search_budget", False) / "warnings.json")
+        self.assertEqual(warnings, {"web_search_budget_hit": 2})
+        work = self.root / "base-model"
+        work.mkdir()
+        self.assertEqual(
+            runtime.target_call(claude_student("search_budget"), "P", self.root / "base", work),
+            "fake Claude proof 1",
+        )
+        warnings = runtime.read_json(self.root / "base" / "warnings.json")
+        self.assertEqual(warnings, {"web_search_budget_hit": 2})
+        self.assertEqual(runtime.searches_refused([{"type": "user", "message": {}}]), 0)
+
     def test_denied_actions_are_warnings_for_the_proposer_only(self):
         self.assertEqual(self.run_call("denied", ultracode=False), "Fake proposal complete")
         warnings = runtime.read_json(self.attempt("denied", False) / "warnings.json")
@@ -463,6 +614,57 @@ class EventTests(Layout):
             runtime.target_call(
                 claude_student("denied"), "P", self.root / "student", self.workspace / "src"
             )
+
+    def test_a_403_is_waited_out_but_400_404_422_are_the_providers_refusal(self):
+        """An API error result with status 403 (the CLI exits 1): the proposer call is tried
+        again in its folder within the window, and the run pauses if it lasts. 400, 404 and 422
+        are the provider's refusal: the call fails at once, no retry, no pause."""
+        from test_runtime import fast_retries
+
+        fast_retries(self, delays=(0,), window=900)
+        counter = self.workspace / "fake-failures.txt"
+        with contextlib.redirect_stderr(io.StringIO()) as log:
+            answer = self.call(claude_proposer("ok", "--fake-status=403"), name="forbidden")
+        self.assertEqual(answer, "Fake proposal complete")
+        self.assertTrue((self.root / "forbidden" / "failed-01" / "error.json").is_file())
+        self.assertIn("Waiting: the proposer call", log.getvalue())
+        self.assertNotIn("refused", log.getvalue())
+        counter.unlink()
+        fast_retries(self, delays=(0.1,), window=0.25)
+        lasting = claude_proposer("ok", "--fake-status=403", "--fake-failures=99")
+        with (
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(runtime.Interruption) as raised,
+        ):
+            self.call(lasting, name="lasting")
+        self.assertEqual(raised.exception.kind, "outage")
+        # Its reason names the 403 (the CLI's exit code alone says nothing).
+        self.assertIn("(the provider answered HTTP 403: API Error: 403", raised.exception.detail)
+        runtime.INTERRUPT.clear()
+        # A 403 that says the CLI is signed out (its OAuth token was revoked): only signing in
+        # again helps, so the run pauses at once with the CLI's words, nothing tried again.
+        fast_retries(self, delays=(0,), window=900)
+        signed_out = claude_proposer("ok", "--fake-signed-out")
+        with self.assertRaises(runtime.Interruption) as raised:
+            self.call(signed_out, name="signed-out")
+        self.assertEqual(raised.exception.kind, "usage_limit")
+        self.assertTrue(
+            raised.exception.detail.startswith(
+                "the CLI is signed out: Failed to authenticate: OAuth token revoked. Please log in"
+            ),
+            raised.exception.detail,
+        )
+        self.assertEqual(list((self.root / "signed-out").glob("failed-*")), [])
+        self.assertEqual(runtime.INTERRUPT.reason()["kind"], "usage_limit")
+        for status in (400, 404, 422):
+            with self.subTest(status=status):
+                fast_retries(self, delays=(0,), window=900)
+                counter.unlink(missing_ok=True)
+                model = claude_proposer("ok", f"--fake-status={status}")
+                with self.assertRaisesRegex(InfrastructureError, "the provider refused"):
+                    self.call(model, name=f"refused-{status}")
+                self.assertEqual(list((self.root / f"refused-{status}").glob("failed-*")), [])
+                self.assertFalse(runtime.INTERRUPT.is_set())
 
     def test_real_failures_still_fail(self):
         for mode, message in (
@@ -742,7 +944,8 @@ class SearchTests(unittest.TestCase):
         self.assertIn("Shell network access: on.", prompt)
         request = runtime.read_json(self.candidate(1) / "proposal-001" / "request.json")
         self.assertIn("WebFetch", request["tools"])
-        self.assertEqual(request["access"]["requested"]["write"], [str(self.root / "papers")])
+        self.assertEqual(request["access"]["requested"]["write"], [])
+        self.assertIn(str(self.root / "papers"), request["access"]["requested"]["read"])
 
     def test_search_sandbox_flag_does_not_change_the_claude_settings(self):
         seen = []
@@ -812,7 +1015,70 @@ class ShippedWorkflowTests(Layout):
         if (ROOT / "memory").is_dir():
             self.assertIn(str(ROOT / "memory"), self.add_dirs(command))
         self.assertIn(str(self.papers), self.add_dirs(command))
-        self.assertEqual(settings["sandbox"]["filesystem"]["allowWrite"], [str(self.papers)])
+        self.assertIn(f"Edit(/{self.papers}/**)", deny)
+        self.assertEqual(settings["sandbox"]["filesystem"]["allowWrite"], [])
+
+    def test_the_papers_library_is_read_only_for_either_proposer(self):
+        """Start research fills papers/ (index.md and the papers); the proposer only reads it."""
+        config = run.load_config(ROOT / "workflows" / "workflow.yaml")
+        config["proposer"]["papers_dir"] = str(self.papers)  # keep the real library untouched
+        access = run.proposer_access(config)
+        self.assertEqual(access.write, ())
+        self.assertIn(str(self.papers), access.describe()["read"])
+        # Claude Code: no Edit or Write in papers (permission rules and the Bash sandbox); its
+        # file tools may still open the folder to read.
+        got = self.intercept(access=access)
+        deny = got["settings"]["permissions"]["deny"]
+        filesystem = got["settings"]["sandbox"]["filesystem"]
+        self.assertIn(f"Edit(/{self.papers})", deny)
+        self.assertIn(f"Edit(/{self.papers}/**)", deny)
+        self.assertNotIn(f"Read(/{self.papers}/**)", deny)
+        self.assertIn(str(self.papers), filesystem["denyWrite"])
+        self.assertEqual(filesystem["allowWrite"], [])
+        self.assertIn(str(self.papers), self.add_dirs(got["command"]))
+        # Codex, under its permission profile (search.sandbox on) or its own workspace-write mode
+        # (off): papers is a read entry, and the workspace the only writable root.
+        model = {
+            "command": [sys.executable, "-B", "-c", "pass"],
+            "model": "gpt-6.1-sol",
+            "effort": "max",
+            "timeout_seconds": 30,
+            "web_search": "live",
+        }
+
+        def execute(command, directory, **kwargs):
+            (directory / "stdout.jsonl").write_text("")
+            raise InfrastructureError("not run")
+
+        for sandbox in (True, False):
+            with self.subTest(sandbox=sandbox):
+                call = self.root / f"codex-{sandbox}"
+                with (
+                    patch.object(runtime, "execute", side_effect=execute),
+                    self.assertRaises(InfrastructureError),
+                ):
+                    runtime.codex_call(
+                        model,
+                        "P",
+                        call,
+                        self.workspace,
+                        role="proposer",
+                        access=access,
+                        sandbox=sandbox,
+                    )
+                request = runtime.read_json(call / "request.json")
+                sent = request["access"]
+                self.assertEqual(sent["requested"]["write"], [])
+                if sandbox:
+                    table = sent["filesystem"]
+                    self.assertEqual(table[str(self.papers)], "read")
+                    modes = {mode for path, mode in table.items() if not path.startswith(":")}
+                    self.assertEqual(modes, {"read"})
+                else:
+                    self.assertEqual(sent["writable_roots"], [str(self.workspace)])
+                    self.assertNotIn(
+                        "sandbox_workspace_write.writable_roots", request["requested_overrides"]
+                    )
 
 
 if __name__ == "__main__":

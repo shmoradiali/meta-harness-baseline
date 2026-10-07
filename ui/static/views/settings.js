@@ -126,6 +126,26 @@ function browse(field, input, set) {
     tip: (field.pick === 'dir' ? 'Choose a folder. ' : 'Choose a file. ') + stored, onClick: () => choose(field.pick === 'dir' ? 'dir' : 'file') });
 }
 
+// A dropdown (it scrolls) of the suggested names; "Other" shows the text box for any name the CLI accepts.
+function modelPicker(field, value, input, set, described) {
+  const OTHER = '\u0000other';
+  const current = value === null || value === undefined ? '' : String(value);
+  const custom = current !== '' && !field.suggest.includes(current);
+  const unset = current === '';  // a blank value (the optional second base model) is the first entry
+  input.hidden = !custom;
+  const select = h('select', { ...described, onchange: (event) => {
+    const picked = event.target.value;
+    input.hidden = picked !== OTHER;
+    if (picked === OTHER) { input.focus(); set(input.value); } else { set(picked); }
+  } },
+    unset || !field.required ? h('option', { value: '', selected: unset }, '(none)') : null,
+    field.suggest.map((name) => h('option', { value: name, selected: name === current }, name)),
+    h('option', { value: OTHER, selected: custom }, 'Other (type a name)...'));
+  select.size = 1;
+  select.style.maxWidth = '24em';
+  return h('div', { class: 'field-control' }, select, input);
+}
+
 function control(section, field, id, after) {
   const data = form[section];
   const value = data[field.key];
@@ -151,10 +171,9 @@ function control(section, field, id, after) {
       oninput: (event) => set(event.target.value.split('\n').map((line) => line.trim()).filter(Boolean)) }, parts.join('\n'));
   }
   const input = h('input', { type: 'text', value: value === null || value === undefined ? '' : value, placeholder: field.placeholder || '', spellcheck: 'false',
-    list: field.suggest ? id + '-list' : null, ...described, oninput: (event) => set(event.target.value) });
-  if (field.type !== 'path') {
-    return field.suggest ? [input, h('datalist', { id: id + '-list' }, field.suggest.map((option) => h('option', { value: option })))] : input;
-  }
+    ...described, oninput: (event) => set(event.target.value) });
+  if (field.suggest) return modelPicker(field, value, input, set, described);
+  if (field.type !== 'path') return input;
   return h('div', { class: 'field-control' }, input, browse(field, input, set));
 }
 
@@ -543,8 +562,12 @@ async function drawPrompts() {
 }
 
 // What saving a prompt file means for runs: the judge's files are hashed into a run's identity; the proposer's
-// prompts may change between rounds.
+// prompts may change between rounds; the research files are read by Start research only.
 function identityNote(item) {
+  if (item.identity === 'research') {
+    return note('info', h('strong', null, 'Used only by Start research. '),
+      'No search reads this file: a change takes effect at the next Start research (run.py research), and every run can still be continued.');
+  }
   if (item.blocks_resume === false) {
     return note('info', h('strong', null, 'May change between rounds. '),
       'A run that has started can still be continued after a change to this file (for example while it is paused): the proposer reads the new text from its next call on. Earlier proposals used the old text.');
@@ -553,8 +576,18 @@ function identityNote(item) {
     h('span', { tip: `Part of ${item.identity_text || 'a run\'s identity'}` }, 'Every round of a run must be judged the same way, so Continue refuses that run once this file changed. Start new runs in a new run folder.'));
 }
 
-// The placeholders a template must keep (critic_input.md), or [] when the text has them all.
+// The placeholders of a template that the text lacks, or [] when it has them all. Only a strict template (the judge's
+// critic_input.md) must keep each one; for the research prompt a missing one is a warning.
 const missing = (item, text) => (item.placeholders || []).filter((name) => !String(text).includes(name));
+const blocked = (item, text) => Boolean(item.strict) && missing(item, text).length > 0;
+
+// What saving (or restoring) a prompt file means, in the confirmation.
+function saveMeaning(item) {
+  if (item.identity === 'research') return 'The next Start research uses the new text. No search reads this file, so every run can still be continued.';
+  return item.blocks_resume === false
+    ? 'Runs that have already started can still be continued: the proposer reads the new text from its next call on.'
+    : `This file is part of ${item.identity_text || 'a run\'s identity'}. After this change, runs that have already started can no longer be continued; start new runs in a new run folder.`;
+}
 
 function restoreReason(item) {
   if (item.committed === false) return 'git has no committed version of this file yet, so there is nothing to restore.';
@@ -584,18 +617,18 @@ function paintPrompts() {
     if (root && tab === 'prompts') preserve(root.body, paintPrompts);
   };
   const savePrompt = async () => {
+    const gone = missing(item, current());
     const ok = await confirmAction({ title: `Save ${item.path}?`,
-      lines: [item.blocks_resume === false
-        ? 'Runs that have already started can still be continued: the proposer reads the new text from its next call on.'
-        : `This file is part of ${item.identity_text || 'a run\'s identity'}. After this change, runs that have already started can no longer be continued; start new runs in a new run folder.`],
+      lines: [saveMeaning(item), gone.length ? note('warn', `${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not in the text, so ${item.filled_by} has nothing to fill in there.`) : null].filter(Boolean),
       confirm: 'Save prompt', tip: `Write the text to ${item.path}.` });
     if (ok && edited() && await writePrompt(item.path)) done('Prompt saved.');
   };
   const restore = async () => {
     const ok = await confirmAction({ title: 'Restore the committed version?',
       lines: [`This discards the current contents of ${item.path}${edited() ? ', and your unsaved edits to it,' : ''} and restores the version from the last git commit.`,
-        item.blocks_resume === false ? 'Runs that have already started can still be continued afterwards.'
-          : 'A run that started before cannot be continued afterwards, as after any change to this file.'],
+        item.identity === 'research' ? 'No search reads this file: the next Start research uses the restored text.'
+          : item.blocks_resume === false ? 'Runs that have already started can still be continued afterwards.'
+            : 'A run that started before cannot be continued afterwards, as after any change to this file.'],
       confirm: 'Restore', tip: 'Run git checkout HEAD for this one file.', danger: true });
     if (!ok) return;
     try {
@@ -606,14 +639,21 @@ function paintPrompts() {
   };
   const drawCheck = () => {
     const gone = missing(item, current());
-    replace(check, gone.length ? note('bad', h('strong', null, 'The judge cannot use this text: '), `it no longer contains ${gone.join(', ')}. The judge fills in each of ${item.placeholders.join(', ')}, so each must stay.`) : null);
+    if (!gone.length) {
+      replace(check);
+    } else if (item.strict) {
+      replace(check, note('bad', h('strong', null, 'The judge cannot use this text: '), `it no longer contains ${gone.join(', ')}. The judge fills in each of ${item.placeholders.join(', ')}, so each must stay.`));
+    } else {
+      replace(check, note('warn', h('strong', null, `Not in the text: ${gone.join(', ')}. `),
+        `${item.filled_by} fills in each of ${item.placeholders.join(', ')}; one that is not in the text is not filled in, so that value does not reach the model. You can still save.`));
+    }
   };
   const drawHead = () => preserve(head, () => replace(head, h('div', { class: 'spread' },
     h('div', null, h('h2', null, item.title), h('p', { class: 'field-help' }, item.help)),
     h('div', { class: 'row' },
       edited() ? badge('unsaved changes', 'warn') : null,
       named('prompt-save', button({ label: 'Save', icon: 'save', kind: 'primary',
-        disabled: !edited() ? 'There is nothing to save.' : missing(item, current()).length ? 'Put the missing placeholders back first.' : false,
+        disabled: !edited() ? 'There is nothing to save.' : blocked(item, current()) ? 'Put the missing placeholders back first.' : false,
         tip: `Write the text below to ${item.path}.`, onClick: savePrompt })),
       named('prompt-discard', button({ label: 'Discard', icon: 'undo', disabled: edited() ? false : 'There are no unsaved changes.', tip: 'Throw away what you typed and show the file as it is on disk.',
         onClick: () => { delete drafts[item.path]; drawTabs(); preserve(root.body, paintPrompts); } })),
@@ -622,10 +662,10 @@ function paintPrompts() {
   const area = h('textarea', { rows: '26', spellcheck: 'false', 'aria-label': item.title, 'data-focus': 'prompt-text',
     oninput: (event) => {
       const was = edited();
-      const blocked = missing(item, current()).length;
+      const held = blocked(item, current());
       if (lines(event.target.value) === lines(item.text)) delete drafts[item.path];
       else drafts[item.path] = event.target.value;
-      if (was !== edited() || blocked !== missing(item, current()).length) { drawList(); drawHead(); drawTabs(); }
+      if (was !== edited() || held !== blocked(item, current())) { drawList(); drawHead(); drawTabs(); }
       drawCheck();
     } }, current());
   drawList();
@@ -636,7 +676,8 @@ function paintPrompts() {
     h('div', { class: 'stack' },
       head,
       identityNote(item),
-      item.placeholders ? note('info', h('strong', null, 'Placeholders: '), `${item.placeholders.join(', ')} must each stay in this file; the judge fills them in, all in one pass.`) : null,
+      item.placeholders ? note('info', h('strong', null, 'Placeholders: '),
+        item.placeholders_help || `${item.placeholders.join(', ')} must each stay in this file; the judge fills them in, all in one pass.`) : null,
       check,
       area)));
 }
@@ -774,7 +815,7 @@ function drawTabs() {
   const mark = (unsaved) => (unsaved ? 'unsaved' : undefined);
   preserve(root.tabs, () => replace(root.tabs, tabs([
     { id: 'workflow', label: 'Workflow file', count: mark(dirty), tip: 'Problem set, rounds and selection, folders, proposer, the two base models, limits and the judge.' },
-    { id: 'prompts', label: 'Prompt files', count: mark(promptsDirty()), tip: 'The proposer and research instructions, and the judge\'s critic instructions and input template.' },
+    { id: 'prompts', label: 'Prompt files', count: mark(promptsDirty()), tip: 'The research prompt and its default task (Start research), the proposer\'s instructions and research instructions, and the judge\'s critic instructions and input template.' },
     { id: 'yaml', label: 'YAML and commands', count: mark(rawDirty()), tip: 'The generated YAML, a plain-text editor, and the equivalent terminal commands.' },
   ], tab, showTab)));
 }

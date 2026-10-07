@@ -114,7 +114,6 @@ def propose(workspace, prompt, settings, stream):
             f"Incumbent when this was written: {incumbent or 'none'}.\n",
         )
     )
-    written += stand_in.library(context.get("papers_dir"))
     stand_in.pause(1.0)
     stream.changes(written)
     stream.command(shell("python3 -m py_compile src/harness.py"), "")

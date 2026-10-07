@@ -74,12 +74,12 @@ REAP_GRACE = 30  # seconds to wait for a killed process to be reaped (some get s
 # i + 1; the last delay repeats), but only while all its waiting together stays within
 # TRANSIENT_WINDOW_SECONDS. A failure that lasts longer is an outage: the call raises
 # Interruption("outage"). That short window is the only automatic retrying there is: everything
-# else that stops model work is an Interruption at once (a reached usage limit, the user's Stop),
-# and an Interruption pauses the whole run with everything saved until a person resumes it (see
-# Interrupt, Episode and run.py).
+# else that stops model work is an Interruption at once (a reached usage limit, a signed-out CLI,
+# the user's Stop), and an Interruption pauses the whole run with everything saved until a person
+# resumes it (see Interrupt, Episode and run.py).
 # Waiting does not count against the problem's time limit, nor in the episode's active time
 # ("seconds"; result.json has "paused_seconds" and "waits"). A permanent failure (the provider's
-# 400/403/404/422 refusal, a policy or validation error, a cancel, the call's own timeout) fails at
+# 400/404/422 refusal, a policy or validation error, a cancel, the call's own timeout) fails at
 # once.
 RETRY_DELAYS = (30, 60, 120, 300)
 TRANSIENT_WINDOW_SECONDS = 900
@@ -102,8 +102,11 @@ PERMANENT_FAILURES = (
     "the provider refused the request",
 )
 # HTTP statuses of a request the provider itself refuses (an unsupported model, an invalid
-# request, no access): waiting does not change them. 401, 408, 409, 425, 429 and 5xx may pass.
-CLIENT_ERRORS = (400, 403, 404, 422)
+# request): waiting does not change them. 401, 403, 408, 409, 425, 429 and 5xx may pass. 403 is
+# not a refusal here: Codex's websocket connection has answered "403 Forbidden" from the provider's
+# edge network for minutes at a time (10 times on 2026-10-05), so a 403 is waited out like any
+# outage: tried again within the transient window, then the whole run pauses.
+CLIENT_ERRORS = (400, 404, 422)
 # The CLIs' own words for a reached usage limit (case-insensitive), looked for only in the error
 # events of a failed call and in its stderr error lines (paths left out), never in what the model
 # wrote. Codex: "You've hit your usage limit. ...", error code usage_limit_reached, "You're out of
@@ -124,6 +127,24 @@ NOT_A_USAGE_LIMIT = (
     r"not (?:your|a) usage[ _-]limit",
     r"context(?: window)? limit",
 )
+# The CLIs' words when they are signed out (case-insensitive), looked for where the usage limit
+# words are. Codex (as goal.LOGIN_WORDS): "... because you have since logged out or signed in to
+# another account. Please sign in again.", "... Please log out and sign in again.", and "Run codex
+# login ..." when it has no login at all. Claude Code 2.1.289 with --print (its messages with the
+# error code authentication_failed): "Not logged in · Please run /login", "Authentication
+# required · Sign in again to continue", "Failed to authenticate: OAuth token revoked. Please log
+# in again or contact your administrator." (an HTTP 403), "Failed to authenticate: OAuth session
+# expired and could not be refreshed", "Failed to authenticate. API Error: 401 ...", "Login
+# expired · Run /login ...". Not its "Failed to refresh OAuth token: another Claude Code process is
+# refreshing it ... retry in a minute ... or sign in again" (hence "(?<!or )"): that one passes by
+# itself. Only signing in again helps, and meanwhile every call fails the same way, so like a
+# reached usage limit it pauses the whole run at once (Interruption "usage_limit", as goal.py does
+# for a signed-out goal session).
+SIGNED_OUT = re.compile(
+    r"logged out|signed in to another account|(?<!or )sign in again|log in again|run /login|"
+    r"not logged in|failed to authenticate|login expired|run codex login",
+    re.IGNORECASE,
+)
 # A stderr line that reports an error: "ERROR ...", "Error: ...", "error: ...", possibly after a
 # log timestamp. Warnings and notices (which may name a file whose path says "usage_limit") are not.
 ERROR_LINE = re.compile(r"^\s*(?:\[?\d{4}-\d\d-\d\dT\S+\]?\s+)?error\b", re.IGNORECASE)
@@ -131,7 +152,7 @@ PATH_WORD = re.compile(r"\S*[/\\]\S*")
 # Words of a failure that say the provider or the connection was unavailable (waiting.json's
 # reason "provider_unavailable"; anything else transient is "unknown").
 UNAVAILABLE = re.compile(
-    r"\b(?:5\d\d|429)\b|overloaded|capacity|unavailable|temporarily|network|connection|"
+    r"\b(?:5\d\d|429|403)\b|overloaded|capacity|unavailable|temporarily|network|connection|"
     r"disconnect|reconnect|stream|timed? ?out|startup stall",
     re.IGNORECASE,
 )
@@ -283,16 +304,20 @@ def stream_status(text):
     return int(match.group(1)) if match else None
 
 
-def client_rejection(directory):
-    """The provider's own 4xx refusal found in a failed call's event stream, or None.
-
-    Codex reports it as a top-level error or turn.failed event whose message is the JSON body;
-    Claude Code as a result event with is_error and api_error_status. Warnings that only look
-    alike (item errors, reconnect notices) carry no status and do not count."""
+def final_error(directory):
+    """(status, words) of the error that ended a failed call, as its event stream (stdout.jsonl)
+    reports it, or None: the last Claude Code result with is_error (its api_error_status, else the
+    status its text names) or the last Codex turn.failed or top-level error event (the status its
+    message names; the words are the message of the JSON body when it holds one). Codex's
+    "Reconnecting..." notices do not count: they say that Codex is trying again by itself (it did
+    so on the 403s of 2026-10-05), not how the call ended, and a reconnect that recovered must not
+    make a later, unrelated failure the provider's refusal. Item errors do not count either.
+    status is None when the event names none; the words are cut to 300 characters."""
     try:
         lines = (Path(directory) / "stdout.jsonl").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
+    found = None
     for line in lines.splitlines():
         try:
             event = json.loads(line)
@@ -302,34 +327,51 @@ def client_rejection(directory):
             continue
         kind = event.get("type")
         if kind == "result" and event.get("is_error"):
-            status = event.get("api_error_status")
-            text = str(event.get("result") or "")
-            if status in CLIENT_ERRORS or (status is None and stream_status(text) in CLIENT_ERRORS):
-                return text[:300] or f"HTTP {status}"
+            status, text = event.get("api_error_status"), str(event.get("result") or "")
+            if not isinstance(status, int):
+                status = stream_status(text)
+            found = (status, text[:300] or f"HTTP {status}")
         elif kind in ("error", "turn.failed"):
             nested = event.get("error")
             message = event.get("message") or (
                 nested.get("message") if isinstance(nested, dict) else ""
             )
-            if isinstance(message, str) and stream_status(message) in CLIENT_ERRORS:
-                try:
-                    detail = json.loads(message)["error"]["message"]
-                except (ValueError, KeyError, TypeError):
-                    detail = message
-                return str(detail)[:300]
-    return None
+            if not isinstance(message, str) or not message or message.startswith("Reconnecting"):
+                continue
+            try:
+                words = json.loads(message)["error"]["message"]
+            except (ValueError, KeyError, TypeError):
+                words = message
+            found = (stream_status(message), str(words)[:300])
+    return found
+
+
+def client_rejection(directory):
+    """The provider's own words when it refused a failed call's request outright, or None: the
+    error that ended the call (final_error) carries one of the CLIENT_ERRORS statuses (an
+    unsupported model, an invalid request). Codex reports it as a turn.failed or error event whose
+    message is the JSON body; Claude Code as a result event with is_error and api_error_status."""
+    found = final_error(directory)
+    return found[1] if found and found[0] in CLIENT_ERRORS else None
 
 
 def failure_text(error, directory):
-    """'<type>: <error>; see <directory>', naming the folder once (execute's errors already do).
+    """'<type>: <error> (<what the provider answered>); see <directory>', naming the folder once
+    (execute's errors already end with it).
 
-    A provider refusal found in the call's events (unsupported model, invalid request) is named,
-    because the CLI's exit code alone says nothing, and makes the failure permanent."""
-    text = f"{type(error).__name__}: {error}"
-    rejection = client_rejection(directory)
-    if rejection:
-        text += f" (the provider refused the request: {rejection})"
-    return text if f"see {directory}" in str(error) else f"{text}; see {directory}"
+    The error that ended the call (final_error) is named when it carries an HTTP status, because
+    the CLI's exit code alone says nothing: the provider's refusal (CLIENT_ERRORS) as "the
+    provider refused the request: <its words>", which makes the failure permanent, and any other
+    status (a 403, 429 or 5xx, which the transient window waits out) as "the provider answered
+    HTTP <status>: <its words>", so that the waiting line, waiting.json and the reason of an outage
+    say what the provider said (unless the error already does: a goal session's)."""
+    found = final_error(directory)
+    text = f"{type(error).__name__}: {str(error).removesuffix(f'; see {directory}')}"
+    if found and found[0] in CLIENT_ERRORS:
+        text += f" (the provider refused the request: {found[1]})"
+    elif found and found[0] is not None and found[1] not in text:
+        text += f" (the provider answered HTTP {found[0]}: {found[1]})"
+    return f"{text}; see {directory}"
 
 
 def limit_words(text):
@@ -345,6 +387,40 @@ def limit_words(text):
     return None
 
 
+def error_words(event):
+    """The CLI's own error texts in one event of a call's stream, never the model's text: the
+    message of a Codex error or turn.failed event, a Claude Code result with is_error, and the API
+    error of Claude Code's own message (not a sub-agent's) with that message's text."""
+    kind, texts = event.get("type"), []
+    if kind in ("error", "turn.failed"):
+        nested = event.get("error")
+        texts.append(event.get("message"))
+        texts.append(nested.get("message") if isinstance(nested, dict) else nested)
+    elif kind == "result" and event.get("is_error"):
+        texts.append(event.get("result"))
+    elif kind == "assistant" and event.get("error") and not event.get("parent_tool_use_id"):
+        message = event.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        texts.append(str(event.get("error")))
+        for block in content if isinstance(content, list) else []:
+            if isinstance(block, dict) and block.get("type") == "text":
+                texts.append(block.get("text"))
+    return [text for text in texts if isinstance(text, str)]
+
+
+def error_lines(directory):
+    """The error lines of a call's stderr.txt ("ERROR ...", "Error: ..."), not Codex's tool log."""
+    try:
+        stderr = (Path(directory) / "stderr.txt").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    return [
+        line
+        for line in stderr.splitlines()
+        if "codex_core::tools" not in line and ERROR_LINE.match(line)
+    ]
+
+
 def usage_limit(directory):
     """The CLI's own message when a call failed because the account's usage limit is reached, or
     None. Read from the error events of stdout.jsonl (Codex: error and turn.failed; Claude Code: a
@@ -353,43 +429,33 @@ def usage_limit(directory):
     never from the model's text."""
     directory = Path(directory)
     for event in read_events(directory / "stdout.jsonl"):
-        kind, texts = event.get("type"), []
-        if kind in ("error", "turn.failed"):
-            nested = event.get("error")
-            texts += [
-                event.get("message"),
-                nested.get("message") if isinstance(nested, dict) else nested,
-            ]
-        elif kind == "result" and event.get("is_error"):
-            texts.append(event.get("result"))
-        elif kind == "assistant" and event.get("error") and not event.get("parent_tool_use_id"):
-            message = event.get("message")
-            content = message.get("content") if isinstance(message, dict) else None
-            texts.append(str(event.get("error")))
-            for block in content if isinstance(content, list) else []:
-                if isinstance(block, dict) and block.get("type") == "text":
-                    texts.append(block.get("text"))
-        elif kind == "rate_limit_event":
+        if event.get("type") == "rate_limit_event":
             info = event.get("rate_limit_info")
             if isinstance(info, dict) and info.get("status") == "rejected":
                 window = info.get("rateLimitType") or "usage"
                 return f"Claude Code rate_limit_event: {window} limit rejected the request"
-        for text in texts:
+        for text in error_words(event):
             found = limit_words(text)
             if found:
                 return found
-    try:
-        stderr = (directory / "stderr.txt").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
-    for line in stderr.splitlines():
-        # Only error lines, without the paths they name (a problem folder may be called so).
-        if (
-            "codex_core::tools" not in line
-            and ERROR_LINE.match(line)
-            and limit_words(PATH_WORD.sub(" ", line))
-        ):
+    for line in error_lines(directory):
+        # Without the paths it names (a problem folder may be called so).
+        if limit_words(PATH_WORD.sub(" ", line)):
             return line.strip()[:300]
+    return None
+
+
+def signed_out(directory):
+    """"the CLI is signed out: <its words>" when a failed call says so (SIGNED_OUT), else None;
+    read where usage_limit reads (error events, and stderr error lines without their paths)."""
+    directory = Path(directory)
+    for event in read_events(directory / "stdout.jsonl"):
+        for text in error_words(event):
+            if SIGNED_OUT.search(text):
+                return f"the CLI is signed out: {text.strip()[:300]}"
+    for line in error_lines(directory):
+        if SIGNED_OUT.search(PATH_WORD.sub(" ", line)):
+            return f"the CLI is signed out: {line.strip()[:300]}"
     return None
 
 
@@ -402,23 +468,24 @@ def error_causes(error):
 
 
 def limit_wait_reason(error, directory):
-    """The CLI's words when a failed call hit the account's usage limit, or None: only a
-    retryable() failure (not a cancellation, a timeout or a permanent failure) that is not a
-    startup stall, whose call the provider did not refuse outright (HTTP 400/403/404/422 stay
-    permanent), with usage-limit words in its errors. Such a call is not retried: it interrupts
-    the run."""
+    """The CLI's words when a failed call hit the account's usage limit or found the CLI signed
+    out (signed_out), or None: only a retryable() failure (not a cancellation, a timeout or a
+    permanent failure) that is not a startup stall, whose call the provider did not refuse
+    outright (HTTP 400/404/422 stay permanent), with such words in its errors. Such a call is not
+    retried: it interrupts the run (kind "usage_limit")."""
     if not retryable(error) or startup_stall(error):
         return None
     if client_rejection(directory):
         return None
-    return usage_limit(directory)
+    return usage_limit(directory) or signed_out(directory)
 
 
 def wait_kind(error, directory):
-    """What a retryable failure is: "usage_limit" (an interruption at once, nothing waits),
-    "provider_unavailable" (a startup stall, 5xx, 429, overload, network or stream words in the
-    error or the call's stderr) or "unknown"; the last two are transient, retried within the
-    transient window (waiting.json's reason)."""
+    """What a retryable failure is: "usage_limit" (the usage limit or a signed-out CLI: an
+    interruption at once, nothing waits), "provider_unavailable" (a startup stall, 5xx, 429, 403,
+    overload, network or stream words in the error, which names the provider's HTTP status
+    (failure_text), or in the call's stderr) or "unknown"; the last two are transient, retried
+    within the transient window (waiting.json's reason)."""
     if limit_wait_reason(error, directory):
         return "usage_limit"
     if startup_stall(error):
@@ -539,9 +606,10 @@ class Waits:
             retry = (
                 f" Create {self.run_dir / RETRY_NOW} to try again at once." if self.run_dir else ""
             )
+        # As much of the reason as waiting.json keeps: a goal session's ends with "(HTTP <status>)".
         note(
             f"Waiting: the {ROLE_WORDS.get(role, role)} call {directory} failed "
-            f"({KIND_WORDS.get(kind, kind)}: {str(reason)[:200]}); it is tried again ({plan}), "
+            f"({KIND_WORDS.get(kind, kind)}: {str(reason)[:500]}); it is tried again ({plan}), "
             f"and the whole run pauses if this lasts more than "
             f"{TRANSIENT_WINDOW_SECONDS / 60:g} minutes.{retry}"
         )
@@ -1224,8 +1292,9 @@ def check_claude_target(model, role="target"):
 
 
 # Claude Code 2.1.269, as documented by the CLI itself (`claude --help`, the settings and
-# sandboxing reference at code.claude.com/docs, and the strings of the binary). Nothing below was
-# run against a live model; the stand-ins in tests/ pin the command line and settings only.
+# sandboxing reference at code.claude.com/docs, and the strings of the binary); the notes marked
+# (2.1.289) were checked in the strings of 2.1.289. Nothing below was run against a live model;
+# the stand-ins in tests/ pin the command line and settings only.
 #   permissions.allow/deny rules: Read(...) and Edit(...) take gitignore patterns. `//abs/path` is
 #     an absolute path (`/path` is relative to the settings source, so it is NOT absolute). A deny
 #     rule beats an allow rule. A Read deny also blocks Write and Edit on that path; Edit rules
@@ -1249,12 +1318,50 @@ def check_claude_target(model, role="target"):
 #     tool (the keyword trigger is on by default). The `ultracode` settings key would instead
 #     switch the session to xhigh effort, below the max we want, so it is not used.
 #   CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 strips most environment variables from Bash subprocesses.
+#   CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: in --print mode, once the session's turn has ended, the
+#     CLI waits for its background sub-agents and workflows (and the session wakes again when they
+#     finish), but only this long (600000 ms by default); then it kills them, writes "Background
+#     tasks still running after 600s; terminating." to stderr and still ends with a success
+#     result. 0 waits for as long as they run (2.1.289). The Pause and the call's timeout still
+#     end everything: execute kills the CLI's whole process group.
+#   CLAUDE_CODE_MAX_RETRIES: how often the CLI itself retries a failed API request (overloaded,
+#     5xx, a dropped connection) before the whole --print session ends with an API error. Such a
+#     session cannot be resumed (--no-session-persistence), so the call starts again from nothing.
+#     10 by default, about 160 s of waiting (0.5 s, then doubling up to 32 s); 15 is the most it
+#     accepts (a larger value is clamped to 15), about 320 s. Even then it ends sooner after 3
+#     overloaded (529) answers in a row for an Opus model, or when the server asks to wait more
+#     than 60 s. CLAUDE_CODE_RETRY_WATCHDOG=1 would retry far longer, but it would also wait out a
+#     reached usage limit inside the call (up to 6 h) instead of failing, so the run would not
+#     pause; it is not used (2.1.289).
+#   DISABLE_AUTOUPDATER=1: the runner's own calls never update Claude Code (a --print session
+#     probably never did: 2.1.289 checks for updates in its interactive screens, the doctor and
+#     `claude update`). Another Claude Code session on this machine still can, between two calls
+#     of a run: `claude` on PATH is a link that an update moves to the new version, whose defaults
+#     may differ. request.json's cli_path names the file each call ran (the version's folder); a
+#     `command:` that names a version's file (~/.local/share/claude/versions/<version>) pins it.
+#   CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION: WebSearch calls per session, shared by all its
+#     sub-agents and workflows: 200 by default. After that every search returns, as an ordinary
+#     result, "Web search was not performed: this session has used its web search budget ...":
+#     the research stops without any error (2.1.289). The runner allows 2000, still a cap: such
+#     results are counted in the call's warnings.json (web_search_budget_hit), but only those in
+#     the event stream, i.e. the main thread's: the tool results of workflow agents and sub-agents
+#     are not in it (the research of 2026-10-06 21:30 ran 188 tasks, none of them in the stream).
+#     The session's last result counts every web search request (modelUsage, webSearchRequests,
+#     sub-agents included), but one WebSearch call makes up to 8 of them (max_uses 8).
+#   With `command: [wsl, claude]` these variables reach the Windows side only: WSL passes a
+#     variable to the Linux CLI only when WSLENV names it, which the runner does not set, although
+#     request.json records them (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB included).
 CLAUDE_FILE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep"]
 # ToolSearch loads the schemas of tools the CLI defers (the Workflow tool may be one of them);
 # it can only load tools that are allowed, so it opens nothing else.
 ULTRACODE_TOOLS = ["Agent", "Workflow", "TaskOutput", "TaskStop", "ToolSearch"]
 # Tools the CLI itself may use whatever we allow.
 CLAUDE_INTERNAL_TOOLS = {"EndConversation", "StructuredOutput"}
+# Added to the environment of every Claude Code call (proposer, researcher, base model; see the
+# notes above): the CLI's own API retries at their maximum, and no self-update.
+CLAUDE_ENVIRONMENT = {"CLAUDE_CODE_MAX_RETRIES": "15", "DISABLE_AUTOUPDATER": "1"}
+# CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION of a call that may use WebSearch (200 by default).
+WEB_SEARCHES_PER_SESSION = "2000"
 # Research hosts (a name also covers its subdomains) the Bash sandbox may reach even if the CLI
 # ignores the bare WebFetch(domain:*).
 PROPOSER_HOSTS = [
@@ -1330,6 +1437,73 @@ def proposer_paths(access, deny_read, workspace):
     }
 
 
+# What Claude Code writes to stderr when it kills the background work of a session whose turn has
+# ended (CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS, see the notes above).
+BACKGROUND_ENDED = "Background tasks still running after"
+
+
+def ended_tasks(events, status):
+    """The tasks (sub-agents, workflows, background shells) that a Claude Code event stream reports
+    ended with `status`, i.e. a task_updated event whose patch has that status: "killed" (stopped
+    before it finished, e.g. at the CLI's background wait ceiling) or "failed" (a sub-agent or
+    workflow that died, e.g. one that ultracode aborted after 600 s without progress, "Agent
+    stalled: no progress for 600s ..."). Each as "<task id> (<description>)", followed by
+    ": <error>" when the event carries the CLI's error. A background command (task_type local_bash
+    in its task_started event) is "failed" when it exits with an error (2.1.289): the model gets
+    its exit code and output as for any command and nothing was lost, so it is not counted then."""
+    started = {
+        event.get("task_id"): event
+        for event in events
+        if event["type"] == "system" and event.get("subtype") == "task_started"
+    }
+    found = []
+    for event in events:
+        change = event.get("patch")
+        if (
+            event["type"] == "system"
+            and event.get("subtype") == "task_updated"
+            and isinstance(change, dict)
+            and change.get("status") == status
+        ):
+            task = event.get("task_id")
+            begun = started.get(task, {})
+            if status == "failed" and begun.get("task_type") == "local_bash":
+                continue
+            text = f"{task} ({begun['description']})" if begun.get("description") else str(task)
+            found.append(f"{text}: {change['error']}" if change.get("error") else text)
+    return found
+
+
+# The start of Claude Code's result for a WebSearch past the session's budget
+# (CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION, see the notes above), an ordinary tool result.
+SEARCH_BUDGET_USED = "Web search was not performed: this session has used its web search budget"
+
+
+def searches_refused(events):
+    """How many tool results in a Claude Code event stream are a WebSearch the CLI did not perform
+    because the session's budget was used up (SEARCH_BUDGET_USED)."""
+    count = 0
+    for event in events:
+        message = event.get("message") if event["type"] == "user" else None
+        content = message.get("content") if isinstance(message, dict) else None
+        for block in content if isinstance(content, list) else []:
+            if (
+                isinstance(block, dict)
+                and block.get("type") == "tool_result"
+                and SEARCH_BUDGET_USED in json.dumps(block.get("content"))
+            ):
+                count += 1
+    return count
+
+
+def cli_path(command):
+    """The file a CLI command runs, links resolved, for request.json: `claude` on PATH is a link to
+    ~/.local/share/claude/versions/<version>, which an update of the CLI moves (and `codex` one to
+    its current release). None when it is not found."""
+    found = shutil.which(command[0])
+    return os.path.realpath(found) if found else None
+
+
 def claude_call(
     model,
     prompt,
@@ -1384,14 +1558,17 @@ def claude_once(
     role "student" (the base model): file tools in the workspace, a shell only with model.shell.
     role "proposer": file tools, a Bash sandbox, WebSearch (model.web_search live), WebFetch and
     shell network (access.network), the extra folders of `access` (read-only unless in
-    access.write) and no access to `deny_read`. ultracode (proposer only): also the sub-agent
-    tools; the caller puts the `ultracode` keyword first in the prompt.
+    access.write) and no access to `deny_read`. ultracode (either role): also the sub-agent
+    tools, which run inside the same confinement; the caller puts the `ultracode` keyword first
+    in the prompt. A base model's session with ultracode then takes a denied action, background
+    work that was killed or failed, and more than one result event as warnings, as the
+    proposer's does; an error event or an empty final response still fails it.
     """
     if role not in ("student", "proposer"):
         raise ValueError(f"Unknown Claude role: {role}")
     proposer = role == "proposer"
-    if ultracode and not proposer:
-        raise ValueError("ultracode is only for the proposer")
+    # Sessions whose sub-agents and background work may go wrong without spoiling the session.
+    lenient = proposer or ultracode
     directory, workspace = directory.resolve(), workspace.resolve()
     directory.mkdir(parents=True, exist_ok=True)
     output = directory / "response.txt"
@@ -1478,6 +1655,19 @@ def claude_once(
     }
     if ultracode:
         settings["enableWorkflows"] = True
+    # Environment variables added to the CLI's own (request.json records them; see the notes
+    # above): every call retries the API as long as the CLI allows and never updates the CLI.
+    environment = dict(CLAUDE_ENVIRONMENT)
+    if proposer:
+        environment["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1"
+    if "WebSearch" in allowed:
+        # By default every search after the 200th of the session (sub-agents included) silently
+        # does nothing.
+        environment["CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION"] = WEB_SEARCHES_PER_SESSION
+    if ultracode:
+        # Wait for the sub-agents and workflows the session left running when its turn ended,
+        # however long they take, instead of killing them after 600 s (see the notes above).
+        environment["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"] = "0"
     # Safe mode preserves subscription authentication; --bare would require API-key auth.
     command = [
         *model["command"],
@@ -1517,7 +1707,10 @@ def claude_once(
         "role": role,
         "proposer": proposer,
         "backend": "claude",
+        "cli_path": cli_path(model["command"]),
         "tools": allowed,
+        "ultracode": ultracode,
+        "environment": environment,
         "deny_read": [str(path) for path in (plan["hidden"] if proposer else deny_read)]
         if shell
         else [],
@@ -1526,7 +1719,6 @@ def claude_once(
     }
     if proposer:
         request |= {
-            "ultracode": ultracode,
             "deny_rules": denied,
             "access": {
                 "sandbox": "claude",
@@ -1552,7 +1744,7 @@ def claude_once(
             cancel_event=cancel_event,
             on_start=on_start,
             startup_timeout=STARTUP_WATCHDOG,
-            **({"env": {"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"}} if proposer else {}),
+            env=environment,
         )
         events = []
         # Read line by line: an ultracode stream (sub-agent text, partial messages) is large.
@@ -1565,7 +1757,7 @@ def claude_once(
         results = [e for e in events if e["type"] == "result"]
         # An ultracode run may end more than one turn (a background workflow wakes the session
         # again); the last result carries the session's totals.
-        counted = results[-1:] if proposer else results
+        counted = results[-1:] if lenient else results
         write_json(
             directory / "usage.json",
             [
@@ -1578,7 +1770,7 @@ def claude_once(
         )
         if (
             not results
-            or (not proposer and len(results) != 1)
+            or (not lenient and len(results) != 1)
             or results[-1].get("subtype") != "success"
             or results[-1].get("is_error") is not False
         ):
@@ -1586,11 +1778,11 @@ def claude_once(
         result = results[-1]
         denials = [
             denial
-            for each in (results if proposer else [result])
+            for each in (results if lenient else [result])
             for denial in each.get("permission_denials") or []
         ]
         if denials:
-            if not proposer:
+            if not lenient:
                 raise InfrastructureError("Claude Code tools were denied by policy")
             # A denied action is part of the trajectory, as for the Codex proposer.
             warnings["permission_denials"] = denials
@@ -1604,7 +1796,7 @@ def claude_once(
         used = set()
         for event in events:
             if event["type"] == "error" or event.get("subtype") == "permission_denied":
-                if not proposer:
+                if not lenient:
                     raise InfrastructureError(
                         "Claude Code reported an invocation or permission error"
                     )
@@ -1644,10 +1836,10 @@ def claude_once(
                         *allowed,
                         *CLAUDE_INTERNAL_TOOLS,
                     }:
-                        # --tools and the deny rules already refuse it. Only the proposer's own
+                        # --tools and the deny rules already refuse it. Only the session's own
                         # turn fails the call; a sub-agent's unlisted tool (an internal one we
-                        # cannot know) is recorded. Every file and shell tool is allowed to the
-                        # proposer, so none of those can land here.
+                        # cannot know, or one a base model is not given) is recorded. Every file
+                        # and shell tool is allowed to the proposer, so none of those can land here.
                         if not nested:
                             raise InfrastructureError("Claude Code used an unexpected tool")
                         warnings.setdefault("subagent_unexpected_tools", []).append(
@@ -1655,9 +1847,32 @@ def claude_once(
                         )
         if ultracode and not used & {"Workflow", "Agent"}:
             warnings["ultracode_unused"] = (
-                "The proposer never called the Workflow or Agent tool; the ultracode keyword "
-                "may not have taken effect."
+                f"The {'proposer' if proposer else 'base model'} never called the Workflow or "
+                "Agent tool; the ultracode keyword may not have taken effect."
             )
+        if lenient:
+            # Background work that was killed before it finished (by the CLI's wait ceiling, or
+            # otherwise): what it had not done is lost, although the result says success.
+            path = directory / "stderr.txt"
+            stderr = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+            ended = [line for line in stderr.splitlines() if BACKGROUND_ENDED in line]
+            if ended:
+                warnings["background_tasks_ended"] = ended
+            killed = ended_tasks(events, "killed")
+            if killed:
+                warnings["killed_tasks"] = killed
+            # Sub-agents and workflows that failed (ultracode aborts a sub-agent after 600 s
+            # without progress): their work is lost, although the session goes on and may end
+            # with a success.
+            failed = ended_tasks(events, "failed")
+            if failed:
+                warnings["failed_tasks"] = failed
+        if "WebSearch" in allowed:
+            # Searches past the session's budget: the model got "Web search was not performed"
+            # as an ordinary result (see the notes above).
+            refused = searches_refused(events)
+            if refused:
+                warnings["web_search_budget_hit"] = refused
         response = result.get("result")
         if not isinstance(response, str) or not response.strip():
             if not proposer:
@@ -1671,7 +1886,8 @@ def claude_once(
             if proposer:
                 print(
                     "Warning: proposer completed with warnings (denied tool actions, sub-agent "
-                    f"errors or ultracode notes); see {directory / 'warnings.json'}",
+                    "errors, killed or failed background tasks, web searches past the session's "
+                    f"budget or ultracode notes); see {directory / 'warnings.json'}",
                     file=sys.stderr,
                     flush=True,
                 )
@@ -1730,14 +1946,19 @@ def target_call(
             resumed_from=resumed_from,
         )
     if backend == "claude":
+        ultracode = model.get("ultracode", False)
         return claude_call(
             model,
-            prompt,
+            # The keyword on its own first line is what turns ultracode on for the call (as for
+            # the proposer). prompt.txt shows the text sent; the journal's replay key
+            # (prompt_sha256) is the harness's own prompt.
+            f"ultracode\n\n{prompt}" if ultracode else prompt,
             directory,
             workspace,
             deny_read=deny_read,
             cancel_event=cancel_event,
             on_start=on_start,
+            ultracode=ultracode,
         )
     if backend == "codex":
         return codex_call(
@@ -1897,6 +2118,7 @@ def codex_once(
             "role": role,
             "proposer": role == "proposer",
             "backend": "codex",
+            "cli_path": cli_path(model["command"]),
             "access": {**resolved, "requested": access.describe() if access else None},
             "output_schema": str(output_schema) if output_schema else None,
             "requested_overrides": overrides,

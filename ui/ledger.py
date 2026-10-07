@@ -133,8 +133,9 @@ USAGE_ALIASES = (
     ("reasoning_output_tokens", ("reasoningOutputTokens", "reasoningOutput", "reasoning")),
 )
 # runtime.CLIENT_ERRORS: HTTP statuses of a request the provider itself refuses. runtime does not
-# retry such a call and names the refusal in the error it raises (not in error.json).
-CLIENT_ERRORS = (400, 403, 404, 422)
+# retry such a call and names the refusal in the error it raises (not in error.json). A 403 is no
+# refusal: runtime waits it out like an outage.
+CLIENT_ERRORS = (400, 404, 422)
 # runtime.Episode.note_retry's warning in a harness run's result.json: this call failed and the
 # request was tried again in a later call-NNN. "(attempt 2)"; runs of earlier versions wrote
 # "(attempt 2 of 7)".
@@ -1907,7 +1908,8 @@ def _warning_count(value):
     counted = sum(
         len(value.get(key))
         # Codex: errors and policy_denials. A Claude Code proposer: permission_denials, permission_events,
-        # the API errors of its sub-agents and the tools they used that were not allowed.
+        # the API errors of its sub-agents and the tools they used that were not allowed, and its
+        # background tasks (sub-agents, workflows, shells) that were killed or failed.
         for key in (
             "errors",
             "policy_denials",
@@ -1915,12 +1917,20 @@ def _warning_count(value):
             "permission_events",
             "subagent_errors",
             "subagent_unexpected_tools",
+            "killed_tasks",
+            "failed_tasks",
         )
         if isinstance(value.get(key), list)
     )
-    # One note each: ultracode could not run sub-agents or never did, or the proposer ended
-    # without a final message.
-    notes = ("ultracode_unavailable", "ultracode_unused", "empty_final_response")
+    # One note each: ultracode could not run sub-agents or never did, the proposer ended without a
+    # final message, or web searches were not performed because the session's budget was used up
+    # (web_search_budget_hit holds how many).
+    notes = (
+        "ultracode_unavailable",
+        "ultracode_unused",
+        "empty_final_response",
+        "web_search_budget_hit",
+    )
     return counted + sum(1 for key in notes if value.get(key))
 
 
@@ -1940,13 +1950,26 @@ def stream_status(text):
     return int(match.group(1)) if match else None
 
 
+def tail_text(path, limit=FILE_LIMIT):
+    """The last `limit` bytes of a file as text ('' when it is missing): the end of an event stream
+    (its first line may be cut)."""
+    try:
+        with open(path, "rb") as stream:
+            stream.seek(max(0, os.path.getsize(path) - limit))
+            return stream.read(limit).decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
 def refusal(directory, limit=FILE_LIMIT):
     """runtime.client_rejection: the provider's own words when it refused a failed call's request
-    (an unsupported model, an invalid request, no access), found in the call's event stream; None
-    otherwise. Codex reports it as an error or turn.failed event whose message is the JSON body,
-    Claude Code as a result event with is_error and api_error_status."""
-    text = read_text(os.path.join(str(directory), "stdout.jsonl"), limit)[0]
-    for line in text.splitlines():
+    outright (an unsupported model, an invalid request), None otherwise. As runtime.final_error,
+    only the error that ended the call counts: the last Claude Code result with is_error (its
+    api_error_status, else the status in its text), or the last Codex turn.failed or error event
+    (whose message may be the JSON body) that is not a "Reconnecting..." notice, Codex trying again
+    by itself. Read from the last `limit` bytes of the stream: how the call ended."""
+    found = None
+    for line in tail_text(os.path.join(str(directory), "stdout.jsonl"), limit).splitlines():
         try:
             event = json.loads(line)
         except ValueError:
@@ -1955,24 +1978,23 @@ def refusal(directory, limit=FILE_LIMIT):
             continue
         kind = event.get("type")
         if kind == "result" and event.get("is_error"):
-            status = event.get("api_error_status")
-            words = str(event.get("result") or "")
-            if status in CLIENT_ERRORS or (
-                status is None and stream_status(words) in CLIENT_ERRORS
-            ):
-                return words[:300] or f"HTTP {status}"
+            status, words = event.get("api_error_status"), str(event.get("result") or "")
+            if not isinstance(status, int):
+                status = stream_status(words)
+            found = (status, words[:300] or f"HTTP {status}")
         elif kind in ("error", "turn.failed"):
             nested = event.get("error")
             message = event.get("message") or (
                 nested.get("message") if isinstance(nested, dict) else ""
             )
-            if isinstance(message, str) and stream_status(message) in CLIENT_ERRORS:
-                try:
-                    detail = json.loads(message)["error"]["message"]
-                except (ValueError, KeyError, TypeError):
-                    detail = message
-                return str(detail)[:300]
-    return None
+            if not isinstance(message, str) or not message or message.startswith("Reconnecting"):
+                continue
+            try:
+                detail = json.loads(message)["error"]["message"]
+            except (ValueError, KeyError, TypeError):
+                detail = message
+            found = (stream_status(message), str(detail)[:300])
+    return found[1] if found and found[0] in CLIENT_ERRORS else None
 
 
 def final_failure(record):
@@ -2492,6 +2514,39 @@ def scan_loose(root, key, label, books=None):
                 context = dict(shared, kind="judge", sub=attempt, attempt=int(attempt[8:]))
                 over = ended or attempt != attempts[-1]
                 records.append(_guarded(target, f"{key}:{relative}", context, over, books))
+    _prune(root, seen)
+    return records
+
+
+def scan_research(root, key="r", books=None):
+    """The researcher's calls of Start research (`run.py research`): one records folder per
+    research in <root> (<parent of search.run_dir>/research/<time>/, with its request.json), the
+    call in its call-001/. A research is over once its result.json is written. The researcher
+    runs with the proposer's settings, so its request.json says role "proposer"; the row's kind
+    is "researcher"."""
+    records, seen = [], set()
+    for name in _directories(root):
+        base = os.path.join(str(root), name)
+        if not os.path.isfile(os.path.join(base, "request.json")):
+            continue  # Not a research's records.
+        ended = os.path.isfile(os.path.join(base, "result.json"))
+        for call in _attempts(base, "call-"):
+            target = os.path.join(base, call)
+            seen.add(target)
+            context = {
+                "kind": "researcher",
+                "sub": call,
+                "harness": "(research)",
+                "comparison": "",
+                "role": "",
+                "problem": "",
+                "attempt": 1,
+                "call": int(call[5:]),
+                "iteration": None,
+                "run_id": None,
+                "research": name,
+            }
+            records.append(_guarded(target, f"{key}:{name}/{call}", context, ended, books))
     _prune(root, seen)
     return records
 
@@ -3087,6 +3142,15 @@ def _about(record):
             "A judge call is one Codex session of the critic: no shell, an empty scratch folder it "
             "may only read, and the hosted web search. Its answer must be one JSON object that "
             "matches the critic's schema (schema.json); an unusable answer is asked for once more."
+        )
+    if record.get("kind") == "researcher":
+        about.append(
+            "A researcher call is the one session of a Start research (run.py research): it runs "
+            "with the proposer's settings (CLI, model, effort, ultracode, web search, network) and "
+            "the proposer's confinement, so its request.json names the role \"proposer\". It may "
+            "write only the papers folder and its own working folder (work/ beside call-001/). "
+            "Its records folder also holds request.json, trash.json and, once it has ended, "
+            "result.json."
         )
     if record.get("goal"):
         about.append(

@@ -506,7 +506,7 @@ export async function startSearch(resume) {
 }
 
 // What may change between the rounds of one run, and what keeps a run from continuing (run.py's resume check).
-export const BETWEEN_ROUNDS = 'Between rounds you may change the proposer\'s settings and prompts (prompts/proposer.md, prompts/research.md), '
+export const BETWEEN_ROUNDS = 'Between rounds you may change the proposer\'s settings and prompts (prompts/proposer.md, prompts/proposer_research.md), '
   + 'the reference answers, the number of rounds, how many problems are evaluated at once and the base models\' token weights (every figure is weighed again with them). Continuing is refused after a change to '
   + 'the problems (problems added before round 2 starts are the exception: Continue can include them after a confirmation), the judge (its settings or judge/ files), '
   + 'the base models, the limits, the seed harness, the selection settings or the program files that run the search (run.py, runtime.py, storage.py and the other runner modules).';
@@ -794,7 +794,8 @@ export async function forceStopSearch() {
   }
 }
 
-// What the Force stop dialog says. `what` is the search or the evaluation of the added problems; `entry` its job or process.
+// What the Force stop dialog says. `what` is the search, the evaluation of the added problems or the research; `entry` its
+// job or process.
 export function forceStopQuestion(what, program, entry, asked) {
   const name = entry.pid ? `PID ${entry.pid}` : 'the process';
   return {
@@ -804,7 +805,9 @@ export function forceStopQuestion(what, program, entry, asked) {
         `Force stop ends ${program} and every model process it started at once, with no chance to save.`),
       h('p', null, `The pause was asked at ${fmt.time(asked.since)} and has taken ${fmt.seconds(asked.now - asked.since)} so far; saving usually takes under 90 seconds. `,
         h('strong', null, name), '.'),
-      'Everything saved before is kept, and Continue resumes from the last saved state: what was in flight since then runs again, and a goal session whose thread was not saved starts over.',
+      what === 'research'
+        ? 'The papers folder keeps what was downloaded so far. A research is not continued: Start research again to redo it.'
+        : 'Everything saved before is kept, and Continue resumes from the last saved state: what was in flight since then runs again, and a goal session whose thread was not saved starts over.',
       'Nothing has been done to it but the one interrupt you asked for. If you are not sure it is stuck, keep waiting: the pause finishes by itself, also when this page or the UI is closed.',
     ],
     confirm: 'Force stop (unsaved work is lost)',
@@ -946,6 +949,192 @@ export async function forceStopAdded() {
     if (job) await post('/api/job/force-stop', { id: job.id });
     else await post('/api/external/force-stop', { pid: outside.pid, started: outside.started, config: configPath() });
     toast('Force-stopping the evaluation of the added problems…');
+    await refreshState();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+// ------------------------------------------------------------------ Start research
+// `run.py research` (job kind research) collects papers before a run: it moves everything in the papers folder
+// (proposer.papers_dir) but .gitkeep to the Trash, then one session of the researcher, the proposer's model, searches
+// for papers and open-source libraries on a task, keeps the top ones there and writes index.md. /api/state carries
+// `research`: { job (this UI's newest research job on that papers folder), record (the newest folder of records),
+// own (whether that record is the job's), papers_dir, records_dir, index (papers_dir/index.md when it exists),
+// diagnosis (why a job ended without a result of its own) }.
+export function researchState() {
+  return (store.run && store.run.research) || null;
+}
+
+// The research job of this UI on this papers folder while it runs (or is pausing), else null.
+export function researchJob() {
+  const state = researchState();
+  const job = state && state.job;
+  return job && (job.status === 'running' || job.status === 'stopping') ? job : null;
+}
+
+// The pause asked of that job, or null (see pausingOf).
+export function pausingResearch() {
+  return pausingOf(researchJob());
+}
+
+// The researcher in a few words: the proposer's CLI, model and effort, and ultracode when it is on.
+export function researcherLabel(researcher) {
+  const entry = researcher || {};
+  return [entry.backend === 'claude' ? 'Claude Code' : 'Codex', entry.model || 'no model set', entry.effort ? `effort ${entry.effort}` : null,
+    entry.backend === 'claude' && entry.ultracode === true ? 'ultracode' : null].filter(Boolean).join(' · ');
+}
+
+// Start research (Overview, and the header before a run exists): one dialog at a time, as for Start and Continue.
+export async function startResearch() {
+  if (!store.context || asking) return;
+  asking = true;
+  try {
+    await confirmResearch();
+  } finally {
+    asking = false;
+  }
+}
+
+async function confirmResearch() {
+  if (!(await settleUnsaved('Start research'))) return;
+  const path = configPath();
+  let info;
+  try {
+    info = await get('/api/research', { config: path });
+  } catch (error) {
+    reportError(error);
+    return;
+  }
+  await refreshState().catch(() => {});  // Whether a search runs now, for the warning below.
+  if (path !== configPath()) return;  // Another file was selected meanwhile.
+  // What run.py research could not do at all. A running search is no such reason: the dialog only warns about it.
+  const cannot = info.error ? `This workflow file cannot be read: ${info.error}`
+    : !info.papers_dir ? 'This workflow file sets no papers folder (Settings > Proposer > Research library, proposer.papers_dir), so the papers would have nowhere to go. Set one first.' : '';
+  if (cannot) {
+    await openDialog({ title: 'Cannot start research', body: note('bad', cannot), actions: [{ label: 'Close', tip: 'Close this dialog.', value: null }] }).closed;
+    return;
+  }
+  const researcher = info.researcher || {};
+  const held = info.papers || { count: 0, names: [] };
+  const task = h('textarea', { id: 'researchTask', rows: '6', spellcheck: 'false' });
+  task.value = info.task || '';
+  const keep = h('input', { type: 'number', id: 'keepTop', min: '1', step: '1', value: String(info.keep_top || 10), style: { maxWidth: '8em' } });
+  const said = h('div');
+  const lines = [
+    standIn('proposer')
+      ? note('info', h('strong', null, 'Offline. '), 'The researcher is a local stand-in program: nothing is sent to a provider and no usage limit is used.')
+      : note('warn', h('strong', null, 'This makes real model calls: '), `one long agent session of the researcher through ${routeOf('proposer', { proposer: researcher })}, `
+        + `with hosted web search ${researcher.web_search === 'live' ? 'live' : 'off'} and shell network ${researcher.network === false ? 'off' : 'on'}. `
+        + 'It can run for a long time, uses tokens and counts against that account\'s usage limits.'),
+    // A search whose proposer uses this papers folder: this workflow file's, or another one's that names the same folder.
+    isLive() || (info.searches || []).length ? note('warn', h('strong', null, isLive() ? 'A search is running on this workflow file. '
+      : `A search is running that uses this papers folder (${info.searches.join(', ')}). `),
+    `Its proposer reads ${info.papers_dir}, which research empties and fills anew while it works: a proposal written meanwhile may find the library half-filled. `
+      + 'Research starts anyway if you go on.') : null,
+    // A research on this papers folder that runs now, also one started in a terminal (this UI's own is shown on the Overview).
+    info.running ? note('warn', h('strong', null, 'A research on this papers folder is running now'),
+      ` (PID ${info.running.pid || 'unknown'}, records ${info.running.dir}). A second one moves what the first has downloaded so far to the Trash, `
+      + 'and both use tokens. Research starts anyway if you go on; pause the first one to avoid that.') : null,
+    h('div', { class: 'field' }, h('label', { for: 'researchTask' }, 'Task'), task,
+      h('div', { class: 'field-help' }, 'What the researcher searches for: it takes the place of {task} in prompts/research.md. '
+        + 'It starts as prompts/research_task.md; what you type here is used for this research only.')),
+    h('div', { class: 'field' }, h('label', { for: 'keepTop' }, 'Keep the top'), keep,
+      h('div', { class: 'field-help' }, 'How many sources are kept: papers and open-source libraries, ranked together by quality, relevance and date. '
+        + 'A whole number from 1; it takes the place of {keep_top}.')),
+    h('p', null, h('strong', null, 'Researcher: '), researcherLabel(researcher), h('span', { class: 'muted' }, ' (the proposer\'s settings: Settings > Proposer)')),
+    h('p', null, h('strong', null, 'Papers folder: '), h('span', { class: 'mono small', style: { overflowWrap: 'anywhere' } }, info.papers_dir)),
+    note('warn', h('strong', null, `Everything now in ${info.papers_dir} (except .gitkeep) will be moved to the Trash, not deleted. `),
+      held.count ? `It holds ${held.count} ${held.count === 1 ? 'entry' : 'entries'} now: ${held.names.join(', ')}${held.count > held.names.length ? ', …' : ''}. `
+        : 'It holds nothing else now, so nothing is moved. ',
+      'If the move fails, nothing is deleted and the research does not start.'),
+    said,
+    h('p', { class: 'small muted' }, `Runs run.py research --config ${store.context.label || path} in the background, with this task and number. `
+      + `Its records go to ${info.records_dir || 'a research folder next to the run folder'}/<time>/, where call-001/prompt.txt is the exact prompt sent. `
+      + 'Pause (stop and save) ends the session and keeps what was downloaded; a research is not continued: start it again to redo it.'),
+  ];
+  const choice = await openDialog({
+    title: 'Start research?',
+    body: h('div', { class: 'stack' }, lines.filter(Boolean)),
+    actions: [
+      { label: 'Cancel', tip: 'Close this dialog without doing anything.', value: null },
+      {
+        label: 'Start research', kind: 'primary', value: 'go',
+        tip: `Move everything in ${info.papers_dir} but .gitkeep to the Trash, then run \`run.py research\` with this workflow file, this task and this number.`,
+        onClick: () => {
+          const top = Number(keep.value.trim());
+          let reason = '';
+          if (!task.value.trim()) reason = 'Task: enter what the researcher should search for.';
+          else if (!keep.value.trim() || !Number.isInteger(top) || top < 1) reason = 'Keep the top: enter a whole number from 1 up.';
+          if (!reason) return true;
+          replace(said, note('bad', reason));
+          return false;
+        },
+      },
+    ],
+  }).closed;
+  if (choice !== 'go' || path !== configPath()) return;
+  try {
+    await post('/api/job/start', { kind: 'research', config: path, task: task.value, keep_top: Number(keep.value.trim()) });
+    const kept = store.route.name === 'settings' && unsavedEdits();
+    toast('Research started. The Overview shows how it goes.' + (kept ? ' Your unsaved edits are still in the form.' : ''));
+    if (!kept && store.route.name !== 'overview') navigate('overview');
+    await refreshState();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+// Pause the research: one interrupt, after which run.py research ends the session, writes its records and exits by itself.
+export async function stopResearch() {
+  const job = researchJob();
+  if (!job) {
+    toast('No research of this UI is running on this papers folder, so there is nothing to pause here.');
+    refreshState().catch(() => {});
+    return;
+  }
+  if (pausingOf(job)) {
+    toast('The pause was sent already: run.py research is saving its records and exits by itself.');
+    return;
+  }
+  const name = job.pid ? `PID ${job.pid}` : 'the process that is starting';
+  const ok = await confirmAction({
+    title: 'Pause the research (stop and save)?',
+    lines: [
+      h('p', null, 'This pauses the research started from this UI: ', h('strong', null, name),
+        h('span', { class: 'mono small', style: { display: 'block', marginTop: '4px', overflowWrap: 'anywhere' } }, fmt.short(job.command_line || '', 400))),
+      'run.py research is interrupted once: it ends the researcher\'s session, writes its records and exits by itself. The UI never freezes or kills it by itself; '
+        + 'if that takes unusually long, the page says so and offers Force stop.',
+      'The papers folder keeps what was downloaded so far. A research is not continued: Start research again to redo it (it first moves the papers folder\'s contents to the Trash).',
+    ],
+    confirm: 'Pause (stop and save)',
+    tip: `Interrupt ${name} once and let it write its records and exit by itself.`,
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await post('/api/job/stop', { id: job.id });
+    toast('Pausing the research: it is writing its records…');
+    await refreshState();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+// Force stop of a research that was asked to pause and is still saving (only on this click).
+export async function forceStopResearch() {
+  const job = researchJob();
+  const asked = pausingOf(job);
+  if (!asked) {
+    toast('No pause of a research is under way, so there is nothing to force-stop here.');
+    refreshState().catch(() => {});
+    return;
+  }
+  const ok = await confirmAction(forceStopQuestion('research', 'run.py research', job, asked));
+  if (!ok) return;
+  try {
+    await post('/api/job/force-stop', { id: job.id });
+    toast('Force-stopping the research…');
     await refreshState();
   } catch (error) {
     reportError(error);
