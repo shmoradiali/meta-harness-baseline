@@ -1,11 +1,21 @@
 """Offline `codex exec` stand-in. Never imports or calls a model service.
 
-It accepts and ignores every flag codex_call builds (unknown -c values included), reads the prompt
+It accepts and ignores every flag runtime.py builds (unknown -c values included), reads the prompt
 from stdin, writes the final message to --output-last-message and prints `codex exec --json`
-events. A run in a proposer workspace (context.json present) writes src/harness.py; a run in a
-research session's working folder (research.json present, written by `run.py research`) writes a
-fake paper and index.md into the papers folder research.json names (mode missing: no index.md);
-any other run answers "fake proof N", counting calls in counter.txt in its working folder.
+events. Which session it is, it learns as tests/fake_claude.py does (the stand-in protocol of
+SPEC_v2 8.8): inputs.json in its working folder ({"step": ..., "values": {...}}) with step
+"proposal" writes src/harness.py and rationale.md, with step "find_papers" a library in
+values["papers_dir"] (index.md with a table of values["keep_top"] rows and one <slug>.pdf per row);
+the older runner's context.json and research.json still work. A call with --output-schema is the
+judge: tests/fake_codex_judge.py answers it, with the same flags (--fake-judge=MODE, default pass).
+Any other run answers "fake proof N", counting calls in counter.txt in its working folder.
+
+Sessions: every run prints thread.started with a thread id. A call without --ephemeral keeps its
+session: a new id (a uuid) recorded in fake-sessions.json in the working folder, a list of
+{"session_id", "resumed", "prompt_sha256", "pid"}. `codex exec ... resume <id> -` resumes one: the
+same id again, recorded with resumed true; an id that is not recorded (or mode resume-missing)
+ends with an error event "thread/resume failed: no rollout found for thread id <id>" and exit 1.
+A call with --ephemeral prints the id "fake-thread" and records nothing.
 
 --fake-mode=MODE (default ok):
   ok              a normal completion
@@ -24,12 +34,14 @@ any other run answers "fake proof N", counting calls in counter.txt in its worki
   error-event     a top-level error event ("Reconnecting..."), then a normal completion
   error-item      an error item, then a normal completion
   todo            a todo_list item, then a normal completion
-  collab          a collab_tool_call item (codex_call must reject it)
-  mcp             an mcp_tool_call item (codex_call must reject it)
+  collab          a collab_tool_call item (a tool no session may use: a warning)
+  mcp             an mcp_tool_call item (a tool no session may use: a warning)
   tools           command_execution, file_change and web_search items
   policy          a "blocked by read-only policy" line on stderr
   no_response / empty_response / no_completion
   missing, missing_second, cheaper_second, invalid, invalid_first, invalid_second: proposer runs
+  too-many, no-index, usage-limit (the first run in the working folder fails at the usage limit,
+  counted in fake-usage-limit.txt), resume-missing: researcher runs (see fake_claude.py)
 --fake-reasoning        reasoning item snapshots (unless model_reasoning_summary="none")
 --fake-policy-warning   a "blocked by policy" line on stderr
 --fake-echo-prompt      answer with the prompt itself
@@ -54,12 +66,15 @@ answers initialize and account/rateLimits/read with a weekly window --fake-used=
 tests/fake_appserver.py instead, which takes its own --fake-goal=... options.
 """
 
+import hashlib
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 # Inclusive counts, as Codex reports them: input includes cached and cache-write tokens, output
@@ -76,6 +91,10 @@ FORBIDDEN = (
     "unexpected status 403 Forbidden: Unknown error, url: "
     "wss://chatgpt.com/backend-api/codex/responses, cf-ray: 8f0c1d2e3a4b5c6d-SJC"
 )
+LIMIT_WORDS = (
+    "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit "
+    "https://chatgpt.com/codex/settings/usage to purchase more credits or try again in 3 days."
+)
 
 arguments = sys.argv[1:]
 
@@ -87,6 +106,13 @@ def option(name, default=None):
 
 def emit(event):
     print(json.dumps(event), flush=True)
+
+
+def read_json(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def first_runs(name, limit):
@@ -136,6 +162,9 @@ if "app-server" in arguments:
             )
     raise SystemExit(0)
 assert "exec" in arguments and "--json" in arguments, "expected codex exec --json"
+if "--output-schema" in arguments:  # the judge: tests/fake_codex_judge.py answers it
+    runpy.run_path(str(Path(__file__).with_name("fake_codex_judge.py")), run_name="__main__")
+    raise SystemExit(0)
 config = {}
 for index, argument in enumerate(arguments[:-1]):
     if argument == "-c":
@@ -146,12 +175,46 @@ prompt = sys.stdin.read()
 workspace = Path.cwd()
 started = time.time()
 
+# Which session this is (see the top of this file).
+inputs = read_json(workspace / "inputs.json")
+inputs = inputs if isinstance(inputs, dict) else {}
+step, values = inputs.get("step"), inputs.get("values") or {}
+if step == "find_papers":
+    research = {key: values.get(key) for key in ("task", "keep_top", "papers_dir", "date")}
+elif (workspace / "research.json").is_file():  # the older runner's researcher
+    research = read_json(workspace / "research.json")
+else:
+    research = None
+proposal = None
+if step == "proposal":
+    proposal = {"later": int(values.get("round") or 0) > 2}
+elif (workspace / "context.json").is_file():  # the older runner's proposer
+    proposal = {"later": read_json(workspace / "context.json")["iteration"] > 1}
+
+# The session: a resumed one (`resume <id>`), a kept one (no --ephemeral) or neither.
+resumed = arguments[arguments.index("resume") + 1] if "resume" in arguments else None
+sessions_file = workspace / "fake-sessions.json"
+known = read_json(sessions_file) or []
+if resumed is not None:
+    known_ids = {entry.get("session_id") for entry in known if isinstance(entry, dict)}
+    if mode == "resume-missing" or resumed not in known_ids:
+        words = f"thread/resume failed: no rollout found for thread id {resumed}"
+        emit({"type": "error", "message": words})
+        print(f"Error: {words}", file=sys.stderr)
+        raise SystemExit(1)
+thread = resumed or ("fake-thread" if "--ephemeral" in arguments else str(uuid.uuid4()))
+if "--ephemeral" not in arguments:
+    digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+    entry = {"session_id": thread, "resumed": resumed is not None, "prompt_sha256": digest}
+    sessions_file.write_text(json.dumps([*known, {**entry, "pid": os.getpid()}]), encoding="utf-8")
+
 
 def note(**fields):
     if option("fake-record"):
         path = Path(option("fake-record")) / f"{os.getpid()}.json"
         previous = json.loads(path.read_text()) if path.exists() else {}
-        path.write_text(json.dumps({**previous, "pid": os.getpid(), "start": started, **fields}))
+        record = {**previous, "pid": os.getpid(), "start": started, **fields}
+        path.write_text(json.dumps({**record, "arguments": arguments}))
 
 
 note()
@@ -167,15 +230,12 @@ if option("fake-child-mb"):
         [sys.executable, "-c", f"b = bytearray({megabytes} << 20); import time; time.sleep(60)"]
     )
     time.sleep(0.5)
-emit({"type": "thread.started", "thread_id": "fake-thread"})
-if option("fake-limits") and first_runs("fake-limits.txt", int(option("fake-limits"))):
-    words = (
-        "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit "
-        "https://chatgpt.com/codex/settings/usage to purchase more credits or try again in 3 days."
-    )
+emit({"type": "thread.started", "thread_id": thread})
+limited = mode == "usage-limit" and first_runs("fake-usage-limit.txt", 1)
+if limited or (option("fake-limits") and first_runs("fake-limits.txt", int(option("fake-limits")))):
     emit({"type": "turn.started"})
-    emit({"type": "error", "message": words})
-    emit({"type": "turn.failed", "error": {"message": words}})
+    emit({"type": "error", "message": LIMIT_WORDS})
+    emit({"type": "turn.failed", "error": {"message": LIMIT_WORDS}})
     # As the real CLI does on a failed turn: "no last agent message; wrote empty content".
     output.write_text("", encoding="utf-8")
     print(f"Warning: no last agent message; wrote empty content to {output}", file=sys.stderr)
@@ -287,20 +347,30 @@ if mode == "todo":
         }
     )
 
-if (workspace / "research.json").is_file():
-    request = json.loads((workspace / "research.json").read_text(encoding="utf-8"))
-    papers = Path(request["papers_dir"])
-    (papers / "doe-2026-fake-paper.pdf").write_bytes(b"%PDF-1.4 fake paper\n")
-    if mode != "missing":
+if research is not None:
+    # The researcher's work: the papers it keeps, and index.md (unless no-index or missing).
+    papers = Path(research["papers_dir"])
+    papers.mkdir(parents=True, exist_ok=True)
+    keep = int(research.get("keep_top") or 1)
+    count = keep + 2 if mode == "too-many" else keep
+    rows = []
+    for number in range(1, count + 1):
+        name = f"doe-2026-fake-paper-{number}.pdf"
+        (papers / name).write_bytes(b"%PDF-1.4 fake\n")
+        rows.append(f"| {number} | Fake paper {number} | 8 | 9 | 10 | 37 | {name} |")
+    if mode not in ("no-index", "missing"):
+        table = "| rank | title | quality | relevance | date | total | file |\n" + "|---" * 7
         (papers / "index.md").write_text(
-            f"# Fake research\n\nTask: {request['task']}\n\n"
-            "| rank | title | quality | relevance | date | sum |\n|---|---|---|---|---|---|\n"
-            "| 1 | Fake paper | 8 | 9 | 10 | 27 |\n",
+            f"# Research library\n\nTask: {research.get('task')}\n\nA fake summary.\n\n"
+            + table
+            + "|\n"
+            + "\n".join(rows)
+            + "\n",
             encoding="utf-8",
         )
     response = "Fake research complete"
-elif (workspace / "context.json").is_file():
-    second = json.loads((workspace / "context.json").read_text())["iteration"] > 1
+elif proposal is not None:
+    second = proposal["later"]
     if mode != "missing" and not (mode == "missing_second" and second):
         source = "def solve(problem, llm):\n    return llm(problem)\n"
         if second != (mode == "cheaper_second"):
@@ -311,9 +381,10 @@ elif (workspace / "context.json").is_file():
             or (mode == "invalid_second" and second)
         ):
             source = "this is not Python !!!"
+        (workspace / "src").mkdir(exist_ok=True)  # the v2 runner does not make it
         (workspace / "src" / "harness.py").write_text(source, encoding="utf-8")
         (workspace / "rationale.md").write_text("Fake rationale", encoding="utf-8")
-    journal = re.search(r"This proposal's journal: ([^\n]+)\.\n", prompt)
+    journal = re.search(r"This proposal's journal: ([^\n]+)\.\n", prompt)  # the older runner
     if journal:
         (workspace / journal.group(1)).write_text(
             json.dumps(

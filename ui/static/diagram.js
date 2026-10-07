@@ -1,35 +1,17 @@
-// The workflow figure: the four stages of one round, who acts in each, what moves between
-// them, and the files they read and write. The same drawing serves before a run (the plan),
-// during it (the active stage is highlighted) and after it (what happened).
+// The workflow figure, drawn from a flow of the workflow file: one box per node, left to right in the order a walk
+// from the start node first meets them, and its arrows. An arrow to the next box is a straight line; an arrow back
+// (a loop) is a curve under the boxes, an arrow that skips boxes a curve above them, each with its label. The same
+// drawing serves before a run (the plan), during it (the node at work is highlighted) and after it.
 
 import { h, s } from './ui.js';
-
-const WIDTH = 1246;
-const HEIGHT = 396;
-// Left edge and width of each stage; everything else is placed relative to these.
-const SAMPLE = [44, 160];
-const PROPOSE = [270, 200];
-const EVALUATE = [536, 440];
-const SELECT = [1042, 160];
-const STAGE_Y = 150;
-const STAGE_H = 112;
-// The two boxes inside Evaluate: the base models solve, then the critic scores each proof.
-const INNER_Y = STAGE_Y + 30;
-const INNER_H = 76;
+import { walkOrder, arrowsOf, stepOf, stepLine, titleOf } from './flow.js';
 
 function fit(text, limit) {
   const value = String(text === null || text === undefined ? '' : text);
   return value.length > limit ? value.slice(0, Math.max(1, limit - 1)) + '…' : value;
 }
 
-// A label that does not fit on one row continues on a second one, split at a space.
-function wrap(text, limit) {
-  const value = String(text === null || text === undefined ? '' : text);
-  const cut = value.lastIndexOf(' ', limit);
-  return value.length > limit && cut >= limit / 3 ? [value.slice(0, cut), value.slice(cut + 1)] : [value];
-}
-
-// One row of text. If it still has to be shortened, the whole text is kept as its hover title.
+// One row of text. If it has to be shortened, the whole text is kept as its hover title.
 function textLine(attributes, text, limit) {
   const shown = fit(text, limit);
   return s('text', attributes, shown, shown.endsWith('…') && shown !== String(text) ? s('title', null, String(text)) : null);
@@ -57,126 +39,170 @@ function glyph(state, x, y) {
   return null;
 }
 
-function node({ x, y, width, height, title, lines, state = 'idle', inner = false }) {
-  const limit = Math.floor((width - 24) / 6.1);
-  const group = s('g', { class: `wf-node ${state}${inner ? ' inner' : ''}` },
-    s('rect', { x, y, width, height, rx: inner ? 8 : 11 }),
-    s('text', { class: 'wf-title', x: x + 13, y: y + (inner ? 19 : 23), style: inner ? 'font-size:12.5px' : null }, title));
-  const first = inner ? 35 : 42;
-  const items = (lines || []).filter((item) => item && item.text !== null && item.text !== undefined);
-  let spare = Math.floor((height - first - 6) / 15.5) + 1 - items.length;  // Rows left over inside the box.
-  let line = y + first;
-  for (const item of items) {
-    const rows = item.text ? (spare > 0 ? wrap(item.text, limit) : [item.text]) : [''];
-    spare -= rows.length - 1;
-    for (const row of rows) {
-      if (row) group.append(textLine({ class: item.cls || 'wf-sub', x: x + 13, y: line }, row, limit));
-      line += 15.5;
-    }
+// How many characters fit on one row of a box of this width.
+const rowLimit = (width) => Math.floor((width - 26) / 6.1);
+
+// A line too long for its box goes on over as many rows as it needs, split at spaces (a word longer than a row is cut).
+function wrap(text, limit) {
+  const rows = [];
+  let row = '';
+  for (const word of String(text).split(' ')) {
+    if (row && (row + ' ' + word).length > limit) {
+      rows.push(row);
+      row = word;
+    } else row = row ? row + ' ' + word : word;
+  }
+  if (row) rows.push(row);
+  return rows;
+}
+
+// The rows of a box's lines: [{text, cls}], one entry per row. A line with a clock ({since, prefix}: the text is the prefix and the
+// time since `since`) stays on one row, so that its time can be rewritten in place.
+function rowsOf(lines, width) {
+  return (lines || []).filter((entry) => entry && entry.text).flatMap((entry) => (entry.since
+    ? [{ text: entry.text, cls: entry.cls, since: entry.since, prefix: entry.prefix }]
+    : wrap(entry.text, rowLimit(width)).map((text) => ({ text, cls: entry.cls }))));
+}
+
+// One box: its title, then its lines ({text, cls}), each over as many rows as it needs. A box with onClick acts as a button.
+function box({ x, y, width, height, title, lines, state, onClick, tip, id }) {
+  const limit = rowLimit(width);
+  const group = s('g', {
+    class: `wf-node ${state || 'idle'}${onClick ? ' clickable' : ''}`, role: onClick ? 'button' : null, tabindex: onClick ? '0' : null,
+    'data-focus': onClick ? `node-${id}` : null, 'aria-label': onClick ? tip || title : null, onclick: onClick || null,
+    onkeydown: onClick ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick(event); } } : null,
+  },
+  s('rect', { x, y, width, height, rx: 11 }),
+  textLine({ class: 'wf-title', x: x + 13, y: y + 23 }, title, limit - 3),
+  tip ? s('title', null, tip) : null);
+  let line = y + 42;
+  for (const item of rowsOf(lines, width)) {
+    const clock = item.since ? { 'data-since': String(item.since), 'data-prefix': item.prefix || '' } : {};
+    group.append(textLine({ class: item.cls || 'wf-sub', x: x + 13, y: line, ...clock }, item.text, limit));
+    line += 15.5;
   }
   const mark = glyph(state, x + width - 17, y + 17);
   if (mark) group.append(mark);
   return group;
 }
 
-function store(x, y, width, height, title, lines) {
-  const limit = Math.floor((width - 24) / 5.9);
-  const group = s('g', { class: 'wf-store store' },
-    s('rect', { x, y, width, height, rx: 8 }),
-    s('text', { class: 'wf-title', x: x + 13, y: y + 19, style: 'font-size:12.5px' }, title));
-  let line = y + 35;
-  for (const item of lines) {
-    group.append(textLine({ class: item.cls || 'wf-actor', x: x + (item.dx || 13), y: item.same ? y + 19 : line }, item.text, item.same ? limit - 12 : limit));
-    if (!item.same) line += 15;
-  }
-  return group;
+// An arrowhead at (x, y) pointing right, up or down.
+function head(x, y, toward) {
+  const points = {
+    r: `${x},${y} ${x - 8},${y - 4.5} ${x - 8},${y + 4.5}`,
+    u: `${x},${y} ${x - 4.5},${y + 8} ${x + 4.5},${y + 8}`,
+    d: `${x},${y} ${x - 4.5},${y - 8} ${x + 4.5},${y - 8}`,
+  }[toward];
+  return s('polygon', { class: 'wf-arrow', points });
 }
 
-function arrow(x1, y1, x2, y2, label, { soft = false, anchor = 'start' } = {}) {
-  const horizontal = y1 === y2;
-  const sign = horizontal ? Math.sign(x2 - x1) : Math.sign(y2 - y1);
-  const head = horizontal
-    ? `${x2},${y2} ${x2 - 8 * sign},${y2 - 4.5} ${x2 - 8 * sign},${y2 + 4.5}`
-    : `${x2},${y2} ${x2 - 4.5},${y2 - 8 * sign} ${x2 + 4.5},${y2 - 8 * sign}`;
-  const end = horizontal ? [x2 - 7 * sign, y2] : [x2, y2 - 7 * sign];
-  const group = s('g', null,
-    s('path', { class: 'wf-edge' + (soft ? ' soft' : ''), d: `M${x1} ${y1}L${end[0]} ${end[1]}` }),
-    s('polygon', { class: 'wf-arrow' + (soft ? ' soft' : ''), points: head }));
-  if (label) {
-    const lx = horizontal ? (x1 + x2) / 2 : x1 + (anchor === 'end' ? -8 : 8);
-    const ly = horizontal ? y1 - 8 : (y1 + y2) / 2 + 4;
-    group.append(s('text', { class: 'wf-edge-label', x: lx, y: ly, 'text-anchor': horizontal ? 'middle' : anchor }, label));
-  }
-  return group;
+function label(x, y, text) {
+  return text ? textLine({ class: 'wf-edge-label', x, y, 'text-anchor': 'middle' }, text, 40) : null;
+}
+
+// Append what there is: a missing label (null) must not become the text "null".
+function add(parent, ...items) {
+  parent.append(...items.filter(Boolean));
+}
+
+// The arrows of a flow as the figure draws them: a node's `next`, labelled with its label (or its condition when it has none).
+export function flowArrows(flow) {
+  return (flow.nodes || []).flatMap((node) => arrowsOf(node).map((arrow) => ({ from: node.id, to: arrow.go, label: arrow.label || (arrow.if ? `if ${arrow.if}` : '') })));
+}
+
+// A flow's figure from the workflow file alone: a box per node with one line per step, and the arrows. `states` gives a
+// box a state by node id; `options` are the figure's own (label, small, caption, onNode).
+export function plainFlowFigure(outline, flow, options, states) {
+  const nodes = walkOrder(flow).map((node) => ({ id: node.id, title: titleOf(node), state: (states && states[node.id]) || 'idle',
+    lines: (node.steps || []).map((name) => ({ text: stepLine(outline, stepOf(outline, name), options && options.problems) })) }));
+  return flowFigure({ small: true, ...options, nodes, arrows: flowArrows(flow) });
 }
 
 // model: {
-//   nodes: {sample, propose, evaluate, student, judge, select}: {state, live},
-//   text: {sample, propose: {title, what}, evaluate, select: [first, second]},
-//   actors: {proposer, proposerRoute, students: [..], studentRoute, judge, judgeRoute},
-//   stores: {benchmark, references, memory, best}, edges: {batch, scores}, loop, caption, label }
-export function workflowFigure(model) {
-  const n = model.nodes;
-  const a = model.actors;
-  const t = model.text;
-  const svg = s('svg', { viewBox: `0 0 ${WIDTH} ${HEIGHT}`, role: 'img', 'aria-label': model.label });
-  const mid = STAGE_Y + STAGE_H / 2;
-  const bottom = STAGE_Y + STAGE_H;
-  const center = (stage) => stage[0] + stage[1] / 2;
-  const right = (stage) => stage[0] + stage[1];
-  const loopX = center(SELECT);
-  const student = [EVALUATE[0] + 12, 192];
-  const judge = [right(EVALUATE) - 12 - 192, 192];
+//   label: what the figure shows, for screen readers;
+//   nodes: [{id, title, lines: [{text, cls, since, prefix}], state: idle | active | done | paused | failed, tip}], in walk order
+//     (a line with `since`, an epoch, and `prefix` is a clock: its text is the prefix and the time since; see the data-since of the page);
+//   arrows: [{from, to (a node id, or 'end'), label}];
+//   notes: {node id: [short texts under its box]} (the folders it reads and writes);
+//   endNote: a text under "end"; caption; small: a compact drawing (the research card, the Guide); onNode(id) }
+export function flowFigure(model) {
+  const nodes = model.nodes || [];
+  const small = Boolean(model.small);
+  const width = small ? 190 : 214;
+  const gap = small ? 70 : 92;
+  const left = 54;
+  const rows = Math.max(1, ...nodes.map((node) => rowsOf(node.lines, width).length));
+  const height = Math.max(small ? 62 : 84, 40 + rows * 15.5);
+  const where = new Map(nodes.map((node, index) => [node.id, index]));
+  const xOf = (index) => left + index * (width + gap);
+  const endX = nodes.length ? xOf(nodes.length - 1) + width + gap * 0.55 : left;
 
-  // The loop: after Select, the next round starts at Sample with the winner as incumbent.
-  svg.append(
-    s('path', { class: 'wf-edge loop', d: `M${loopX} ${STAGE_Y}V34a12 12 0 0 0 -12 -12H34a12 12 0 0 0 -12 12V${mid - 12}a12 12 0 0 0 12 12H37` }),
-    s('polygon', { class: 'wf-arrow soft', points: `44,${mid} 36,${mid - 4.5} 36,${mid + 4.5}` }),
-    s('rect', { x: WIDTH / 2 - 200, y: 11, width: 400, height: 22, rx: 11, fill: 'var(--surface)', stroke: 'var(--line)' }),
-    textLine({ class: 'wf-edge-label', x: WIDTH / 2, y: 26, 'text-anchor': 'middle', style: 'font-size:11.5px' }, model.loop, 64),
-  );
+  // Which arrows go over the boxes (a jump forward, or to `end` from a box that is not the last one), which go under
+  // them (back, or to the box itself), and which are straight; each curve gets a lane of its own.
+  const over = [];
+  const under = [];
+  const straight = [];
+  for (const arrow of model.arrows || []) {
+    const from = where.get(arrow.from);
+    const to = arrow.to === 'end' ? nodes.length : where.get(arrow.to);
+    if (from === undefined || to === undefined) continue;
+    const entry = { ...arrow, fromIndex: from, toIndex: to };
+    if (to === from + 1) straight.push(entry);
+    else if (to > from + 1) over.push(entry);
+    else under.push(entry);
+  }
+  const top = 30 + over.length * 18;
+  const middle = top + height / 2;
+  const bottom = top + height;
+  const underBottom = bottom + (under.length ? 18 + under.length * 20 : 0);
+  // The notes under a box (the folders it reads and writes), each over as many rows as it needs.
+  const noteLimit = Math.floor((width + gap - 10) / 5.9);
+  const notesOf = (id) => ((model.notes || {})[id] || []).flatMap((text) => wrap(text, noteLimit));
+  const noteRows = Math.max(0, ...nodes.map((node) => notesOf(node.id).length));
+  const total = underBottom + (noteRows ? 16 + noteRows * 15 : 10) + 6;
+  const viewWidth = Math.max(small ? 420 : 760, endX + 76);
+  // Drawn at its own size (the card scrolls when it is wider), so that the text keeps its size whatever the flow.
+  const svg = s('svg', { viewBox: `0 0 ${viewWidth} ${total}`, width: viewWidth, height: total, role: 'img', 'aria-label': model.label || 'Workflow' });
 
-  // Inputs above, long-lived stores below.
-  svg.append(
-    store(SAMPLE[0], 52, SAMPLE[1], 46, 'Problem set', [{ text: model.stores.benchmark }]),
-    store(PROPOSE[0], 52, PROPOSE[1], 46, 'References', [{ text: model.stores.references }]),
-    store(PROPOSE[0], 328, right(EVALUATE) - PROPOSE[0], 50, 'Memory', [
-      { text: 'every harness, its proposal, each harness run\'s trajectory and the judge\'s verdict; kept across runs', same: true, dx: 76 },
-      { text: model.stores.memory, cls: 'wf-live' },
-    ]),
-    store(SELECT[0], 328, SELECT[1], 50, 'Exported best/', [{ text: model.stores.best, cls: 'wf-live' }]),
-  );
+  if (nodes.length) add(svg, s('path', { class: 'wf-edge', d: `M${left - 40} ${middle}H${left - 7}` }), head(left, middle, 'r'));
+  add(svg, s('g', { class: 'wf-end' },
+    s('rect', { x: endX, y: middle - 13, width: 46, height: 26, rx: 13 }),
+    s('text', { class: 'wf-sub', x: endX + 23, y: middle + 4, 'text-anchor': 'middle' }, 'end')));
+  if (model.endNote) add(svg, textLine({ class: 'wf-actor', x: endX, y: middle + 30 }, model.endNote, 24));
 
-  svg.append(
-    arrow(center(SAMPLE), 98, center(SAMPLE), STAGE_Y, 'problems'),
-    arrow(center(PROPOSE), 98, center(PROPOSE), STAGE_Y, 'optional reading', { soft: true }),
-    arrow(right(SAMPLE), mid, PROPOSE[0], mid, model.edges.batch),
-    arrow(right(PROPOSE), mid, EVALUATE[0], mid, 'harness'),
-    arrow(right(EVALUATE), mid, SELECT[0], mid, model.edges.scores),
-    arrow(center(PROPOSE) - 40, 328, center(PROPOSE) - 40, bottom, 'reads history', { anchor: 'end' }),
-    arrow(center(PROPOSE) + 40, bottom, center(PROPOSE) + 40, 328, 'stores harness + log'),
-    arrow(center(EVALUATE), bottom, center(EVALUATE), 328, 'stores trajectories + verdicts'),
-    arrow(loopX, bottom, loopX, 328, 'exports winner'),
-  );
+  for (const arrow of straight) {
+    const x1 = xOf(arrow.fromIndex) + width;
+    const x2 = arrow.toIndex === nodes.length ? endX : xOf(arrow.toIndex);
+    const y = arrow.toIndex === nodes.length ? middle : middle - 10;
+    add(svg, s('path', { class: 'wf-edge', d: `M${x1} ${y}H${x2 - 7}` }), head(x2, y, 'r'), label((x1 + x2) / 2, y - 7, arrow.label));
+  }
+  over.forEach((arrow, lane) => {
+    const x1 = xOf(arrow.fromIndex) + width / 2 + 16;
+    const toEnd = arrow.toIndex === nodes.length;
+    const x2 = toEnd ? endX + 23 : xOf(arrow.toIndex) + width / 2 - 16;
+    const end = toEnd ? middle - 13 : top;
+    const y = top - 14 - lane * 18;
+    add(svg, s('path', { class: 'wf-edge', d: `M${x1} ${top}V${y + 8}a8 8 0 0 1 8 -8H${x2 - 8}a8 8 0 0 1 8 8V${end - 7}` }),
+      head(x2, end, 'd'), label((x1 + x2) / 2, y - 4, arrow.label));
+  });
+  under.forEach((arrow, lane) => {
+    const self = arrow.fromIndex === arrow.toIndex;
+    const x1 = xOf(arrow.fromIndex) + width / 2 + (self ? 40 : 16);
+    const x2 = xOf(arrow.toIndex) + width / 2 - (self ? 0 : 16);
+    const y = bottom + 18 + lane * 20;
+    add(svg, s('path', { class: 'wf-edge loop', d: `M${x1} ${bottom}V${y - 8}a8 8 0 0 1 -8 8H${x2 + 8}a8 8 0 0 1 -8 -8V${bottom + 7}` }),
+      head(x2, bottom, 'u'), label((x1 + x2) / 2, y + 13, arrow.label));
+  });
 
-  const students = (a.students || []).map((text) => ({ text, cls: 'wf-actor' }));
-  svg.append(
-    node({ x: SAMPLE[0], y: STAGE_Y, width: SAMPLE[1], height: STAGE_H, title: '1  Sample', state: n.sample.state,
-      lines: [{ text: t.sample }, { text: 'controller, no model', cls: 'wf-actor' }, { text: n.sample.live, cls: 'wf-live' }] }),
-    node({ x: PROPOSE[0], y: STAGE_Y, width: PROPOSE[1], height: STAGE_H, title: t.propose.title, state: n.propose.state,
-      lines: [{ text: t.propose.what }, { text: a.proposer, cls: 'wf-actor' }, { text: a.proposerRoute, cls: 'wf-actor' }, { text: n.propose.live, cls: 'wf-live' }] }),
-    node({ x: EVALUATE[0], y: STAGE_Y, width: EVALUATE[1], height: STAGE_H, title: '3  Evaluate', state: n.evaluate.state, lines: [] }),
-    textLine({ class: n.evaluate.live ? 'wf-live' : 'wf-sub', x: EVALUATE[0] + 100, y: STAGE_Y + 23 }, n.evaluate.live || t.evaluate, 50),
-    node({ x: student[0], y: INNER_Y, width: student[1], height: INNER_H, title: students.length > 1 ? 'Base models solve' : 'Base model solves', state: n.student.state, inner: true,
-      lines: [...students.slice(0, 2), { text: n.student.live || a.studentRoute, cls: n.student.live ? 'wf-live' : 'wf-actor' }] }),
-    arrow(student[0] + student[1], INNER_Y + INNER_H / 2, judge[0], INNER_Y + INNER_H / 2, 'proof'),
-    node({ x: judge[0], y: INNER_Y, width: judge[1], height: INNER_H, title: 'Critic scores', state: n.judge.state, inner: true,
-      lines: [{ text: a.judge, cls: 'wf-actor' }, { text: a.judgeRoute, cls: 'wf-actor' }, { text: n.judge.live, cls: 'wf-live' }] }),
-    node({ x: SELECT[0], y: STAGE_Y, width: SELECT[1], height: STAGE_H, title: '4  Select', state: n.select.state,
-      lines: [{ text: t.select[0] }, { text: t.select[1], cls: 'wf-actor' }, { text: n.select.live, cls: 'wf-live' }] }),
-  );
+  nodes.forEach((node, index) => {
+    add(svg, box({ x: xOf(index), y: top, width, height, title: node.title, lines: node.lines, state: node.state, tip: node.tip, id: node.id,
+      onClick: model.onNode ? () => model.onNode(node.id) : null }));
+    notesOf(node.id).forEach((text, row) => {
+      add(svg, textLine({ class: 'wf-actor', x: xOf(index), y: underBottom + 18 + row * 15 }, text, noteLimit));
+    });
+  });
 
-  return h('figure', { class: 'figure' },
-    h('div', { class: 'figure-scroll' }, svg),
-    h('figcaption', null, model.caption));
+  return h('figure', { class: 'figure' + (small ? ' small' : '') },
+    h('div', { class: 'figure-scroll', 'data-keep': 'figure' }, svg),
+    model.caption ? h('figcaption', null, model.caption) : null);
 }

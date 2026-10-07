@@ -1,4 +1,15 @@
-"""Logged Codex/Claude Code calls, OS sandboxes, and sandboxed harness episodes. Stdlib only."""
+"""Logged Codex/Claude Code calls, OS sandboxes, and sandboxed harness episodes. Stdlib only.
+
+Two kinds of model call go through this module, and a Session (below) says what one may do:
+  - an `ask` session: one session of a model for an `ask` step of the workflow (the judge, the
+    proposer, the researcher, ...): ask_call(model, prompt, call folder, working folder, session);
+  - a base model call: an llm() call of a harness, made by the harness episode (run_harness).
+Nothing here knows the names of the workflow's steps or models: a Session carries what a call may
+use (tools, sub-agents, folders, network, a session to keep or resume), and the workflow file's
+`runner` section sets this module's settings through configure(). What the module does by itself
+(the CLIs' fixed isolation flags, the Claude Code settings, retries and pauses, the records) is
+listed in README.md, "What the runner does by itself"; every call keeps what it ran with in its
+folder (prompt.txt, launch.json, request.json)."""
 
 from __future__ import annotations
 
@@ -16,26 +27,18 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 import resources
 
-ROOT = Path(__file__).resolve().parent
-EFFORTS = {
-    "codex": ("low", "medium", "high", "xhigh", "max"),
-    "claude": ("low", "medium", "high", "xhigh", "max"),
-}
-ROLES = ("proposer", "student", "judge")
-# The records keep the role names above; a message a person reads says "base model" for "student".
-ROLE_WORDS = {"student": "base model"}
-# The Codex permission profile of a role is mh_<role>, except the base model's, which carries the
-# name a person gives it. (Records written before the rename name it after the old role; nothing
-# reads the name back.)
-PROFILE_NAMES = {"student": "mh_base_model"}
+ROOT = Path(__file__).resolve().parent.parent  # the repository: this file is in runner/
 GOAL_NEEDS_CODEX = "goal mode needs a Codex base model"
+# The Codex permission profile of every base model call (exec and goal sessions alike).
+BASE_PROFILE = "mh_base_model"
 # Package managers and developer tools outside Codex's ":minimal" set: Python and the shell
 # tools installed there fail to start in a sandbox that cannot read them.
 TOOL_ROOTS = (
@@ -45,7 +48,12 @@ TOOL_ROOTS = (
     "/Library/Developer/CommandLineTools",
     "/Applications/Xcode.app/Contents/Developer",
 )
-# Prefix trims from tcs-prover's cheap workflow: blocks and tools a proof writer never uses.
+# The settings below are the workflow file's `runner` section: configure() sets them when a flow
+# starts (the shipped files hold these same values). The defaults written here are v1's, so that
+# code that never calls configure() (a test, a script) gets the same calls as before.
+#
+# runner.codex_settings: `-c key=value` for every Codex call and goal session; each switches off
+# a part of Codex's own instructions or tools (prefix trims from tcs-prover's cheap workflow).
 CODEX_TRIMS = {
     "agents.enabled": False,
     "features.multi_agent": False,
@@ -62,13 +70,14 @@ CODEX_TRIMS = {
     "skills.include_instructions": False,
     "tools.update_plan.enabled": False,
 }
-COPY_LIMIT = 20 * 1024 * 1024  # bytes; larger work files are not copied into memory
+# runner.copy_limit_mb: larger work files are not copied into the episode's records (bytes here).
+COPY_LIMIT = 20 * 1024 * 1024
 FAILURE_GRACE = 30  # seconds a harness may go on after a failed call (the episode is unscored)
 DONE_GRACE = 10  # seconds between the harness's result and its process exit
 START_GRACE = 60  # seconds for the sandboxed interpreter to start (normally well under one)
 EXIT_GRACE = 5  # seconds a harness interpreter may be gone or exiting before it counts as crashed
 REAP_GRACE = 30  # seconds to wait for a killed process to be reaped (some get stuck exiting)
-# Pause, never kill. A call (base model, judge or proposer, either backend) that fails for a
+# Pause, never kill. A call (a base model's or an ask session's, either backend) that fails for a
 # transient reason (the provider unavailable or overloaded, 5xx, 429, the network, a broken
 # stream, a startup stall, an unexplained exit) is tried again after RETRY_DELAYS[i] seconds (retry
 # i + 1; the last delay repeats), but only while all its waiting together stays within
@@ -81,24 +90,19 @@ REAP_GRACE = 30  # seconds to wait for a killed process to be reaped (some get s
 # ("seconds"; result.json has "paused_seconds" and "waits"). A permanent failure (the provider's
 # 400/404/422 refusal, a policy or validation error, a cancel, the call's own timeout) fails at
 # once.
+# runner.retries.waits_seconds and runner.retries.give_up_after_seconds:
 RETRY_DELAYS = (30, 60, 120, 300)
 TRANSIENT_WINDOW_SECONDS = 900
-# Failures a retry cannot fix: the same request would fail again the same way.
+# Failures a retry cannot fix: the same request would fail again the same way. (What the CLIs
+# report about a call that still answered, such as a denied tool, an unexpected tool or an MCP
+# server, is a warning, not a failure: see claude_once and codex_once.)
 PERMANENT_FAILURES = (
     "Evaluation cancelled",
-    "Codex used an unexpected tool",
-    "Claude Code tools were denied by policy",
-    "Claude Code used an unexpected tool",
-    "Claude Code loaded unexpected MCP servers or plugins",
-    "Claude Code requires a Claude model",
     "for Claude Code before running",
-    "Claude shell sandboxing is unavailable",
     "may not contain parentheses",
     "Sandbox paths must be absolute",
     "Refusing to reuse model output",
-    "Unknown target backend",
-    "Unknown Claude role",
-    "Unknown Codex role",
+    "Unknown backend",
     "the provider refused the request",
 )
 # HTTP statuses of a request the provider itself refuses (an unsupported model, an invalid
@@ -159,11 +163,91 @@ UNAVAILABLE = re.compile(
 # A CLI call that prints nothing at all (not even its first event) for this many seconds after it
 # started has stalled at startup (seen with `codex exec`): its process group is killed and the
 # call counts as a transient failure. 0 turns the watchdog off.
+# (runner.retries.silent_start_seconds)
 STARTUP_WATCHDOG = 120
+# runner.sandbox: Codex calls get a permission profile (ask sessions; run_harness takes its own).
+SANDBOX = True
+# runner.network_sites: the hosts a Claude Code shell may reach in a session with network (the
+# research sites; a name also covers its subdomains), in case the CLI ignores WebFetch(domain:*).
+NETWORK_SITES = [
+    "arxiv.org",
+    "github.com",
+    "githubusercontent.com",
+    "openreview.net",
+    "aclanthology.org",
+    "semanticscholar.org",
+    "huggingface.co",
+    "doi.org",
+    "pypi.org",
+    "pythonhosted.org",
+]
+# runner.claude_env: environment variables of every Claude Code process (see the notes above
+# CLAUDE_FILE_TOOLS): the CLI's own API retries at their maximum, no self-update, and a web search
+# budget of 2000 per session (200 by default, then nothing).
+CLAUDE_ENV = {
+    "CLAUDE_CODE_MAX_RETRIES": "15",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": "2000",
+}
+
+
+def configure(retries, codex_settings, network_sites, claude_env, copy_limit_mb, sandbox=True):
+    """Take the workflow file's `runner` section (engine.py calls this when a flow starts):
+    retries {waits_seconds, give_up_after_seconds, silent_start_seconds} (pause_grace_seconds is
+    the engine's), codex_settings, network_sites, claude_env, copy_limit_mb, sandbox. A key that
+    is missing from `retries` keeps the value it has."""
+    global RETRY_DELAYS, TRANSIENT_WINDOW_SECONDS, STARTUP_WATCHDOG, CODEX_TRIMS
+    global NETWORK_SITES, CLAUDE_ENV, COPY_LIMIT, SANDBOX
+    retries = retries or {}
+    RETRY_DELAYS = tuple(retries.get("waits_seconds", RETRY_DELAYS))
+    TRANSIENT_WINDOW_SECONDS = retries.get("give_up_after_seconds", TRANSIENT_WINDOW_SECONDS)
+    STARTUP_WATCHDOG = retries.get("silent_start_seconds", STARTUP_WATCHDOG)
+    CODEX_TRIMS = dict(codex_settings or {})
+    NETWORK_SITES = list(network_sites or [])
+    CLAUDE_ENV = {str(key): str(value) for key, value in (claude_env or {}).items()}
+    COPY_LIMIT = int(float(copy_limit_mb) * 1024 * 1024)
+    SANDBOX = bool(sandbox)
+
+
+def default_warn(text, where):
+    """What WARN does until the engine replaces it: print the warning."""
+    note(f"Warning: {text}")
+
+
+# WARN(text, where) receives every warning this module finds (a CLI's findings about a call that
+# still answered, a goal session's, a run_harness setting): where = {"source": "call", "where":
+# the call folder}. The engine replaces it, so that the flow's warnings.jsonl keeps them too.
+WARN = default_warn
+
+
+def warn(text, where):
+    """WARN(text, where), which must never stop the caller."""
+    try:
+        WARN(text, where)
+    except Exception:  # noqa: BLE001 -- recording a warning must not fail a call.
+        note(f"Warning: {text}")
+
+
+def digest(path):
+    """The sha256 of a file's bytes."""
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 class InfrastructureError(RuntimeError):
     """An invocation failed; do not treat it as mathematical failure."""
+
+
+class PermanentError(InfrastructureError):
+    """A failure that trying again cannot fix (retryable() says no): the same request would fail
+    the same way. goal.py's failures of this kind are of this class too."""
+
+    permanent = True
+
+
+class SessionMissing(PermanentError):
+    """The CLI no longer has the session that a call was asked to resume (Claude Code: "No
+    conversation found with session ID", Codex: "no rollout found ..."). The caller may start a
+    new session with the full prompt instead."""
 
 
 class StartupStall(InfrastructureError):
@@ -173,9 +257,10 @@ class StartupStall(InfrastructureError):
 class Interruption(Exception):
     """Model work cannot go on, for a reason that has nothing to do with the problem: the account's
     usage limit is reached ("usage_limit"), the provider or the network keeps failing past the
-    transient window ("outage"), or the user stopped the run ("stopped"). It is not a failure and
-    not an InfrastructureError (the judge's retry must not swallow it): the whole run pauses with
-    everything saved, and resuming goes on from there."""
+    transient window ("outage"), the user stopped the run ("stopped"), or a safety guard of a goal
+    session found what only a person can fix ("blocked": the user's Codex rules, an MCP server left
+    on, ...; goal.py). It is not a failure and not an InfrastructureError (the judge's retry must
+    not swallow it): the whole run pauses with everything saved, and Continue goes on from there."""
 
     def __init__(self, kind, detail=""):
         super().__init__(f"{kind}: {detail}" if detail else kind)
@@ -185,7 +270,7 @@ class Interruption(Exception):
 
 class Interrupt:
     """The run-wide request to pause. The first request(kind, detail) wins. Every loop that waits
-    (an episode, a call, a judge or proposer call, a goal session) looks at is_set() at least every
+    (an episode, a call, an ask session, a goal session) looks at is_set() at least every
     half second and stops cleanly when it is set. Thread-safe, and safe to use from a signal
     handler (its lock can be taken again by the thread that holds it)."""
 
@@ -253,10 +338,10 @@ def interruption(kind, detail=""):
 
 
 def retryable(error):
-    """Whether a failed base model call is worth another attempt: an InfrastructureError that is not
-    a cancellation, not the call's own timeout (target.timeout_seconds), not marked permanent (a
-    goal session's `permanent = True`: the context window is full, the sandbox failed ...) and not
-    one of the PERMANENT_FAILURES (policy and validation errors). When in doubt, retry."""
+    """Whether a failed call is worth another attempt: an InfrastructureError that is not a
+    cancellation, not the call's own timeout (the model's timeout_seconds), not marked permanent
+    (PermanentError, or a goal session's: the context window is full, the sandbox failed ...) and
+    not one of the PERMANENT_FAILURES (validation errors). When in doubt, retry."""
     if not isinstance(error, InfrastructureError):
         return False
     causes = error_causes(error)
@@ -446,8 +531,9 @@ def usage_limit(directory):
 
 
 def signed_out(directory):
-    """"the CLI is signed out: <its words>" when a failed call says so (SIGNED_OUT), else None;
-    read where usage_limit reads (error events, and stderr error lines without their paths)."""
+    """The words "the CLI is signed out: <its words>" when a failed call says so (SIGNED_OUT),
+    else None; read where usage_limit reads (error events, and stderr error lines without their
+    paths)."""
     directory = Path(directory)
     for event in read_events(directory / "stdout.jsonl"):
         for text in error_words(event):
@@ -503,11 +589,11 @@ def wait_kind(error, directory):
 
 
 def waits_out(error, kind):
-    """Whether a judge or proposer failure is retried in the transient window or interrupts the
+    """Whether a failure of an ask session is retried in the transient window or interrupts the
     run (the usage limit): the provider or the connection unavailable (a startup stall included),
     or the CLI exiting non-zero for no permanent reason. A call that completed with an unusable
-    answer (no final message, malformed events) fails to its caller as before: the judge tries
-    again with its recovery prompt."""
+    answer (malformed events, no completed turn) fails to its caller: an ask step with a schema
+    tries again with its retry prompt."""
     return kind != "unknown" or any("Process exited" in str(c) for c in error_causes(error))
 
 
@@ -516,9 +602,9 @@ def startup_stall(error):
     return any(isinstance(cause, StartupStall) for cause in error_causes(error))
 
 
-# A failed attempt's records, moved aside before a judge or proposer call starts again in the same
-# folder (the prompt, the request and the judge's schema stay). response.txt too: a failed
-# `codex exec --output-last-message` leaves an empty one ("no last agent message; wrote empty
+# A failed attempt's records, moved aside before an ask session starts again in the same folder
+# (the prompt and the request stay; the next attempt writes its own request). response.txt too: a
+# failed `codex exec --output-last-message` leaves an empty one ("no last agent message; wrote empty
 # content"), which the next attempt would refuse to overwrite.
 ATTEMPT_RECORDS = (
     "launch.json",
@@ -556,8 +642,12 @@ WAITING_FILE = "waiting.json"  # <run_dir>/waiting.json: the calls waiting now (
 def retry_delay(failures, waited=0.0):
     """Seconds to wait before retry number `failures` (1 = the first) of a transient failure, or
     None when waiting that long would take the call's waiting (`waited`, so far) past
-    TRANSIENT_WINDOW_SECONDS: the window is over, and the failure is an outage."""
-    delay = RETRY_DELAYS[min(max(failures, 1) - 1, len(RETRY_DELAYS) - 1)] if RETRY_DELAYS else 0
+    TRANSIENT_WINDOW_SECONDS: the window is over, and the failure is an outage. With no waits
+    configured (runner.retries.waits_seconds: []) nothing is tried again: the first failure is an
+    outage."""
+    if not RETRY_DELAYS:
+        return None
+    delay = RETRY_DELAYS[min(max(failures, 1) - 1, len(RETRY_DELAYS) - 1)]
     return delay if waited + delay <= TRANSIENT_WINDOW_SECONDS else None
 
 
@@ -586,13 +676,15 @@ class Waits:
             self.run_dir = Path(run_dir) if run_dir else None
             self.write()
 
-    def begin(self, role, directory, reason, kind, plan):
-        """A call starts waiting; returns its key."""
+    def begin(self, who, directory, reason, kind, plan):
+        """A call starts waiting; returns its key. `who` names the call in plain words, as the
+        records and the console show it: the model's name for an ask session ("judge"),
+        "base model" for a harness's llm() call."""
         with self.lock:
             self.serial += 1
             key = self.serial
             self.calls[key] = {
-                "role": role,
+                "role": who,  # the key the web UI reads (waiting.json)
                 "problem": problem_label(directory),
                 "call": str(directory),
                 "reason": kind,
@@ -608,7 +700,7 @@ class Waits:
             )
         # As much of the reason as waiting.json keeps: a goal session's ends with "(HTTP <status>)".
         note(
-            f"Waiting: the {ROLE_WORDS.get(role, role)} call {directory} failed "
+            f"Waiting: the {who} call {directory} failed "
             f"({KIND_WORDS.get(kind, kind)}: {str(reason)[:500]}); it is tried again ({plan}), "
             f"and the whole run pauses if this lasts more than "
             f"{TRANSIENT_WINDOW_SECONDS / 60:g} minutes.{retry}"
@@ -628,7 +720,7 @@ class Waits:
             self.write()
         if entry is not None:
             waited = time.time() - entry["since"]
-            who = ROLE_WORDS.get(entry["role"], entry["role"])
+            who = entry["role"]
             note(
                 f"Waiting over: the {who} call {entry['call']} {outcome} after "
                 f"{waited:.0f} s and {entry['attempts']} attempts."
@@ -727,15 +819,15 @@ def retry_pause(delay, *, cancel_event=None, ended=None, key=None):
             time.sleep(step)
 
 
-def waiting_call(once, directory, role, cancel_event=None, *, on_retry=None):
-    """A judge or proposer call that survives a short outage: a transient failure is tried again,
-    in the same folder, as long as the transient window allows (retry_delay), each failed attempt's
+def waiting_call(once, directory, who, cancel_event=None, *, on_retry=None):
+    """An ask session that survives a short outage: a transient failure is tried again, in the
+    same folder, as long as the transient window allows (retry_delay), each failed attempt's
     records first moved into the call's failed-NN/ folder (on_retry(that folder) can clear what the
-    attempt left elsewhere: the proposer's half-written workspace). It raises Interruption, and
-    asks the whole run to pause, when the usage limit is reached, when the outage outlasts the
-    window, and when INTERRUPT is set meanwhile; any other failure (permanent, or an unusable
-    answer: waits_out) goes to the caller. Base model calls retry in Episode.call instead (new
-    call-NNN folders, the episode's time accounting)."""
+    attempt left elsewhere: an ask step's move_aside names). `who` names the call in the waiting
+    log (Waits.begin). It raises Interruption, and asks the whole run to pause, when the usage
+    limit is reached, when the outage outlasts the window, and when INTERRUPT is set meanwhile;
+    any other failure (permanent, or an unusable answer: waits_out) goes to the caller. Base model
+    calls retry in Episode.call instead (new call-NNN folders, the episode's time accounting)."""
     failures, waited, key, attempts, outcome = 0, 0.0, None, 1, "failed"
     try:
         while True:
@@ -765,7 +857,7 @@ def waiting_call(once, directory, role, cancel_event=None, *, on_retry=None):
                 if on_retry is not None:
                     on_retry(kept)
                 if key is None:
-                    key = WAITS.begin(role, directory, str(error), kind, wait_plan(delay))
+                    key = WAITS.begin(who, directory, str(error), kind, wait_plan(delay))
                 else:
                     WAITS.update(key, attempts=attempts, last_error=str(error)[:500], reason=kind)
                 if not retry_pause(delay, cancel_event=cancel_event, key=key):
@@ -807,34 +899,6 @@ def write_json(path, value):
     temporary.replace(path)
 
 
-def bundle_hashes(directory, *, exclude=()):
-    """Hash every regular file; reject links instead of following them outside a bundle."""
-    if directory.is_symlink() or (hasattr(directory, "is_junction") and directory.is_junction()):
-        raise ValueError(f"Links are not supported in source/reference directories: {directory}")
-    hashes = {}
-    for folder, directories, files in os.walk(directory):
-        parent = Path(folder)
-        if parent == directory:
-            directories[:] = [name for name in directories if name not in exclude]
-            files = [name for name in files if name not in exclude]
-        for name in directories + files:
-            path = parent / name
-            if path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction()):
-                raise ValueError(f"Links are not supported in source/reference directories: {path}")
-        for name in files:
-            path = parent / name
-            if path.is_file() and name != ".gitkeep" and "__pycache__" not in path.parts:
-                hashes[path.relative_to(directory).as_posix()] = hashlib.sha256(
-                    path.read_bytes()
-                ).hexdigest()
-    return dict(sorted(hashes.items()))
-
-
-def source_hashes(directory):
-    """Runtime scratch is retained separately from the frozen harness code/prompts."""
-    return bundle_hashes(directory, exclude=(".work",))
-
-
 def stop_process(process):
     """Kill a process with its process group (its tree on Windows), then reap it."""
     if os.name == "nt":
@@ -870,15 +934,18 @@ def execute(
     env=None,
     on_start=None,
     startup_timeout=0,
+    watch=None,
 ):
     """0 means unlimited. Always retain launch details, output, and failure details.
 
-    `env` adds variables to the child's environment (the Claude proposer scrubs its shell's).
+    `env` adds variables to the child's environment (Claude Code's settings, a model's env).
     `on_start(process)` is called once the process runs (the episode's memory sampler registers
     its pid). startup_timeout > 0: raise StartupStall (after killing the process group) when the
-    process has written nothing to stdout.jsonl that many seconds after its start. The call is
-    stopped (its process group killed) within 0.2 s of cancel_event being set (InfrastructureError
-    "Evaluation cancelled") or of INTERRUPT being set (Interruption: the run is pausing)."""
+    process has written nothing to stdout.jsonl that many seconds after its start. watch(), if
+    given, is called about every 0.2 s while the process runs (a Codex session reads its thread
+    id there). The call is stopped (its process group killed) within 0.2 s of cancel_event being
+    set (InfrastructureError "Evaluation cancelled") or of INTERRUPT being set (Interruption: the
+    run is pausing)."""
     INTERRUPT.check()  # Nothing starts while the run pauses.
     directory.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
@@ -933,6 +1000,8 @@ def execute(
                 INTERRUPT.check()
                 if cancel_event is not None and cancel_event.is_set():
                     raise InfrastructureError("Evaluation cancelled")
+                if watch is not None:
+                    watch()
                 if not spoke:
                     spoke = os.fstat(out.fileno()).st_size > 0
                     if not spoke and time.monotonic() - started > startup_timeout:
@@ -1232,63 +1301,133 @@ def toml_value(value):
     return json.dumps(value)
 
 
-def profile_name(role):
-    """The name of a role's Codex permission profile (PROFILE_NAMES): the same for an exec call
-    and for a goal session, which are given the same filesystem table."""
-    return PROFILE_NAMES.get(role, f"mh_{role}")
+def toml_key(name):
+    """A table name as part of a -c key: bare when TOML allows it, else quoted."""
+    return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else toml_value(name)
 
 
 def profile_arguments(name, entries, network=False):
     """`-c` flags that define permission profile `name` and make it the default."""
-    arguments = ["-c", f"permissions.{name}.filesystem={toml_value(entries)}"]
+    key = toml_key(name)
+    arguments = ["-c", f"permissions.{key}.filesystem={toml_value(entries)}"]
     if network:
-        arguments += ["-c", f"permissions.{name}.network={{enabled=true}}"]
+        arguments += ["-c", f"permissions.{key}.network={{enabled=true}}"]
     return arguments + ["-c", f"default_permissions={toml_value(name)}"]
 
 
-def hidden_paths(paths, workspace):
-    """Paths to hide from a base model; an ancestor of its workspace is replaced, level by level,
-    by its other entries, so the workspace itself stays readable."""
-    workspace, hidden = real(workspace), set()
+def hidden_paths(paths, workspace, kept=()):
+    """Paths to hide from a session: `paths`, except that a path which holds the working folder
+    or one of the `kept` folders (what the session may read or write) is replaced, level by level,
+    by its other entries, so that those folders stay reachable."""
+    keep = [real(workspace), *(real(path) for path in granted(kept))]
+    hidden = set()
     for path in granted(paths):
         path = real(path)
-        if path == workspace or path in workspace.parents:
-            current = path
-            for part in workspace.relative_to(path).parts:
-                keep = current / part
-                hidden.update(child for child in current.iterdir() if child != keep)
-                current = keep
-        else:
+        inside = [folder for folder in keep if folder == path or path in folder.parents]
+        if not inside:
             hidden.add(path)
+        elif path not in inside:  # an ancestor of what is kept: open it up
+            hidden.update(open_up(path, inside))
     return sorted(hidden)
+
+
+def open_up(folder, kept):
+    """The entries of `folder`, and of its folders on the way down to the `kept` folders inside
+    it, that lead to none of them."""
+    hidden = []
+    for child in folder.iterdir():
+        inside = [path for path in kept if path == child or child in path.parents]
+        if not inside:
+            hidden.append(child)
+        elif child not in inside:
+            hidden += open_up(child, inside)
+    return hidden
 
 
 # --- Model calls --------------------------------------------------------------------------
 
 
-def check_claude_target(model, role="target"):
-    """Refuse an unspecified model or an unsupported shell-isolation configuration.
+@dataclass
+class Session:
+    """What one CLI call may do. steps.ask builds it from an ask step; an episode builds a base
+    model's. Nothing in runtime.py looks at a step's or a model's name: they are only recorded.
 
-    `role` names the config section in the messages; the proposer always has a shell."""
-    for key in ("model", "effort"):
-        if not model.get(key, "").strip():
-            raise ValueError(f"Choose {role}.{key} for Claude Code before running")
-    if model["model"].startswith("gpt-"):
-        raise ValueError(
-            f"Claude Code requires a Claude model; choose {role}.model or use backend: codex"
+    kind        "ask" (a session of an ask step) or "base_model" (an llm() call of a harness)
+    step        what the call is for, recorded in request.json: "rounds/02/proposal", or for a base
+                model the episode's call ("solver-001/call-003")
+    model_name  the models entry's name ("proposer", "judge", "base_model"), recorded
+    tools       ask: file tools and a shell in the working folder (Claude: Read, Write, Edit, Glob,
+                Grep, Bash; Codex: its shell and file edits); without, none and the working folder
+                is read-only. Base models use their entry's own tools and shell settings.
+    ultracode   Claude only: the sub-agent tools (Agent, Workflow, TaskOutput, TaskStop,
+                ToolSearch), enableWorkflows and --forward-subagent-text. (A base model's
+                sub-agents are its entry's ultracode setting: see uses_ultracode)
+    access      the folders it may read and write besides its working folder, and the network
+    hidden      paths it may not read (SPEC 5.9, computed by steps.hidden_paths): Claude gets
+                deny rules for them, Codex profiles are allowlists anyway
+    profile     the Codex permission profile's name: mh_<model name> for ask, mh_base_model
+    schema      the JSON Schema file of an answer (Codex: --output-schema)
+    session_id  Claude: the id of a kept session (--session-id) or of the session to resume
+                (--resume); Codex: the thread to resume
+    resume      True: resume session_id (Claude --resume, `codex exec resume`)
+    keep        True: the CLI keeps the session, so that it can be resumed (Claude: when there is
+                a session_id; Codex: no --ephemeral, and its thread id is reported)
+    resumed_from  the call folder of the session this call resumes (request.json)
+    env         environment variables added to the CLI's process after runner.claude_env and the
+                model's env
+    record      more fields for request.json (steps.ask: template, template_sha256, values)
+    """
+
+    kind: str = "ask"
+    step: str = ""
+    model_name: str = ""
+    tools: bool = False
+    ultracode: bool = False
+    access: Access = field(default_factory=Access)
+    hidden: tuple = ()
+    profile: str = BASE_PROFILE
+    schema: Path | None = None
+    session_id: str | None = None
+    resume: bool = False
+    keep: bool = False
+    resumed_from: str | None = None
+    env: dict = field(default_factory=dict)
+    record: dict = field(default_factory=dict)
+
+    def kept(self):
+        """Whether the CLI keeps this session (it can be resumed later)."""
+        return self.keep or self.resume or self.session_id is not None
+
+    def label(self):
+        """The call in plain words, for the waiting log and warnings."""
+        return self.model_name or ("base model" if self.kind == "base_model" else self.kind)
+
+
+def uses_ultracode(model, session):
+    """Whether a Claude Code call has the sub-agent tools: an ask session's own setting
+    (Session.ultracode, from its step), a base model's its entry's `ultracode` setting (as its
+    tools and shell are). Never for Codex, whose sub-agents runner.codex_settings switches off."""
+    if model.get("backend") != "claude":
+        return False
+    return bool(session.ultracode) if session.kind == "ask" else bool(model.get("ultracode", False))
+
+
+def claude_warnings(model, shell):
+    """What looks wrong in a Claude Code model, as warnings (SPEC 7.2 row 54): a gpt- model, and a
+    shell on native Windows, where Claude Code cannot sandbox it (a `command` that starts with wsl
+    runs the Linux CLI, whose sandbox works). The call is still made as written."""
+    found = []
+    if str(model.get("model", "")).startswith("gpt-"):
+        found.append(
+            f"Claude Code is asked for the model {model['model']!r}, which is not a Claude model"
         )
-    # A Windows controller may launch the Linux CLI via an explicit wsl.exe command prefix.
     wsl = Path(model["command"][0]).name.lower() in {"wsl", "wsl.exe"}
-    shell = role == "proposer" or (model.get("tools", True) and model.get("shell", False))
     if shell and sys.platform == "win32" and not wsl:
-        raise ValueError(
-            "Claude shell sandboxing is unavailable on native Windows. Use a WSL2 Claude command "
-            f"or explicitly set {role}.shell: false; unsandboxed shell networking is not allowed."
-            if role != "proposer"
-            else "Claude shell sandboxing is unavailable on native Windows, and the Claude "
-            "proposer always has a shell. Use a WSL2 Claude command or the Codex proposer; "
-            "unsandboxed shell networking is not allowed."
+        found.append(
+            "Claude Code cannot sandbox its shell on native Windows: the shell runs unsandboxed. "
+            "Use a WSL2 Claude command, or no shell"
         )
+    return found
 
 
 # Claude Code 2.1.269, as documented by the CLI itself (`claude --help`, the settings and
@@ -1325,8 +1464,9 @@ def check_claude_target(model, role="target"):
 #     result. 0 waits for as long as they run (2.1.289). The Pause and the call's timeout still
 #     end everything: execute kills the CLI's whole process group.
 #   CLAUDE_CODE_MAX_RETRIES: how often the CLI itself retries a failed API request (overloaded,
-#     5xx, a dropped connection) before the whole --print session ends with an API error. Such a
-#     session cannot be resumed (--no-session-persistence), so the call starts again from nothing.
+#     5xx, a dropped connection) before the whole --print session ends with an API error. A
+#     session that is not kept (--no-session-persistence) cannot be resumed, so such a call starts
+#     again from nothing; a kept one is resumed (see the sessions below).
 #     10 by default, about 160 s of waiting (0.5 s, then doubling up to 32 s); 15 is the most it
 #     accepts (a larger value is clamped to 15), about 320 s. Even then it ends sooner after 3
 #     overloaded (529) answers in a row for an Opus model, or when the server asks to wait more
@@ -1351,46 +1491,24 @@ def check_claude_target(model, role="target"):
 #   With `command: [wsl, claude]` these variables reach the Windows side only: WSL passes a
 #     variable to the Linux CLI only when WSLENV names it, which the runner does not set, although
 #     request.json records them (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB included).
+#   The variables above come from runner.claude_env (CLAUDE_ENV) and a model's own env (the
+#     shipped proposer and researcher set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS); runtime.py adds
+#     only CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1, for an ask session with tools.
+#   Sessions (2.1.289, checked in its binary): --no-session-persistence keeps nothing;
+#     --session-id <uuid> keeps the session under that id ("Error: Session ID <id> is already in
+#     use." when one has it already); --resume <id> continues a kept session with the prompt as
+#     its next message ("No conversation found with session ID: <id>" when there is none). Resuming
+#     has not been tried with a live model here (SPEC_v2 risk 15.4).
 CLAUDE_FILE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep"]
 # ToolSearch loads the schemas of tools the CLI defers (the Workflow tool may be one of them);
 # it can only load tools that are allowed, so it opens nothing else.
 ULTRACODE_TOOLS = ["Agent", "Workflow", "TaskOutput", "TaskStop", "ToolSearch"]
+# The keyword that opens Claude Code's sub-agent tools for a turn: on its own first line of the
+# prompt, followed by a blank line. steps.ask puts it before an ask step's prompt; base_call before
+# a Claude base model's with ultracode (prompt.txt records what was sent).
+ULTRACODE_KEYWORD = "ultracode"
 # Tools the CLI itself may use whatever we allow.
 CLAUDE_INTERNAL_TOOLS = {"EndConversation", "StructuredOutput"}
-# Added to the environment of every Claude Code call (proposer, researcher, base model; see the
-# notes above): the CLI's own API retries at their maximum, and no self-update.
-CLAUDE_ENVIRONMENT = {"CLAUDE_CODE_MAX_RETRIES": "15", "DISABLE_AUTOUPDATER": "1"}
-# CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION of a call that may use WebSearch (200 by default).
-WEB_SEARCHES_PER_SESSION = "2000"
-# Research hosts (a name also covers its subdomains) the Bash sandbox may reach even if the CLI
-# ignores the bare WebFetch(domain:*).
-PROPOSER_HOSTS = [
-    "arxiv.org",
-    "github.com",
-    "githubusercontent.com",
-    "openreview.net",
-    "aclanthology.org",
-    "semanticscholar.org",
-    "huggingface.co",
-    "doi.org",
-    "pypi.org",
-    "pythonhosted.org",
-]
-# Credentials a Claude proposer's shell could read: this machine's tokens for the other CLIs.
-CREDENTIAL_PATHS = (
-    "~/.ssh",
-    "~/.aws",
-    "~/.gnupg",
-    "~/.config/gh",
-    "~/.codex",
-    "~/.claude",
-    "~/.claude.json",
-    "~/.netrc",
-    "~/.docker",
-    "~/.kube",
-    "~/.npmrc",
-    "~/.pypirc",
-)
 
 
 def rule_path(path):
@@ -1402,11 +1520,13 @@ def rule_path(path):
 
 
 def check_rule_paths(paths):
-    """A parenthesis in a path would end the permission rule early; refuse it, never guess."""
+    """A parenthesis in a path would end a permission rule early, so the session could not be
+    confined as its step says: the call is not made (SPEC 7.2 row 74). Never guess."""
     for path in paths:
         if "(" in str(path) or ")" in str(path):
-            raise ValueError(
-                f"A Claude proposer folder name may not contain parentheses: {path}. Rename it."
+            raise PermanentError(
+                f"A folder name of a Claude Code session may not contain parentheses: {path}. "
+                "Rename it, then Continue."
             )
 
 
@@ -1415,14 +1535,17 @@ def path_forms(path):
     return list(dict.fromkeys([Path(os.path.abspath(path)), real(path)]))
 
 
-def proposer_paths(access, deny_read, workspace):
-    """The folders a Claude proposer is confined by, resolved.
-
-    hidden: no access at all (judge, controller code, the judge's run records); read_only: it
-    reads but cannot change them (memory, answers, the problem set); writable: its research
-    library; add_dirs: the extra folders its file tools may open.
-    """
-    hidden = [form for path in hidden_paths(deny_read, workspace) for form in path_forms(path)]
+def claude_paths(session, workspace):
+    """The folders a Claude Code ask session is confined by, resolved (a link both as given and as
+    resolved): hidden (no access at all), read_only (its `reads`: it reads but cannot change them),
+    writable (its `writes`, made when missing), add_dirs (the extra folders its file tools may
+    open). A hidden folder that holds the working folder or a granted one is opened up level by
+    level (hidden_paths)."""
+    access = session.access
+    kept = [*granted(access.read), *granted(access.write)]
+    hidden = [
+        form for path in hidden_paths(session.hidden, workspace, kept) for form in path_forms(path)
+    ]
     read_only = [form for path in granted(access.read) for form in path_forms(path)]
     writable = []
     for path in granted(access.write):
@@ -1504,40 +1627,115 @@ def cli_path(command):
     return os.path.realpath(found) if found else None
 
 
-def claude_call(
-    model,
-    prompt,
-    directory,
-    workspace,
-    *,
-    deny_read=(),
-    cancel_event=None,
-    role="student",
-    access=None,
-    ultracode=False,
-    on_start=None,
-    on_retry=None,
-):
-    """claude_once; a proposer call survives a short outage (waiting_call; on_retry is its hook)
-    and raises Interruption when the usage limit is reached or the outage lasts."""
+# Words of a CLI that no longer has the session a call asked it to resume: Claude Code 2.1.289's,
+# and Codex 0.160.0's (exec and app-server; checked in the strings of both binaries).
+MISSING_SESSION = (
+    "No conversation found with session ID",
+    "No saved session found",
+    "no rollout found",
+    "thread not found",
+)
+# Claude Code's words (2.1.289) when --session-id names a session it has already.
+SESSION_IN_USE = "is already in use"
+# What a CLI reports about a call that still answered and that is no cause for a warning of the
+# flow (it stays in the call's warnings.json): Codex's notices that it retries by itself and its
+# error items, the cost of each result of a session that woke again, and that ultracode was not
+# used.
+QUIET_FINDINGS = ("errors", "result_events", "ultracode_unused")
 
-    def once():
-        return claude_once(
-            model,
-            prompt,
-            directory,
-            workspace,
-            deny_read=deny_read,
-            cancel_event=cancel_event,
-            role=role,
-            access=access,
-            ultracode=ultracode,
-            on_start=on_start,
+
+def text_values(mapping):
+    """An env mapping with every key and value as text (a YAML may write 0 for "0")."""
+    if not isinstance(mapping, dict):
+        return {}
+    return {str(key): str(value) for key, value in mapping.items()}
+
+
+def session_missing(directory):
+    """The CLI's words when it says that it has no session to resume (MISSING_SESSION), or None:
+    read from its stderr and the error events of its stream."""
+    directory = Path(directory)
+    try:
+        lines = (directory / "stderr.txt").read_text(encoding="utf-8", errors="replace")
+        lines = lines.splitlines()
+    except OSError:
+        lines = []
+    for event in read_events(directory / "stdout.jsonl"):
+        lines += error_words(event)
+    for line in lines:
+        if any(words.lower() in line.lower() for words in MISSING_SESSION):
+            return line.strip()[:300]
+    return None
+
+
+def session_started(directory, backend, session_id=None):
+    """The id of the kept session that a (failed) attempt had started, or None: from its stream
+    (Claude Code's init event, Codex's thread.started), or, for Claude Code, session_id when the
+    CLI said that it has that session already (SESSION_IN_USE)."""
+    directory = Path(directory)
+    for event in read_events(directory / "stdout.jsonl"):
+        if backend == "claude" and event.get("type") == "system" and event.get("subtype") == "init":
+            return event.get("session_id") or session_id
+        if backend == "codex" and event.get("type") == "thread.started":
+            return event.get("thread_id")
+    try:
+        stderr = (directory / "stderr.txt").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        stderr = ""
+    if backend == "claude" and session_id and SESSION_IN_USE in stderr:
+        return session_id
+    return None
+
+
+def thread_of(path):
+    """The thread id of a Codex stream's thread.started event (its first event), or None."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as stream:
+            head = stream.read(65536)
+    except OSError:
+        return None
+    for line in head.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "thread.started":
+            thread = event.get("thread_id")
+            return thread if isinstance(thread, str) and thread else None
+    return None
+
+
+def tell(on_session, session_id, directory):
+    """on_session(session_id), whose failure (a full disk, say) must not stop the call: the
+    session goes on, and only Continue may not find it later (a warning)."""
+    if on_session is None or not session_id:
+        return
+    try:
+        on_session(session_id)
+    except Exception as error:  # noqa: BLE001 -- bookkeeping must not fail a call.
+        warn(
+            f"The session id {session_id} of {directory} could not be saved ({error!r}): if the "
+            "run pauses now, Continue starts a new session",
+            {"source": "call", "where": str(directory)},
         )
 
-    if role != "proposer":
-        return once()
-    return waiting_call(once, Path(directory).resolve(), role, cancel_event, on_retry=on_retry)
+
+def report(directory, warnings, session):
+    """Keep a call's findings in its warnings.json, and tell WARN about those that look wrong."""
+    if not warnings:
+        return
+    write_json(directory / "warnings.json", warnings)
+    found = [key for key in warnings if key not in QUIET_FINDINGS]
+    if found:
+        words = ", ".join(
+            f"{key} ({len(warnings[key])})" if isinstance(warnings[key], list) else key
+            for key in found
+        )
+        warn(
+            f"The {session.label()} call {directory} ended with these findings of its CLI: "
+            f"{words}; see {directory / 'warnings.json'}",
+            {"source": "call", "where": str(directory)},
+        )
 
 
 def claude_once(
@@ -1545,41 +1743,52 @@ def claude_once(
     prompt,
     directory,
     workspace,
+    session,
     *,
-    deny_read=(),
     cancel_event=None,
-    role="student",
-    access=None,
-    ultracode=False,
     on_start=None,
+    on_session=None,
 ):
-    """One fresh, non-interactive Claude Code session; retain the full JSONL trajectory.
+    """One non-interactive Claude Code session; retain the full JSONL trajectory. Returns
+    {"text", "session_id", "warnings", "usage"} (see ask_call).
 
-    role "student" (the base model): file tools in the workspace, a shell only with model.shell.
-    role "proposer": file tools, a Bash sandbox, WebSearch (model.web_search live), WebFetch and
-    shell network (access.network), the extra folders of `access` (read-only unless in
-    access.write) and no access to `deny_read`. ultracode (either role): also the sub-agent
-    tools, which run inside the same confinement; the caller puts the `ultracode` keyword first
-    in the prompt. A base model's session with ultracode then takes a denied action, background
-    work that was killed or failed, and more than one result event as warnings, as the
-    proposer's does; an error event or an empty final response still fails it.
-    """
-    if role not in ("student", "proposer"):
-        raise ValueError(f"Unknown Claude role: {role}")
-    proposer = role == "proposer"
-    # Sessions whose sub-agents and background work may go wrong without spoiling the session.
-    lenient = proposer or ultracode
-    directory, workspace = directory.resolve(), workspace.resolve()
+    What it may use follows the session. An ask session gets file tools and a Bash sandbox when
+    session.tools (Bash allowed outright, with its environment scrubbed), the sub-agent tools with
+    session.ultracode, WebFetch and shell network (runner.network_sites) with
+    session.access.network, its reads (read-only) and writes as extra folders, and no access to
+    session.hidden; without tools its working folder is read-only. A base model gets file tools in
+    its working folder (its entry's tools) and a shell only with its entry's shell, which may not
+    read session.hidden; with its entry's ultracode setting also the sub-agent tools, which run
+    inside the same confinement (uses_ultracode; the caller puts the keyword first in the prompt:
+    base_call does). Both get WebSearch when the model's web_search is live, and the environment
+    runner.claude_env, then the model's env.
+
+    What the CLI reports about a call that still answered (denied tools, an unexpected tool or
+    sub-agent, MCP servers or plugins, killed or failed background tasks, an ask session's empty
+    answer, ...) is a warning: warnings.json, and WARN (SPEC 7.2 rows 56-61). The call fails
+    (InfrastructureError) when it gave no usable answer, and, as v1 did, a base model's call also
+    when its main turn reported an error event or an API error or ended without a final message:
+    the episode tries such a call again. A session with sub-agents (ultracode) may end more than
+    one turn (a background workflow wakes it again), so for it, as for every ask session, more
+    than one result event is accepted (the last carries its totals) and a permission event is a
+    warning. Its tokens (usage.json) are those of the whole process, sub-agents and the web search
+    model included (claude_totals)."""
+    ask = session.kind == "ask"
+    directory, workspace = Path(directory).resolve(), Path(workspace).resolve()
     directory.mkdir(parents=True, exist_ok=True)
     output = directory / "response.txt"
     if output.exists():
         raise InfrastructureError(f"Refusing to reuse model output: {output}")
-    access = access or Access()
-    local_tools = proposer or model.get("tools", True)
-    shell = proposer or (local_tools and model.get("shell", False))
-    network = proposer and access.network
-    web = model.get("web_search", "live")
-    allowed = list(CLAUDE_FILE_TOOLS) if local_tools else []
+    access = session.access
+    file_tools = session.tools if ask else model.get("tools", True)
+    shell = session.tools if ask else (file_tools and model.get("shell", False))
+    network = bool(access.network)
+    ultracode = uses_ultracode(model, session)
+    # Sessions whose sub-agents and background work may go wrong without spoiling the session:
+    # an ask session's, and a base model's with ultracode.
+    lenient = ask or ultracode
+    web = model.get("web_search", "disabled" if ask else "live")
+    allowed = list(CLAUDE_FILE_TOOLS) if file_tools else []
     if shell:
         allowed.append("Bash")
     if web == "live":
@@ -1597,37 +1806,38 @@ def claude_once(
         denied += ["Agent", "Task"]
     plan = {"hidden": [], "read_only": [], "writable": [], "add_dirs": []}
     filesystem = {}
-    if proposer:
-        plan = proposer_paths(access, deny_read, workspace)
+    if ask:
+        plan = claude_paths(session, workspace)
         for path in plan["hidden"]:
             denied += [
                 f"{kind}({rule_path(path)}{tail})"
                 for kind in ("Read", "Edit")
                 for tail in ("", "/**")
             ]
-        for path in plan["read_only"]:
+        # Without tools the working folder is read-only too.
+        read_only = plan["read_only"] + ([] if session.tools else path_forms(workspace))
+        for path in read_only:
             denied += [f"Edit({rule_path(path)}{tail})" for tail in ("", "/**")]
-        credentials = [Path(path).expanduser() for path in CREDENTIAL_PATHS]
         # The sandbox mounts what exists; the permission rules above name paths that may not yet.
-        no_read = [path for path in plan["hidden"] if path.exists()]
-        no_read += [real(path) for path in credentials if path.exists()]
         filesystem = {
-            "denyRead": [str(path) for path in dict.fromkeys(no_read)],
-            "denyWrite": [
-                str(path) for path in (*plan["hidden"], *plan["read_only"]) if path.exists()
-            ],
+            "denyRead": [str(path) for path in plan["hidden"] if path.exists()],
+            "denyWrite": [str(path) for path in (*plan["hidden"], *read_only) if path.exists()],
             "allowWrite": [str(path) for path in plan["writable"]],
         }
-    elif shell:
-        # --restricted confines the file tools to the workspace; these rules also keep the
+        rule_paths = [*plan["hidden"], *read_only, *plan["writable"]]
+        add_dirs = plan["add_dirs"] if file_tools else []
+    else:
+        # --restricted confines the file tools to the working folder; these rules also keep the
         # sandboxed Bash out of the hidden folders.
-        for path in hidden_paths(deny_read, workspace):
+        plan["hidden"] = hidden_paths(session.hidden, workspace) if shell else []
+        for path in plan["hidden"]:
             denied += [f"Read({rule_path(path)})", f"Read({rule_path(path)}/**)"]
+        rule_paths, add_dirs = plan["hidden"], []
     if network:
-        net = {"allowedDomains": PROPOSER_HOSTS}
+        net = {"allowedDomains": list(NETWORK_SITES)}
     else:
         net = {"allowedDomains": [], "deniedDomains": ["*"]}
-        if proposer:
+        if ask:
             net["strictAllowlist"] = True
     net |= {"allowAllUnixSockets": False, "allowUnixSockets": [], "allowLocalBinding": False}
     settings = {
@@ -1637,10 +1847,10 @@ def claude_once(
         "permissions": {
             "defaultMode": "dontAsk",
             # A base model's sandboxed Bash is approved by autoAllowBashIfSandboxed in dontAsk mode.
-            # The proposer's environment scrub makes Claude Code fall back to its default mode
+            # An ask session's environment scrub makes Claude Code fall back to its default mode
             # (seen live: every cp/python3 call was "denied automatically, no approval surface"),
             # so its Bash is allowed outright; it still runs only inside the Bash sandbox.
-            "allow": [rule for rule in rules if rule != "Bash" or proposer],
+            "allow": [rule for rule in rules if rule != "Bash" or ask],
             "deny": denied,
         },
         "sandbox": {
@@ -1649,25 +1859,25 @@ def claude_once(
             "autoAllowBashIfSandboxed": True,
             "allowUnsandboxedCommands": False,
             "excludedCommands": [],
-            **({"filesystem": filesystem} if proposer else {}),
+            **({"filesystem": filesystem} if ask else {}),
             "network": net,
         },
     }
     if ultracode:
         settings["enableWorkflows"] = True
     # Environment variables added to the CLI's own (request.json records them; see the notes
-    # above): every call retries the API as long as the CLI allows and never updates the CLI.
-    environment = dict(CLAUDE_ENVIRONMENT)
-    if proposer:
+    # above): runner.claude_env, then the model's env and the session's.
+    environment = {**CLAUDE_ENV, **text_values(model.get("env")), **text_values(session.env)}
+    if ask and session.tools:
         environment["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1"
-    if "WebSearch" in allowed:
-        # By default every search after the 200th of the session (sub-agents included) silently
-        # does nothing.
-        environment["CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION"] = WEB_SEARCHES_PER_SESSION
-    if ultracode:
-        # Wait for the sub-agents and workflows the session left running when its turn ended,
-        # however long they take, instead of killing them after 600 s (see the notes above).
-        environment["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"] = "0"
+    # The session: kept under its id, resumed, or not kept at all.
+    session_id = session.session_id or (str(uuid.uuid4()) if session.keep else None)
+    if session.resume:
+        session_flags = ["--resume", session_id]
+    elif session_id:
+        session_flags = ["--session-id", session_id]
+    else:
+        session_flags = ["--no-session-persistence"]
     # Safe mode preserves subscription authentication; --bare would require API-key auth.
     command = [
         *model["command"],
@@ -1676,10 +1886,10 @@ def claude_once(
         "stream-json",
         "--verbose",
         "--include-partial-messages",
-        "--no-session-persistence",
+        *session_flags,
         "--safe-mode",
         "--restricted",
-        *(["--add-dir", *map(str, plan["add_dirs"])] if plan["add_dirs"] else []),
+        *(["--add-dir", *map(str, add_dirs)] if add_dirs else []),
         *(["--forward-subagent-text"] if ultracode else []),
         "--setting-sources",
         "",
@@ -1697,49 +1907,62 @@ def claude_once(
         "--tools",
         ",".join(allowed),
         "--model",
-        model["model"],
+        str(model.get("model") or ""),
         "--effort",
-        model["effort"],
+        str(model.get("effort") or ""),
     ]
     (directory / "prompt.txt").write_text(prompt, encoding="utf-8")
+    hidden = [str(path) for path in plan["hidden"]]
+    writes = [str(workspace)] if file_tools and (session.tools or not ask) else []
     request = {
         "model": model,
-        "role": role,
-        "proposer": proposer,
+        "kind": session.kind,
+        "step": session.step,
+        "model_name": session.model_name,
         "backend": "claude",
         "cli_path": cli_path(model["command"]),
         "tools": allowed,
         "ultracode": ultracode,
         "environment": environment,
-        "deny_read": [str(path) for path in (plan["hidden"] if proposer else deny_read)]
-        if shell
-        else [],
+        "session": {"id": session_id, "resume": session.resume, "kept": session_id is not None},
+        "resumed_from": session.resumed_from,
+        "hidden": hidden,
+        "deny_read": hidden,  # the name older readers of these records know
+        "deny_rules": denied,
+        "access": {
+            "sandbox": "claude",
+            "network": network,
+            "writable_roots": [*writes, *map(str, plan["writable"])],
+            "add_dirs": [str(path) for path in add_dirs],
+            "read_only": [str(path) for path in plan["read_only"]],
+            "hidden": hidden,
+            "requested": access.describe(),
+        },
         "requested_overrides": settings,
         "note": "Requested settings; managed policy may impose additional restrictions.",
+        **session.record,
     }
-    if proposer:
-        request |= {
-            "deny_rules": denied,
-            "access": {
-                "sandbox": "claude",
-                "network": bool(network),
-                "writable_roots": [str(workspace), *map(str, plan["writable"])],
-                "add_dirs": [str(path) for path in plan["add_dirs"]],
-                "read_only": [str(path) for path in plan["read_only"]],
-                "hidden": [str(path) for path in plan["hidden"]],
-                "requested": access.describe(),
-            },
-        }
     write_json(directory / "request.json", request)
     warnings = {}
+    found = claude_warnings(model, shell)
+    if found:
+        warnings["model"] = found
     try:
-        check_claude_target(model, role if proposer else "target")
-        check_rule_paths([*plan["hidden"], *plan["read_only"], *plan["writable"]])
+        for key in ("model", "effort"):
+            if not str(model.get(key) or "").strip():
+                raise PermanentError(
+                    f"Choose models.{session.model_name or '<name>'}.{key} for Claude Code before "
+                    "running"
+                )
+        if session.resume and not session_id:
+            raise PermanentError("A Claude Code session to resume needs its session id")
+        check_rule_paths(rule_paths)
+        tell(on_session, session_id, directory)
         execute(
             command,
             directory,
             cwd=workspace,
-            timeout=model["timeout_seconds"],
+            timeout=model.get("timeout_seconds") or 0,
             stdin=prompt,
             cancel_event=cancel_event,
             on_start=on_start,
@@ -1747,27 +1970,25 @@ def claude_once(
             env=environment,
         )
         events = []
-        # Read line by line: an ultracode stream (sub-agent text, partial messages) is large.
+        # Read line by line: an ultracode stream (sub-agent text, partial messages) is large. The
+        # partial-message events (type stream_event, nearly all of it) are checked and left out of
+        # the list: what is read below is in the other events, and the reasoning and the usage of
+        # a call that did not end read the file again (record_reasoning, stream_usage).
         with open(directory / "stdout.jsonl", encoding="utf-8") as stream:
             for line in stream:
-                if line.strip():
-                    events.append(json.loads(line))
-        if any(not isinstance(e, dict) or not isinstance(e.get("type"), str) for e in events):
-            raise ValueError("Malformed Claude Code event")
+                if not line.strip():
+                    continue
+                event = json.loads(line)
+                if not isinstance(event, dict) or not isinstance(event.get("type"), str):
+                    raise ValueError("Malformed Claude Code event")
+                if event["type"] != "stream_event":
+                    events.append(event)
         results = [e for e in events if e["type"] == "result"]
         # An ultracode run may end more than one turn (a background workflow wakes the session
         # again); the last result carries the session's totals.
         counted = results[-1:] if lenient else results
-        write_json(
-            directory / "usage.json",
-            [
-                {
-                    key: result.get(key)
-                    for key in ("usage", "modelUsage", "total_cost_usd", "num_turns")
-                }
-                for result in counted
-            ],
-        )
+        usage = [claude_totals(result) for result in counted]
+        write_json(directory / "usage.json", usage)
         if (
             not results
             or (not lenient and len(results) != 1)
@@ -1782,9 +2003,7 @@ def claude_once(
             for denial in each.get("permission_denials") or []
         ]
         if denials:
-            if not lenient:
-                raise InfrastructureError("Claude Code tools were denied by policy")
-            # A denied action is part of the trajectory, as for the Codex proposer.
+            # A denied action is part of the trajectory; the answer is used.
             warnings["permission_denials"] = denials
         if len(results) > 1:
             # usage.json keeps the last result; whether its token counts are cumulative or per
@@ -1793,25 +2012,26 @@ def claude_once(
                 {key: each.get(key) for key in ("usage", "total_cost_usd", "num_turns")}
                 for each in results
             ]
-        used = set()
+        used, failure = set(), None  # failure: what fails a base model's call (v1's rules)
         for event in events:
-            if event["type"] == "error" or event.get("subtype") == "permission_denied":
-                if not lenient:
-                    raise InfrastructureError(
-                        "Claude Code reported an invocation or permission error"
-                    )
-                if event["type"] == "error":
-                    raise InfrastructureError("Claude Code reported an invocation error")
+            if event["type"] == "error":
+                warnings.setdefault("error_events", []).append(event)
+                failure = failure or "Claude Code reported an invocation or permission error"
+            if event.get("subtype") == "permission_denied":
+                # An action that was denied is part of the trajectory of a base model's session
+                # with sub-agents (they try things): a warning only. For a plain base model it
+                # fails the call (v1's rule), and for an ask session it is what the failure names
+                # when the session gave no answer.
                 warnings.setdefault("permission_events", []).append(event)
-            if (
-                event["type"] == "system"
-                and event.get("subtype") == "init"
-                and (event.get("mcp_servers") or foreign_plugins(event.get("plugins")))
-            ):
-                raise InfrastructureError("Claude Code loaded unexpected MCP servers or plugins")
-            if ultracode and event["type"] == "system" and event.get("subtype") == "init":
+                if ask or not ultracode:
+                    failure = failure or "Claude Code reported an invocation or permission error"
+            if event["type"] == "system" and event.get("subtype") == "init":
+                if event.get("mcp_servers"):
+                    warnings.setdefault("mcp_servers", []).extend(event["mcp_servers"])
+                if foreign_plugins(event.get("plugins")):
+                    warnings.setdefault("plugins", []).extend(foreign_plugins(event["plugins"]))
                 tools = event.get("tools")
-                if isinstance(tools, list) and not {"Workflow", "Agent"} & set(tools):
+                if ultracode and isinstance(tools, list) and not {"Workflow", "Agent"} & set(tools):
                     warnings["ultracode_unavailable"] = (
                         "The session's tool list has neither Workflow nor Agent; "
                         "ultracode cannot run sub-agents."
@@ -1819,54 +2039,47 @@ def claude_once(
             if event["type"] == "assistant":
                 nested = bool(event.get("parent_tool_use_id"))
                 if nested and not ultracode:
-                    raise InfrastructureError(
-                        "Claude Code reported an API error or unexpected subagent"
-                    )
+                    parents = warnings.setdefault("unexpected_subagents", [])
+                    if event.get("parent_tool_use_id") not in parents:
+                        parents.append(event.get("parent_tool_use_id"))
                 if event.get("error"):
-                    if not nested:
-                        raise InfrastructureError(
-                            "Claude Code reported an API error or unexpected subagent"
-                        )
-                    # A sub-agent that died on an API error is that agent's failure only.
-                    warnings.setdefault("subagent_errors", []).append(event["error"])
+                    if nested:
+                        # A sub-agent that died on an API error is that agent's failure only.
+                        warnings.setdefault("subagent_errors", []).append(event["error"])
+                    else:
+                        warnings.setdefault("api_errors", []).append(event["error"])
+                        failure = failure or "Claude Code reported an API error"
                 for block in event.get("message", {}).get("content", []):
-                    if block.get("type") == "tool_use":
-                        used.add(block.get("name"))
-                    if block.get("type") == "tool_use" and block.get("name") not in {
-                        *allowed,
-                        *CLAUDE_INTERNAL_TOOLS,
-                    }:
-                        # --tools and the deny rules already refuse it. Only the session's own
-                        # turn fails the call; a sub-agent's unlisted tool (an internal one we
-                        # cannot know, or one a base model is not given) is recorded. Every file
-                        # and shell tool is allowed to the proposer, so none of those can land here.
-                        if not nested:
-                            raise InfrastructureError("Claude Code used an unexpected tool")
-                        warnings.setdefault("subagent_unexpected_tools", []).append(
-                            block.get("name")
-                        )
+                    if block.get("type") != "tool_use":
+                        continue
+                    used.add(block.get("name"))
+                    if block.get("name") not in {*allowed, *CLAUDE_INTERNAL_TOOLS}:
+                        # --tools and the deny rules refuse it anyway: a warning; the answer
+                        # is used.
+                        key = "subagent_unexpected_tools" if nested else "unexpected_tools"
+                        warnings.setdefault(key, []).append(block.get("name"))
+        if failure and not ask:
+            raise InfrastructureError(failure)
         if ultracode and not used & {"Workflow", "Agent"}:
             warnings["ultracode_unused"] = (
-                f"The {'proposer' if proposer else 'base model'} never called the Workflow or "
-                "Agent tool; the ultracode keyword may not have taken effect."
+                "The session never called the Workflow or Agent tool; the ultracode keyword may "
+                "not have taken effect."
             )
-        if lenient:
-            # Background work that was killed before it finished (by the CLI's wait ceiling, or
-            # otherwise): what it had not done is lost, although the result says success.
-            path = directory / "stderr.txt"
-            stderr = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
-            ended = [line for line in stderr.splitlines() if BACKGROUND_ENDED in line]
-            if ended:
-                warnings["background_tasks_ended"] = ended
-            killed = ended_tasks(events, "killed")
-            if killed:
-                warnings["killed_tasks"] = killed
-            # Sub-agents and workflows that failed (ultracode aborts a sub-agent after 600 s
-            # without progress): their work is lost, although the session goes on and may end
-            # with a success.
-            failed = ended_tasks(events, "failed")
-            if failed:
-                warnings["failed_tasks"] = failed
+        # Background work that was killed before it finished (by the CLI's wait ceiling, or
+        # otherwise): what it had not done is lost, although the result says success.
+        path = directory / "stderr.txt"
+        stderr = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+        ended = [line for line in stderr.splitlines() if BACKGROUND_ENDED in line]
+        if ended:
+            warnings["background_tasks_ended"] = ended
+        killed = ended_tasks(events, "killed")
+        if killed:
+            warnings["killed_tasks"] = killed
+        # Sub-agents and workflows that failed (ultracode aborts a sub-agent after 600 s without
+        # progress): their work is lost, although the session goes on and may end with a success.
+        failed = ended_tasks(events, "failed")
+        if failed:
+            warnings["failed_tasks"] = failed
         if "WebSearch" in allowed:
             # Searches past the session's budget: the model got "Web search was not performed"
             # as an ordinary result (see the notes above).
@@ -1875,23 +2088,16 @@ def claude_once(
                 warnings["web_search_budget_hit"] = refused
         response = result.get("result")
         if not isinstance(response, str) or not response.strip():
-            if not proposer:
+            if not ask:
                 raise InfrastructureError("Claude Code returned no final response")
-            # The proposer's deliverable is its files, which the caller checks.
+            if failure:
+                raise InfrastructureError(f"{failure}, and it gave no final response")
+            # An ask session's deliverable may be its files: must_exist or the schema decide.
             warnings["empty_final_response"] = True
-            response = "(The proposer ended without a final message.)"
+            response = ""
         output.write_text(response, encoding="utf-8")
-        if warnings:
-            write_json(directory / "warnings.json", warnings)
-            if proposer:
-                print(
-                    "Warning: proposer completed with warnings (denied tool actions, sub-agent "
-                    "errors, killed or failed background tasks, web searches past the session's "
-                    f"budget or ultracode notes); see {directory / 'warnings.json'}",
-                    file=sys.stderr,
-                    flush=True,
-                )
-        return response
+        report(directory, warnings, session)
+        return {"text": response, "session_id": session_id, "warnings": warnings, "usage": usage}
     except (
         OSError,
         ValueError,
@@ -1901,6 +2107,11 @@ def claude_once(
         subprocess.TimeoutExpired,
     ) as error:
         write_json(directory / "error.json", {"type": type(error).__name__, "error": str(error)})
+        missing = session_missing(directory) if session.resume else None
+        if missing:
+            raise SessionMissing(
+                f"Claude Code no longer has the session {session_id} ({missing}); see {directory}"
+            ) from error
         raise InfrastructureError(failure_text(error, directory)) from error
     finally:
         record_reasoning(
@@ -1908,138 +2119,45 @@ def claude_once(
         )
 
 
-def target_call(
-    model,
-    prompt,
-    directory,
-    workspace,
-    *,
-    access=None,
-    deny_read=(),
-    sandbox=True,
-    cancel_event=None,
-    on_start=None,
-    goal=False,
-    on_usage=None,
-    on_thread=None,
-    resume_thread=None,
-    resumed_from=None,
-):
-    """One base model call on either backend. goal=True makes it a goal session (Codex only); the
-    four keywords after it belong to a goal session alone (see codex_goal_once)."""
-    backend = model.get("backend", "claude")
-    if goal:
-        if backend != "codex":
-            raise ValueError(GOAL_NEEDS_CODEX)
-        return codex_goal_once(
-            model,
-            prompt,
-            directory,
-            workspace,
-            access=access,
-            sandbox=sandbox,
-            cancel_event=cancel_event,
-            on_start=on_start,
-            on_usage=on_usage,
-            on_thread=on_thread,
-            resume_thread=resume_thread,
-            resumed_from=resumed_from,
-        )
-    if backend == "claude":
-        ultracode = model.get("ultracode", False)
-        return claude_call(
-            model,
-            # The keyword on its own first line is what turns ultracode on for the call (as for
-            # the proposer). prompt.txt shows the text sent; the journal's replay key
-            # (prompt_sha256) is the harness's own prompt.
-            f"ultracode\n\n{prompt}" if ultracode else prompt,
-            directory,
-            workspace,
-            deny_read=deny_read,
-            cancel_event=cancel_event,
-            on_start=on_start,
-            ultracode=ultracode,
-        )
-    if backend == "codex":
-        return codex_call(
-            model,
-            prompt,
-            directory,
-            workspace,
-            role="student",
-            access=access,
-            sandbox=sandbox,
-            cancel_event=cancel_event,
-            on_start=on_start,
-        )
-    raise InfrastructureError(f"Unknown target backend: {backend}")
-
-
-def codex_call(
-    model,
-    prompt,
-    directory,
-    workspace,
-    *,
-    role="student",
-    access=None,
-    output_schema=None,
-    sandbox=True,
-    cancel_event=None,
-    on_start=None,
-    on_retry=None,
-):
-    """codex_once; a judge or proposer call survives a short outage (waiting_call; on_retry is its
-    hook) and raises Interruption when the usage limit is reached or the outage lasts. Base model
-    calls retry in Episode.call."""
-
-    def once():
-        return codex_once(
-            model,
-            prompt,
-            directory,
-            workspace,
-            role=role,
-            access=access,
-            output_schema=output_schema,
-            sandbox=sandbox,
-            cancel_event=cancel_event,
-            on_start=on_start,
-        )
-
-    if role not in ("judge", "proposer"):
-        return once()
-    return waiting_call(once, Path(directory).resolve(), role, cancel_event, on_retry=on_retry)
-
-
 def codex_once(
     model,
     prompt,
     directory,
     workspace,
+    session,
     *,
-    role="student",
-    access=None,
-    output_schema=None,
-    sandbox=True,
+    sandbox=None,
     cancel_event=None,
     on_start=None,
+    on_session=None,
 ):
-    """A fresh Codex session per call; caller chooses whether the workspace persists.
+    """One `codex exec` session; retain the full JSON trajectory. Returns {"text", "session_id",
+    "warnings", "usage"} (see ask_call).
 
-    With an Access (and sandbox on, not Windows) the call runs under a Codex permission profile
-    named after the role; otherwise under the legacy --sandbox flags.
-    """
-    if role not in ROLES:
-        raise ValueError(f"Unknown Codex role: {role}")
-    directory, workspace = directory.resolve(), workspace.resolve()
+    It may use a shell and file edits when session.tools (an ask session) or its entry's tools (a
+    base model), and hosted web search as the model's web_search says. Its folders are
+    session.access's, under the Codex permission profile session.profile (sandbox on and not
+    Windows; sandbox None means runner.sandbox), or Codex's own --sandbox modes otherwise; a
+    profile is an allowlist, so session.hidden needs no rule. session.schema is passed as
+    --output-schema. A kept session (Session.kept) runs without --ephemeral and reports its thread
+    id (on_session, as soon as Codex prints it, and the result's session_id); session.resume
+    continues the thread session.session_id (`codex exec ... resume <id> -`).
+
+    What Codex reports about a call that still completed (an unexpected tool item, its error
+    notices, tool actions the sandbox denied, an ask session's empty final message) is a warning
+    (warnings.json, and WARN). The call fails when it did not complete, and a base model's call
+    also when its final message is empty (v1's rule: the episode tries it again)."""
+    ask = session.kind == "ask"
+    sandbox = SANDBOX if sandbox is None else sandbox
+    directory, workspace = Path(directory).resolve(), Path(workspace).resolve()
     directory.mkdir(parents=True, exist_ok=True)
     workspace.mkdir(parents=True, exist_ok=True)
     output = directory / "response.txt"
     if output.exists():
         raise InfrastructureError(f"Refusing to reuse model output: {output}")
-    local_tools = role == "proposer" or (role == "student" and model.get("tools", True))
-    web = model.get("web_search", "disabled" if role == "proposer" else "live")
+    access = session.access
+    local_tools = session.tools if ask else model.get("tools", True)
+    web = model.get("web_search", "disabled" if ask else "live")
     overrides = {
         "approval_policy": "never",
         "history.persistence": "none",
@@ -2055,10 +2173,11 @@ def codex_once(
         overrides["model_auto_compact_token_limit"] = model["compact_tokens"]
     if sys.platform == "win32":
         overrides["windows.sandbox"] = model.get("windows_sandbox", "unelevated")
+    kept = session.kept()
     command = [
         *model["command"],
         "exec",
-        "--ephemeral",
+        *([] if kept else ["--ephemeral"]),
         "--ignore-user-config",
         "--ignore-rules",
         "--skip-git-repo-check",
@@ -2067,11 +2186,11 @@ def codex_once(
         "never",
     ]
     arguments = []
-    if sandbox and access is not None and os.name != "nt":
-        name = profile_name(role)
+    if sandbox and os.name != "nt":
+        name = session.profile
         entries = profile_entries(
             access,
-            workspace="read" if role == "judge" else "write",
+            workspace="write" if local_tools or not ask else "read",
             executable=model["command"][0],
         )
         arguments = profile_arguments(name, entries, access.network)
@@ -2084,18 +2203,18 @@ def codex_once(
     else:
         mode = "workspace-write" if local_tools else "read-only"
         writable = []
-        for path in granted(access.write) if access else ():
+        for path in granted(access.write):
             path.mkdir(parents=True, exist_ok=True)
             if real(path) != workspace:
                 writable.append(str(real(path)))
-        overrides["sandbox_workspace_write.network_access"] = bool(access and access.network)
+        overrides["sandbox_workspace_write.network_access"] = bool(access.network)
         if writable:
             overrides["sandbox_workspace_write.writable_roots"] = writable
         command += ["--sandbox", mode]
         resolved = {
             "sandbox": mode,
             "writable_roots": [str(workspace), *writable] if mode != "read-only" else [],
-            "network": bool(access and access.network) and mode != "read-only",
+            "network": bool(access.network) and mode != "read-only",
         }
     command += [
         "--model",
@@ -2105,37 +2224,68 @@ def codex_once(
         "--output-last-message",
         str(output),
     ]
-    if output_schema:
-        command += ["--output-schema", str(Path(output_schema).resolve())]
+    if session.schema:
+        command += ["--output-schema", str(Path(session.schema).resolve())]
     for key, value in overrides.items():
         command += ["-c", f"{key}={toml_value(value)}"]
-    command += [*arguments, "-"]
+    command += arguments
+    if session.resume:
+        command += ["resume", str(session.session_id)]
+    command.append("-")
+    environment = {**text_values(model.get("env")), **text_values(session.env)}
     (directory / "prompt.txt").write_text(prompt, encoding="utf-8")
     write_json(
         directory / "request.json",
         {
             "model": model,
-            "role": role,
-            "proposer": role == "proposer",
+            "kind": session.kind,
+            "step": session.step,
+            "model_name": session.model_name,
             "backend": "codex",
             "cli_path": cli_path(model["command"]),
-            "access": {**resolved, "requested": access.describe() if access else None},
-            "output_schema": str(output_schema) if output_schema else None,
+            "access": {**resolved, "requested": access.describe()},
+            "hidden": [str(path) for path in session.hidden],
+            "output_schema": str(session.schema) if session.schema else None,
+            "environment": environment,
+            "session": {
+                "id": session.session_id if session.resume else None,
+                "resume": session.resume,
+                "kept": kept,
+            },
+            "resumed_from": session.resumed_from,
             "requested_overrides": overrides,
             "note": "Requested settings; managed policy can further restrict permissions.",
+            **session.record,
         },
     )
+    warnings = {}
+    if session.ultracode:
+        warnings["ultracode_unavailable"] = "Codex has no sub-agent tools: ultracode is ignored."
+    told = []  # the kept session's thread id, once on_session has heard it
+
+    def watch():
+        if kept and not told and on_session is not None:
+            thread = session.session_id if session.resume else thread_of(directory / "stdout.jsonl")
+            if thread:
+                told.append(thread)
+                tell(on_session, thread, directory)
+
     try:
+        if session.resume and not session.session_id:
+            raise PermanentError("A Codex session to resume needs its thread id")
         execute(
             command,
             directory,
             cwd=workspace,
-            timeout=model["timeout_seconds"],
+            timeout=model.get("timeout_seconds") or 0,
             stdin=prompt,
             cancel_event=cancel_event,
             on_start=on_start,
             startup_timeout=STARTUP_WATCHDOG,
+            env=environment or None,
+            watch=watch,
         )
+        watch()
         events = [
             json.loads(line)
             for line in (directory / "stdout.jsonl").read_text(encoding="utf-8").splitlines()
@@ -2146,7 +2296,8 @@ def codex_once(
         if any(not isinstance(event.get("type"), str) for event in events):
             raise ValueError("Malformed Codex event: expected a string type")
         completed = [e for e in events if e["type"] == "turn.completed"]
-        write_json(directory / "usage.json", [e.get("usage", {}) for e in completed])
+        usage = [e.get("usage", {}) for e in completed]
+        write_json(directory / "usage.json", usage)
         if not completed or any(e["type"] == "turn.failed" for e in events):
             raise InfrastructureError("Codex did not complete successfully")
         allowed = {"agent_message", "reasoning", "todo_list", "error"}
@@ -2156,16 +2307,23 @@ def codex_once(
             allowed |= {"web_search", "web_search_call"}
         # A top-level error event (e.g. "Reconnecting...") or an error item is not fatal when the
         # turn completes; keep them as warnings.
-        errors = []
+        errors, unexpected = [], []
         for event in events:
             if event["type"] == "error":
                 errors.append(event)
             elif event["type"].startswith("item."):
                 item = event.get("item")
                 if not isinstance(item, dict) or item.get("type") not in allowed:
-                    raise InfrastructureError("Codex used an unexpected tool; inspect stdout.jsonl")
-                if item["type"] == "error" and event["type"] == "item.completed":
+                    kind = item.get("type") if isinstance(item, dict) else "(not an object)"
+                    if kind not in unexpected:
+                        unexpected.append(kind)
+                elif item["type"] == "error" and event["type"] == "item.completed":
                     errors.append(item)
+        if errors:
+            warnings["errors"] = errors
+        if unexpected:
+            # Codex used a tool this session was not given: the answer is used, with a warning.
+            warnings["unexpected_tools"] = unexpected
         stderr = (directory / "stderr.txt").read_text(encoding="utf-8", errors="replace")
         policy_denials = [
             line
@@ -2181,26 +2339,203 @@ def codex_once(
                 )
             )
         ]
-        if not output.is_file() or not output.read_text(encoding="utf-8").strip():
-            raise InfrastructureError("Codex returned no final response")
-        if errors or policy_denials:
+        if policy_denials:
             # A sandboxed tool action that was denied is part of the trajectory, not a failure.
-            write_json(
-                directory / "warnings.json", {"errors": errors, "policy_denials": policy_denials}
-            )
-        if policy_denials and role == "proposer":
-            warnings = directory / "warnings.json"
-            print(
-                f"Warning: proposer completed with denied tool actions; see {warnings}",
-                file=sys.stderr,
-                flush=True,
-            )
-        return output.read_text(encoding="utf-8")
+            warnings["policy_denials"] = policy_denials
+        text = output.read_text(encoding="utf-8") if output.is_file() else ""
+        if not text.strip():
+            if not ask:
+                raise InfrastructureError("Codex returned no final response")
+            warnings["empty_final_response"] = True
+            text = ""
+        session_id = (told[0] if told else thread_of(directory / "stdout.jsonl")) if kept else None
+        report(directory, warnings, session)
+        return {"text": text, "session_id": session_id, "warnings": warnings, "usage": usage}
     except (OSError, ValueError, InfrastructureError, subprocess.TimeoutExpired) as error:
         write_json(directory / "error.json", {"type": type(error).__name__, "error": str(error)})
+        try:
+            watch()  # a CLI that died at once still named its thread: Continue resumes it
+        except OSError:
+            pass
+        missing = session_missing(directory) if session.resume else None
+        if missing:
+            raise SessionMissing(
+                f"Codex no longer has the session {session.session_id} ({missing}); "
+                f"see {directory}"
+            ) from error
         raise InfrastructureError(failure_text(error, directory)) from error
     finally:
         record_reasoning(directory)
+
+
+CLI_WORDS = {"claude": "Claude Code", "codex": "Codex"}
+
+
+def check_settings(model, session, directory):
+    """A model entry without what a call cannot be made without (its command, model or effort:
+    SPEC 7.2 row 54, for both backends) is a failure that no retry fixes, which says what to
+    choose: the step is blocked, or the episode ends, with these words, and Continue goes on once
+    the workflow file has the setting. The CLI is not started."""
+    cli = CLI_WORDS.get(model.get("backend"), "the CLI")
+    for key in ("command", "model", "effort"):
+        value = model.get(key)
+        if value if isinstance(value, list) else str(value or "").strip():
+            continue
+        error = PermanentError(
+            f"Choose models.{session.model_name or '<name>'}.{key} for {cli} before running"
+        )
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        write_json(directory / "error.json", {"type": type(error).__name__, "error": str(error)})
+        raise error
+
+
+def call_once(model, prompt, directory, workspace, session, **options):
+    """One attempt of a call on the model's backend (claude_once or codex_once)."""
+    backend = model.get("backend")
+    if backend in CLI_WORDS:
+        check_settings(model, session, directory)
+    if backend == "claude":
+        return claude_once(model, prompt, directory, workspace, session, **options)
+    if backend == "codex":
+        return codex_once(model, prompt, directory, workspace, session, **options)
+    raise PermanentError(f"Unknown backend: {backend!r} (the model's backend is codex or claude)")
+
+
+def ask_call(
+    model,
+    prompt,
+    call_dir,
+    workspace,
+    session,
+    *,
+    output_schema=None,
+    cancel_event=None,
+    on_retry=None,
+    on_session=None,
+):
+    """One session of an `ask` step (steps.ask builds the Session): `model` answers `prompt` in
+    the working folder `workspace`, recorded in the call folder `call_dir` (prompt.txt,
+    request.json, launch.json, stdout.jsonl, stderr.txt, response.txt, usage.json, reasoning.md,
+    warnings.json, error.json). output_schema (or session.schema) is the answer's JSON Schema file.
+
+    Returns {"text": the final message ("" when there was none: a warning), "session_id": the id
+    of a kept session (Claude's session, Codex's thread; else None), "warnings": the CLI's
+    findings (warnings.json), "usage": the records of usage.json}.
+
+    A failure that may pass (the provider unavailable, the network, a stall, an exit for no
+    permanent reason) is tried again in the same folder within runner.retries (waiting_call): the
+    failed attempt's files go to call_dir/failed-NN/, and on_retry(that folder) runs first
+    (steps.ask moves its move_aside names there). A kept session that the failed attempt had
+    started is resumed by the next attempt, with the same prompt. on_session(id) hears a kept
+    session's id as soon as it is known (Claude: before the CLI starts; Codex: when it prints it).
+
+    Raises Interruption (the whole run pauses) for a reached usage limit, a sign-out, an outage
+    longer than the retry window, or a Pause; SessionMissing when the CLI no longer has a session
+    that was to be resumed; InfrastructureError when the call failed."""
+    if output_schema is not None:
+        session = replace(session, schema=Path(output_schema))
+    call_dir = Path(call_dir).resolve()
+    current = [session]  # the session of the next attempt
+
+    def once():
+        return call_once(
+            model,
+            prompt,
+            call_dir,
+            workspace,
+            current[0],
+            cancel_event=cancel_event,
+            on_session=on_session,
+        )
+
+    def before_retry(failed):
+        attempt = current[0]
+        if attempt.kept() and not attempt.resume:
+            started = session_started(failed, model.get("backend"), attempt.session_id)
+            if started:
+                resumed_from = f"{call_dir.name}/{failed.name}"
+                current[0] = replace(
+                    attempt, session_id=started, resume=True, resumed_from=resumed_from
+                )
+        if on_retry is not None:
+            on_retry(failed)
+
+    return waiting_call(once, call_dir, session.label(), cancel_event, on_retry=before_retry)
+
+
+def base_call(
+    model,
+    prompt,
+    directory,
+    workspace,
+    session,
+    *,
+    sandbox=True,
+    cancel_event=None,
+    on_start=None,
+    goal=False,
+    goal_texts=None,
+    on_usage=None,
+    on_thread=None,
+    resume_thread=None,
+    resumed_from=None,
+):
+    """One base model call (an llm() call of a harness) on either backend: its final message.
+    goal=True makes it a Codex goal session with the step's goal_texts; the four keywords after
+    goal_texts belong to a goal session alone (see codex_goal_once). A call without a usable
+    answer fails (InfrastructureError), and the episode tries it again within runner.retries.
+
+    A Claude base model with the ultracode setting is sent ULTRACODE_KEYWORD and a blank line
+    before the harness's prompt, and may use the sub-agent tools (inside the same confinement);
+    prompt.txt records the text sent, while the episode's journal still keys the call by the
+    harness's own prompt (what a replay matches)."""
+    backend = model.get("backend", "claude")
+    if goal and backend != "codex":
+        raise ValueError(GOAL_NEEDS_CODEX)
+    if backend in CLI_WORDS:
+        check_settings(model, session, directory)
+    if goal:
+        return codex_goal_once(
+            model,
+            prompt,
+            directory,
+            workspace,
+            session,
+            goal_texts=goal_texts,
+            sandbox=sandbox,
+            cancel_event=cancel_event,
+            on_start=on_start,
+            on_usage=on_usage,
+            on_thread=on_thread,
+            resume_thread=resume_thread,
+            resumed_from=resumed_from,
+        )
+    if backend == "claude":
+        sent = f"{ULTRACODE_KEYWORD}\n\n{prompt}" if uses_ultracode(model, session) else prompt
+        reply = claude_once(
+            model,
+            sent,
+            directory,
+            workspace,
+            session,
+            cancel_event=cancel_event,
+            on_start=on_start,
+        )
+        return reply["text"]
+    if backend == "codex":
+        reply = codex_once(
+            model,
+            prompt,
+            directory,
+            workspace,
+            session,
+            sandbox=sandbox,
+            cancel_event=cancel_event,
+            on_start=on_start,
+        )
+        return reply["text"]
+    raise PermanentError(f"Unknown backend: {backend!r} (the model's backend is codex or claude)")
 
 
 def codex_goal_once(
@@ -2208,8 +2543,9 @@ def codex_goal_once(
     prompt,
     directory,
     workspace,
+    session,
     *,
-    access=None,
+    goal_texts,
     sandbox=True,
     cancel_event=None,
     on_start=None,
@@ -2219,11 +2555,12 @@ def codex_goal_once(
     resumed_from=None,
 ):
     """A Codex goal session, the call behind llm(prompt, goal=True): goal.run_goal runs it through
-    `codex app-server` and writes the call folder (the files of an exec call, plus goal.json); the
-    return value is the final answer. It has the base model's sandbox, `access` and `sandbox`
-    exactly as codex_once takes them, and it stops as soon as INTERRUPT or cancel_event is set. The
-    model's timeout_seconds (an exec call's own timeout) does not apply: a goal ends by completion,
-    by a limit of its episode or by a pause, never by running long.
+    `codex app-server` with the step's texts (goal_texts, a goal.GoalTexts) and writes the call
+    folder (the files of an exec call, plus goal.json and turns.jsonl); the return value is the
+    final answer. It has the base model's sandbox, session.access and `sandbox` exactly as
+    codex_once takes them, and it stops as soon as INTERRUPT or cancel_event is set. The model's
+    timeout_seconds (an exec call's own timeout) does not apply: a goal ends by completion, by a
+    limit of its episode or by a pause, never by running long.
 
     The hooks tie it to its episode (Episode.model_call gives them): on_usage(tokens) reports what
     this call has spent so far, on_thread(thread_id) names its Codex thread as soon as there is
@@ -2231,16 +2568,34 @@ def codex_goal_once(
     of starting a new goal. Failures are as codex_once's: a transient one is an
     InfrastructureError that the episode retries (the thread goes on), one that trying again
     cannot fix has `permanent = True` among its causes (see retryable), and an Interruption (the
-    usage limit, a pause of the run) is raised as it is."""
+    usage limit, a pause of the run, a safety guard that found what a person must fix) is raised
+    as it is."""
     import goal  # not at the top: goal.py imports this module
 
+    directory = Path(directory).resolve()
+    if goal_texts is None:
+        directory.mkdir(parents=True, exist_ok=True)
+        error = PermanentError(
+            "llm(..., goal=True) needs the goal session texts of its step (goal_session in the "
+            "workflow file), and this step has none"
+        )
+        write_json(directory / "error.json", {"type": type(error).__name__, "error": str(error)})
+        raise error
+    record = {
+        "kind": session.kind,
+        "step": session.step,
+        "model_name": session.model_name,
+        "hidden": [str(path) for path in session.hidden],
+        **session.record,
+    }
     try:
         outcome = goal.run_goal(
             model,
             prompt,
             directory,
             workspace,
-            access=access,
+            texts=goal_texts,
+            access=session.access,
             sandbox=sandbox,
             cancel_event=cancel_event,
             interrupt=INTERRUPT,
@@ -2249,6 +2604,7 @@ def codex_goal_once(
             on_thread=on_thread,
             resume_thread=resume_thread,
             resumed_from=resumed_from,
+            record=record,
         )
     except InfrastructureError as error:
         # As codex_once does: name the folder and the provider's refusal (a permanent failure).
@@ -2293,7 +2649,7 @@ def stream_usage(directory, backend):
         return [e.get("usage") or {} for e in events if e.get("type") == "turn.completed"]
     results = [e for e in events if e.get("type") == "result"]
     if results:
-        return [{key: results[-1].get(key) for key in ("usage", "total_cost_usd")}]
+        return [claude_totals(results[-1])]
     # No final result: sum each message's latest counts (snapshots only grow).
     messages, current = {}, None
     for event in events:
@@ -2317,6 +2673,51 @@ def stream_usage(directory, backend):
             if thinking:
                 merged["thinking_tokens"] = max(count(merged.get("thinking_tokens")), thinking)
     return [{"usage": usage} for usage in messages.values()]
+
+
+# The keys of a Claude Code result's modelUsage (per model) and the keys of its usage they count.
+MODEL_USAGE_KEYS = (
+    ("inputTokens", "input_tokens"),
+    ("cacheReadInputTokens", "cache_read_input_tokens"),
+    ("cacheCreationInputTokens", "cache_creation_input_tokens"),
+    ("outputTokens", "output_tokens"),
+)
+
+
+def claude_totals(result):
+    """The usage record of a Claude Code result event, {usage, modelUsage, total_cost_usd,
+    num_turns}, with the token counts of the whole session.
+
+    A result's `usage` counts the main conversation of the turn that just ended: a session that
+    ends several turns reports another `usage` in each (no running total), and nothing that its
+    sub-agents, workflow agents and web searches spent. Its `modelUsage` and `total_cost_usd` are
+    the process's totals over every model, the same in each result of a session. The research
+    sessions of 2026-10-06 and 07 (ultracode, three results each): the last result's usage said
+    67,000 output tokens, its modelUsage 1.75 million for the main model alone and 0.4 million for
+    the web search model, with a cost of 122 USD in every result. So each count of `usage` is
+    raised to the sum of modelUsage's where that is more (the main model's prices weigh the other
+    models' tokens too); the CLI's own `usage` is kept as `reported_usage`. Without modelUsage,
+    or with the same counts, the record is what the CLI reported."""
+    reported = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+    models = result.get("modelUsage")
+    entries = list(models.values()) if isinstance(models, dict) else []
+    entries = [entry for entry in entries if isinstance(entry, dict)]
+    merged = dict(reported)
+    for source, target in MODEL_USAGE_KEYS:
+        total = sum(count(entry.get(source)) for entry in entries)
+        if total > count(reported.get(target)):
+            merged[target] = total
+    thinking = sum(count(entry.get("thinkingTokens")) for entry in entries)
+    if thinking > claude_thinking(reported):
+        merged["output_tokens_details"] = {
+            **(reported.get("output_tokens_details") or {}),
+            "thinking_tokens": thinking,
+        }
+    record = {"usage": merged}
+    record.update({key: result.get(key) for key in ("modelUsage", "total_cost_usd", "num_turns")})
+    if merged != reported:
+        record["reported_usage"] = reported
+    return record
 
 
 def claude_thinking(usage, model_usage=None):
@@ -2598,12 +2999,11 @@ class Connection:
             slot.append({"error": "The controller closed the connection", "kind": "infrastructure"})
             slot[0].set()
 
-    def call(self, prompt, model, effort, goal):
+    def call(self, prompt, model, goal):
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("llm expects a nonempty string prompt")
-        for name, value in (("model", model), ("effort", effort)):
-            if value is not None and not isinstance(value, str):
-                raise ValueError(f"llm {name} must be a string or None")
+        if model is not None and not isinstance(model, str):
+            raise ValueError("llm model must be a string or None")
         if not isinstance(goal, bool):
             raise ValueError("llm goal must be True or False")
         slot = [threading.Event()]
@@ -2613,15 +3013,13 @@ class Connection:
             self.last += 1
             self.pending[self.last] = slot
             request = {"type": "call", "id": self.last, "prompt": prompt}
-            request.update(model=model, effort=effort, goal=goal)
+            request.update(model=model, goal=goal)
             self.writer.write(json.dumps(request) + "\n")
             self.writer.flush()
         slot[0].wait()
         reply = slot[1]
         if "error" not in reply:
             return reply["text"]
-        if reply.get("kind") == "limit":
-            raise RuntimeError("Target call limit exceeded")
         if reply.get("kind") == "invalid":
             raise ValueError(reply["error"])
         raise RuntimeError(reply["error"])
@@ -2631,8 +3029,8 @@ def main():
     connection = Connection()
     connection.send({"type": "ready", "pid": os.getpid()})
 
-    def llm(prompt, model=None, effort=None, goal=False):
-        return connection.call(prompt, model, effort, goal)
+    def llm(prompt, model=None, goal=False):
+        return connection.call(prompt, model, goal)
 
     llm.models = list(SETTINGS["models"])
     try:
@@ -2662,9 +3060,11 @@ main()
 '''
 
 
-def copy_files(source, target, limit=COPY_LIMIT):
-    """Copy regular files of at most limit bytes; return the skipped ones (links, special files,
-    larger or unreadable files). Only a failure to write the copy raises."""
+def copy_files(source, target, limit=None):
+    """Copy regular files of at most limit bytes (default COPY_LIMIT: runner.copy_limit_mb);
+    return the skipped ones (links, special files, larger or unreadable files). Only a failure to
+    write the copy raises."""
+    limit = COPY_LIMIT if limit is None else limit
     skipped = []
     for folder, folders, files in os.walk(source):
         here = Path(folder)
@@ -2686,6 +3086,19 @@ def copy_files(source, target, limit=COPY_LIMIT):
             with stream, (target / relative / name).open("wb") as copy:
                 shutil.copyfileobj(stream, copy)
     return skipped
+
+
+def harness_command(python, boot, harness, work, sandbox):
+    """The command of a harness episode: the interpreter runs boot.py on the bundle's harness.py,
+    under `codex sandbox` with the profile mh_harness when `sandbox` (it reads the bundle and
+    boot.py, reads and writes its working folder, and has no network)."""
+    command = [python, "-I", "-B", "-X", "utf8", str(boot), str(harness)]
+    if not sandbox:
+        return command
+    codex = shutil.which("codex")
+    access = Access(read=(Path(harness).parent, boot), write=(work,))
+    profile = profile_arguments("mh_harness", profile_entries(access, executable=codex))
+    return [codex, "sandbox", "-P", "mh_harness", "-C", str(work), *profile, "--", *command]
 
 
 def child_environment():
@@ -2727,16 +3140,18 @@ def child_environment():
 #    "paused_seconds", "waits": its waits for failed calls (result.json has them too),
 #    "calls": [the journal: one entry per call folder, in call order],
 #    "pause": {"kind", "detail", "at"}     (only while "paused")}
-# A journal entry: {"number", "dir" ("call-003"), "model", "effort", "goal" (a goal session),
-#   "prompt_sha256", "state", "thread_id" (the Codex thread of a goal session, else null),
-#   "usage" (token categories spent so far), "resumed_from" (the call folder it continues)}.
+# A journal entry: {"number", "dir" ("call-003"), "model" (the llm() model name), "goal" (a goal
+#   session), "prompt_sha256" (of the harness's own prompt), "state", "thread_id" (the Codex thread
+#   of a goal session, else null), "usage" (token categories spent so far), "resumed_from" (the
+#   call folder it continues)}. (Entries of older records may also have an "effort": nothing reads
+#   it: a call has no effort of its own, every call runs with its model's settings.)
 # Its state: "running" (started, not ended: a call that a pause or a crash stopped stays so),
 # "done" (its answer is in its response.txt), "failed" (a permanent failure) or "replaced" (a
 # later call continues it: a retry after a transient failure, or a call recorded before a pause).
 #
 # A resumed episode (run_harness(..., resume=True)) restarts the harness, whose solve() runs again
-# from the top. Each llm() call is matched to the journal by (model, effort, goal, prompt hash),
-# each entry used once: a "done" entry answers at once from its response.txt (no new call, no new
+# from the top. Each llm() call is matched to the journal by (model, goal, prompt hash), each
+# entry used once: a "done" entry answers at once from its response.txt (no new call, no new
 # cost); a "running" one is continued in a new call folder (a goal session resumes its thread);
 # anything else is an ordinary new call.
 #
@@ -2778,8 +3193,8 @@ class Request:
     """One llm() call of the harness, from its message to its reply."""
 
     id: int
-    name: str  # the base model's name
-    profile: dict  # that base model's settings, with the effort asked for
+    name: str  # the base model's name (llm(model=...); its "model" setting)
+    profile: dict  # that base model's settings: every call runs with them
     prompt: str
     goal: bool = False  # a goal session
     recorded: dict | None = None  # the journal entry of this call from before a pause, if any
@@ -2798,56 +3213,84 @@ class Retry:
     reply: tuple | None = None  # (first, number, attempts, text, error): what the loop is told
 
 
+def parallel_calls(limits):
+    """How many llm() calls of one episode may be in flight at once: limits.max_parallel_calls;
+    2 when the limits have none (SPEC 2.4); None, no cap, for 0 (or less)."""
+    value = limits.get("max_parallel_calls", 2)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        value = 2
+    return int(value) if value >= 1 else None
+
+
 def prompt_hash(prompt):
     """The prompt as the journal records it: a resumed harness's call is matched by this hash."""
     return hashlib.sha256(prompt.encode("utf-8")).hexdigest()
 
 
 def call_key(entry):
-    """What makes two calls the same call when a resumed harness repeats them."""
-    return (entry["model"], entry["effort"], bool(entry["goal"]), entry["prompt_sha256"])
+    """What makes two calls the same call when a resumed harness repeats them: the model, whether
+    it is a goal session, and the exact prompt. (A call has no effort of its own.)"""
+    return (entry["model"], bool(entry["goal"]), entry["prompt_sha256"])
 
 
 class Episode:
     """One harness run on one problem: a sandboxed child process, and the model calls it asks
-    for, which this process makes, counts, limits and kills.
+    for, which this process makes, counts, limits and kills. Its base models are `models` (model
+    entries, the default first; llm(model=...) names one by its "model"), and a goal call gets the
+    step's goal session texts (`goal_texts`, a goal.GoalTexts).
 
     It ends in one of five ways (run() returns the record): the harness returns ("ok" or
     "candidate_error"), a call fails for good ("infrastructure_error"), the problem's time or token
     limit is reached ("limit": stopped, no output), or the run is interrupted (INTERRUPT):
     "paused", with everything saved in state.json for a later Episode with resume=True."""
 
-    def __init__(self, source, problem, students, limits, directory, **options):
+    def __init__(self, source, problem, models, limits, directory, **options):
         self.source = Path(source).resolve()
         self.problem = problem
-        self.students = {student["model"]: dict(student) for student in students}
-        if not students or len(self.students) != len(students):
-            raise ValueError("run_harness needs one or more base models with distinct model names")
-        self.names = list(self.students)
-        self.max_calls = limits.get("max_calls", 0)
+        if not models:
+            raise ValueError("run_harness needs one or more base models")
+        self.warnings = []
+        self.directory = Path(directory).resolve()
+        # llm(model=...) reaches a base model by its "model"; when two have the same, the first
+        # one wins (SPEC 7.2 row 63: a warning in result.json, which the step passes on to the
+        # flow's warnings, not a refusal).
+        self.models = {}
+        for model in models:
+            if not isinstance(model.get("model"), str) or not model["model"].strip():
+                raise ValueError(
+                    f"Choose models.{model.get('name') or '<name>'}.model: a base model needs the "
+                    "name that llm(model=...) reaches it by"
+                )
+            if model["model"] in self.models:
+                self.warnings.append(
+                    f"Two base models of this step are both {model['model']!r}: "
+                    "llm(model=...) reaches the first one"
+                )
+            else:
+                self.models[model["model"]] = dict(model)
+        self.names = list(self.models)
+        # There is no limit on the number of llm() calls (the harness decides how many it needs).
         self.timeout = limits.get("problem_timeout_seconds", 0)
         self.token_limit = limits.get("problem_token_limit", 0)
-        self.parallel = max(1, limits.get("max_parallel_calls") or 1)
-        self.directory = Path(directory).resolve()
+        self.parallel = parallel_calls(limits)  # None: no cap
         self.sandbox_root = Path(options["sandbox_root"]).resolve()
-        self.sandbox = options["sandbox"] and sandbox_available()
-        self.cancel_event = options["cancel_event"]
+        self.sandbox = options.get("sandbox", True) and sandbox_available()
+        self.cancel_event = options.get("cancel_event")
         self.resume = options.get("resume", False)
-        self.deny_read = [*options["deny_read"], ROOT, self.sandbox_root]
-        self.warnings = []
-        if options["sandbox"] and not self.sandbox:
+        self.goal_texts = options.get("goal_texts")
+        self.deny_read = [*options.get("deny_read", ()), ROOT, self.sandbox_root]
+        if options.get("sandbox", True) and not self.sandbox:
             self.warnings.append(
                 "No OS sandbox: codex is not on PATH or this is Windows; the harness ran "
                 "unsandboxed"
             )
-        elif not options["sandbox"]:
-            self.warnings.append("OS sandbox disabled (search.sandbox: false)")
+        elif not options.get("sandbox", True):
+            self.warnings.append("OS sandbox disabled (runner.sandbox: false)")
         self.events = queue.Queue()
         self.outbox = queue.Queue()
         self.stop = threading.Event()
         self.process = self.episode = self.work = None
         self.threads = []
-        self.accepted = 0  # calls accepted for max_calls, started or waiting
         self.waiting = deque()  # Requests that wait for a free slot
         self.running = {}  # first attempt's number -> (child id, thread), until its reply
         self.failure = None
@@ -3005,7 +3448,7 @@ class Episode:
             found = token_breakdown(usage_of(self.directory / entry["dir"]))
             usage = {key: max(count(usage.get(key)), found[key]) for key in TOKEN_KEYS}
             entry["usage"] = usage
-        self.spent[entry["number"]] = weighted_tokens(usage, self.students[entry["model"]])
+        self.spent[entry["number"]] = weighted_tokens(usage, self.models[entry["model"]])
 
     def begin_call(self, request, again=None):
         """Open the journal entry of a call that starts now, in the next call-NNN folder, and
@@ -3018,7 +3461,6 @@ class Episode:
                 "number": number,
                 "dir": f"call-{number:03d}",
                 "model": request.name,
-                "effort": request.profile["effort"],
                 "goal": request.goal,
                 "prompt_sha256": prompt_hash(request.prompt),
                 "state": "running",
@@ -3065,7 +3507,7 @@ class Episode:
             entry["usage"] = {
                 key: max(count(entry["usage"].get(key)), tokens[key]) for key in TOKEN_KEYS
             }
-            self.spent[number] = weighted_tokens(entry["usage"], self.students[entry["model"]])
+            self.spent[number] = weighted_tokens(entry["usage"], self.models[entry["model"]])
             total = round(sum(self.spent.values()), 1)
             if (
                 self.token_limit
@@ -3107,13 +3549,7 @@ class Episode:
     def launch(self):
         boot, harness = self.episode / "boot.py", self.episode / "bundle" / self.source.name
         python = os.path.realpath(getattr(sys, "_base_executable", None) or sys.executable)
-        command = [python, "-I", "-B", "-X", "utf8", str(boot), str(harness)]
-        if self.sandbox:
-            codex = shutil.which("codex")
-            access = Access(read=(self.episode / "bundle", boot), write=(self.work,))
-            profile = profile_arguments("mh_harness", profile_entries(access, executable=codex))
-            command = [codex, "sandbox", "-P", "mh_harness", "-C", str(self.work), *profile]
-            command += ["--", python, "-I", "-B", "-X", "utf8", str(boot), str(harness)]
+        command = harness_command(python, boot, harness, self.work, self.sandbox)
         write_json(
             self.directory / "launch.json",
             {
@@ -3121,15 +3557,15 @@ class Episode:
                 "cwd": str(self.work),
                 "episode": str(self.episode),
                 "sandbox": "codex" if self.sandbox else "none",
+                # The base models ("students" is the key the web UI reads).
                 "students": [
-                    {key: student.get(key) for key in ("model", "backend", "effort")}
-                    for student in self.students.values()
+                    {key: model.get(key) for key in ("model", "backend", "effort")}
+                    for model in self.models.values()
                 ],
                 "limits": {
-                    "max_calls": self.max_calls,
                     "problem_timeout_seconds": self.timeout,
                     "problem_token_limit": self.token_limit,
-                    "max_parallel_calls": self.parallel,
+                    "max_parallel_calls": self.parallel or 0,
                 },
             },
         )
@@ -3298,21 +3734,20 @@ class Episode:
         message.update({"text": text} if error is None else {"error": error, "kind": kind})
         self.outbox.put(message)
 
-    def invalid(self, prompt, name, effort, goal=False):
+    def invalid(self, prompt, name, goal=False):
+        """Why an llm() request is not one (the harness gets a ValueError with these words), or
+        None."""
         if not isinstance(prompt, str) or not prompt.strip():
             return "llm expects a nonempty string prompt"
         try:
             prompt.encode("utf-8")
         except UnicodeEncodeError:
             return "llm prompt is not valid Unicode text"
-        if name is not None and name not in self.students:
+        if name is not None and (not isinstance(name, str) or name not in self.models):
             return f"Unknown model {name!r}; llm.models is {self.names}"
-        backend = self.students[name or self.names[0]].get("backend", "claude")
-        efforts = EFFORTS.get(backend, ())
-        if effort is not None and effort not in efforts:
-            return f"Unknown effort {effort!r} for {backend}; choose one of {list(efforts)}"
         if not isinstance(goal, bool):
             return "llm goal must be True or False"
+        backend = self.models[name or self.names[0]].get("backend", "claude")
         if goal and backend != "codex":
             return GOAL_NEEDS_CODEX
         return None
@@ -3323,20 +3758,13 @@ class Episode:
             error = self.failure or "The harness has already returned"
             self.reply(identifier, error=error, kind="infrastructure")
             return
-        prompt, name, effort = message.get("prompt"), message.get("model"), message.get("effort")
-        goal = message.get("goal", False)
-        problem = self.invalid(prompt, name, effort, goal)
+        prompt, name, goal = message.get("prompt"), message.get("model"), message.get("goal", False)
+        problem = self.invalid(prompt, name, goal)
         if problem:
             self.reply(identifier, error=problem, kind="invalid")
             return
-        # The counter lives here, so a harness cannot bypass it.
-        if self.max_calls and self.accepted >= self.max_calls:
-            self.reply(identifier, error="Target call limit exceeded", kind="limit")
-            return
-        self.accepted += 1
         name = name or self.names[0]
-        profile = {**self.students[name], **({"effort": effort} if effort else {})}
-        request = Request(identifier, name, profile, prompt, goal)
+        request = Request(identifier, name, self.models[name], prompt, goal)
         request.recorded = self.match(request)
         if request.recorded is not None and request.recorded["state"] == "done":
             answer = self.recorded_answer(request.recorded)
@@ -3352,8 +3780,7 @@ class Episode:
         this run) that this call repeats, or None. The first call that matches none, while
         recorded calls are left, is where the harness's calls differ from the recorded ones: a
         warning, and it and the calls after it are new."""
-        effort, digest = request.profile["effort"], prompt_hash(request.prompt)
-        wanted = (request.name, effort, request.goal, digest)
+        wanted = (request.name, request.goal, prompt_hash(request.prompt))
         with self.state_lock:
             for entry in self.recorded:
                 if call_key(entry) == wanted:
@@ -3362,8 +3789,8 @@ class Episode:
             if self.recorded and not self.differs:
                 self.differs = True
                 self.warnings.append(
-                    f"The harness's call to {request.name} (effort {effort}) is not one of the "
-                    "calls recorded before the pause: it and the calls after it are new calls"
+                    f"The harness's call to {request.name} is not one of the calls recorded "
+                    "before the pause: it and the calls after it are new calls"
                 )
         return None
 
@@ -3381,7 +3808,7 @@ class Episode:
     def start_waiting(self):
         while (
             self.waiting
-            and len(self.running) < self.parallel
+            and (self.parallel is None or len(self.running) < self.parallel)
             and not self.stop.is_set()
             and self.outcome is None
             and not INTERRUPT.is_set()
@@ -3402,7 +3829,7 @@ class Episode:
         window or an Interruption from the call itself interrupts the run (INTERRUPT); a permanent
         failure, a cancel, or the end of the episode (its harness returned, a limit, another
         call's failure) settles the request without an answer. The waits follow retry_pause; they
-        do not count against max_calls, the problem's time limit or the episode's active time."""
+        do not count against the problem's time limit or the episode's active time."""
         retry = Retry(first=entry["number"])
         try:
             while self.attempt(request, entry, retry):  # True: it failed, and the wait is over
@@ -3489,7 +3916,7 @@ class Episode:
         failed and will be tried again."""
         plan = wait_plan(delay)
         if retry.key is None:
-            retry.key = WAITS.begin("student", folder, detail, kind, plan)
+            retry.key = WAITS.begin("base model", folder, detail, kind, plan)
         else:
             WAITS.update(retry.key, attempts=retry.attempts, last_error=detail[:500], reason=kind)
         self.warnings.append(
@@ -3515,31 +3942,42 @@ class Episode:
         the hooks that tie it to this episode: it reports the tokens it spends and its Codex thread
         as they come, and it continues the thread that journal `entry` holds (a retry after a
         transient failure, or a call that a pause stopped)."""
-        number, session = entry["number"], {}
+        number, hooks = entry["number"], {}
         if request.goal:
-            session = {
+            hooks = {
+                "goal_texts": self.goal_texts,
                 "on_usage": lambda tokens: self.add_usage(number, tokens),
                 "on_thread": lambda thread: self.set_thread(number, thread),
                 "resume_thread": entry["thread_id"],
                 "resumed_from": entry.get("resumed_from"),
             }
-        return target_call(
+        model = request.profile
+        session = Session(
+            kind="base_model",
+            step=f"{self.directory.name}/{entry['dir']}",
+            model_name=model.get("name") or request.name,
+            tools=bool(model.get("tools", True)),
+            access=Access(write=(self.work,)),
+            hidden=tuple(self.deny_read),
+            profile=BASE_PROFILE,
+        )
+        return base_call(
             request.profile,
             request.prompt,
             folder,
             self.work,
-            access=Access(write=(self.work,)),
-            deny_read=self.deny_read,
+            session,
             sandbox=self.sandbox,
             cancel_event=self.stop,
-            on_start=lambda process: self.student_started(process, pids),
+            on_start=lambda process: self.model_started(process, pids),
             goal=request.goal,
-            **session,
+            **hooks,
         )
 
-    def student_started(self, process, pids):
+    def model_started(self, process, pids):
         """execute()'s on_start: the base model CLI's pid joins the episode's memory sampling (a
-        goal session's `codex app-server` is that CLI process, and its tools are below it)."""
+        goal session's `codex app-server` is that CLI process, and its tools are below it). The
+        sampler's role name for it is "student" (a record key, resources.py)."""
         pids.append(process.pid)
         if self.tracker is not None:
             self.tracker.add(process.pid, "student")
@@ -3644,7 +4082,7 @@ class Episode:
     def usage(self):
         totals = {
             name: {
-                "backend": student.get("backend", "claude"),
+                "backend": model.get("backend", "claude"),
                 "calls": 0,
                 "input": 0,
                 "cached": 0,
@@ -3654,12 +4092,12 @@ class Episode:
                 "cost_usd": 0.0,
                 "partial": False,
             }
-            for name, student in self.students.items()
+            for name, model in self.models.items()
         }
         tokens = {name: empty_tokens() for name in totals}
         for entry in self.journal.values():
             name = entry["model"]
-            profile = {**self.students[name], "effort": entry["effort"]}
+            profile = self.models[name]
             directory = self.directory / entry["dir"]
             if (
                 not (directory / "reasoning.json").is_file()
@@ -3723,8 +4161,9 @@ class Episode:
                 skipped = copy_files(self.work, self.directory / "work")
                 copied = True
                 if skipped:
+                    limit = f"{COPY_LIMIT / 1024 / 1024:g} MB"
                     self.warnings.append(
-                        f"Work files not copied (links, special or > 20 MB): {skipped}"
+                        f"Work files not copied (links, special or > {limit}): {skipped}"
                     )
             except OSError as problem:
                 self.warnings.append(f"Work folder not copied ({problem}); kept {self.episode}")
@@ -3763,24 +4202,33 @@ class Episode:
 def run_harness(
     source,
     problem,
-    students,
+    models,
     limits,
     directory,
     *,
     sandbox_root,
     sandbox=True,
+    goal_texts=None,
     cancel_event=None,
     deny_read=(),
     resume=False,
 ):
     """Run solve(problem, llm) from the frozen source in a sandboxed child process.
 
-    students (the base models): [target, target2?] profiles, default first; llm's model names are
-    their "model". limits: max_calls, problem_timeout_seconds (active seconds),
-    problem_token_limit (weighted tokens), max_parallel_calls; at a time or token limit the
-    episode is stopped and returns status "limit" (no proof). directory: the solver-NNN folder.
-    deny_read: folders a Claude base model's shell must not read (ROOT and sandbox_root are always
-    added). Only this process writes result.json, so a harness cannot forge its result.
+    The harness's llm is llm(prompt, model=None, goal=False) -> str: a new session of a base model
+    that returns its final message. It chooses only WHICH base model; every call runs with that
+    model's settings (effort, tools, shell, web_search, ultracode, env ...), and there is no limit
+    on how many calls it makes.
+
+    models (the base models): model entries, the default first; llm's model names are their
+    "model" (an entry may carry its name in the workflow file as "name", for the records).
+    limits: problem_timeout_seconds (active seconds), problem_token_limit (weighted tokens) and
+    max_parallel_calls (calls in flight at once; 0: no cap; missing: 2); at a time or token limit
+    the episode is stopped and returns status "limit" (no proof). directory: the solver-NNN
+    folder. goal_texts: the step's goal.GoalTexts for llm(..., goal=True) (without them such a
+    call fails for good). deny_read: folders a Claude base model's shell must not read (ROOT and
+    sandbox_root are always added). Only this process writes result.json, so a harness cannot
+    forge its result.
 
     When INTERRUPT is set the episode saves its state in directory/state.json and returns status
     "paused" (no result.json); resume=True continues such an episode (or one whose process was
@@ -3788,11 +4236,12 @@ def run_harness(
     episode = Episode(
         source,
         problem,
-        students,
+        models,
         limits,
         directory,
         sandbox_root=sandbox_root,
         sandbox=sandbox,
+        goal_texts=goal_texts,
         cancel_event=cancel_event,
         deny_read=deny_read,
         resume=resume,

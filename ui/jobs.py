@@ -1,4 +1,4 @@
-"""Start, watch and stop the processes the UI launches (run.py check/search/solve, tests, setup).
+"""Start, watch and stop the processes the UI launches (run.py check/search/research, tests, setup).
 
 The UI is a window onto the project and a remote control for it, never a part of it. Three details
 matter:
@@ -9,9 +9,8 @@ matter:
   leaves it running. A UI started again on the same state folder finds it by PID and start time,
   follows its log and can stop it. On macOS a `caffeinate -i -w PID` helper keeps the Mac from
   idle sleep while a long job runs; it is not part of the job and ends with it.
-* A search (or the evaluation of added problems, or a research) is paused by the UI, never
-  stopped: Pause sends it one SIGINT, which run.py takes as "save everything and exit by
-  yourself", and that is all.
+* A search or a research is paused by the UI, never stopped: Pause sends it one SIGINT, which
+  run.py takes as "save everything and exit by yourself", and that is all.
   The UI does not wait for it, freeze it or kill it, however long the saving takes: a second
   SIGINT would make run.py exit at once, and a frozen goal session could not be paused. The job
   is shown as stopping until its process has ended; past PAUSE_GRACE_SECONDS the page says that it
@@ -57,7 +56,7 @@ def _command(name):
 
 
 SEARCH = _command("search")  # a search, started here or in a terminal
-ADDING = _command("add-problems")  # the evaluation of the problems added to a started run
+RESEARCH = _command("research")  # a research session, started here or in a terminal
 # --config as run.py's argument parser accepts it: any prefix down to --c, then "=" or a space.
 CONFIG = re.compile(r"\s--c(?:o(?:n(?:f(?:ig?)?)?)?)?(?:=|\s+)(?P<rest>.*)", re.DOTALL)
 # An exclusivity key that names a folder: an optional label, then a path or a "path:" folder_key.
@@ -65,14 +64,16 @@ KEY = re.compile(r"^(?P<label>(?:\w+:)??)(?:path:)?(?P<folder>(?:/|[A-Za-z]:[\\/
 POLL_SECONDS = 1.0
 STOP_GRACE_SECONDS = 6.0
 # What a pause normally takes at most: run.py saves everything (goal threads included) on its first
-# SIGINT and exits, and bounds that at 90 s. The UI never acts on this time. It only tells the page
-# when to stop saying "pausing" and say "still pausing", with a Force stop button to offer: the
-# user's click, never the UI's own decision. (The pages' texts say "150 seconds": static/store.js
-# and static/views/guide.js, and the READMEs.)
+# SIGINT and exits, and bounds that at the workflow file's runner.retries.pause_grace_seconds
+# (90 s as shipped). The UI never acts on this time. It only tells the page when to stop saying
+# "pausing" and say "still pausing", with a Force stop button to offer: the user's click, never the
+# UI's own decision. This many seconds on top of that number is the page's "late"; a job started
+# here records the number it was given (meta pause_grace_seconds), this is the default.
+PAUSE_LATE_SECONDS = 60.0
 PAUSE_GRACE_SECONDS = 150.0
-# The jobs that are `run.py search`, `run.py add-problems` or `run.py research` (the demo is a
-# search with stand-ins): their Stop is a pause, one SIGINT.
-PAUSING_KINDS = ("search", "resume", "add_problems", "demo", "research")
+# The jobs that are `run.py search` or `run.py research` (the demo is a search with stand-ins):
+# their Stop is a pause, one SIGINT.
+PAUSING_KINDS = ("search", "demo", "research")
 # How old the shared process table may be for callers that only look. A little more than the
 # monitor's period, so that while a job runs the monitor's listing serves every page.
 TABLE_SECONDS = 1.25
@@ -82,17 +83,7 @@ CWD_RETRY_SECONDS = 30.0
 # macOS: while a job of one of these kinds runs, `caffeinate -i -w PID` keeps the Mac from idle sleep.
 CAFFEINATE = "/usr/bin/caffeinate"
 KEEP_AWAKE = sys.platform == "darwin"
-AWAKE_KINDS = (
-    "search",
-    "resume",
-    "add_problems",
-    "demo",
-    "research",
-    "solve",
-    "judge",
-    "tests",
-    "ui-tests",
-)
+AWAKE_KINDS = ("search", "demo", "research", "tests", "ui-tests")
 ENDED_UNSEEN = (
     "This job ended while no UI was running, so its exit code is unknown. "
     "The end of its log shows how it ended."
@@ -108,10 +99,10 @@ FORCED = (
     "Force-stopped on request: whatever the run had not saved is lost. "
     "Continue resumes from the last saved state."
 )
-# A research cannot be continued: it is started again.
+# A research session is continued: the CLI's session id was saved before it started.
 FORCED_RESEARCH = (
     "Force-stopped on request: whatever the research had not saved is lost. The papers folder "
-    "keeps what was downloaded; Start research again to redo it."
+    "keeps what was downloaded, and Continue research resumes the session."
 )
 STOPPED_ADOPTED = (
     "Stopped after the UI was restarted. It was started by an earlier run of the UI, "
@@ -441,8 +432,8 @@ def folder_key(path):
 def same_key(first, second):
     """Whether two exclusivity keys of jobs name the same thing.
 
-    A key that names a folder ("memory:" plus a path, or plus its folder_key) is compared as the
-    folder it is now: the key of a search that started before run.py created its memory folder
+    A key that names a folder ("run:" plus a path, or plus its folder_key) is compared as the
+    folder it is now: the key of a search that started before run.py created its records folder
     spells the folder by path, and a later key for the same folder by its identity on disk.
     """
 
@@ -497,12 +488,13 @@ def _same_file(first, second):
 
 def workflow_candidates(entry):
     """The absolute paths an outside search's workflow file can have (one entry of
-    Jobs.external_searches, or of Jobs.external_added for an add-problems process).
+    Jobs.external_searches or Jobs.external_research).
 
     The path after --config is resolved against that process's working directory, as run.py
     does. `ps` joins the arguments with spaces, so a path that contains spaces cannot be told
     from the arguments after it: every prefix that ends where an argument could end is a
-    candidate. Without --config, run.py uses workflows/workflow.yaml next to itself.
+    candidate. Without --config, run.py uses workflows/workflow.yaml of the repository: next to
+    the script (v1) or next to the runner/ folder it is in (v2).
     """
     cwd = entry.get("cwd")
 
@@ -517,12 +509,15 @@ def workflow_candidates(entry):
         candidates = [" ".join(words[: count + 1]) for count in range(len(words))]
     else:
         command = entry.get("command") or ""
-        match = SEARCH.search(command) or ADDING.search(command)
+        match = SEARCH.search(command) or RESEARCH.search(command)
         script = absolute(match.group("script")) if match else None
         if not script:
             return []
         folder = os.path.dirname(os.path.realpath(script))
-        candidates = [os.path.join(folder, "workflows", "workflow.yaml")]
+        candidates = [
+            os.path.join(folder, "workflows", "workflow.yaml"),
+            os.path.join(os.path.dirname(folder), "workflows", "workflow.yaml"),
+        ]
     return [path for path in (absolute(candidate) for candidate in candidates) if path]
 
 
@@ -578,7 +573,7 @@ class Jobs:
         self.closing = False
         self.outside_lock = threading.Lock()
         self.outside = {"found": [], "places": {}}  # outside searches, and where each one runs
-        self.outside_added = {"found": [], "places": {}}  # the same for add-problems processes
+        self.outside_research = {"found": [], "places": {}}  # the same for research sessions
         self.ended_unseen = set()  # ids of the jobs this UI found to have ended while none ran
         # Searches started outside the UI that this UI asked to pause: (pid, start time) -> when.
         # Only what this UI did; whether the run is paused is read from the run's own files.
@@ -746,8 +741,8 @@ class Jobs:
     @staticmethod
     def _kills(job):
         """Whether the UI ends the processes a stopped job left behind by itself. It does not for a
-        search or an add-problems run that was only paused (the page lists them, and the user
-        stops them), since the run's own code ends what it started when it pauses."""
+        search or a research that was only paused (the page lists them, and the user stops
+        them), since the run's own code ends what it started when it pauses."""
         return job.get("kind") not in PAUSING_KINDS or bool(job.get("forced"))
 
     def _sweep(self, job_id):
@@ -922,9 +917,8 @@ class Jobs:
                         other.get("key"), key
                     ):
                         only = {
-                            "add_problems": "evaluation of added problems may run in a run folder",
-                            "research": "research may write to a papers folder",
-                        }.get(kind, "search may write to a memory folder")
+                            "research": "research may rebuild a papers folder",
+                        }.get(kind, "search may write to a records folder")
                         raise ValueError(
                             f"'{other['title']}' is still running and uses the same folders. "
                             f"Stop it first: only one {only} at a time."
@@ -1139,8 +1133,8 @@ class Jobs:
                 self._save(job)
 
     def stop(self, job_id):
-        """Stop a job. A search or an add-problems run is only asked to pause (see pause); any
-        other job is interrupted, and then it and all it started are killed (see _halt).
+        """Stop a job. A search or a research is only asked to pause (see pause); any other job
+        is interrupted, and then it and all it started are killed (see _halt).
 
         Asking again while a job is "stopping" is allowed: when the thread that was stopping it is
         gone (it failed, or `ps` could not be read), a new one takes over.
@@ -1151,7 +1145,7 @@ class Jobs:
         return self.pause(job_id) if pauses else self._begin_stop(job_id)
 
     def pause(self, job_id):
-        """Ask a search (or an add-problems run) to pause itself.
+        """Ask a search (or a research) to pause itself.
 
         It gets one SIGINT, which run.py takes as "save everything and exit by yourself", and that
         is all this does, now or later: nothing is waited for, frozen or killed. The job is
@@ -1197,14 +1191,15 @@ class Jobs:
                 )
             if delivered:
                 now = time.time()
-                job.update(interrupted_at=now, pausing_until=now + PAUSE_GRACE_SECONDS)
+                late = job.get("pause_late_after_seconds") or PAUSE_GRACE_SECONDS
+                job.update(interrupted_at=now, pausing_until=now + late)
             self._save(job)
 
     def force_stop(self, job_id):
         """Kill a job and everything it started, at once. A click on Force stop asks for this; the
         UI never does it on its own.
 
-        For a search or an add-problems run it is the way out of a pause that does not end: it
+        For a search or a research it is the way out of a pause that does not end: it
         needs a pause that was asked for (see pause), and whatever the run had not saved is lost.
         Any other job is stopped as stop() does.
         """
@@ -1272,7 +1267,7 @@ class Jobs:
 
     def _halt(self, job_id):
         """Interrupt a job, give it a moment to end, then force-stop it and all it started. A
-        search or an add-problems run is not interrupted again: it was asked to pause already, and
+        search or a research is not interrupted again: it was asked to pause already, and
         the user has chosen to kill it (see force_stop).
 
         Returns (whether the job's own process is known to be gone, what is still running of the
@@ -1433,7 +1428,8 @@ class Jobs:
                 self._save(job)
 
     def external_searches(self):
-        """`run.py search` processes that this UI did not start (for example from a terminal).
+        """`run.py search` processes that this UI did not start (for example from a terminal;
+        also the `run.py search` of an older run, which is read the same way).
 
         Each is {pid, started, command, config, cwd, interrupted_at, pausing_until}: `config` is
         everything after --config on its command line ("" without one) and `cwd` its working
@@ -1443,11 +1439,10 @@ class Jobs:
         """
         return self._outside(SEARCH, self.outside)
 
-    def external_added(self):
-        """`run.py add-problems` processes that this UI did not start: the same entries as
-        external_searches() gives, for the process that evaluates the problems added to a run
-        while the run's own search goes on (or is paused or stopped)."""
-        return self._outside(ADDING, self.outside_added)
+    def external_research(self):
+        """`run.py research` processes that this UI did not start: the same entries as
+        external_searches() gives, for a research session started in a terminal."""
+        return self._outside(RESEARCH, self.outside_research)
 
     def _outside(self, pattern, record):
         table = process_table()
@@ -1521,18 +1516,18 @@ class Jobs:
         return None
 
     def _outside_search(self, pid, started):
-        """The command of a search (or an add-problems process) that runs as process `pid`, which
+        """The command of a search (or a research) that runs as process `pid`, which
         started at `started`. Raises ValueError when it is none."""
         table = fresh_table()
         if table is None:
             raise ValueError("The list of running processes could not be read. Try again.")
         command = table[pid]["command"] if _is(table, pid, started) else ""
-        if not (SEARCH.search(command) or ADDING.search(command)):
+        if not (SEARCH.search(command) or RESEARCH.search(command)):
             raise ValueError("That process is no longer running.")
         return command
 
     def stop_external(self, pid, started):
-        """Pause a search (or an add-problems process) started outside the UI: the one SIGINT that
+        """Pause a search (or a research) started outside the UI: the one SIGINT that
         pause() sends, and nothing else. The UI notes that it asked (see _relayed), so that the
         page says "pausing" until the process has ended; that the run is paused is read from the
         run's own files."""
@@ -1554,7 +1549,7 @@ class Jobs:
             self._save_relays()
 
     def force_stop_external(self, pid, started):
-        """Kill a search (or an add-problems process) started outside the UI, with everything it
+        """Kill a search (or a research) started outside the UI, with everything it
         started: what a click on Force stop asks for, never done by the UI on its own. It needs a
         pause that this UI asked for (stop_external), and whatever the run had not saved is lost."""
         job_id = self._ours(pid)
@@ -1583,7 +1578,7 @@ class Jobs:
         the kill half done. Jobs that are running are stopped too, unless `keep`, which is what
         the UI does by default (web_ui.py --stop-jobs-on-exit asks for the stop): they go on in
         the background and the next UI on this state folder finds them again. A search or an
-        add-problems run that is stopped is only asked to pause (see pause): that is one signal,
+        research that is stopped is only asked to pause (see pause): that is one signal,
         which the UI does not wait for, and the run saves by itself. Returns the ids of the jobs
         this was about: stopped or asked to stop now, or with `keep` left running.
         """

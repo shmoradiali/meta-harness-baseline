@@ -1,8 +1,8 @@
 // Tokens, the weekly limit and memory (RAM): the pure helpers every page shares. Nothing here is money:
-// runs are measured in tokens by kind, in weighted tokens (what the selection rule compares), in points of
+// runs are measured in tokens by kind, in weighted tokens (each kind at its weight), in points of
 // the account's weekly limit and in MB of resident memory. ui/tests/js/test.mjs drives these directly.
 
-import { fmt } from './ui.js';
+import { fmt, plural } from './ui.js';
 
 // The kinds of tokens, in the order the stacked bars and tables show them. `output` is the visible output
 // (the reasoning apart); Codex reports reasoning tokens, Claude Code its thinking tokens when it does.
@@ -23,24 +23,14 @@ export const MEMORY_ROLES = [
 ];
 
 // run.py's default ratios when a base model's input weight is not above 0 (and Codex's default settings).
-export const FALLBACK_WEIGHTS = { fresh_input: 1, cached_input: 0.1, cache_write: 1.25, output: 5 };
+const FALLBACK_WEIGHTS = { fresh_input: 1, cached_input: 0.1, cache_write: 1.25, output: 5 };
 
 const num = (value) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0);
-
-// What one token of each kind counts against one fresh input token, from a base model's price_* settings
-// ({input, cached_input, cache_write, output} or price_input ... keys). Only the ratios matter.
-export function weightsOf(prices) {
-  const value = prices || {};
-  const pick = (name) => num(value[name] !== undefined ? value[name] : value['price_' + name]);
-  const base = pick('input');
-  if (!(base > 0)) return { ...FALLBACK_WEIGHTS };
-  return { fresh_input: 1, cached_input: pick('cached_input') / base, cache_write: pick('cache_write') / base, output: pick('output') / base };
-}
 
 // The breakdown of inclusive figures ({input, cached, cache_write, output, reasoning}, as the ledger and
 // result.json usage hold them) with its weighted tokens (to one decimal): the same arithmetic as
 // ledger.breakdown and the core's runtime.tokens_block.
-export function breakdown(usage, weights) {
+function breakdown(usage, weights) {
   const u = usage || {};
   const w = weights || FALLBACK_WEIGHTS;
   const cached = num(u.cached);
@@ -82,10 +72,8 @@ export function weightsText(weights) {
   return `fresh input ×1, cached input ${x(weights.cached_input)}, cache write ${x(weights.cache_write)}, output ${x(weights.output)}`;
 }
 
-const plural = (number, word) => `${fmt.int(number)} ${word}${number === 1 ? '' : 's'}`;
-
 // runtime's startup watchdog: a CLI that prints nothing for this long after it starts is stalled.
-export const STARTUP_WATCHDOG = 120;
+const STARTUP_WATCHDOG = 120;
 
 // A call in flight whose CLI has printed nothing yet: its prompt is not known to be sent. After the
 // startup watchdog's time this is a likely startup stall. { text, stalled } or null.
@@ -121,17 +109,14 @@ export function liveText(live, started, now = Date.now() / 1000) {
 }
 
 // The limits a harness run had, in words (its launch.json): the workflow's own, which a harness can neither see
-// nor change. '' when nothing is recorded. A zero call cap says that the workflow sets none, because a harness
-// can have limits of its own.
+// nor change. '' when nothing is recorded.
 export function limitsText(limits) {
   const found = limits && typeof limits === 'object' ? limits : {};
   if (!Object.keys(found).length) return '';
-  const calls = Number(found.max_calls) > 0 ? `${fmt.int(found.max_calls)} calls per problem`
-    : 'no call limit in the workflow (a harness can have limits of its own)';
   const time = Number(found.problem_timeout_seconds) > 0 ? `${fmt.seconds(found.problem_timeout_seconds)} per problem` : 'no time limit';
   const tokens = Number(found.problem_token_limit) > 0 ? `${fmt.compact(found.problem_token_limit)} weighted tokens per problem` : null;
-  const parallel = Number(found.max_parallel_calls) > 0 ? `${fmt.int(found.max_parallel_calls)} at a time` : null;
-  return [calls, time, tokens, parallel].filter(Boolean).join(', ');
+  const parallel = Number(found.max_parallel_calls) > 0 ? `${fmt.int(found.max_parallel_calls)} calls at a time` : null;
+  return [time, tokens, parallel].filter(Boolean).join(', ');
 }
 
 // Why a run was paused, in the words of paused.json's interruption.kind (and of an evaluation's state.json).
@@ -157,17 +142,6 @@ export function stoppedAtText(stopped) {
     + (known(stopped.used) ? ` (used ${show(stopped.used)})` : '');
 }
 
-// At most `limit` points, evenly spaced, the first and the last kept (the server already does this; the page
-// does it again for anything it builds itself).
-export function downsample(points, limit = 300) {
-  const list = Array.isArray(points) ? points : [];
-  if (list.length <= limit || limit < 3) return list.slice();
-  const step = (list.length - 1) / (limit - 1);
-  const kept = new Set();
-  for (let index = 0; index < limit; index += 1) kept.add(Math.round(index * step));
-  return [...kept].sort((a, b) => a - b).map((index) => list[index]);
-}
-
 // A time to come, in words: "in 3h 20m (21:40)".
 export function when(epoch, now) {
   if (!epoch) return '-';
@@ -175,7 +149,7 @@ export function when(epoch, now) {
   return `${left > 0 ? 'in ' + fmt.seconds(left) : fmt.seconds(-left) + ' ago'} (${fmt.time(epoch)})`;
 }
 
-// The weekly-limit panel in words (/api/limits): a headline and the lines under it.
+// The weekly-limit panel in words (the limits part of /api/usage): a headline and the lines under it.
 export function limitSummary(limits, now) {
   if (!limits || !limits.codex) {
     const why = limits && limits.missing ? 'the codex command is not on PATH for the UI server'
@@ -258,13 +232,6 @@ export function claudeSummary(claude) {
   const parts = [`7-day: ${Math.round(claude.seven_day * 100)}% used`];
   if (claude.five_hour !== null && claude.five_hour !== undefined) parts.push(`5-hour: ${Math.round(claude.five_hour * 100)}%`);
   return `Claude Code (account-wide), ${parts.join(', ')}, as its newest call in this run reported it ${fmt.seconds(claude.age || 0)} ago.`;
-}
-
-// Sums of breakdowns.
-export function addTokens(total, tokens) {
-  const sum = total || { fresh_input: 0, cached_input: 0, cache_write: 0, output: 0, reasoning: 0, total: 0, weighted: 0 };
-  for (const key of ['fresh_input', 'cached_input', 'cache_write', 'output', 'reasoning', 'total', 'weighted']) sum[key] += num((tokens || {})[key]);
-  return sum;
 }
 
 // A record as a CLI wrote it, without the money fields some of them carry (Claude Code's total_cost_usd,

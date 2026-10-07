@@ -1,25 +1,26 @@
-"""The LLM ledger: every model call this project has made, read back from its own records.
+"""The LLM ledger: every model call a run has made, read back from its own records folder.
 
-runtime.py records every call in a folder of its own, whoever makes it:
+runtime.py records every CLI session in a call folder of its own (prompt.txt and request.json beside
+it), whoever makes it:
 
-* proposer: memory/harnessN/proposal-NNN, one Codex or Claude Code session that writes the challenger
-  (with ultracode, a Claude Code proposal also holds the events of its sub-agents);
-* base models: memory/harnessN/problem_<id>/evaluation_*/solver-NNN/call-NNN, the calls a harness
-  makes through llm() during one episode, on one or two base models and possibly in parallel;
-* judge: <run_dir>/judge/harnessN/problem_<id>/evaluation_*/judge-NNN/attempt-K, the critic's
-  Codex call and its one retry, kept in the run folder because the proposer must not read them;
-* single solves and judge runs started from the UI write the same records into its state folder.
+* an ask step's session (the proposer, the judge, the researcher, any models entry a step names):
+  <records>/rounds/NN/proposal/call-NNN, <records>/private/rounds/NN/evaluation/problem_X/judge-NNN/
+  call-NNN (private: no model reads it), a research session's <session>/find_papers/call-NNN;
+* a base model's call, made by a harness through llm(): <records>/rounds/NN/evaluation/problem_X/
+  solver-NNN/call-NNN, on one or two base models and possibly in parallel;
+* a retried session's failed attempts, call-NNN/failed-NN: runtime keeps only the CLI's own files
+  there and tries the same request again in call-NNN, which describes them (described_by).
 
-The records name the base model's role "student", and this module keeps that name wherever it is a
-field or a value (request.json "role", a row's "kind" and "student", launch.json "students"), so
-that runs recorded earlier read the same; the page and its messages say "base model".
+request.json says what a call is: "kind" (ask or base_model), "model_name" (the models entry), "step"
+and, for an ask step, the text it was made from. Records of the first version name the role instead
+("proposer", "judge" or "student": a base model); this module keeps that name wherever it is a field
+or a value (request.json "role", a row's "student" index, launch.json "students"), and the page and
+its messages say "base model".
 
-This module only reads those folders, so the ledger is complete even for runs that were started
-from a terminal. Each folder holds prompt.txt (the exact text piped to the CLI), request.json
-(role, model and effort, tools, the sandbox the call ran in), launch.json, stdout.jsonl (the whole
-event stream: tool calls and results, web searches, reasoning summaries, errors), stderr.txt,
-process.json, usage.json, response.txt or error.json, reasoning.md and warnings.json (a Codex call or a
-Claude Code proposer that was refused something).
+This module only reads those folders, so the ledger is complete even for runs started from a
+terminal. Each folder holds prompt.txt (the exact text piped to the CLI), request.json, launch.json,
+stdout.jsonl (the whole event stream), stderr.txt, process.json, usage.json, response.txt or
+error.json, reasoning.md and warnings.json; a goal session also goal.json and turns.jsonl.
 
 Tokens are counted the way runtime.usage_of counts them, re-implemented here because the UI server
 runs on Python 3.8 and cannot import runtime.py: Codex counts are inclusive (input includes cached
@@ -28,11 +29,11 @@ when it reports them, are the reasoning part of its output), and a call that end
 usage.json is read from its event stream and marked partial. Every row carries the breakdown fresh
 input / cached input / cache write / visible output / reasoning and its weighted tokens: each kind
 of token counted with its weight, which is the base model's price_* setting divided by its
-price_input (only the ratios matter; no money is shown anywhere). A base model call carries its
-base model's settings in request.json; proposer and judge calls are weighted like the base model
-with the same model and backend, else with run.py's default ratios for their backend. A call still
-in flight gets a live estimate from its event stream (live_estimate): a lower bound, never an exact
-count.
+price_input (only the ratios matter; no money is shown anywhere). Weights come from the workflow
+file's base models (the models entries a run_harness step lists); a call of another model is
+weighted like the base model that runs the same model, else with the call's own price_* settings,
+else with the default ratios of its backend. A call still in flight gets a live estimate from its
+event stream (live_estimate): a lower bound, never an exact count.
 
 What cannot be recorded: the system prompt and tool definitions the CLIs add to each request
 themselves. They are counted in the token usage but never written to disk.
@@ -47,6 +48,7 @@ import os
 import re
 import threading
 import time
+from urllib.parse import unquote
 
 TEXT_LIMIT = 6000
 FILE_LIMIT = 3_000_000
@@ -61,13 +63,17 @@ CALL_FILES = (
     "stdout.jsonl",
     "goal.json",
 )
-HARNESS = re.compile(r"harness[1-9][0-9]*")
+# What a call folder is called: call-NNN (the first version's proposal-NNN and attempt-K too), and
+# failed-NN for a failed attempt of a call that runtime tried again, inside the call's folder.
+FAILED = re.compile(r"failed-[0-9]+")
+CALL_NAME = re.compile(r"(call|proposal|attempt)-[0-9]+|failed-[0-9]+")
 PYTHON = re.compile(r"(python|pypy)w?[0-9.]*(\.exe)?|py(\.exe)?", re.IGNORECASE)
 PLAIN_OPTION = re.compile(r"-([bBdEiIOPqsSuvx]+|[23](\.[0-9]+)?)")  # Interpreter options, no value.
-# run.py's MODEL_PRICES and DEFAULT_PRICES: the price_* settings of a base model whose workflow
-# entry names none, by its model (the official rates per million tokens: input, cached input,
-# cache write, output), else by its backend. Only their ratios matter: they weight cached input,
-# cache writes and output against one fresh input token (the weighted tokens of the selection rule).
+# The price_* settings assumed for a base model whose workflow entry names none (a workflow file
+# asks for them; these keep hand-made files and older records readable), by its model (the official
+# rates per million tokens: input, cached input, cache write, output), else by its backend. Only
+# their ratios matter: they weight cached input, cache writes and output against one fresh input
+# token (the weighted tokens of the selection rule).
 MODEL_PRICES = {
     "gpt-6.1-sol": (2.0, 0.10, 2.50, 10.0),
     "gpt-6-sol": (2.0, 0.20, 2.50, 10.0),
@@ -141,21 +147,16 @@ CLIENT_ERRORS = (400, 404, 422)
 # "(attempt 2 of 7)".
 RETRIED = re.compile(r"call-([0-9]+) failed \(attempt [0-9]+(?: of [0-9]+)?\); retrying")
 # Failures runtime never retries (runtime.retryable): a cancellation, the call's own time limit, a
-# refusal by the provider and the policy and validation errors of runtime.PERMANENT_FAILURES.
+# refusal by the provider and the validation errors of runtime.PERMANENT_FAILURES. (What the CLIs
+# report about a call that still answered, a denied tool or an MCP server, is a warning.)
 FINAL_FAILURES = (
     "Evaluation cancelled",
-    "unexpected tool",
-    "denied by policy",
-    "unexpected MCP servers",
-    "requires a Claude model",
     "for Claude Code before running",
-    "sandboxing is unavailable",
     "may not contain parentheses",
     "Sandbox paths must be absolute",
     "Refusing to reuse model output",
-    "Unknown target backend",
-    "Unknown Claude role",
-    "Unknown Codex role",
+    "Unknown backend",
+    "the provider refused the request",
 )
 
 _lock = threading.Lock()
@@ -163,7 +164,7 @@ _usage_lock = threading.Lock()
 _final = {}  # folder or file -> (signature of the files it was read from, what was read)
 _streams = {}  # (path, size, mtime) -> parsed stream, small LRU
 _readers = {}  # stdout.jsonl path -> UsageReader, which follows the stream as it grows
-_books = {}  # run.json path or workflow text -> (signature, base models with their weights)
+_books = {}  # workflow text -> (None, its base models with their weights)
 _weights = {}  # request.json path -> (signature, (model, weights) or None)
 _live = {}  # stdout.jsonl path -> LiveReader, which follows a call in flight
 
@@ -215,18 +216,6 @@ def read_object(path):
     """A JSON file that should hold an object: {} when it is missing, damaged or another shape."""
     value = read_json(path)
     return value if isinstance(value, dict) else {}
-
-
-def batch_ids(folder):
-    """The ids of the problems in <folder>/batch.json, the problems of that harness's round, as a
-    set; None when the file is missing or holds anything else (nothing is known about the round).
-    An evaluation of a problem outside it was made outside its round: add-problems evaluates the
-    problems added after a run started in round 1's harness folder, and run.py puts them into
-    that round's batch only when the run is continued with them."""
-    batch = read_json(os.path.join(str(folder), "batch.json"))
-    if not isinstance(batch, list):
-        return None
-    return {str(item["id"]) for item in batch if isinstance(item, dict) and "id" in item}
 
 
 def read_text(path, limit=FILE_LIMIT):
@@ -326,7 +315,7 @@ def stopped(error):
 
 
 def _message(error):
-    """The text of an error.json: runtime writes {"type": ..., "error": ...}, run.py only {"error": ...}."""
+    """The text of an error.json: {"type": ..., "error": ...}; a file made by hand may lack the type."""
     if isinstance(error, dict):
         text = error.get("error")
         return text if text is None or isinstance(text, str) else json.dumps(text)
@@ -350,11 +339,14 @@ def backend_of(request):
 
 
 def thinking(record, tokens):
-    """Claude Code's thinking tokens in one usage record: usage.output_tokens_details.thinking_tokens,
-    else the thinkingTokens of its modelUsage; 0 when it reports none."""
+    """Claude Code's thinking tokens in one usage record, as runtime.claude_thinking finds them:
+    usage.output_tokens_details.thinking_tokens, else a flat thinking_tokens, else the
+    thinkingTokens of its modelUsage; 0 when it reports none."""
     details = tokens.get("output_tokens_details")
-    if isinstance(details, dict) and "thinking_tokens" in details:
+    if isinstance(details, dict) and count(details.get("thinking_tokens")):
         return count(details.get("thinking_tokens"))
+    if count(tokens.get("thinking_tokens")):
+        return count(tokens.get("thinking_tokens"))
     models = record.get("modelUsage")
     if isinstance(models, dict):
         return sum(
@@ -469,7 +461,7 @@ def weights_of(prices):
 
 
 def default_weights(backend, model=None):
-    """The weights of run.py's default prices for a model (MODEL_PRICES), else for a backend."""
+    """The weights of the default prices for a model (MODEL_PRICES), else for a backend."""
     if isinstance(model, str) and model in MODEL_PRICES:
         return weights_of(dict(zip(PRICE_NAMES, MODEL_PRICES[model])))
     return weights_of(default_prices(backend))
@@ -634,28 +626,50 @@ class StreamUsage:
 
 # ---------------------------------------------------------------------------- token weights
 def default_prices(backend):
-    """run.py's default price settings for a backend, as {input, cached_input, cache_write, output}.
+    """The default price settings for a backend, as {input, cached_input, cache_write, output}.
     Only their ratios are used (weights_of)."""
     return dict(zip(PRICE_NAMES, DEFAULT_PRICES.get(backend, DEFAULT_PRICES["codex"])))
 
 
+def run_harness_models(config):
+    """The names in the `models:` list of every run_harness step of a workflow's YAML mapping (the
+    inner steps of a for_each too), in the order the steps are written, each once."""
+    names = []
+
+    def look(step):
+        if not isinstance(step, dict):
+            return
+        if step.get("kind") == "run_harness":
+            for name in step.get("models") or []:
+                if isinstance(name, str) and name not in names:
+                    names.append(name)
+        for inner in step.get("do") if isinstance(step.get("do"), list) else []:
+            look(inner)
+
+    steps = config.get("steps")
+    for step in steps.values() if isinstance(steps, dict) else []:
+        look(step)
+    return names
+
+
 def students(config):
-    """The base models a workflow names, first one first, each as a dict: "student" (1 or 2),
-    "slot" (target or target2), "model", "backend", "effort" and "weights" ({fresh_input,
+    """The base models a workflow names, first one first, each as a dict: "student" (1, 2, ...),
+    "slot" (its models entry), "model", "backend", "effort" and "weights" ({fresh_input,
     cached_input, cache_write, output}). The weights are the ratios of the price_* settings to
     price_input (only the ratios are used).
 
-    `config` is a run's saved configuration (run.json identity) or a workflow file's YAML mapping;
-    what the YAML leaves out is filled in as run.load_config fills it in."""
+    `config` is a workflow file's YAML mapping: its base models are the models entries that a
+    run_harness step lists. What an entry leaves out is filled in with the defaults of its model,
+    else of its backend."""
     found = []
     if not isinstance(config, dict):
         return found
-    for index, slot in enumerate(("target", "target2"), 1):
-        entry = config.get(slot)
-        if not isinstance(entry, dict) or (slot == "target2" and entry.get("model") == ""):
-            continue  # target2 is off when absent, null or with model ''.
-        backend = entry.get("backend", "claude" if slot == "target2" else "codex")
-        backend = backend if backend in DEFAULT_PRICES else "codex"
+    models = config.get("models") if isinstance(config.get("models"), dict) else {}
+    for slot in run_harness_models(config):
+        entry = models.get(slot)
+        if not isinstance(entry, dict):
+            continue
+        backend = entry.get("backend") if entry.get("backend") in DEFAULT_PRICES else "codex"
         model = entry.get("model", DEFAULT_MODELS[backend])
         if not isinstance(model, str) or not model.strip():
             continue
@@ -666,7 +680,7 @@ def students(config):
             prices[name] = float(value) if measure(value) is not None else float(default)
         found.append(
             {
-                "student": index,
+                "student": len(found) + 1,
                 "slot": slot,
                 "model": model,
                 "backend": backend,
@@ -678,37 +692,11 @@ def students(config):
 
 
 def _book(entries):
-    return {entry["model"]: entry for entry in entries}
-
-
-def run_students(run_dir):
-    """The base models of a run as its run.json saved them, re-read only when the file changes."""
-    path = os.path.join(str(run_dir), "run.json")
-    mark = signature(str(run_dir), ("run.json",))
-    with _lock:
-        cached = _books.get(path)
-    if cached is None or cached[0] != mark:
-        saved = read_object(path)
-        identity = saved.get("identity") if isinstance(saved.get("identity"), dict) else {}
-        config = identity.get("config")
-        # The token weights are soft (run.json "soft"), as the run's last start or resume had them.
-        soft = saved.get("soft") if isinstance(saved.get("soft"), dict) else {}
-        weights = soft.get("token_weights") if isinstance(soft.get("token_weights"), dict) else {}
-        if isinstance(config, dict) and weights:
-            config = json.loads(json.dumps(config))
-            for role, prices in weights.items():
-                if isinstance(config.get(role), dict) and isinstance(prices, dict):
-                    config[role].update(
-                        {
-                            k: v
-                            for k, v in prices.items()
-                            if k in PRICE_KEYS and measure(v) is not None
-                        }
-                    )
-        cached = (mark, students(config))
-        with _lock:
-            _books[path] = cached
-    return cached[1]
+    """{model: base model}: the first base model of each model is the one that weighs its tokens."""
+    book = {}
+    for entry in entries:
+        book.setdefault(entry["model"], entry)
+    return book
 
 
 def workflow_students(text):
@@ -733,14 +721,15 @@ def workflow_students(text):
 
 
 def price_books(runs, workflow_text=None):
-    """{run id: {model: base model}} for each run, from its saved configuration, and under None the
-    base models of the workflow file as it is now. The workflow file's weights are the ones applied
-    (weights_for): only their ratios matter, they may change between rounds, and every figure is
-    weighed again with them, as run.py weighs earlier evaluations with the current settings."""
-    books = {None: _book(workflow_students(workflow_text))}
-    for run_id, run_dir in (runs or {}).items():
-        if run_id and run_dir:
-            books[run_id] = _book(run_students(run_dir))
+    """{run id: {model: base model}} for each run, and under None, the base models of the workflow
+    file as it is now. A run has no weights of its own: the workflow file's are the ones applied
+    (weights_for), because only their ratios matter and every figure is weighed again with the
+    current ones, as runtime weighs earlier evaluations."""
+    book = _book(workflow_students(workflow_text))
+    books = {None: book}
+    for run_id in runs or {}:
+        if run_id:
+            books[run_id] = book
     return books
 
 
@@ -750,7 +739,7 @@ _request = threading.local()
 def use_workflow(text):
     """Weigh what this thread reads next with the base models of a workflow file (its YAML text):
     the server calls it for each request, with the workflow file the request is about. Code that
-    has no workflow file (tests, a single solve) weighs with what each call carried."""
+    has no workflow file (tests) weighs with what each call carried."""
     _request.book = _book(workflow_students(text))
 
 
@@ -759,21 +748,13 @@ def current_book():
     return getattr(_request, "book", None) or {}
 
 
-def book_mark(book=None):
-    """A short text that changes whenever the weights of a book change (for caches)."""
-    book = current_book() if book is None else book
-    return json.dumps(
-        sorted((model, sorted(entry["weights"].items())) for model, entry in book.items())
-    )
-
-
 def _student_in(book, model, backend):
     student = (book or {}).get(model) if isinstance(model, str) else None
     return student if student and student.get("backend") == backend else None
 
 
 def _same_backend(book, backend):
-    """The first base model of a book on `backend` (target before target2), or None."""
+    """The first base model of a book on `backend`, or None."""
     return next((s for s in (book or {}).values() if s.get("backend") == backend), None)
 
 
@@ -788,24 +769,19 @@ def profile_weights(book, model, backend):
     return dict(zip(WEIGHT_NAMES, FALLBACK_WEIGHTS))
 
 
-def weights_for(books, run_id, model, backend, offered=None):
+def weights_for(books, model, backend, offered=None):
     """(weights, source) for tokens of `model` on `backend`: the weights of the workflow file's
     base model on that model now, else of its first base model on that backend, as the selection
     weighs an evaluation (profile_weights: "workflow"); else the price_* settings the call itself
-    carried (`offered`, from its request.json: "call"); else those of the run's saved configuration
-    ("run"); else run.py's default ratios for the model or the backend ("default")."""
-    books = books or {}
-    student = _student_in(books.get(None), model, backend) or _same_backend(
-        books.get(None), backend
-    )
+    carried (`offered`, from its request.json: "call"); else the default ratios for the model
+    or the backend ("default")."""
+    book = (books or {}).get(None)
+    student = _student_in(book, model, backend) or _same_backend(book, backend)
     if student:
         return dict(student["weights"]), "workflow"
     if offered:
         prices = {name: rate(offered.get(key, 0)) for name, key in zip(PRICE_NAMES, PRICE_KEYS)}
         return weights_of(prices), "call"
-    student = _student_in(books.get(run_id), model, backend) if run_id is not None else None
-    if student:
-        return dict(student["weights"]), "run"
     return default_weights(backend, model), "default"
 
 
@@ -813,15 +789,7 @@ def _weigh(record, books, offered):
     """Settle the weights of a call and its token breakdown (weights_for). A proposer or judge call
     carries no price_* settings: it is weighed like the base model with the same model and
     backend."""
-    run_id = record.get("run_id")
-    weights, source = weights_for(
-        books, run_id, record.get("model"), record.get("backend"), offered
-    )
-    student = _student_in((books or {}).get(None), record.get("model"), record.get("backend"))
-    if student is None and run_id is not None:
-        student = _student_in((books or {}).get(run_id), record.get("model"), record.get("backend"))
-    if record.get("kind") == "student" and record.get("student") is None and student:
-        record["student"] = student["student"]
+    weights, source = weights_for(books, record.get("model"), record.get("backend"), offered)
     record.update(weights=weights, weights_source=source)
     _tokens(record)
 
@@ -833,7 +801,7 @@ def _tokens(record):
 
 def reweighed(tokens, weights):
     """A breakdown with its weighted tokens worked out again from its categories with `weights`
-    (run.py weighs every record with the current settings, never with a stored figure)."""
+    (runtime weighs every record with the current settings, never with a stored figure)."""
     if not isinstance(weights, dict):
         return tokens
     found = dict(tokens)
@@ -862,8 +830,8 @@ def evaluation_tokens(result, weights_by_model=None, book=None):
     """(tokens, {model: tokens}) of a harness run or an evaluation (result.json, solver.json): the
     sum over its usage per model, weighed as storage.figures weighs it for the selection: with the
     workflow's base models now (`book`, profile_weights) and never with a stored "weighted" figure.
-    Without a book (no workflow file: a single solve, tests), each model is weighed with
-    `weights_by_model` (solver_weights: what its calls carried) or run.py's defaults. A record
+    Without a book (no workflow file: tests), each model is weighed with
+    `weights_by_model` (solver_weights: what its calls carried) or the defaults. A record
     without usage per model gives its "tokens" categories, weighed with the book's first base model.
     (None, {}) when the record holds no usage at all."""
     result = result if isinstance(result, dict) else {}
@@ -1837,22 +1805,22 @@ def provider_of(backend, fake):
 def _fields(**known):
     """One ledger row with every field the page and the export read; `known` fills in the rest."""
     fields = {
-        "id": "",
-        "kind": "",  # proposer, "student" (a base model) or judge: the role the call was made for
-        "sub": "",  # proposal-001, solver-001/call-002, judge-001/attempt-1 (call-001 / attempt-1)
+        "id": "",  # run:<path below the records folder> or research:<path below the sessions>
+        "kind": "",  # ask (a session of an ask step) or base_model (an llm() call of a harness)
+        "model_name": "",  # the models entry that made the call: proposer, judge, base_model, ...
+        "step": "",  # the workflow step: proposal, evaluation.solver, evaluation.judge, find_papers
+        "sub": "",  # where it is in its step: call-002, solver-001/call-003, judge-001/call-001
+        "records": "",  # run, research, or the name of another run
         "run_id": None,
-        "iteration": None,
-        "harness": "",
-        "comparison": "",  # The challenger of the round the call belongs to.
-        "role": "",  # challenger or incumbent: which side of that round the evaluation is
+        "round": None,
+        "iteration": None,  # the round again, for readers of the first version's rows
         "problem": "",
-        "attempt": None,  # proposal-N, solver-N (the harness run) or the judge's attempt-N
-        "call": None,  # call-N of a harness run
-        "judge": "",  # judge-NNN of a judge call
-        "student": None,  # 1 or 2: which of the workflow's base models made a base model call
+        "attempt": None,  # the harness run (solver-N) of a base model call, else the call's number
+        "call": None,  # the number of the call folder (call-N)
+        "student": None,  # 1, 2, ...: which of the workflow's base models made a base model call
         "goal": False,  # A goal session (llm(goal=True)): one Codex thread, many turns.
         "thread_id": None,  # Its Codex thread (goal.json).
-        "resumed_from": None,  # The call folder whose goal thread this one continues after a pause.
+        "resumed_from": None,  # The call whose session or goal thread this one continues (its id).
         "backend": "",
         "provider": "",
         "via": "",
@@ -1903,35 +1871,17 @@ def _closed(key):
 
 
 def _warning_count(value):
+    """How many findings a call's warnings.json lists: one for each item of a list (a denied action,
+    a killed task, a sub-agent error ...) and one for each note (ultracode unavailable, an empty final
+    message, web searches past the budget ...). result_events only lists the turns of each result,
+    for comparison: it is no finding."""
     if not isinstance(value, dict):
         return 0
-    counted = sum(
-        len(value.get(key))
-        # Codex: errors and policy_denials. A Claude Code proposer: permission_denials, permission_events,
-        # the API errors of its sub-agents and the tools they used that were not allowed, and its
-        # background tasks (sub-agents, workflows, shells) that were killed or failed.
-        for key in (
-            "errors",
-            "policy_denials",
-            "permission_denials",
-            "permission_events",
-            "subagent_errors",
-            "subagent_unexpected_tools",
-            "killed_tasks",
-            "failed_tasks",
-        )
-        if isinstance(value.get(key), list)
+    return sum(
+        len(item) if isinstance(item, list) else int(bool(item))
+        for key, item in value.items()
+        if key != "result_events"
     )
-    # One note each: ultracode could not run sub-agents or never did, the proposer ended without a
-    # final message, or web searches were not performed because the session's budget was used up
-    # (web_search_budget_hit holds how many).
-    notes = (
-        "ultracode_unavailable",
-        "ultracode_unused",
-        "empty_final_response",
-        "web_search_budget_hit",
-    )
-    return counted + sum(1 for key in notes if value.get(key))
 
 
 def stream_status(text):
@@ -2038,7 +1988,7 @@ def retries(record, number, later, warned, over):
     warnings must also say so. A warning alone is not enough: a search stopped while runtime waited
     to retry leaves the warning but no retry. The newest failed call of an episode that has not
     ended gets retry_pending unless runtime gives up on it at once: runtime may be waiting to try
-    it again, which only the caller can tell (a search still writes the memory folder). A failed
+    it again, which only the caller can tell (a search still writes the records folder). A failed
     attempt of a request that later succeeded is a normal part of an episode, not its failure."""
     if record.get("status") != "error" or record.get("unreadable"):
         return record
@@ -2049,11 +1999,35 @@ def retries(record, number, later, warned, over):
     return dict(record, status="retried") if later else dict(record, retry_pending=True)
 
 
+def _who(request, settings):
+    """(kind, model name) of a call. request.json names them: "kind" (ask, or base_model for an
+    llm() call of a harness) and "model_name" (the models entry). A record of the first version
+    only has its "role": proposer, judge, or "student" (a base model, named by its model)."""
+    kind, name, role = (as_text(request.get(key)) for key in ("kind", "model_name", "role"))
+    if not kind:
+        kind = "base_model" if role == "student" else "ask" if role in ("proposer", "judge") else ""
+    if not name:
+        name = (as_text(settings.get("model")) or "base model") if role == "student" else role
+    return kind, name
+
+
+def described_by(folder):
+    """The folder whose prompt.txt and request.json describe a call: its own. But runtime moves only
+    the CLI's own records of a failed attempt into call-NNN/failed-NN/ and tries the same request
+    again in call-NNN/: such an attempt is described by the call that holds it."""
+    folder = str(folder)
+    if FAILED.fullmatch(os.path.basename(folder)) and not _has(folder, "request.json"):
+        return os.path.dirname(folder)
+    return folder
+
+
 def _call_fields(key, files, abandoned):
     """The fields of one call folder that only its own files decide; cached while they are unchanged."""
     _closed(key)
-    request = read_json(os.path.join(key, "request.json")) if files["request.json"] else None
-    unreadable = request is not None and not isinstance(request, dict)
+    base = described_by(key)
+    has_request = base != key or files["request.json"]
+    request = read_json(os.path.join(base, "request.json")) if has_request else None
+    unreadable = bool(files["request.json"]) and not isinstance(request, dict)
     request = request if isinstance(request, dict) else {}
     settings = request.get("model") if isinstance(request.get("model"), dict) else {}
     overrides = request.get("requested_overrides")
@@ -2072,7 +2046,7 @@ def _call_fields(key, files, abandoned):
     message = _message(error)
     if refused and message is not None:
         message += f" (the provider refused the request: {refused})"
-    prompt = stat(os.path.join(key, "prompt.txt"))
+    prompt = stat(os.path.join(base, "prompt.txt"))
     stream = files["stdout.jsonl"]
     started = (stat(os.path.join(key, "launch.json")) or prompt or (0, None))[1]
 
@@ -2091,9 +2065,9 @@ def _call_fields(key, files, abandoned):
     access = request.get("access") if isinstance(request.get("access"), dict) else {}
     if backend == "claude":
         tools = request.get("tools") if isinstance(request.get("tools"), list) else []
-        # A Claude Code proposer's shell may have network (access.network); a base model's never
-        # does.
-        sandbox, network = "claude", bool(request.get("proposer") and access.get("network") is True)
+        # The shell and WebFetch of an ask session may have network (access.network); a base
+        # model's never does.
+        sandbox, network = "claude", access.get("network") is True
         has_tools = any(tool != "WebSearch" for tool in tools)
         web = "live" if "WebSearch" in tools else as_text(settings.get("web_search")) or "disabled"
     else:
@@ -2103,7 +2077,12 @@ def _call_fields(key, files, abandoned):
         has_tools = shell if isinstance(shell, bool) else bool(request.get("proposer"))
         web = as_text(overrides.get("web_search")) or as_text(settings.get("web_search"))
     offered = {key_: settings[key_] for key_ in PRICE_KEYS if key_ in settings}
+    kind, model_name = _who(request, settings)
+    step = as_text(request.get("step"))  # A path (rounds/02/proposal) is told by the folder.
     fields = _fields(
+        kind=kind,
+        model_name=model_name,
+        step="" if "/" in step else step,
         backend=backend,
         provider=provider,
         via=via,
@@ -2131,7 +2110,9 @@ def _call_fields(key, files, abandoned):
         unreadable=unreadable,
         goal=is_goal,
         thread_id=as_text(goal.get("thread_id") or goal.get("threadId")) or None,
-        resumed_from=as_text(goal.get("resumed_from") or goal.get("resumedFrom")) or None,
+        resumed_from=(as_text(request.get("resumed_from")) if base == key else "")
+        or as_text(goal.get("resumed_from") or goal.get("resumedFrom"))
+        or None,
         _offered=offered,  # The price_* settings request.json carries (base model calls).
     )
     stored = read_json(os.path.join(key, "usage.json")) if files["usage.json"] else None
@@ -2210,9 +2191,9 @@ def _directories(path, prefix=""):
 
 
 def _numbered(names, prefix):
-    """The numbered folders runtime and run.py create (proposal-001, solver-002, call-003, judge-001,
-    attempt-2), oldest first. Anything else with the same prefix, such as a copy made in a file
-    manager, is not a call."""
+    """The numbered folders runtime and the steps create (solver-002, call-003, judge-001, and the
+    first version's proposal-001 and attempt-2), oldest first. Anything else with the same prefix,
+    such as a copy made in a file manager, is not a call."""
     size = len(prefix)
     found = [n for n in names if n.startswith(prefix) and re.fullmatch("[0-9]+", n[size:])]
     return sorted(found, key=lambda name: (int(name[size:]), name))
@@ -2270,21 +2251,6 @@ def _prune(root, seen):
             del _live[key]
 
 
-def _batch_ids(folder, seen):
-    """batch_ids for the folder of a harness that a scan needs: read again only when the file has
-    changed."""
-    path = os.path.join(folder, "batch.json")
-    mark = signature(folder, ("batch.json",))
-    with _lock:
-        cached = _final.get(path)
-    if cached is None or cached[0] != mark:
-        cached = (mark, batch_ids(folder))
-        with _lock:
-            _final[path] = cached
-    seen.add(path)
-    return cached[1]
-
-
 def _slots(solver, seen):
     """{model: 1 or 2}: which of the episode's base models each model is, from its launch.json."""
     listed = _steady(solver, "launch.json", seen).get("students")
@@ -2304,251 +2270,288 @@ def _same(first, second):
         return False
 
 
-def _judge_parents(evaluation, relative, run_dirs, seen):
-    """Where the judge kept its records for one evaluation: <run_dir>/judge/<relative>, in the run
-    that made the evaluation, and the folder its result.json names (a run that is not next to the
-    selected one)."""
-    parents = [os.path.join(str(run_dir), "judge", *relative) for run_dir in run_dirs if run_dir]
-    named = _steady(evaluation, "result.json", seen).get("judge_dir")
-    if isinstance(named, str) and named and os.path.isabs(named):
-        parent = os.path.dirname(os.path.normpath(named))
-        if not any(_same(parent, known) for known in parents):
-            parents.append(parent)
-    return [parent for parent in parents if os.path.isdir(parent)]
+# ---------------------------------------------------------------------------- scanning the records
+# The folders a scan goes into: the names the runner gives (ids are URL-quoted: no spaces, no dots).
+# A copy made in a file manager ("solver-001 copy", "x.bak") would count its tokens twice. Not
+# entered either: working folders, tools of a harness copy, work set aside.
+ENTERED = re.compile(r"[A-Za-z0-9_%~\-]+")
+SKIPPED = re.compile(r"work|workspace|sandbox|__pycache__|node_modules|site-packages|set-aside-\d+")
 
 
-def _judge_rows(parent, prefix, shared, books, seen):
-    """The critic's calls for one evaluation: attempt-K of each judge-NNN, with what the judge made
-    of them (the verdict on the attempt that gave it, an answer it could not use)."""
-    rows = []
-    judges = _numbered(_directories(parent, "judge-"), "judge-")
-    for judge in judges:
-        folder = os.path.join(parent, judge)
-        outcome = _steady(folder, "result.json", seen)
-        failure = _steady(folder, "error.json", seen)
-        failed = outcome.get("failed_attempts") if outcome else failure.get("failed_attempts")
-        failed = {
-            item.get("attempt"): item.get("error")
-            for item in (failed if isinstance(failed, list) else [])
-            if isinstance(item, dict)
-        }
-        attempts = _attempts(folder, "attempt-")
-        # The judge has ended once it wrote its result or its error, or a later run replaced it.
-        settled = judge != judges[-1] or bool(outcome) or bool(failure)
-        for attempt in attempts:
-            target = os.path.join(folder, attempt)
-            seen.add(target)
-            number_ = int(attempt[8:])
-            context = dict(
-                shared, kind="judge", sub=f"{judge}/{attempt}", judge=judge, attempt=number_
+def natural(text):
+    """A sort key that puts call-2 before call-10."""
+    return [int(piece) if piece.isdigit() else piece for piece in re.split("([0-9]+)", text)]
+
+
+def _has(folder, *names, every=False):
+    """Whether the folder holds one of the files (all of them with every=True)."""
+    found = (os.path.isfile(os.path.join(folder, name)) for name in names)
+    return all(found) if every else any(found)
+
+
+def _call_folders(root, depth=7):
+    """The call folders below `root`: the folders named like a call that hold prompt.txt and
+    request.json (or that may not be opened, so that nobody knows: _closed says so). Below a call
+    only its failed-NN folders are looked at, and a failed attempt counts once it holds the CLI's
+    stream (described_by); working folders are not entered."""
+    found, todo = [], [(str(root), 0, False)]
+    while todo:
+        folder, level, inside = todo.pop()
+        name = os.path.basename(folder)
+        call = bool(CALL_NAME.fullmatch(name)) and (
+            _has(folder, "prompt.txt", "request.json", every=True)
+            or (inside and FAILED.fullmatch(name) and _has(folder, "stdout.jsonl"))
+            or not os.access(folder, os.R_OK | os.X_OK)
+        )
+        if call:
+            found.append(folder)
+        for child in _directories(folder) if level < depth else ():
+            if ENTERED.fullmatch(child) and not SKIPPED.fullmatch(child):
+                if not call or FAILED.fullmatch(child):
+                    todo.append((os.path.join(folder, child), level + 1, call))
+    return found
+
+
+def _step_name(folder):
+    """A step's name from its folder's: a second visit in a round is <step>-2, a try <id>-NNN."""
+    return re.sub(r"-[0-9]+$", "", folder)
+
+
+def _number_at_end(name):
+    """The number a folder's name ends with (call-003: 3), or None."""
+    found = re.search(r"[0-9]+$", name)
+    return int(found.group()) if found else None
+
+
+def _path_labels(parts):
+    """What the folders from a step's folder down to a call say about it. A step that runs for each
+    item of a for_each keeps its calls in <step>/<item>/<id>-NNN/<call>: its name is then <step>.<id>
+    (evaluation.judge) and the item's folder (problem_<encoded id>) names the problem."""
+    failed = parts[-1] if parts and FAILED.fullmatch(parts[-1]) else ""
+    inside = parts[:-1] if failed else parts
+    inner = len(inside) == 4
+    labels = {
+        "step": _step_name(inside[0]) if len(inside) > 1 else "",
+        "problem": "",
+        "sub": "/".join(inside[2:] if inner else (inside[1:] or inside)),
+        "call": None,
+        "tried": None,
+    }
+    if inner:
+        labels["step"] += "." + _step_name(inside[2])
+        labels["problem"] = unquote(inside[1].partition("_")[2] or inside[1])
+        labels["tried"] = _number_at_end(inside[2])
+    labels["call"] = _number_at_end(inside[-1]) if inside else None
+    if failed:
+        labels["sub"] += "/" + failed
+    return labels
+
+
+def is_judge(record):
+    """Whether a call is a judge's: made for the models entry or the step named judge."""
+    step = str(record.get("step") or "").split(".")[-1]
+    return record.get("model_name") == "judge" or step == "judge"
+
+
+def role_of(call):
+    """Who a call is for, as the page groups calls: "base_model" for the llm() calls of a harness
+    (records of the first version call them "student"), else the models entry that made it."""
+    kind = call.get("kind")
+    if kind in ("base_model", "student"):
+        return "base_model"
+    return call.get("model_name") or ("" if kind == "ask" else kind) or ""
+
+
+def _student_of(row, book, slots):
+    """Which of the workflow's base models (1, 2, ...) made a base model call: the one whose models
+    entry is the call's model_name, else the one at the place of its model in the harness run's
+    launch.json (slots), else the one that runs its model."""
+    for entry in (book or {}).values():
+        if entry.get("slot") == row.get("model_name"):
+            return entry["student"]
+    return slots.get(row.get("model")) or ((book or {}).get(row.get("model")) or {}).get("student")
+
+
+def _resumed_id(raw, identifier, folder):
+    """The id of the call that a request's resumed_from names. runtime records a path from the
+    records folder (a research session's: from the session), or a folder next to this call's
+    (call-001, or call-001/failed-01 for a retry that resumed the session its failed attempt began).
+    The text as recorded when no such folder is there."""
+    prefix, _, relative = identifier.partition(":")
+    folder = str(folder)
+    parts = raw.split("/")
+    if os.path.isabs(raw) or ".." in parts or not folder.replace(os.sep, "/").endswith(relative):
+        return raw
+    root = folder[: len(folder) - len(relative)]
+    session = relative.split("/")[0] if prefix == "research" else ""
+    for start in (root, os.path.join(root, session), os.path.dirname(folder)):
+        target = os.path.join(start, *parts)
+        if os.path.isdir(target):
+            return prefix + ":" + os.path.relpath(target, root).replace(os.sep, "/")
+    return raw
+
+
+def _judged(row, seen):
+    """A judge call's ledger columns: the verdict of its review on the call that gave the answer
+    (the conclusion, see _judge_record), and a note on an answer the review could not use."""
+
+    def read(path):
+        return _steady(os.path.dirname(path), os.path.basename(path), seen)
+
+    review = _judge_record(row, row["path"], read)
+    number = row.get("call")
+    if review["attempts"] == number:
+        row["verdict"] = review["category"]
+    why = [item.get("error") for item in review["failed_attempts"] if item.get("attempt") == number]
+    if why and row.get("status") == "ok":
+        row["note"] = (
+            f"The judge could not use this answer ({str(why[0])[:300]}), so it asked again."
+            if (number or 0) < 2
+            else f"The judge could not use this answer either ({str(why[0])[:300]})."
+        )
+
+
+def _rows(folders, base, prefix, books, seen, describe):
+    """The rows of some call folders. A folder's path below `base`, in parts, goes to describe(),
+    which gives the parts below the round or the session, and what all rows of the scan share."""
+    book = (books or {}).get(None)
+    rows, newest, tries = [], {}, {}
+
+    def later(parent, name):
+        """Whether a folder next to `name` has the same name with a higher number."""
+        stem = name.rstrip("0123456789")
+        if (parent, stem) not in newest:
+            numbers = [int(other[len(stem) :]) for other in _attempts(parent, stem)]
+            newest[(parent, stem)] = max(numbers, default=0)
+        return newest[(parent, stem)] > int(name[len(stem) :] or 0)
+
+    for folder in folders:
+        seen.add(folder)
+        failed = bool(FAILED.fullmatch(os.path.basename(folder)))
+        call = os.path.dirname(folder) if failed else folder
+        place = os.path.dirname(call)  # the folder of its step, or of its try (solver-001)
+        relative = os.path.relpath(folder, base).replace(os.sep, "/")
+        parts, context = describe(relative.split("/"))
+        labels = _path_labels(parts)
+        context.update(sub=labels["sub"], call=labels["call"], problem=labels["problem"])
+        if labels["step"]:
+            context["step"] = labels["step"]
+        # Has what made the call ended, so that a call without an end of its own was cut short?
+        episode = _has(place, "launch.json")  # a harness run: its calls run side by side
+        if failed:
+            over = True
+        elif episode:
+            over = (
+                _has(place, "result.json")
+                or _steady(place, "state.json", seen).get("status") == "paused"
+                or later(os.path.dirname(place), os.path.basename(place))
             )
-            row = _guarded(
-                target,
-                f"{prefix}/{judge}/{attempt}",
-                context,
-                settled or attempt != attempts[-1],
-                books,
+        else:
+            over = (
+                _has(place, "result.json", "error.json")
+                or os.path.isfile(place + ".json")  # the marker of a step that finished
+                or later(os.path.dirname(place), os.path.basename(place))
+                or later(place, os.path.basename(call))
             )
-            if outcome and outcome.get("attempts") == number_:
-                row["verdict"] = as_text(outcome.get("category"))
-            reason = failed.get(number_)
-            if reason and row.get("status") == "ok":
-                row["note"] = (
-                    f"The judge could not use this answer ({str(reason)[:300]}), so it asked again."
-                    if number_ < 2
-                    else f"The judge could not use this answer either ({str(reason)[:300]})."
-                )
-            rows.append(row)
+        row = _guarded(folder, prefix + relative, context, over, books)
+        row["kind"] = row["kind"] or ("base_model" if episode else "ask")  # The folders tell.
+        row["attempt"] = labels["call"]
+        if row["kind"] == "base_model":
+            row["attempt"] = labels["tried"] or labels["call"]
+            row["student"] = _student_of(row, book, _slots(place, seen))
+        if episode and not failed:
+            if place not in tries:
+                result = _steady(place, "result.json", seen) if over else {}
+                told = result.get("warnings") if isinstance(result.get("warnings"), list) else []
+                warned = {
+                    int(match.group(1))
+                    for text in told
+                    if isinstance(text, str)
+                    for match in [RETRIED.search(text)]
+                    if match
+                }
+                tries[place] = (_attempts(place, "call-"), warned)
+            calls, warned = tries[place]
+            number = labels["call"] or 0
+            retried = row.get("status") == "error" and retried_later(place, calls, number)
+            row = retries(row, number, retried, warned, over)
+        if is_judge(row) and not failed:
+            _judged(row, seen)
+        if row.get("resumed_from"):
+            row["resumed_from"] = _resumed_id(row["resumed_from"], prefix + relative, folder)
+        rows.append(row)
     return rows
 
 
-def scan_memory(memory_dir, key="m", runs=None, books=None):
-    """Every call of the runs that write one memory folder, with the round, harness and problem it
-    belongs to: proposer sessions and base model calls below the memory folder, and the critic's
-    calls, which run.py keeps in the run folder of the run that made each evaluation.
+def scan_run(records, books=None, label="run"):
+    """Every call of one search's records folder, as ledger rows, in the order of their paths.
 
-    runs: {run id: run folder}, where the judge records of each run are. books: price_books()."""
-    memory = str(memory_dir)
-    runs = runs or {}
-    records, origins, seen, parents = [], {}, set(), set()
-    harnesses = sorted(
-        (name for name in _directories(memory, "harness") if HARNESS.fullmatch(name)),
-        key=lambda name: int(name[7:]),
-    )
-    for name in harnesses:
-        origin = _steady(os.path.join(memory, name), "origin.json", seen)
-        origins[name] = {
-            "iteration": whole(origin.get("iteration")),
-            "run_id": origin.get("run_id") if isinstance(origin.get("run_id"), str) else None,
-        }
-    batches = {}  # harness -> the problem ids of its round (None: not known), read once per scan
-    for name in harnesses:
-        base = os.path.join(memory, name)
-        origin = origins[name]
-        inside = _directories(base)
-        proposals = _numbered(inside, "proposal-")
-        for proposal in proposals:
-            context = {
-                "kind": "proposer",
-                "sub": proposal,
-                "harness": name,
-                "comparison": name,
-                "role": "",
-                "problem": "",
-                "attempt": int(proposal[9:]),
-                "iteration": origin["iteration"],
-                "run_id": origin["run_id"],
-            }
-            folder = os.path.join(base, proposal)
-            seen.add(folder)
-            # A later attempt exists, or the proposal was committed as src: this one is over.
-            over = proposal != proposals[-1] or "src" in inside
-            records.append(_guarded(folder, f"{key}:{name}/{proposal}", context, over, books))
-        for problem in (item for item in inside if item.startswith("problem_")):
-            for evaluation in _directories(os.path.join(base, problem), "evaluation_"):
-                folder = os.path.join(base, problem, evaluation)
-                details = _steady(folder, "evaluation.json", seen)
-                comparison = as_text(details.get("comparison")) or name
-                round_origin = origins.get(comparison) or {}
-                shared = {
-                    "harness": name,
-                    "comparison": comparison,
-                    "role": as_text(details.get("role")),
-                    "problem": as_text(details.get("problem_id")) or problem[8:],
-                    "iteration": round_origin.get("iteration"),
-                    "run_id": round_origin.get("run_id"),
-                }
-                if comparison in origins:
-                    if comparison not in batches:
-                        batches[comparison] = _batch_ids(os.path.join(memory, comparison), seen)
-                    listed = batches[comparison]
-                    if listed is not None and shared["problem"] not in listed:
-                        # Made outside its round: a problem added after the run started, which
-                        # add-problems evaluated and the round's batch does not list (yet).
-                        shared["outside_round"] = True
-                prefix = f"{key}:{name}/{problem}/{evaluation}"
-                solvers = _attempts(folder, "solver-")
-                for solver in solvers:
-                    # The episode wrote result.json after it had stopped and recorded every call it
-                    # made; a newer attempt (after Resume) also means this one is over.
-                    place = os.path.join(folder, solver)
-                    over = solver != solvers[-1] or os.path.isfile(
-                        os.path.join(place, "result.json")
-                    )
-                    slots = _slots(place, seen)
-                    calls = _attempts(place, "call-")
-                    # The calls the episode tried again, as its result.json lists them.
-                    episode = _steady(place, "result.json", seen) if over else {}
-                    warned = {
-                        int(match.group(1))
-                        for text in episode.get("warnings") or []
-                        if isinstance(text, str)
-                        for match in [RETRIED.search(text)]
-                        if match
-                    }
-                    for call in calls:
-                        context = dict(
-                            shared,
-                            kind="student",
-                            sub=f"{solver}/{call}",
-                            attempt=int(solver[7:]),
-                            call=int(call[5:]),
-                        )
-                        target = os.path.join(place, call)
-                        seen.add(target)
-                        row = _guarded(target, f"{prefix}/{solver}/{call}", context, over, books)
-                        number = int(call[5:])
-                        later = row.get("status") == "error" and retried_later(place, calls, number)
-                        row = retries(row, number, later, warned, over)
-                        if row.get("model") in slots:
-                            row["student"] = slots[row["model"]]
-                        records.append(row)
-                # The run that made the evaluation keeps its judge records; when its origin.json
-                # cannot say which run that was, each known run folder is looked in.
-                run_id = shared["run_id"]
-                places = [runs[run_id]] if run_id in runs else list(runs.values())
-                for parent in _judge_parents(folder, (name, problem, evaluation), places, seen):
-                    parents.add(parent)
-                    records += _judge_rows(parent, prefix, shared, books, seen)
-    _prune(memory, seen)
-    for parent in parents:
-        _prune(parent, seen)
-    return records
+    A call is a folder named call-NNN below <records>/rounds/ or <records>/private/rounds/ that holds
+    prompt.txt and request.json: a session of an ask step, a base model's llm() call, a judge's call;
+    and a retried session's failed attempt, call-NNN/failed-NN/, which holds the CLI's own files
+    (and, if runtime keeps them there, the same two: see described_by). A copy made by hand
+    ("call-001 copy", "solver-001 copy") is not listed. Row id: "run:" + its path below
+    `records`, e.g. run:rounds/02/proposal/call-001. The labels come from request.json (kind,
+    model_name), the step from the folders (proposal, evaluation.solver, evaluation.judge) and the
+    round from rounds/NN; `records` is `label`, run_id the "id" of <records>/run.json, "student" the
+    place of a base model among the workflow's base models (books[None], else launch.json), and
+    resumed_from the id of the call whose session this one continues. A judge call carries the
+    verdict of its review when it gave the answer. Records of the first version (request.json with
+    "role", judge attempt-K folders) are listed too. `books` is price_books(): the token weights.
+
+    "running" means no end is recorded yet. When the folders show that what made the call has ended
+    (its harness run, its review or its step has a result, a later call replaced it), the row says
+    "interrupted". Nothing in the folders tells that run.py itself was killed, so the LAST call of an
+    unfinished step is "running" until the caller settles it: the server asks whether a run.py works
+    in the records folder (now.json says running and its .lock is held) and, if none does, passes
+    every row that is still "running" through interrupted(row); while one does, a row with
+    retry_pending is "retrying" and a running row gets last_activity() and live_estimate(). It needs
+    of a row: id, status, retry_pending, path, backend, stream_bytes, prompt_bytes, usage, started,
+    ended and seconds."""
+    if not records:
+        return []
+    records, seen = str(records), set()
+    run_id = _steady(records, "run.json", seen).get("id")
+    run_id = run_id if isinstance(run_id, str) else None
+
+    def describe(parts):
+        parts = parts[1:] if parts[0] == "private" else parts  # the judge's records
+        number = parts[1] if len(parts) > 2 and parts[0] == "rounds" and parts[1].isdigit() else None
+        round_ = int(number) if number else None
+        shared = {"records": label, "run_id": run_id, "round": round_, "iteration": round_}
+        return (parts[2:] if number else parts), shared
+
+    folders = []
+    for top in (("rounds",), ("private", "rounds")):
+        folders += _call_folders(os.path.join(records, *top))
+    rows = _rows(sorted(folders, key=natural), records, "run:", books, seen, describe)
+    _prune(records, seen)
+    return rows
 
 
-def scan_loose(root, key, label, books=None):
-    """Calls outside memory: single solves (`run.py solve`) and single judge runs (`run.py judge`)
-    started from the UI, each in a folder of its own, its records in it or in its out/ folder."""
-    records, seen = [], set()
-    for name in _directories(root):
-        base = os.path.join(str(root), name)
-        shared = {
-            "harness": label,
-            "comparison": "",
-            "role": "",
-            "problem": name,
-            "iteration": None,
-            "run_id": None,
-        }
-        for folder in (base, os.path.join(base, "out")):
-            # The episode of `run.py solve` writes result.json when it is over; so does the judge.
-            ended = any(
-                os.path.isfile(os.path.join(folder, done))
-                for done in ("result.json", "error.json", "process.json")
-            )
-            slots = _slots(folder, seen)
-            for call in _attempts(folder, "call-"):
-                target = os.path.join(folder, call)
-                seen.add(target)
-                relative = os.path.relpath(target, str(root)).replace(os.sep, "/")
-                context = dict(shared, kind="student", sub=call, attempt=1, call=int(call[5:]))
-                row = _guarded(target, f"{key}:{relative}", context, ended, books)
-                if row.get("model") in slots:
-                    row["student"] = slots[row["model"]]
-                records.append(row)
-            attempts = _attempts(folder, "attempt-")
-            for attempt in attempts:
-                target = os.path.join(folder, attempt)
-                seen.add(target)
-                relative = os.path.relpath(target, str(root)).replace(os.sep, "/")
-                context = dict(shared, kind="judge", sub=attempt, attempt=int(attempt[8:]))
-                over = ended or attempt != attempts[-1]
-                records.append(_guarded(target, f"{key}:{relative}", context, over, books))
-    _prune(root, seen)
-    return records
+def scan_research(base, books=None):
+    """The calls of the research sessions in <base>/<stamp>/ (those with a now.json: their calls are
+    <stamp>/find_papers/call-NNN) and of the sessions of the first version (a request.json beside
+    call-001: listed, never changed), as ledger rows. Row id: "research:" + the path below `base`,
+    records "research", model_name "researcher". A resumed session's later call has resumed_from:
+    the id of the call whose session it continues. The server settles "running" rows as for
+    scan_run (a session works while the run.py that holds its <stamp>/.lock does)."""
+    if not base:
+        return []
+    base, seen, folders = str(base), set(), []
+    for name in _directories(base):
+        if _has(os.path.join(base, name), "now.json", "request.json"):
+            folders += _call_folders(os.path.join(base, name), 4)
 
+    def describe(parts):
+        shared = {"records": "research", "run_id": None, "round": None, "iteration": None}
+        if not _has(os.path.join(base, parts[0]), "now.json"):
+            shared.update(kind="ask", model_name="researcher")  # the first version's say "proposer"
+        return parts[1:], shared
 
-def scan_research(root, key="r", books=None):
-    """The researcher's calls of Start research (`run.py research`): one records folder per
-    research in <root> (<parent of search.run_dir>/research/<time>/, with its request.json), the
-    call in its call-001/. A research is over once its result.json is written. The researcher
-    runs with the proposer's settings, so its request.json says role "proposer"; the row's kind
-    is "researcher"."""
-    records, seen = [], set()
-    for name in _directories(root):
-        base = os.path.join(str(root), name)
-        if not os.path.isfile(os.path.join(base, "request.json")):
-            continue  # Not a research's records.
-        ended = os.path.isfile(os.path.join(base, "result.json"))
-        for call in _attempts(base, "call-"):
-            target = os.path.join(base, call)
-            seen.add(target)
-            context = {
-                "kind": "researcher",
-                "sub": call,
-                "harness": "(research)",
-                "comparison": "",
-                "role": "",
-                "problem": "",
-                "attempt": 1,
-                "call": int(call[5:]),
-                "iteration": None,
-                "run_id": None,
-                "research": name,
-            }
-            records.append(_guarded(target, f"{key}:{name}/{call}", context, ended, books))
-    _prune(root, seen)
-    return records
+    rows = _rows(sorted(folders, key=natural), base, "research:", books, seen, describe)
+    _prune(base, seen)
+    return rows
 
 
 # ---------------------------------------------------------------------------- token totals
@@ -2594,24 +2597,26 @@ def add_usage(entry, call):
 
 
 def usage_totals(calls):
-    """Totals of some calls: overall, by role (proposer, "student" for a base model, judge), by
-    model, by harness, by problem and by evaluation (evaluation_of: the cells of a round)."""
+    """Totals of some calls: overall, by role (role_of: proposer, base_model, judge, researcher ...),
+    by model, by harness ("round N": what that round's proposal wrote and its evaluation ran), by
+    problem and by evaluation (evaluation_of: the cells of a round)."""
     total, roles, models, harnesses, problems, evaluations = usage_entry(), {}, {}, {}, {}, {}
     for call in calls:
-        kind = call.get("kind") or "other"
+        role = role_of(call) or "other"
         model = call.get("model") or "(model unknown)"
         add_usage(total, call)
-        add_usage(roles.setdefault(kind, usage_entry()), call)
+        add_usage(roles.setdefault(role, usage_entry()), call)
         entry = models.setdefault(
             model, dict(usage_entry(), backend=call.get("backend") or "", student=None, roles={})
         )
         add_usage(entry, call)
-        entry["roles"][kind] = entry["roles"].get(kind, 0) + 1
-        if call.get("student") and kind == "student":
+        entry["roles"][role] = entry["roles"].get(role, 0) + 1
+        if call.get("student") and role == "base_model":
             entry["student"] = call["student"]
-        if call.get("harness"):
-            add_usage(harnesses.setdefault(call["harness"], usage_entry()), call)
-        if call.get("problem") and kind != "proposer":
+        round_ = call.get("round") or call.get("iteration")
+        if round_:
+            add_usage(harnesses.setdefault(f"round {round_}", usage_entry()), call)
+        if call.get("problem"):
             add_usage(problems.setdefault(call["problem"], usage_entry()), call)
         place = evaluation_of(call)
         if place:
@@ -2627,20 +2632,15 @@ def usage_totals(calls):
 
 
 def evaluation_of(call):
-    """ "harness1/problem_x/evaluation_harness1_challenger": the evaluation a base model or judge
-    call of the memory folder belongs to (its id), the last three parts of that evaluation's
-    folder."""
+    """"rounds/01/evaluation/problem_x": the evaluation (a round's cell of one problem) that a call
+    of a run belongs to, the first four parts of its path: the judge's calls, below private/, are
+    in the same cell as the harness run's."""
     identifier = str(call.get("id") or "")
-    if call.get("kind") not in ("student", "judge") or not identifier.startswith("m:"):
+    if not call.get("problem") or not identifier.startswith("run:"):
         return None
-    parts = identifier[2:].split("/")
-    if (
-        len(parts) < 3
-        or not parts[1].startswith("problem_")
-        or not parts[2].startswith("evaluation_")
-    ):
-        return None
-    return "/".join(parts[:3])
+    parts = identifier[len("run:") :].split("/")
+    parts = parts[1:] if parts[0] == "private" else parts
+    return "/".join(parts[:4]) if len(parts) > 4 else None
 
 
 # ---------------------------------------------------------------------------- export
@@ -2649,16 +2649,15 @@ EXPORT_COLUMNS = (
     "ended",
     "seconds",
     "kind",
+    "model_name",
+    "step",
     "sub",
+    "records",
     "run_id",
-    "iteration",
-    "harness",
-    "comparison",
-    "role",
+    "round",
     "problem",
     "attempt",
     "call",
-    "judge",
     "student",
     "provider",
     "via",
@@ -2765,9 +2764,8 @@ def access_of(request, launch):
 
     runtime records the sandbox it resolved for each Codex call in request.json: a permission
     profile (enforced by the operating system) with its filesystem table, or Codex's own legacy
-    sandbox mode when the OS sandbox was off. A Claude Code call records its tools and the folders
-    its shell must not read; a Claude Code proposer also its folders (read-only and writable) and
-    its network."""
+    sandbox mode when the OS sandbox was off. A Claude Code call records its tools, the folders it
+    may use (read-only and writable), the ones its permission rules hide and its network."""
     workspace = as_text(launch.get("cwd"))
     found = {
         "mode": "",
@@ -2782,46 +2780,8 @@ def access_of(request, launch):
         "network": None,
         "summary": [],
     }
-    if backend_of(request) == "claude" and request.get("proposer"):
-        return _claude_proposer_access(request, found)
     if backend_of(request) == "claude":
-        tools = [str(tool) for tool in request.get("tools") or [] if isinstance(tool, str)]
-        files = [tool for tool in tools if tool in ("Read", "Write", "Edit", "Glob", "Grep")]
-        writes = any(tool in ("Write", "Edit") for tool in files)
-        hidden = request.get("deny_read") if isinstance(request.get("deny_read"), list) else []
-        found.update(
-            mode="claude",
-            workspace_access="write" if writes else "read" if files else "",
-            read=[workspace] if files and workspace else [],
-            write=[workspace] if writes and workspace else [],
-            hidden=[str(path) for path in hidden],
-            network=False,
-        )
-        lines = [
-            "Claude Code with restricted file tools ("
-            + ", ".join(files)
-            + "): they work only inside its working folder."
-            if files
-            else "Claude Code without file tools: it can neither read nor write files."
-        ]
-        if "Bash" in tools:
-            lines.append(
-                "Shell (Bash) in Claude Code's own sandbox, without network"
-                + (
-                    f"; it may not read the {len(hidden)} folders listed as hidden."
-                    if hidden
-                    else "."
-                )
-            )
-        else:
-            lines.append("No shell.")
-        lines.append(
-            "Network: none, apart from the hosted web search, which runs on the provider's side."
-            if "WebSearch" in tools
-            else "Network: none."
-        )
-        found["summary"] = lines
-        return found
+        return _claude_access(request, found)
     access = request.get("access") if isinstance(request.get("access"), dict) else None
     if access is None:
         found["summary"] = ["request.json does not record the sandbox of this call."]
@@ -2886,9 +2846,10 @@ def access_of(request, launch):
     return found
 
 
-def _claude_proposer_access(request, found):
-    """access_of for a Claude Code proposer: file tools in the workspace and the folders added to
-    it, a Bash sandbox, the judge's folders hidden, the network as the proposer's setting says."""
+def _claude_access(request, found):
+    """access_of for a Claude Code call, an ask session or a base model's: file tools in its working
+    folder and the folders added to it, a Bash sandbox, the hidden folders, and the network the
+    session was given (request.json "access"; a record of the first version has none)."""
     tools = [str(tool) for tool in request.get("tools") or [] if isinstance(tool, str)]
     access = request.get("access") if isinstance(request.get("access"), dict) else {}
 
@@ -2901,9 +2862,10 @@ def _claude_proposer_access(request, found):
     hidden = paths(access.get("hidden") or request.get("deny_read"))
     network = access.get("network") is True
     files = [tool for tool in tools if tool in ("Read", "Write", "Edit", "Glob", "Grep")]
+    writes = "Write" in files or "Edit" in files
     found.update(
         mode="claude",
-        workspace_access="write" if "Write" in files or "Edit" in files else "read",
+        workspace_access="write" if writes else "read" if files else "",
         read=[path for path in added if path not in read_only],
         write=[path for path in writable if not (workspace and _same(path, workspace))],
         read_only=read_only,
@@ -2915,19 +2877,18 @@ def _claude_proposer_access(request, found):
         + ", ".join(files)
         + "): they work in its working folder and in the folders added to it; its permission rules "
         "deny what is hidden below, and make the read-only folders read-only."
+        if files
+        else "Claude Code without file tools: it can neither read nor write files."
     ]
-    if "Bash" in tools:
-        lines.append(
-            "Shell (Bash) in Claude Code's own sandbox: it may not read the hidden folders or "
-            "write the read-only ones."
-        )
+    lines.append(
+        "Shell (Bash) in Claude Code's own sandbox: it may not read the hidden folders or "
+        "write the read-only ones."
+        if "Bash" in tools
+        else "No shell."
+    )
     lines.append(
         "Network: "
-        + (
-            "on, for the shell and the WebFetch tool"
-            if network
-            else "off for the shell and WebFetch"
-        )
+        + ("on, for the shell and the WebFetch tool" if network else "off for the shell and WebFetch")
         + ("; the hosted web search runs on the provider's side." if "WebSearch" in tools else ".")
     )
     if request.get("ultracode"):
@@ -2939,7 +2900,7 @@ def _claude_proposer_access(request, found):
     return found
 
 
-def _settings(request, kind):
+def _settings(request, record):
     """The settings of a call, from request.json, for the drawer and the export."""
     model = request.get("model") if isinstance(request.get("model"), dict) else {}
     overrides = request.get("requested_overrides")
@@ -2951,7 +2912,8 @@ def _settings(request, kind):
         shell = overrides.get("features.shell_tool")
         tools = ["shell", "file changes"] if shell is True else []
     return {
-        "role": as_text(request.get("role")) or kind,
+        "kind": as_text(record.get("kind")),
+        "model_name": as_text(record.get("model_name")),
         "backend": backend,
         "model": as_text(model.get("model")),
         "effort": as_text(model.get("effort")),
@@ -2969,7 +2931,7 @@ def _settings(request, kind):
 
 def _episode(record, path):
     """The harness run a base model call belongs to: how it ended and what it was given."""
-    if record.get("kind") != "student":
+    if role_of(record) != "base_model":
         return None
     solver = os.path.dirname(path)
     result = read_json(os.path.join(solver, "result.json"))
@@ -2995,30 +2957,59 @@ def _episode(record, path):
     }
 
 
-def _judge_record(record, path):
-    """The judge run a judge call belongs to: what the critic concluded, or why it failed."""
-    if record.get("kind") != "judge":
+def _verdict_of(review, read):
+    """The verdict.json of the problem a review (judge-NNN) is of, and its path: in the item's
+    folder, which for a private review is its own folder without private/. ({}, None) when the
+    problem has none yet."""
+    item = os.path.dirname(review)
+    parts = item.split(os.sep)
+    places = [item]
+    for index in range(len(parts) - 2, -1, -1):
+        if parts[index] == "private" and parts[index + 1] == "rounds":
+            places.append(os.sep.join(parts[:index] + parts[index + 1 :]))
+            break
+    for place in places:
+        path = os.path.join(place, "verdict.json")
+        if os.path.isfile(path):
+            return read(path), path
+    return {}, None
+
+
+def _judge_record(record, path, read=read_object):
+    """The review a judge call belongs to: what it concluded, or why it failed. `read` reads a JSON
+    file as an object ({} when it is missing).
+
+    The conclusion (category, score, verdict, edits, bugs) of a review of a run's records is the
+    problem's verdict.json, the judge's answer after the workflow's rules; its result.json holds the
+    answer as the judge gave it (`answer`), which can say pass where the rules made a reject. A
+    result.json that has a category (the first version's, and an imported round's) is the
+    conclusion itself. A problem without verdict.json has no conclusion yet."""
+    if not is_judge(record):
         return None
     folder = os.path.dirname(path)
-    result, failure = (
-        read_json(os.path.join(folder, "result.json")),
-        read_json(os.path.join(folder, "error.json")),
-    )
+    if FAILED.fullmatch(os.path.basename(path)):
+        folder = os.path.dirname(folder)
+    result = read(os.path.join(folder, "result.json"))
+    failure = read(os.path.join(folder, "error.json"))
     found = {"folder": folder, "category": "", "score": None, "verdict": "", "edits": "", "bugs": "",
-             "attempts": None, "failed_attempts": [], "error": None}  # fmt: skip
-    if isinstance(result, dict):
+             "attempts": None, "failed_attempts": [], "error": None, "verdict_file": None,
+             "answer": None}  # fmt: skip
+    if result:
+        conclusion = result
+        if "category" not in result:
+            found["answer"] = result
+            conclusion, found["verdict_file"] = _verdict_of(folder, read)
         found.update(
-            category=as_text(result.get("category")),
-            score=whole(result.get("score")),
-            verdict=as_text(result.get("verdict")),
-            edits=as_text(result.get("edits")),
-            bugs=as_text(result.get("bugs")),
+            category=as_text(conclusion.get("category")),
+            score=whole(conclusion.get("score")),
+            verdict=as_text(conclusion.get("verdict")),
+            edits=as_text(conclusion.get("edits")),
+            bugs=as_text(conclusion.get("bugs")),
             attempts=whole(result.get("attempts")),
         )
-    source = result if isinstance(result, dict) else failure if isinstance(failure, dict) else {}
-    failed = source.get("failed_attempts")
+    failed = (result or failure).get("failed_attempts")
     found["failed_attempts"] = [item for item in failed or [] if isinstance(item, dict)]
-    if isinstance(failure, dict):
+    if failure:
         found["error"] = _message(failure)
     return found
 
@@ -3037,7 +3028,7 @@ def _cut_short(record, path):
     """In plain words, why a call has no result of its own and where its figures come from."""
     error = read_json(os.path.join(path, "error.json"))
     episode = read_json(os.path.join(os.path.dirname(path), "result.json"))
-    episode = episode if record.get("kind") == "student" and isinstance(episode, dict) else {}
+    episode = episode if role_of(record) == "base_model" and isinstance(episode, dict) else {}
     ending = as_text(episode.get("error"))
     if record.get("status") == "retried":
         reason = (
@@ -3123,6 +3114,12 @@ def _notes(record, path):
         notes.append(
             "Offline demo call: a local stand-in program produced this. Nothing was sent to any provider."
         )
+    if FAILED.fullmatch(os.path.basename(path)):
+        notes.append(
+            "A failed attempt: runtime kept its records here and tried the call again, in the "
+            "folder of the call that holds this one."
+            + (" The prompt and request shown are that call's." if described_by(path) != path else "")
+        )
     if (
         record.get("status") == "interrupted"
         or record.get("usage_partial")
@@ -3137,20 +3134,19 @@ def _about(record):
     """The explanations of what a call's record shows and does not show. They hold for every call of
     the kind, so the page keeps them apart (collapsed) from the notes about how this call went."""
     about = []
-    if record.get("kind") == "judge":
+    if record.get("kind") == "base_model":
         about.append(
-            "A judge call is one Codex session of the critic: no shell, an empty scratch folder it "
-            "may only read, and the hosted web search. Its answer must be one JSON object that "
-            "matches the critic's schema (schema.json); an unusable answer is asked for once more."
+            "A base model call is one llm() call of a harness: one session of the base model it "
+            "named, in the harness run's working folder. The harness only chooses which base model "
+            "answers (and whether as a goal session); every call runs with that model's settings "
+            "from the workflow file."
         )
-    if record.get("kind") == "researcher":
+    elif record.get("kind") == "ask":
         about.append(
-            "A researcher call is the one session of a Start research (run.py research): it runs "
-            "with the proposer's settings (CLI, model, effort, ultracode, web search, network) and "
-            "the proposer's confinement, so its request.json names the role \"proposer\". It may "
-            "write only the papers folder and its own working folder (work/ beside call-001/). "
-            "Its records folder also holds request.json, trash.json and, once it has ended, "
-            "result.json."
+            "An ask call is one session of the model named in the step (its entry under models in "
+            "the workflow file), run with the step's settings: its tools, folders and network. "
+            "Where the step has a schema, an answer that cannot be used is asked for again in a "
+            "new call of the same step; a session that was interrupted can be resumed in a new call."
         )
     if record.get("goal"):
         about.append(
@@ -3184,11 +3180,35 @@ def _about(record):
     return about
 
 
+def _turn_inputs(path, traced):
+    """Every turn's whole input, in order, from turns.jsonl: [{turn, at, trigger, source, text}].
+    `turn` is the number the stream's Turns list gives the turn (turns Codex began on its own are
+    in it too), else the input's place in this list; the event stream keeps only 600 characters."""
+    numbers = {item.get("id"): item.get("number") for item in traced.get("turns") or []}
+    found = []
+    for line in read_text(os.path.join(path, "turns.jsonl"))[0].splitlines():
+        try:
+            item = loads(line)
+        except ValueError:
+            continue
+        if isinstance(item, dict):
+            found.append(
+                {
+                    "turn": numbers.get(item.get("turn_id")) or len(found) + 1,
+                    "at": measure(item.get("at")),
+                    "trigger": as_text(item.get("trigger")),
+                    "source": as_text(item.get("source")),
+                    "text": as_text(item.get("text")),
+                }
+            )
+    return found
+
+
 def _goal_detail(record, path, parsed):
     """A goal session's own record: goal.json (thread id, objective, the goal's statuses and turns
     with their times, compactions, resumed_from: read as far as it has the expected shape, and
-    shown as written) and what its event stream says (turns, status changes, compactions, the
-    server's running token total)."""
+    shown as written), what its event stream says (turns, status changes, compactions, the
+    server's running token total) and the whole input of every turn (turns.jsonl)."""
     if not record.get("goal"):
         return None
     saved = read_object(os.path.join(path, "goal.json"))
@@ -3208,6 +3228,7 @@ def _goal_detail(record, path, parsed):
         "status": as_text(saved.get("status")) or (statuses[-1]["status"] if statuses else None),
         "statuses": statuses,
         "turns": turns,
+        "turn_inputs": _turn_inputs(path, traced),
         "compactions": traced.get("compactions") or whole(saved.get("compactions")) or 0,
         "usage": traced.get("usage"),
         "usage_updates": traced.get("usage_updates") or 0,
@@ -3219,14 +3240,17 @@ def _goal_detail(record, path, parsed):
 
 
 def _detail(record, path):
-    prompt, truncated, size = read_text(os.path.join(path, "prompt.txt"))
+    base = described_by(path)
+    prompt, truncated, size = read_text(os.path.join(base, "prompt.txt"))
     response, response_truncated, _ = read_text(os.path.join(path, "response.txt"))
     stderr, _, stderr_size = read_text(os.path.join(path, "stderr.txt"))
     reasoning, reasoning_truncated, _ = read_text(os.path.join(path, "reasoning.md"), 1_000_000)
-    request = read_json(os.path.join(path, "request.json"))
+    request = read_json(os.path.join(base, "request.json"))
     launch = read_json(os.path.join(path, "launch.json"))
     parsed = parse_stream(os.path.join(path, "stdout.jsonl"), record.get("backend"))
     plain = request if isinstance(request, dict) else {}
+    if plain.get("resumed_from") and record.get("resumed_from"):
+        request = dict(request, resumed_from=record["resumed_from"])  # The id, which the page opens.
     return {
         "prompt": prompt,
         "prompt_truncated": truncated,
@@ -3237,7 +3261,7 @@ def _detail(record, path):
         "response": response,
         "response_truncated": response_truncated,
         "request": request,
-        "settings": _settings(plain, record.get("kind")),
+        "settings": _settings(plain, record),
         "access": access_of(plain, launch if isinstance(launch, dict) else {}),
         "launch": launch,
         "process": read_json(os.path.join(path, "process.json")),
@@ -3287,7 +3311,7 @@ def call_detail(record):
         response="",
         response_truncated=False,
         request=None,
-        settings=_settings({}, record.get("kind")),
+        settings=_settings({}, record),
         access=access_of({}, {}),
         launch=None,
         process=None,

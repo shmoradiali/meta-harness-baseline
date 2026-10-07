@@ -1,8 +1,8 @@
-"""The page's JavaScript, run in node with a minimal DOM: ui/tests/js/test.mjs.
+"""The page's JavaScript, run in node with a minimal DOM: ui/tests/js/test.mjs (it runs the area files next to it).
 
     python -m unittest discover -s ui/tests -p test_js.py -v
 
-Skipped when node is not installed. Every module is also syntax-checked with `node --check`.
+Skipped when node is not installed. Every module and the test files are also syntax-checked with `node --check`.
 """
 
 import shutil
@@ -16,8 +16,10 @@ NODE = shutil.which("node")
 
 @unittest.skipUnless(NODE, "needs node")
 class JavaScriptTests(unittest.TestCase):
-    def test_every_module_parses(self):
-        for path in sorted((UI / "static").rglob("*.js")):
+    def test_every_module_and_test_file_parses(self):
+        modules = sorted((UI / "static").rglob("*.js")) + sorted((UI / "tests" / "js").glob("*.mjs"))
+        self.assertGreater(len(modules), 20)
+        for path in modules:
             with self.subTest(module=path.name):
                 checked = subprocess.run(
                     [NODE, "--check", str(path)], capture_output=True, text=True, check=False
@@ -34,7 +36,7 @@ class JavaScriptTests(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertNotIn("FAIL", done.stdout)
-        self.assertGreaterEqual(done.stdout.count("ok  "), 14, done.stdout)
+        self.assertGreaterEqual(done.stdout.count("ok  "), 60, done.stdout)
 
 
 if __name__ == "__main__":

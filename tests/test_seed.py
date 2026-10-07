@@ -21,7 +21,7 @@ SEED = ROOT / "seeds" / "goal"
 # Braces and template markers inside a statement must reach the prompt unchanged.
 STATEMENT = "Every tournament has a Hamiltonian path. {problem} {} [STATEMENT] $\\{v_i\\}$"
 # The prompt as the user specified it: a first-year undergraduate should be able to read it.
-PROMPT = 'Solve the following problem: give a complete, rigorous solution.\n\nYour task is to resolve the problem, not to report on it. Saying that it is open, unknown or too hard\nis not a solution, and neither is a partial result, a plan or a reduction to something unproved. If\nyou get stuck, keep working: try another approach. Mark the goal complete only when your final\nmessage is a full solution, and then give the full solution as your final message.\n\nPROBLEM:\n{problem}'
+PROMPT = 'Solve the following problem: give a complete, rigorous solution.\n\nYour task is to resolve the problem, not to report on it. Saying that it is open, unknown or too hard\nis not a solution, and neither is a partial result, a plan or a reduction to something unproved\n(assuming a well-established complexity conjecture such as P != NP, stated explicitly, is fine). If\nyou get stuck, keep working: try another approach. Mark the goal complete only when your final\nmessage is a full solution, and then give the full solution as your final message.\n\nPROBLEM:\n{problem}'
 
 
 def load_harness():
@@ -144,11 +144,19 @@ class SeedHarnessTests(unittest.TestCase):
         code = (SEED / "harness.py").read_text(encoding="utf-8")
         self.assertIn("```python\n" + code + "```", readme)
 
-    def test_the_bundle_passes_the_candidate_check(self):
-        import run
+    def test_the_bundle_passes_the_harness_contract_the_runner_checks(self):
+        import steps
 
-        run.validate_candidate(SEED / "harness.py", bundle=True)
-        self.assertEqual(sorted(run.check_seed(SEED)), ["README.md", "harness.py"])
+        warned = []
+
+        class Context:  # what steps.check_harness warns through
+            def warn(self, text, **where):
+                warned.append(text)
+
+            warn_once = lambda self, key, text, **where: warned.append(text)  # noqa: E731
+
+        steps.check_harness(SEED, Context())  # harness.py and .md/.txt files only, solve(problem, llm)
+        self.assertEqual(warned, [])
 
 
 if __name__ == "__main__":

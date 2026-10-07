@@ -3,8 +3,9 @@
 // and the answer files answers/<id>.md, .txt, .tex and answers/<id>. Nothing here calls a model.
 
 import { get, post } from '../api.js';
-import { h, button, badge, note, replace, fmt, kv, document_, confirmAction, reportError, toast, emptyState, spinner, preserve, activate } from '../ui.js';
-import { store, configPath, navigate, refreshPlan, addedIds, addedOffer, addedRunning, roundTwoStarted, startAddProblems } from '../store.js';
+import { h, button, badge, note, replace, fmt, plural, kv, confirmAction, reportError, toast, emptyState, spinner, preserve, activate } from '../ui.js';
+import { document_ } from '../text.js';
+import { store, configPath, navigate, refreshPlan } from '../store.js';
 
 // What a new problem or answer file may end in; '' is a file without an extension.
 const EXTENSIONS = ['.md', '.txt', '.tex', ''];
@@ -29,7 +30,6 @@ let lastLoad = 0;
 let request = 0;
 
 const keyOf = (row) => (data && data.mode === 'folder' ? row.file : row.id);
-const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 function selectedRow() {
   return data ? data.problems.find((row) => keyOf(row) === selected) || null : null;
@@ -40,60 +40,29 @@ function shown(path) {
   return fmt.path(path, store.boot && store.boot.root) || '(not set)';
 }
 
-function batchText() {
-  const form = (store.context && store.context.form) || {};
-  const size = Number((form.benchmark || {}).batch_size) || 0;
-  return size ? `a fresh random sample of ${size} each round` : 'every problem, every round (batch_size 0)';
+// Every evaluation takes the folder as it is when it starts (problems_in of the workflow file's for_each step).
+function eachRoundText() {
+  return 'every problem, every round: each evaluation takes the folder as it is when it starts';
 }
 
 // ------------------------------------------------------------------ notes above the table
-// A button of a note on this page: it keeps the keyboard focus when the notes are redrawn.
-function noteButton(name, options) {
-  const element = button(options);
-  element.dataset.focus = name;
-  return element;
-}
-
-// The problems of the folder that the run does not list (run.py's resume check), what Continue does with them, and
-// what can be done meanwhile.
-function addedNote(ids, resume) {
-  const offer = addedOffer();
-  return note('info', h('strong', null, `${plural(ids.length, 'problem')} ${ids.length === 1 ? 'was' : 'were'} added since that run started: `), ids.join(', '), '. ',
-    `Continue includes ${ids.length === 1 ? 'it' : 'them'} after a confirmation: round 1 then also evaluates ${ids.length === 1 ? 'it' : 'them'}, reusing every evaluation that exists`,
-    (resume.parts || []).includes('source') ? ' (and asks to accept the new runner code too)' : '', '. ',
-    addedRunning() ? 'A separate process is evaluating them now; the Overview shows it.' : '',
-    offer ? h('div', { class: 'row' }, noteButton('added-start', { label: 'Evaluate the added problems now', icon: 'play', small: true,
-      tip: 'Run run.py add-problems: round 1\'s harness is run on exactly these problems, in a process of its own. You confirm first.', onClick: startAddProblems })) : null);
-}
-
+// What the run in the records folder makes of this folder. Problems may change between rounds: every evaluation takes
+// the folder as it is when it starts, and a difference from the round before is a warning of that round, never a refusal.
 function runNotes() {
   const check = data.run;
   if (!check) return [];
-  const items = [note('warn', h('strong', null, `The run folder holds a run (${check.run_id || 'unnamed'}). `),
-    'The problems are part of its identity: after an edit, a rename or a deletion of a problem file here, Continue refuses that run. ',
-    'A problem added here is the exception while round 2 has not started: Continue can include it after a confirmation. ',
-    'The reference answers are not part of the identity: you may add, edit or delete them between rounds, and the proposer reads them as they are at its next round. ',
-    'To use a changed problem set, start a new run: set a new search.run_dir in Settings (the memory folder can stay).')];
+  const items = [note('info', h('strong', null, `The search's records folder holds a run${check.path ? ` (${check.path})` : ''}. `),
+    'Problems may change between its rounds: the next evaluation takes this folder as it is when it starts, and lists what was added, removed or changed since the round before as a warning. ',
+    'Problems change between runs too, so compare rounds of one run on the same problem (the Rounds page). Reference answers may change at any time; the proposer reads them as they are at its next session.')];
   if (check.live) {
     items.push(note('info', h('strong', null, 'A search is running on this run. '),
-      'It read its problems when it started, so changes to them do not reach it; they only keep it from being continued later.'));
+      'An evaluation that has started keeps its list of problems (items.json); a change here reaches the next evaluation.'));
   }
-  if (check.changes.length) {
-    const ids = addedIds();
-    const resume = (store.plan && store.plan.ok && store.plan.resume) || {};
-    if (ids.length && resume.new_problems && !roundTwoStarted()) {
-      items.push(addedNote(ids, resume));
-    } else if (ids.length && !resume.new_problems && !roundTwoStarted()) {
-      items.push(note('warn', h('strong', null, `${plural(ids.length, 'problem')} added since that run started, but Continue is refused as things stand: `),
-        'something else changed too (Settings > Validate lists it). Added problems can be included only while nothing else differs, apart from the runner code.'));
-    } else {
-      items.push(note('bad', h('strong', null, ids.length && roundTwoStarted() ? 'Problems were added after round 2 started, so Continue is refused: '
-        : 'Problems changed since that run started, so Continue is refused: '),
+  if ((check.changes || []).length) {
+    items.push(note('warn', h('strong', null, 'Different from the latest evaluation\'s problems: '),
       h('ul', { style: { margin: '6px 0 0', paddingLeft: '1.2em' } }, check.changes.map((line) => h('li', null, line))),
       check.more_changes ? h('p', { class: 'small' }, `and ${check.more_changes} more.`) : null,
-      h('p', { class: 'small' }, ids.length && roundTwoStarted() ? 'Round 2\'s candidate was written for the problem set of round 1, so they cannot join this run: take them out again, or start a new run in a new run folder.'
-        : 'Undo these changes to continue it, or start a new run in a new run folder.')));
-    }
+      h('p', { class: 'small' }, 'The next evaluation takes the folder as it is and warns about these differences; nothing is refused.')));
   }
   return items;
 }
@@ -101,10 +70,10 @@ function runNotes() {
 function problemNotes() {
   const items = [];
   if (data.error && data.problems.length) {
-    items.push(note('bad', h('strong', null, 'run.py refuses this problem set: '), data.error,
-      data.errors.length > 1 ? h('details', null, h('summary', null, `All ${data.errors.length} problems found`),
+    items.push(note('warn', h('strong', null, 'Files run.py leaves out: '), data.error,
+      data.errors.length > 1 ? h('details', null, h('summary', null, `All ${data.errors.length} found`),
         h('ul', null, data.errors.map((line) => h('li', { class: 'small' }, line)))) : null,
-      h('p', { class: 'small' }, 'Check, Start and Resume fail until this is fixed. The rows marked below show where.')));
+      h('p', { class: 'small' }, 'Each is left out of the evaluations with a warning; the other problems are evaluated. The rows marked below show where.')));
   } else if (data.error && data.mode !== 'folder') {
     items.push(note('bad', data.error));
   }
@@ -120,7 +89,7 @@ function drawSummary() {
   const canAdd = !data.read_only;
   replace(root.summary,
     h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Problem set'),
-      h('p', null, 'What the selected workflow file names as benchmark.path and storage.answers_dir.')),
+      h('p', null, 'What the selected workflow file names as folders.problems and folders.answers.')),
     h('div', { class: 'row' },
       canAdd ? button({ label: 'Add problem', icon: 'plus', kind: 'primary', tip: 'Write a new problem file into the problem folder.', onClick: startAdd }) : null,
       button({ label: 'Refresh', icon: 'refresh', tip: 'Read the problem folder and the answers folder again.', onClick: () => load(true) }))),
@@ -128,8 +97,8 @@ function drawSummary() {
       ['Problems', h('span', { class: 'mono small', style: { overflowWrap: 'anywhere' } }, shown(data.path))],
       ['Kind', kind],
       ['Count', data.mode === 'folder' || data.mode === 'file'
-        ? `${plural(data.problems.filter((row) => !row.error).length, 'problem')}${data.problems.some((row) => row.error) ? ` and ${plural(data.problems.filter((row) => row.error).length, 'file')} run.py refuses` : ''}; ${withAnswer} with a reference answer` : null],
-      ['Each round', data.mode === 'folder' || data.mode === 'file' ? batchText() : null],
+        ? `${plural(data.problems.filter((row) => !row.error).length, 'problem')}${data.problems.some((row) => row.error) ? ` and ${plural(data.problems.filter((row) => row.error).length, 'file')} run.py leaves out` : ''}; ${withAnswer} with a reference answer` : null],
+      ['Each round', data.mode === 'folder' || data.mode === 'file' ? eachRoundText() : null],
       ['Answers', h('span', { class: 'mono small', style: { overflowWrap: 'anywhere' } }, shown(data.answers_dir), data.answers_exists ? '' : ' (not created yet)')],
     ]));
 }
@@ -145,14 +114,11 @@ function drawTable() {
     return;
   }
   const folder = data.mode === 'folder';
-  // The problems the run in the run folder does not list: added after it started (run.py's resume check).
-  const added = new Set(data.run ? addedIds() : []);
   const rows = data.problems.map((row) => {
     const key = keyOf(row);
     return h('tr', { class: key === selected ? 'selected' : '', tabindex: '0', dataset: { focus: 'problem-' + key },
       tip: `Show ${row.id}: its statement and its answer files.`, ...activate(() => select(key)) },
-    h('td', null, h('strong', { class: 'mono' }, row.id), row.error ? h('div', null, badge(row.error, 'bad')) : null,
-      added.has(row.id) ? h('div', null, h('span', { class: 'badge info', tip: 'Added to the problem folder after the run in the run folder started: the run does not list it yet. Continue can include it.' }, 'added')) : null),
+    h('td', null, h('strong', { class: 'mono' }, row.id), row.error ? h('div', null, badge(row.error, 'bad')) : null),
     folder ? h('td', { class: 'mono small' }, row.file) : null,
     folder ? h('td', { class: 'num nowrap' }, fmt.bytes(row.size)) : null,
     folder ? h('td', { class: 'nowrap small' }, fmt.time(row.modified)) : null,
@@ -172,7 +138,7 @@ function drawTable() {
 function emptyIntro() {
   const canAdd = !data.read_only;
   const intro = data.mode === 'unset'
-    ? emptyState('No problem set is configured', 'Set benchmark.path in Settings. The shipped workflows use ../jobs, the folder jobs/ in this repository.',
+    ? emptyState('No problem folder is configured', 'Set folders.problems in Settings. The shipped workflow files use ../jobs, the folder jobs/ in this repository.',
       button({ label: 'Open Settings', icon: 'settings', tip: 'Go to the Settings page.', onClick: () => navigate('settings') }))
     : emptyState('No problems yet', 'Each problem is one file in this folder. Add the first one here, or copy files into the folder and press Refresh.',
       canAdd ? button({ label: 'Add problem', icon: 'plus', kind: 'primary', tip: 'Write a new problem file into the problem folder.', onClick: startAdd }) : null);
@@ -181,9 +147,9 @@ function emptyIntro() {
       h('li', null, 'One file per problem: ', h('code', null, '<id>.md'), ', ', h('code', null, '<id>.txt'), ', ', h('code', null, '<id>.tex'), ' or a file without an extension, ', h('code', null, '<id>'),
         '. The file name without its extension is the id; the text is the exact statement the base models read (UTF-8, Markdown and LaTeX are fine).'),
       h('li', null, 'Ignored: README files, names starting with . or _ (rename a problem to ', h('code', null, '_p3.md'), ' to park it), editor backups (names starting with # or ending in ~), other extensions (a name with a . that is not .md, .txt or .tex) and subfolders.'),
-      h('li', null, 'Two files with one id (', h('code', null, 'p1'), ' and ', h('code', null, 'p1.md'), '), ids that differ only in letter case, and links are errors: copy a file in instead of linking it.'),
+      h('li', null, 'Two files with one id (', h('code', null, 'p1'), ' and ', h('code', null, 'p1.md'), '), ids that differ only in letter case, and links are left out with a warning: copy a file in instead of linking it.'),
       h('li', null, 'Optional reference answers: ', h('code', null, 'answers/<id>.md'), ', ', h('code', null, '.txt'), ', ', h('code', null, '.tex'), ', ', h('code', null, 'answers/<id>'), ' without an extension, or a folder ', h('code', null, 'answers/<id>/'), '. Only the proposer reads them, and they may change between rounds.'),
-      h('li', null, 'Every round evaluates every problem unless benchmark.batch_size says otherwise.')),
+      h('li', null, 'Every evaluation takes every problem of the folder as it is when it starts.')),
     data.readme ? h('details', null, h('summary', null, `The folder's ${data.readme.name}`), document_(data.readme.text, { label: data.readme.name })) : null);
 }
 
@@ -198,13 +164,11 @@ function textarea(value, label, focus) {
 }
 
 function runReminder() {
-  return data.run ? note('warn', 'Saving changes the problem set of the run in the run folder: Continue will refuse that run afterwards.') : null;
+  return data.run ? note('info', 'The run in the records folder goes on with the folder as it is: its next evaluation takes this change and warns that the problems differ from the round before.') : null;
 }
 
-// A new problem is the one change Continue can include (before round 2 starts).
 function addReminder() {
-  return data.run ? note('info', 'The run in the run folder does not list a new problem. While round 2 has not started, Continue can include it after a confirmation '
-    + '(round 1 then also evaluates it), and Evaluate the added problems now (Overview) can evaluate it first. Once round 2 exists, it cannot join that run.') : null;
+  return data.run ? note('info', 'The next evaluation of the run in the records folder includes a new problem (with a warning that the problems changed); earlier rounds keep the problems they had.') : null;
 }
 
 function drawAdd() {
@@ -215,7 +179,7 @@ function drawAdd() {
     h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'New problem'),
       h('p', null, 'Written to ', h('span', { class: 'mono' }, shown(data.path)), ' as ', h('span', { class: 'mono' }, '<id><extension>'), '.'))),
     h('div', { class: 'field-grid' },
-      field('Id', idInput, 'The file name without its extension; it names the problem in memory/ and answers/. Not starting with ., _ or #, not ending in ~, no / or \\, not README; without an extension, no . either.'),
+      field('Id', idInput, 'The file name without its extension; it names the problem in the records and in answers/. Not starting with ., _ or #, not ending in ~, no / or \\, not README; without an extension, no . either.'),
       field('Extension', suffix, 'Only the name differs: .md, .txt, .tex and a file without an extension are all read as plain text.')),
     field('Statement', textarea(draft.text || '', 'Problem statement', 'add-text'), 'Exactly what the base models will read. It must not be empty.'),
     addReminder(),
@@ -239,7 +203,7 @@ function drawAnswers(row) {
     h('h3', null, 'Reference answers'),
     h('p', { class: 'small muted' }, 'Only the proposer reads these, to compare the harness\'s trajectories with them; the harness, the base models and the judge never see them. ',
       `The page edits answers/${row.id}.md, .txt, .tex and answers/${row.id} without an extension; a folder answers/${row.id}/ and other extensions are shown read-only. `,
-      'Answers may change between rounds: they do not stop a paused run from continuing.'),
+      'Answers may change between rounds; the proposer reads them as they are at its next session.'),
     items.length ? items : h('p', { class: 'small muted' }, 'No reference answer for this problem.'),
     !row.answer_file && canWrite
       ? h('div', null, button({ label: 'Add a reference answer', icon: 'plus', small: true, tip: `Write a reference answer for ${row.id} to ${shown(data.answers_dir)}.`, onClick: () => startAnswer(row, null) }))
@@ -257,13 +221,13 @@ function drawView(row) {
       h('div', { class: 'row' }, h('h2', { class: 'mono' }, row.id), folder ? h('span', { class: 'small muted mono' }, row.file) : null,
         row.error ? badge(row.error, 'bad') : null),
       h('div', { class: 'row' },
-        !row.error && statement.trim() ? button({ label: 'Solve one', icon: 'solve', small: true, tip: 'Open Solve one with this problem selected.', onClick: () => navigate('solve', { problem: row.id }) }) : null,
+        button({ label: 'In the rounds', icon: 'grid', small: true, tip: 'Open the rounds view at this problem: its category, tokens and time in every round.', onClick: () => navigate('rounds', { item: row.id }) }),
         writable && !row.link ? button({ label: 'Edit', icon: 'file', small: true, disabled: problem.truncated ? 'This statement is too long to edit here; use a text editor.' : false,
           tip: `Edit the text of ${row.file}.`, onClick: () => startEdit(row, problem) }) : null,
         writable && !row.link ? button({ label: 'Rename', icon: 'undo', small: true, tip: `Give ${row.file} another id.`, onClick: () => startRename(row) }) : null,
         writable ? button({ label: 'Delete', icon: 'x', small: true, kind: 'danger', tip: `Delete ${row.file} from the problem folder.`, onClick: () => deleteProblem(row) }) : null)),
     folder ? h('p', { class: 'tiny muted' }, `${fmt.bytes(row.size)}, modified ${fmt.full(row.modified)}`) : null,
-    row.link ? note('bad', 'This entry is a link. run.py refuses links in the problem folder: delete the link and copy the file in instead.')
+    row.link ? note('warn', 'This entry is a link. run.py leaves links in the problem folder out, with a warning: delete the link and copy the file in instead.')
       : problem.truncated ? note('info', 'This statement is longer than a million characters, so it is shown cut short.') : null,
     row.link ? null : document_(statement, { label: row.file, name: folder ? row.file : '' }),
     drawAnswers(row));
@@ -314,7 +278,7 @@ function drawAnswerEdit(row) {
       h('p', null, 'A reference answer for ', h('strong', { class: 'mono' }, row.id), ': a proof, notes, or a strong model\'s trajectory. Only the proposer reads it.'))),
     suffix ? field('Extension', suffix, 'Only the name differs: all are read as plain text. A folder answers/<id>/ can hold several files; create it by hand.') : null,
     field('Answer', textarea(draft.text, 'Reference answer', 'answer-text'), h('span', null, 'Written to ', label, '.')),
-    data.run ? note('info', 'Answers are not part of the run\'s identity: the run in the run folder can still be continued after this change, and its proposer reads the new text at its next round.') : null,
+    data.run ? note('info', 'The proposer of the run in the records folder reads the new text at its next session.') : null,
     h('div', { class: 'row' },
       button({ label: 'Save', icon: 'save', kind: 'primary', tip: 'Write the answer file.', onClick: () => saveAnswer(row) }),
       button({ label: 'Cancel', tip: 'Close the editor without writing anything.', onClick: () => { mode = 'view'; draft = {}; drawDetail(); } })));
@@ -365,8 +329,8 @@ function startAnswer(row, answer) {
   drawDetail();
 }
 
-// Send one change; the answer is the new listing. Resolves to it, or to null when the change was refused.
-// `problemSet`: the change is to the problem files, which a started run's identity includes.
+// Send one change; the answer is the new listing. Resolves to it, or to null when the server could not make it.
+// `problemSet`: the change is to the problem files, which the run's next evaluation takes as they are.
 async function change(endpoint, body, done, problemSet = true) {
   if (busy) return null;
   busy = true;
@@ -374,8 +338,7 @@ async function change(endpoint, body, done, problemSet = true) {
     const answer = await post(endpoint, { config: configPath(), ...body });
     data = answer;
     toast(done);
-    if (problemSet === 'added' && answer.run) toast('The run in the run folder does not list this problem: Continue asks before including it (while round 2 has not started).');
-    else if (problemSet && answer.run) toast('The run in the run folder can no longer be continued with this problem set.', 'bad');
+    if (problemSet && answer.run) toast('The next evaluation of the run takes the folder as it is now, and warns that its problems changed.');
     return answer;
   } catch (error) {
     reportError(error);
@@ -388,7 +351,7 @@ async function change(endpoint, body, done, problemSet = true) {
 async function saveAdd() {
   const suffix = extensionOf(draft.suffix);
   const name = (draft.id || '') + suffix;
-  const answer = await change('/api/problem/add', { id: draft.id, suffix, text: draft.text || '' }, `Added ${name}.`, 'added');
+  const answer = await change('/api/problem/add', { id: draft.id, suffix, text: draft.text || '' }, `Added ${name}.`);
   if (!answer) return;
   mode = 'view';
   draft = {};
@@ -420,7 +383,7 @@ async function deleteProblem(row) {
     lines: [
       h('p', null, 'This deletes ', h('span', { class: 'mono' }, `${shown(data.path)}/${row.file}`), ' from the disk. The UI cannot bring it back.'),
       row.answers.length ? `Its answer files stay in the answers folder: ${row.answers.join(', ')}.` : null,
-      data.run ? note('warn', 'The run in the run folder can no longer be continued afterwards: its problem set changes.') : null,
+      data.run ? note('info', 'The run in the records folder goes on: its next evaluation leaves this problem out and warns that the problems changed.') : null,
       'To leave a problem out without deleting it, rename its file to start with _ in a file manager: run.py skips such files.',
     ].filter(Boolean),
     confirm: 'Delete problem', tip: `Delete ${row.file}.`, danger: true,
@@ -449,7 +412,7 @@ async function deleteAnswer(row, file) {
     title: `Delete answers/${name}?`,
     lines: [
       h('p', null, 'This deletes ', h('span', { class: 'mono' }, `${shown(data.answers_dir)}/${name}`), ' from the disk. The UI cannot bring it back.'),
-      data.run ? 'Answers are not part of the run\'s identity: the run in the run folder can still be continued afterwards.' : null,
+      data.run ? 'The proposer reads the answers as they are at its next session.' : null,
     ].filter(Boolean),
     confirm: 'Delete answer', tip: `Delete answers/${name}.`, danger: true,
   });
@@ -462,7 +425,7 @@ async function deleteAnswer(row, file) {
 async function afterChange() {
   lastLoad = Date.now();
   drawAll();
-  refreshPlan(true).catch(() => {});  // What run.py says about the run and the problem folder has changed too.
+  refreshPlan().catch(() => {});  // What run.py check says about the problem folder has changed too.
   await loadDetail();
 }
 
@@ -556,7 +519,7 @@ export async function render(container, params) {
   root = { notes: h('div', { class: 'stack' }), summary: h('section', { class: 'card stack' }), table: h('section', { class: 'card stack' }), detail: h('div', { class: 'stack' }) };
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Problems'),
-      h('p', null, 'The problem set (jobs/) of the selected workflow: one file per problem, whose name without its extension is the problem id and whose text is the statement the base models read. ',
+      h('p', null, 'The problem folder (jobs/) of the selected workflow file: one file per problem, whose name without its extension is the problem id and whose text is the statement the harness receives. ',
         'Reference answers go in the answers folder; only the proposer reads them. Nothing on this page calls a model.'))),
     h('div', { class: 'stack' }, root.notes, root.summary, root.table, root.detail));
   drawAll();
@@ -577,7 +540,7 @@ export function update(topic) {
   }
   if (topic === 'state') load(false);
   if (topic === 'plan' && data) {
-    // run.py was asked again (a change here, or a visit to another page): the notes and marks follow what it says.
+    // run.py check was asked again (a change here, or a visit to another page): the notes follow what it says.
     preserve(root.notes, () => replace(root.notes, [...problemNotes(), ...runNotes()]));
     drawTable();
   }

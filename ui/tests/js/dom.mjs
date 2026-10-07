@@ -35,10 +35,22 @@ class Element extends Node {
     this.attributes = {};
     this.dataset = {};
     this.style = {};
-    this.value = '';
+    this.stored = null;   // what was assigned to .value; null = nothing yet
     this.checked = false;
     this.scrollTop = 0; this.scrollLeft = 0; this.scrollHeight = 0; this.clientHeight = 0; this.offsetLeft = 0;
   }
+  // A select has the value of its selected option (the first one when none is marked), as in a browser.
+  get value() {
+    if (this.stored !== null) return this.stored;
+    if (this.tagName !== 'SELECT') return '';
+    const options = this.children.filter((child) => child.tagName === 'OPTION');
+    const chosen = options.find((option) => 'selected' in option.attributes) || options[0];
+    return chosen ? (chosen.attributes.value !== undefined ? chosen.attributes.value : chosen.textContent) : '';
+  }
+  set value(value) { this.stored = String(value); }
+  // The attribute `hidden` and the property are one, as in a browser.
+  get hidden() { return 'hidden' in this.attributes; }
+  set hidden(value) { if (value) this.setAttribute('hidden', ''); else this.removeAttribute('hidden'); }
   setAttribute(name, value) {
     this.attributes[name] = String(value);
     if (name.startsWith('data-')) this.dataset[name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = String(value);

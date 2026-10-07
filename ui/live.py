@@ -8,9 +8,9 @@ Standard library only, Python 3.8+, like the rest of the server. Nothing here ma
   background thread, so a request never waits for it longer than the caller allows.
 * Claude Code reports its 5-hour and 7-day utilization in a `rate_limit_event` once per call; the
   newest one in the run's Claude call streams is used.
-* <run_dir>/monitor.jsonl (written every ~10 s by run.py's monitor thread or by monitor.py) holds
+* <records>/monitor.jsonl (written every ~10 s by run.py's monitor thread) holds
   per sample the Codex reading, the run's total resident memory and every running episode's;
-  <run_dir>/limits_baseline.json the reading from before the run started. Each episode's
+  <records>/limits_baseline.json the reading from before the run started. Each episode's
   solver-NNN/resources.jsonl holds its samples by role, and resources.json its summary once it has
   ended. Those files only grow while a search runs, so they are followed: each byte is read once.
 
@@ -622,13 +622,13 @@ _core = {}
 
 
 def core_limits():
-    """ROOT/limits.py (Python 3.8-compatible, standard library only) loaded as a module of its own,
+    """runner/limits.py (Python 3.8-compatible, standard library only) loaded as a module of its own,
     for its credit rate card and its reader of the Codex session files; None when it is missing or
     lacks them. Loaded once."""
     if "module" not in _core:
         module = None
         path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "limits.py"
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "runner", "limits.py"
         )
         try:
             import importlib.util
@@ -866,29 +866,16 @@ def waiting(run_dir):
     }
 
 
-def pauses_supported(run_dir):
-    """Whether the run in run_dir runs code that pauses the whole run when the usage limit is
-    reached (everything saved, Continue resumes): True when its run.json records the hash of the
-    runtime.py next to the UI and that file has the pause protocol (runtime.Interruption); False
-    when it records another runtime.py, whose behaviour this UI cannot vouch for; None when that
-    is not known."""
+def pauses_supported(run_dir=None):
+    """Whether the runner next to the UI pauses the whole run when the usage limit is reached
+    (everything saved, Continue resumes): True when runner/runtime.py has the pause protocol
+    (runtime.Interruption), False when it does not; None when it cannot be read."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    saved = read_object(os.path.join(str(run_dir), "run.json")) if run_dir else None
-    recorded = _object(_object(_object(saved).get("identity")).get("source_sha256")).get(
-        "runtime.py"
-    )
-    if not isinstance(recorded, str):
-        return None
-    import hashlib
-
     try:
-        with open(os.path.join(root, "runtime.py"), "rb") as stream:
-            data = stream.read()
+        with open(os.path.join(root, "runner", "runtime.py"), "rb") as stream:
+            return b"class Interruption" in stream.read()
     except OSError:
         return None
-    if hashlib.sha256(data).hexdigest() != recorded:
-        return False
-    return b"class Interruption" in data
 
 
 # ---------------------------------------------------------------------------- memory (RAM)

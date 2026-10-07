@@ -1,8 +1,11 @@
 """The local web server: static files, a token-protected JSON API and job control.
 
 Standard library plus PyYAML only, and written for Python 3.8+, because it has to start on
-whatever `python` the user has. Everything that needs the real runner (Python 3.11+) is
-delegated to a child process: bridge.py for questions, run.py for work.
+whatever `python` the user has. The UI is a window and a remote control: it never imports the
+runner. What the workflow file says it reads through runner/workflow.py and runner/yamledit.py,
+loaded by path (settings.py), and what needs the runner itself (`run.py check --json`) is a child
+process of the runner's Python. Jobs (a search, a research) are detached `runner/run.py` processes
+(jobs.py): the UI never kills one on its own.
 """
 
 from __future__ import annotations
@@ -36,7 +39,7 @@ import settings
 from jobs import Jobs
 from settings import ROOT, STATE_DIR, UI_DIR
 
-VERSION = "1.0"
+VERSION = "2.0"
 STATIC = UI_DIR / "static"
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -47,266 +50,79 @@ MIME = {
     ".png": "image/png",
     ".ico": "image/x-icon",
 }
-SEARCH_KINDS = ("search", "resume", "demo")
+SEARCH_KINDS = ("search", "demo")
+MINIMUM = (3, 11)  # run.py needs Python 3.11
+# What `python -c` runs to find out whether an interpreter can run run.py (cwd runner/): its version,
+# the packages the UI shows on System, and whether the runner's modules import.
+PROBE = """
+import json, sys
+def version_of(distribution):
+    try:
+        from importlib import metadata
+        return {"ok": True, "version": str(metadata.version(distribution))}
+    except Exception as error:
+        return {"ok": False, "error": "not installed (%s)" % type(error).__name__}
+result = {
+    "executable": sys.executable,
+    "version": ".".join(str(part) for part in sys.version_info[:3]),
+    "version_ok": sys.version_info[:2] >= (3, 11),
+    "modules": {"yaml": version_of("PyYAML"), "pytest": version_of("pytest")},
+    "judge": {"ok": False, "error": "not checked"},
+}
+if not result["version_ok"]:
+    result["judge"]["error"] = "needs Python 3.11 or newer"
+elif not result["modules"]["yaml"]["ok"]:
+    result["judge"]["error"] = "yaml: " + result["modules"]["yaml"]["error"]
+else:
+    try:
+        import engine, steps, runtime, goal
+        result["judge"] = {"ok": True}
+    except Exception as error:
+        result["judge"] = {"ok": False, "error": ("%s: %s" % (type(error).__name__, error))[-600:]}
+print(json.dumps(result))
+"""
 # The offline demo's problems (ui/demo/jobs), in the order a smaller demo keeps them.
 DEMO_PROBLEMS = ("tournament-path", "tree-edges", "pigeonhole-divisors", "nonregular-language")
 STOPPED = (
-    "The run was paused or stopped. Completed evaluations are kept, and so is the work that was in "
-    "flight when run.py could save it; Resume (Continue) goes on from the last saved state."
-)
-STOPPED_ADDED = (
-    "The evaluation of the added problems was paused or stopped. Finished evaluations are kept; "
-    "start it again to evaluate the rest (only what is missing is redone). The run's own search is "
-    "not affected."
+    "The run was paused or stopped. Everything that finished is kept, and so is the work that was in "
+    "flight when run.py could save it; Continue goes on from the records."
 )
 STOPPED_RESEARCH = (
-    "The research was paused or stopped. The papers folder keeps what was downloaded so far and "
-    "its records keep the session. A research is not continued: Start research again to redo it "
-    "(it first moves the papers folder's contents to the Trash)."
-)
-FROZEN = (
-    "A harness this run had already frozen was changed afterwards: a file in its src folder in the memory "
-    "folder was edited, added or removed (a stray file such as .DS_Store counts). Put that folder back as it "
-    "was, or start a new run in a new run folder."
-)
-
-NEW_PROBLEMS = (
-    "Problems were added to the problem folder after this run started, and nothing else (but "
-    "possibly the runner code) changed. Continue on the Overview offers to include them after a "
-    "confirmation: round 1 then also evaluates them, and every evaluation that exists is reused. "
-    "Evaluate the added problems now (Overview) does that work meanwhile, in a process of its own."
+    "The research was paused or stopped. The papers folder keeps what was downloaded so far, and "
+    "the session id was saved before the CLI started: Continue research resumes the session."
 )
 PROBLEM_SET = (
-    "run.py refuses a file of the problem set. The Problems page marks it and says why; fix or delete it there "
-    "(a leading _ parks a problem file without deleting it)."
+    "run.py leaves a file of the problem set out (a warning in the run's records). The Problems page "
+    "marks it and says why; fix or delete it there (a leading _ parks a problem file without "
+    "deleting it)."
 )
-NO_PROBLEMS = (
-    "The problem set is empty. Add problems on the Problems page: one file per problem (.md, .txt, .tex or no "
-    "extension) in the problem set (jobs/ unless benchmark.path names another folder)."
+YAML_ERROR = (
+    "The workflow file cannot be read as YAML, so nothing started. The YAML tab of Settings shows "
+    "the line and column; fix it there and start again."
 )
 
 # (text to look for at the end of a failed job's console, what to tell the user). {python} and {module} in a
 # hint are filled in with the interpreter that ran the job and the package it missed.
 HINTS = [
     (
-        "Run directory is not empty",
-        "This run folder already holds a run. Use Resume to continue it, or choose a new run folder in Settings.",
-    ),
-    (
-        "Resume requires unchanged",
+        "Another run.py works in",
         (
-            "Something that keeps the rounds of this run comparable changed since it started: a setting other than "
-            "the proposer, the number of rounds and the parallelism; the problem set; the judge; the seed harness; or "
-            "the runner code (run.py, runtime.py, storage.py). Settings > Validate lists exactly what differs, and the "
-            "Problems page what changed in the problems. Undo that change, or start a new run in a new run folder "
-            "(search.run_dir). The proposer's settings and prompts, the answers, the number of rounds and the "
-            "parallelism may change between rounds. Problems added to the problem folder since "
-            "the run started can be included before round 2 starts (Continue asks first; "
-            "--accept-new-problems), but an edited or removed problem cannot."
+            "Another `run.py` is working in the same records folder (it holds the folder's .lock): one started "
+            "from a terminal, another UI, or a Continue pressed twice. Wait for it to end, or pause it (the "
+            "Overview shows a run started outside the UI with a Pause button), then continue."
         ),
     ),
-    (
-        "add --accept-runner-changes",
-        (
-            "The runner code (run.py, runtime.py, storage.py) changed. Continue on the Overview "
-            "offers to accept that after a confirmation; the earlier rounds stay as the old code "
-            "evaluated them."
-        ),
-    ),
-    ("add --accept-new-problems", NEW_PROBLEMS),
-    ("and --accept-new-problems", NEW_PROBLEMS),
-    (
-        "add-problems is running in",
-        (
-            "The evaluation of the added problems (`run.py add-problems`) is still working on this "
-            "run folder (it holds .added.lock): a search cannot start until it ends. Wait for it, "
-            "or stop it (the Overview shows it with a Stop button, also when it was started "
-            "outside the UI). It saves what it finished; Continue is available afterwards."
-        ),
-    ),
-    (
-        "add-problems is already running",
-        (
-            "Another `run.py add-problems` is already working on this run folder: one started from "
-            "a terminal, another UI, or the button pressed twice. Wait for it to end or stop it, "
-            "then start it again if something is missing: it redoes only what is missing."
-        ),
-    ),
-    (
-        "Problems can be added only before round 2 starts",
-        (
-            "Round 2 already exists, and its candidate was written for the problem set of round 1, "
-            "so problems added to the problem folder since cannot be included in this run. Take "
-            "the added files out of the problem folder to go on with this run, or start a new run "
-            "in a new run folder (search.run_dir)."
-        ),
-    ),
-    (
-        "No run to add problems to",
-        "There is no run in this run folder yet: the problems of the folder are all evaluated when "
-        "a search starts.",
-    ),
-    (
-        "has not started round 1",
-        "Round 1 has no harness yet. Wait until it has started: the added problems join its "
-        "evaluations then, or Continue includes them.",
-    ),
-    (
-        "needs benchmark.batch_size: 0",
-        (
-            "With a random sample per round (benchmark.batch_size above 0) there is nothing to "
-            "evaluate ahead: the added problems simply enter the draws of the later rounds."
-        ),
-    ),
-    (
-        "would not be comparable",
-        (
-            "A setting, the judge or the seed harness changed since the run started, so "
-            "evaluations made now would not be comparable with the run's own. Undo that change "
-            "(Settings > Validate lists it), or start a new run in a new run folder."
-        ),
-    ),
-    (
-        "No problem was added",
-        (
-            "The problem folder holds no problem the run does not list, or its problem set differs "
-            "in another way (a problem was edited or removed): only added files can be evaluated "
-            "this way. The Problems page lists what changed."
-        ),
-    ),
-    (
-        "Another search is running in",
-        (
-            "Another `run.py search` is working on this run folder (it holds the run's .lock file): one started from "
-            "a terminal, another UI, or a Continue pressed twice. Wait for it to end, or stop it (the Overview shows "
-            "a search started outside the UI with a Stop button), then continue."
-        ),
-    ),
-    (
-        "Pre-existing memory changed",
-        (
-            "A file that was already in the memory folder when this run started was modified or removed. "
-            "Restore it, or start a new run folder."
-        ),
-    ),
-    ("changed since frozen", FROZEN),
-    ("Candidate source changed", FROZEN),
-    ("Selected candidate changed since evaluation", FROZEN),
-    (
-        "Exported harness or prompts changed",
-        (
-            "The exported best/ folder in the run folder no longer matches the winning harness: a file in it was "
-            "edited, added or removed (a stray file such as .DS_Store counts). Undo that change, or move best/ out "
-            "of the run folder; Resume then exports the winner again."
-        ),
-    ),
-    (
-        "Harness origin does not match",
-        (
-            "A harness folder this run uses in the memory folder now belongs to another run: the memory folder was "
-            "cleared and used again after this run started. This run cannot be continued. Start a new run in a new "
-            "run folder."
-        ),
-    ),
-    (
-        "The seed harness changed",
-        (
-            "The seed harness (search.seed_harness) was edited after this run started; its files are part of the "
-            "run's identity. Undo the change, or start a new run in a new run folder."
-        ),
-    ),
-    (
-        "search.seed_harness must be a folder",
-        (
-            "search.seed_harness must name a folder that holds harness.py, or a harness.py file. Fix it in Settings, "
-            "or set it to '' so that the proposer writes round 1 too."
-        ),
-    ),
-    (
-        "Set benchmark.path",
-        (
-            "No problem set is configured. Set benchmark.path in Settings (the shipped workflows "
-            "use ../jobs), then add problems on the Problems page."
-        ),
-    ),
-    ("No problems found in", NO_PROBLEMS),
-    (
-        "Problem set not found",
-        (
-            "The problem set that benchmark.path names does not exist. Fix the path in Settings, or add problems on the "
-            "Problems page, which creates the folder."
-        ),
-    ),
-    ("Links are not supported in the problem folder", PROBLEM_SET),
-    ("Two problem files have the id", PROBLEM_SET),
-    ("Problem IDs collide", PROBLEM_SET),
-    ("Problem file is not UTF-8 text", PROBLEM_SET),
-    ("Problem file is not text", PROBLEM_SET),
-    ("Empty problem statement", PROBLEM_SET),
-    ("Missing or duplicate problem ID", PROBLEM_SET),
-    (
-        "benchmark.batch_size exceeds",
-        (
-            "benchmark.batch_size asks for more problems than the problem set holds. Lower it in Settings (0 = every "
-            "problem), or add problems on the Problems page."
-        ),
-    ),
-    (
-        "paths must be separate",
-        (
-            "The run, memory, answers, papers and problem-set folders must be separate: none may lie inside another. "
-            "Fix the paths in Settings."
-        ),
-    ),
-    (
-        "cannot contain the runner repository",
-        (
-            "A run, memory, answers, papers or problem-set path is this repository or a folder above it. Choose folders "
-            "inside it (such as jobs/ and runs/) or elsewhere."
-        ),
-    ),
-    (
-        "Unknown setting in",
-        (
-            "The workflow file has a setting run.py does not know, perhaps one from an older version such as "
-            "judge.python, judge.config or judge.args. Remove it; Settings > Validate shows what run.py accepts."
-        ),
-    ),
-    (
-        "target2.model must differ",
-        (
-            "The two base models need different model names, because llm(prompt, model=...) picks a base model by name. "
-            "Change target2.model in Settings, or set it to '' to turn the second base model off."
-        ),
-    ),
-    (
-        "search.sandbox needs the codex command",
-        (
-            "The OS sandbox needs the Codex CLI on PATH: `codex sandbox` runs every harness, and Codex permission "
-            "profiles confine the model roles. Install Codex, or set search.sandbox: false in Settings (harnesses "
-            "then run unconfined, as your user)."
-        ),
-    ),
-    (
-        "Executable not found",
-        (
-            "A CLI named in a command setting (proposer, base model or judge) is not on PATH. Install it and sign in, or "
-            "fix the command in Settings."
-        ),
-    ),
-    (
-        "No module named",
-        (
-            "The Python that runs run.py ({python}) is missing a required package{module}. Open System and use "
-            "'Create environment', or pick an interpreter where requirements.txt is installed."
-        ),
-    ),
+    ("Cannot start the flow", "The flow's records folder could not be worked out from the workflow file: see the line above, fix it in Settings."),
+    ("No module named", (
+        "The Python that runs run.py ({python}) is missing a required package{module}. Open System and use "
+        "'Create environment', or pick an interpreter where requirements.txt is installed."
+    )),
     (
         "not supported when using Codex with a ChatGPT account",
         (
             "The provider refused the model: the Codex CLI cannot use it with the ChatGPT account it is signed in "
-            "to. Choose another model in Settings (for the role named in the error), or sign Codex in with an "
-            "account that has it. ~/.codex/models_cache.json lists the models the CLI knows, which can include "
+            "to. Choose another model in Settings (for the models entry named in the error), or sign Codex in with "
+            "an account that has it. ~/.codex/models_cache.json lists the models the CLI knows, which can include "
             "ones this account cannot use."
         ),
     ),
@@ -322,78 +138,11 @@ HINTS = [
         (
             "The provider refused the request itself (its own words are in the error above): usually a model "
             "this account or CLI version cannot use, or a setting the model does not accept. Sending the same "
-            "request again would not help (a base model call is not retried; the judge asks once more at "
-            "most). Fix the setting in Settings (or update the CLI), then continue: finished work is kept."
-        ),
-    ),
-    (
-        "Codex used an unexpected tool",
-        (
-            "A Codex session produced an item its role may not use, such as an MCP or collaboration tool call. Open "
-            "the failed call in the LLM ledger to see it. Resume repeats this step from the start."
-        ),
-    ),
-    (
-        "Codex did not complete successfully",
-        (
-            "A Codex session ended without finishing its turn: a 'turn.failed' event, a non-zero exit or no "
-            "'turn.completed'. Check your Codex login and model access in a terminal, then Resume, which repeats "
-            "this step."
-        ),
-    ),
-    (
-        "Claude Code did not complete successfully",
-        (
-            "The Claude Code session ended without a successful result (for example a usage limit or an API "
-            "error). The call's stderr and event stream are in the LLM ledger. Continue (Resume) runs the "
-            "failed step again: the proposal, or the evaluation."
-        ),
-    ),
-    (
-        "denied by policy",
-        "A tool the session tried to use was blocked by the CLI's permission policy. The call's event stream shows which.",
-    ),
-    (
-        "Proposer did not create harness.py",
-        "The proposer finished without writing src/harness.py. Read its final message in the LLM ledger; Resume asks again.",
-    ),
-    (
-        "Proposal failed",
-        (
-            "The proposer call failed (a provider error, a timeout, or no harness.py) and nothing was scored. The "
-            "call is in the LLM ledger; Resume asks the proposer again."
-        ),
-    ),
-    (
-        "Judge failed",
-        (
-            "The judge could not return a verdict in two attempts (provider error, timeout or malformed output). "
-            "Resume judges the same proof again without running the harness again."
-        ),
-    ),
-    (
-        "The harness process did not start",
-        (
-            "The sandboxed harness process did not start. The System page checks the OS sandbox; harness.log in the "
-            "solver folder holds the startup error."
-        ),
-    ),
-    (
-        "Target failed",
-        (
-            "A base model call failed for good (a configuration problem, or the provider refused "
-            "the request), or the harness process could not start, so that evaluation was not "
-            "scored. The other evaluations of the round were allowed to finish and are kept; "
-            "Resume repeats only the failed ones. The failed calls are in the LLM ledger. (A "
-            "failure that may pass, such as an outage or the usage limit, does not end up here: "
-            "it pauses the whole run, and Continue resumes it.)"
+            "request again would not help. Fix the setting in Settings (or update the CLI), then continue: "
+            "finished work is kept."
         ),
     ),
     ("Interrupted.", STOPPED),
-    (
-        "No valid candidate completed evaluation",
-        "Every candidate in this run was invalid, so there is nothing to export. Look at the round results below.",
-    ),
 ]
 
 
@@ -436,16 +185,6 @@ def clean(value):
     if "\x00" in text:
         raise ApiError(400, "That is not a valid path.")
     return text
-
-
-def form_of(body):
-    """The settings form of a request: a mapping, or nothing."""
-    form = body.get("form")
-    if form is None:
-        return {}
-    if not isinstance(form, dict):
-        raise ApiError(400, "'form' must be an object.")
-    return form
 
 
 def utf8(text):
@@ -510,6 +249,26 @@ def same_place(first, second):
         )
 
 
+def shown(path):
+    """A path the way the console shows it: relative to the repository when it lies inside."""
+    try:
+        return Path(path).resolve().relative_to(ROOT.resolve()).as_posix()
+    except (OSError, ValueError):
+        return str(path)
+
+
+def now_text():
+    """The local time with its offset, as the runner writes it (2026-10-07T09:12:03+02:00)."""
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z")[:-2] + ":" + time.strftime("%z")[-2:]
+
+
+class FileAnswer:
+    """What an endpoint returns to have a file's bytes sent as they are, not as JSON."""
+
+    def __init__(self, path):
+        self.path = path
+
+
 def where(error):
     """`file.py:line` of the innermost frame of an exception, for a one-line report."""
     frames = traceback.extract_tb(error.__traceback__)
@@ -557,8 +316,8 @@ class App:
         self.lock = threading.RLock()
         self.setting_up = threading.Lock()  # Only one "create the environment" job may be started.
         self.contexts = {}
-        self.run_folders = {}  # workflow file -> ((mtime, size), the run folder it names)
-        self.plans = {}
+        self.run_folders = {}  # workflow file -> ((mtime, size), the records folder of its search)
+        self.plans = {}  # run.py check's answers, a few seconds each
         self.probes = {}
         self.tool_versions = None
         self.index = {}
@@ -611,14 +370,16 @@ class App:
             if cached and not fresh and time.time() - cached[0] < 300:
                 return cached[1]
         try:
+            # Run in runner/, where the modules of run.py are, so that "can this Python start the
+            # runner" is asked of the runner's own imports.
             completed = subprocess.run(
-                [python, "-B", str(UI_DIR / "bridge.py"), "probe"],
+                [python, "-B", "-c", PROBE],
                 capture_output=True,
                 text=True,
                 errors="replace",
                 timeout=120,
                 check=False,
-                cwd=str(ROOT),
+                cwd=str(settings.RUNNER),
             )
             lines = [line for line in completed.stdout.splitlines() if line.startswith("{")]
             result = (
@@ -629,6 +390,7 @@ class App:
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             result = {"error": str(error)}
         result["python"] = python
+        # "judge" keeps its v1 name in the answer: it says whether this Python imports the runner.
         result["usable"] = bool(result.get("version_ok") and (result.get("judge") or {}).get("ok"))
         with self.lock:
             self.probes[python] = (time.time(), result)
@@ -683,70 +445,7 @@ class App:
             self.tool_versions = (time.time(), found)
         return found
 
-    def bridge_plan(self, config_path, fresh=False, preflight=False):
-        """Ask run.py (through bridge.py) what a workflow file means. Without `preflight` the bridge makes
-        run.py's preflight checks while refusing to start any program, because a file is asked about as soon
-        as it is selected; with it (after an explicit click) run.py's preflight runs as `run.py check` runs
-        it."""
-        python = self.runner()
-        if not python:
-            return {
-                "ok": False,
-                "error": "No Python 3.11+ interpreter was found. Open System to choose or create one.",
-            }
-        preflight = bool(preflight)
-        try:
-            key = (str(config_path), os.stat(config_path).st_mtime_ns, python, preflight)
-        except OSError as error:
-            return {"ok": False, "error": str(error)}
-        # The resume part depends on the run folder too: a run started, paused or ended since.
-        folder = self.run_folder_of(str(config_path))
-        if folder:
-            marks = []
-            for name in ("run.json", "paused.json", ".lock"):
-                try:
-                    info = os.stat(os.path.join(folder, name))
-                    marks.append((info.st_mtime_ns, info.st_size))
-                except OSError:
-                    marks.append(None)
-            key += tuple(marks)
-        with self.lock:
-            cached = self.plans.get(key)
-            if cached and not fresh and time.time() - cached[0] < 12:
-                return cached[1]
-        argv = [python, "-B", str(UI_DIR / "bridge.py"), "plan", "--config", str(config_path)]
-        if preflight:
-            argv.append("--preflight")
-        try:
-            completed = subprocess.run(
-                argv,
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=240,
-                check=False,
-                cwd=str(ROOT),
-            )
-            lines = [line for line in completed.stdout.splitlines() if line.startswith("{")]
-            if lines:
-                result = json.loads(lines[-1])
-            else:
-                result = {
-                    "ok": False,
-                    "error": (completed.stderr or "The runner printed nothing.").strip()[-800:],
-                }
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            result = {"ok": False, "error": f"Could not ask the runner: {error}"}
-        result["runner"] = python
-        if result.get("ok") and not isinstance(result.get("preflight"), dict):
-            result["preflight"] = {"ok": None}  # Not run: nothing the file names was started.
-        with self.lock:
-            self.plans[key] = (time.time(), result)
-            for old in [k for k, v in self.plans.items() if time.time() - v[0] > 600]:
-                del self.plans[old]
-        return result
-
-    # ------------------------------------------------------------------ configurations
+    # ------------------------------------------------------------------ the workflow file
     def config_path(self, value):
         value = clean(value)
         if not value:
@@ -760,85 +459,147 @@ class App:
         return path
 
     def context(self, value):
+        """The workflow file as the server uses it (see _read_context), read again when the file changes."""
         path = self.config_path(value)
         if not path.is_file():
             raise ApiError(404, f"Workflow file not found: {path}")
-        signature = path.stat().st_mtime_ns
+        info = path.stat()
+        signature = (info.st_mtime_ns, info.st_size)
         with self.lock:
             cached = self.contexts.get(str(path))
-        if not cached or cached[0] != signature:
-            cached = (signature, self._read_context(path))
+        # The prompt files the file names count too: an edit of one changes the figures of its text.
+        if not cached or cached[0] != signature or cached[2] != self.marks(cached[1]["prompt_files"]):
+            context = self._read_context(path)
+            cached = (signature, context, self.marks(context["prompt_files"]))
             with self.lock:
                 self.contexts[str(path)] = cached
-        # The problem folder and the seed can appear or change without the workflow file changing, so
-        # what they are on disk is looked up every time.
-        paths = cached[1]["paths"]
-        for folder in (paths["benchmark"], self._seed_folder(paths["seed_harness"])):
+        context = cached[1]
+        # A folder can appear without the file changing, so it is looked up every time.
+        for folder in context["paths"].values():
             if folder and os.path.isdir(folder):
                 self.allow(folder)
         # Every figure this request weighs is weighed with this workflow file's token weights as they
         # are now (each request has a thread of its own).
-        ledger.use_workflow(cached[1].get("text"))
-        return dict(cached[1], benchmark_kind=settings.benchmark_kind(paths["benchmark"]))
-
-    def _read_context(self, path):
-        text, values, error = settings.load_yaml(path)
-        form = settings.to_form(values)
-        paths = settings.resolve_paths(values, path)
-        iterations = (
-            (values.get("search") or {}).get("iterations")
-            if isinstance(values.get("search"), dict)
-            else None
-        )
-        label = settings.short_label(path)
-        recent = self.prefs.get("recent_configs", [])
-        second = settings.target2_on(form)
-        # Which roles are offline stand-in programs, by the program each command starts. Each role is judged
-        # on its own: one stand-in does not make the other calls free. A second base model that is off is
-        # never called, so it is no stand-in and does not stop the rest from being the offline demo.
-        stand_ins = {
-            role: isinstance(form[role].get("command"), list)
-            and bool(ledger.is_fake(form[role]["command"]))
-            and (role != "target2" or second)
-            for role in ("proposer", "target", "target2", "judge")
-        }
-        used = [role for role in stand_ins if role != "target2" or second]
-        context = {
-            "path": str(path),
-            "label": label,
-            "text": text,
-            "error": error,
-            "form": form,
-            "paths": paths,
-            "iterations": iterations
-            if isinstance(iterations, int) and not isinstance(iterations, bool)
-            else None,
-            "template": settings.is_template(path),
-            "read_only": settings.writable_config(path, recent + [str(path)]),
-            "target2_on": second,
-            "stand_ins": stand_ins,
-            # A workflow is the offline demo only when nothing in it reaches a provider, wherever the file lives.
-            "demo": all(stand_ins[role] for role in used),
-            "modified": path.stat().st_mtime,
-        }
-        for key in ("run_dir", "memory_dir", "answers_dir", "papers_dir"):
-            self.allow(paths[key])
-        self.allow(str(path.parent))
-        # Of a problem set that is one file, only a CSV or JSONL file is readable, so that naming a file
-        # in a workflow cannot open any file. A problem folder is allowed like the other folders.
-        if paths["benchmark"].lower().endswith((".csv", ".jsonl")):
-            with self.lock:
-                self.files.add(paths["benchmark"])
+        ledger.use_workflow(context["text"])
         return context
 
     @staticmethod
-    def _seed_folder(value):
-        """The folder that holds the seed's harness.py, as run.seed_folder finds it; '' for none."""
-        if not value:
-            return ""
-        if os.path.basename(value) == "harness.py" and os.path.isfile(value):
-            return os.path.dirname(value)
-        return value
+    def marks(files):
+        """(modified time, size) of each file, or None for one that is not there: what tells a changed file."""
+        found = []
+        for name in files:
+            try:
+                info = os.stat(name)
+                found.append((info.st_mtime_ns, info.st_size))
+            except OSError:
+                found.append(None)
+        return found
+
+    def _read_context(self, path):
+        """What the server keeps of a workflow file: its text and outline (settings.read_config), the
+        folders it names, which models entries are stand-ins, and whether the file is the offline demo."""
+        found = settings.read_config(path)
+        workflow = found["workflow"]
+        folders = settings.folders_of(workflow)
+        outline = found["outline"] or {}
+        paths = {
+            "run": settings.records_of(workflow, "search"),
+            "research": settings.records_of(workflow, "research"),
+            "problems": folders.get("problems", ""),
+            "answers": folders.get("answers", ""),
+            "papers": folders.get("papers", ""),
+        }
+        # Which models entries are offline stand-in programs, by the program each command starts.
+        # Each is judged on its own: one stand-in does not make the other calls free.
+        entries = (workflow.models if workflow else {}) or {}
+        stand_ins = {
+            name: bool(ledger.is_fake(entry.get("command"))) if isinstance(entry, dict) else False
+            for name, entry in entries.items()
+        }
+        used = [name for name, entry in (outline.get("models") or {}).items() if entry.get("used_by")]
+        recent = self.prefs.get("recent_configs", [])
+        in_demo = settings.same_file(path.parent.parent, settings.DEMO_PARENT)
+        context = {
+            "path": str(path),
+            "label": settings.short_label(path),
+            "text": found["text"],
+            "sha256": found["sha256"],
+            "error": found["error"],
+            "outline": outline,
+            "warnings": outline.get("warnings") or [],
+            "workflow": workflow,
+            "prompt_files": [str(file) for file in (workflow.text_files.values() if workflow else [])],
+            "paths": paths,
+            "stand_ins": stand_ins,
+            # The offline demo: nothing in the flows reaches a provider, wherever the file lives.
+            "demo": bool(in_demo or (used and all(stand_ins.get(name) for name in used))),
+            "template": settings.is_template(path),
+            "read_only": settings.shipped_note(path),
+            "not_writable": settings.writable_config(path, recent + [str(path)]),
+            "modified": found["modified"],
+            "pause_late_after_seconds": settings.pause_grace(workflow) + jobs.PAUSE_LATE_SECONDS,
+        }
+        for folder in (*paths.values(), str(path.parent)):
+            self.allow(folder)
+        return context
+
+    @staticmethod
+    def public(context):
+        """What /api/workflow tells the page: no text (the page asks for it by key), no objects."""
+        keys = ("path", "label", "sha256", "read_only", "error", "outline", "warnings", "stand_ins", "demo", "modified")
+        return {key: context[key] for key in keys}
+
+    def plan(self, context, fresh=False):
+        """run.py check --json of the file (the flows, their warnings, what changed since the last start, what
+        Continue does next, the calls of a round): a child process of the runner's Python; no model call,
+        nothing written. Cached for a few seconds."""
+        python = self.runner()
+        if not python:
+            return {
+                "ok": False,
+                "error": "No Python 3.11+ interpreter was found. Open System to choose or create one.",
+            }
+        path = context["path"]
+        marks = [python, path, context["modified"]]
+        for folder in (context["paths"]["run"], context["paths"]["research"]):
+            for name in ("now.json", "run.json", "rounds/index.json"):
+                try:
+                    info = os.stat(os.path.join(folder, name))
+                    marks.append((info.st_mtime_ns, info.st_size))
+                except (OSError, TypeError, ValueError):
+                    marks.append(None)
+        key = str(marks)
+        with self.lock:
+            cached = self.plans.get(key)
+            if cached and not fresh and time.time() - cached[0] < 12:
+                return cached[1]
+        argv = [python, "-B", str(settings.RUNNER / "run.py"), "check", "--config", path, "--json"]
+        try:
+            completed = subprocess.run(
+                argv,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=240,
+                check=False,
+                cwd=str(ROOT),
+            )
+            start = completed.stdout.find("{")
+            if start >= 0:
+                result = json.loads(completed.stdout[start:])
+            else:
+                result = {
+                    "ok": False,
+                    "error": (completed.stderr or "The runner printed nothing.").strip()[-800:],
+                }
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            result = {"ok": False, "error": f"Could not ask the runner: {error}"}
+        result["runner"] = python
+        with self.lock:
+            self.plans[key] = (time.time(), result)
+            for old in [k for k, v in self.plans.items() if time.time() - v[0] > 600]:
+                del self.plans[old]
+        return result
 
     def allow(self, folder):
         """Let the API read below a folder that an opened workflow names, unless that would open up far more
@@ -874,87 +635,49 @@ class App:
                     return path
         raise ApiError(403, "That path is outside the folders this UI is allowed to read.")
 
-    def memory_for(self, context):
-        """A started run keeps using the memory folder recorded in its run.json."""
-        paths = context["paths"]
-        saved = (
-            ledger.read_json(os.path.join(paths["run_dir"], "run.json"))
-            if paths["run_dir"]
-            else None
-        )
-        memory = saved
-        for key in ("identity", "config", "storage", "memory_dir"):
-            memory = memory.get(key) if isinstance(memory, dict) else None
-        if isinstance(memory, str) and memory:
-            self.allow(memory)
-            return memory
-        return paths["memory_dir"]
-
+    # ------------------------------------------------------------------ who works on a run now
     def live(self, context, outside=None):
-        """True while a search works on this workflow: one started here on its run folder, or one started
+        """True while a search works on this workflow: one started here on its records folder, or one started
         outside the UI with this very workflow file (`outside`: those, when the caller already has them)."""
-        run_dir = context["paths"]["run_dir"]
+        run = context["paths"]["run"]
         for job in self.jobs.running(SEARCH_KINDS):
-            if job.get("run_dir") == run_dir:
+            if job.get("run_dir") == run:
                 return True
         return bool(self.outside(context) if outside is None else outside)
 
-    def adding(self, context):
-        """True while the evaluation of added problems works on this run folder: a job of this UI,
-        or a process that holds <run_dir>/.added.lock (a terminal, another UI). It is no search, so
-        it does not make the run live, but its calls are in flight and its waits are the run's."""
-        run_dir = context["paths"]["run_dir"]
-        if not run_dir:
-            return False
-        for job in self.jobs.running(("add_problems",)):
-            if job.get("run_dir") == run_dir:
-                return True
-        return scan.lock_held(os.path.join(run_dir, scan.ADDED_LOCK_FILE))
-
-    def outside_added(self, context):
-        """The add-problems processes started outside the UI that work on this run (the process
-        table is read now: one that has not yet taken the lock is found here, not by adding())."""
-        return [
-            entry
-            for entry in self.jobs.external_added()
-            if self.ours(entry, context, scan.ADDED_LOCK_FILE)
-        ]
-
     def outside(self, context, entries=None):
         """Searches started outside the UI (a terminal, another UI) that work on this run: they use this very
-        workflow file, or another file whose run folder is this one (Save as writes such copies). A search on
-        another run never counts, whatever its file is called."""
+        workflow file, or another file whose records folder is this one (Save as writes such copies). A search
+        on another run never counts, whatever its file is called."""
         found = self.jobs.external_searches() if entries is None else entries
         return [entry for entry in found if self.ours(entry, context)]
 
-    def ours(self, entry, context, lock=scan.LOCK_FILE):
-        """Whether an outside process (an entry of Jobs.external_searches, or of external_added with
-        the lock file of add-problems) works on this workflow's run."""
+    def ours(self, entry, context):
+        """Whether an outside process (an entry of Jobs.external_searches) works on this workflow's run."""
         if jobs.same_workflow(entry, context["path"]):
             return True
-        run_dir = context["paths"]["run_dir"]
-        if not run_dir:
+        run = context["paths"]["run"]
+        if not run:
             return False
-        if self.holds_lock(entry, run_dir, lock):
+        if self.holds_lock(entry, run):
             return True
         for candidate in jobs.workflow_candidates(entry):
             other = self.run_folder_of(candidate)
-            if other and same_place(other, run_dir):
+            if other and same_place(other, run):
                 return True
         return False
 
     @staticmethod
-    def holds_lock(entry, run_dir, lock=scan.LOCK_FILE):
-        """Whether an outside search (one entry of Jobs.external_searches) is the one holding <run_dir>/.lock,
+    def holds_lock(entry, folder, lock=scan.LOCK_FILE):
+        """Whether an outside process (one entry of Jobs.external_searches) is the one holding <folder>/.lock,
         whatever workflow file it names: run.py writes its pid there once it has the lock. The file stays when
-        the search ends, so a later process that got the same pid does not count: the holder started before
-        the file was last written. The same for an add-problems process and <run_dir>/.added.lock
-        (`lock`)."""
-        pid = scan.lock_holder(run_dir, lock)
-        if pid is None or entry.get("pid") != pid:
+        the process ends, so a later process that got the same pid does not count: the holder started before
+        the file was last written."""
+        pid = scan.lock_holder(folder, lock)
+        if pid is None or str(entry.get("pid")) != str(pid):
             return False
         try:
-            written = os.stat(os.path.join(run_dir, lock)).st_mtime
+            written = os.stat(os.path.join(folder, lock)).st_mtime
             started = calendar.timegm(
                 time.strptime(" ".join(str(entry.get("started")).split()), "%a %b %d %H:%M:%S %Y")
             )
@@ -963,7 +686,8 @@ class App:
         return started <= written + 1
 
     def run_folder_of(self, path):
-        """The run folder a workflow file names, cached by the file's size and mtime; None for anything else."""
+        """The records folder of the search that a workflow file names, cached by the file's size and mtime;
+        None for anything else."""
         try:
             if not path.lower().endswith((".yaml", ".yml")) or not os.path.isfile(path):
                 return None
@@ -977,9 +701,8 @@ class App:
             cached = self.run_folders.get(path)
         if cached and cached[0] == mark:
             return cached[1]
-        values = settings.load_yaml(Path(path))[1]
         try:
-            folder = settings.resolve_paths(values, Path(path)).get("run_dir") or None
+            folder = settings.records_of(settings.read_config(path)["workflow"], "search") or None
         except (OSError, ValueError, TypeError, AttributeError):
             folder = None
         with self.lock:
@@ -1013,9 +736,8 @@ class App:
             "state_dir": str(STATE_DIR),
             "platform": sys.platform,
             "ui_python": {"executable": sys.executable, "version": sys.version.split()[0]},
-            "schema": settings.SCHEMA,
-            "student_defaults": settings.STUDENT_DEFAULTS,
             "efforts": settings.EFFORTS,
+            "model_suggestions": settings.model_suggestions(),
             "configs": configs,
             "selected": selected,
             "pid": os.getpid(),
@@ -1024,242 +746,180 @@ class App:
     def api_configs(self, query):
         return {"configs": settings.list_configs(self.prefs.get("recent_configs", []))}
 
-    def api_config(self, query):
+    def api_workflow(self, query):
+        """The workflow file: its outline (every value with its line and the comment above it, every text with
+        its figures, the flows), warnings, the models that are stand-ins. The texts themselves are not in it."""
         context = self.context(one(query, "path"))
         self.prefs.remember_config(context["path"])
         # A file the user chose in the page, not the page restoring its last one.
         if one(query, "pick") == "1":
             self.explicit_config = context["path"]
-        return context
+        return self.public(context)
+
+    def api_workflow_text(self, query):
+        """One text of the file by its key: texts.<name> (a text kept in a prompt file: that file, exactly),
+        any other dotted path (a block, comments included: Edit as YAML), or no key: the whole file."""
+        context = self.context(one(query, "path"))
+        key = clean(one(query, "key", ""))
+        workflow = context["workflow"]
+        if not key:
+            text = context["text"]
+        elif key.startswith("texts.") and "." not in key[len("texts.") :]:
+            found = (workflow.texts if workflow else {}).get(key[len("texts.") :])
+            if not isinstance(found, str):
+                raise ApiError(404, f"The file has no readable {key}.")
+            text = found
+        else:
+            try:
+                text = settings.runner_module("yamledit").block_text(context["text"], key)
+            except settings.runner_module("yamledit").EditError as error:
+                raise ApiError(404, str(error)) from error
+        return {"text": text, "sha256": settings.sha256(text)}
 
     def api_plan(self, query):
-        """What run.py makes of the file. Selecting a file asks this, so by default nothing the file names is
-        started; `preflight=1` (sent after an explicit Start, Resume or Check) runs run.py's preflight as
-        `run.py check` does."""
+        """What run.py makes of the file (`run.py check --json`): warnings, what changed since the last start,
+        each flow's state and what Continue does next, the calls of a round. No model call, nothing written."""
         context = self.context(one(query, "path"))
-        return self.bridge_plan(
-            context["path"],
-            fresh=one(query, "fresh") == "1",
-            preflight=one(query, "preflight") == "1",
-        )
+        return self.plan(context, fresh=one(query, "fresh") == "1")
 
     def api_state(self, query):
         context = self.context(one(query, "config"))
         paths = context["paths"]
-        # One look at the process table per request. `here` marks the searches that use this workflow file:
+        late = context["pause_late_after_seconds"]
+        # One look at the process table per request. `here` marks the processes that use this workflow file:
         # only those make the run live, and only those may be stopped from its page.
         external = [
-            dict(entry, here=bool(self.ours(entry, context)))
-            for entry in self.jobs.external_searches()
+            dict(entry, here=bool(self.ours(entry, context))) for entry in self.jobs.external_searches()
         ]
+        research_outside = [
+            dict(entry, here=jobs.same_workflow(entry, context["path"]))
+            for entry in self.jobs.external_research()
+        ]
+        for entry in external + research_outside:
+            # The page calls a pause late after the workflow file's own number, not the UI's default.
+            if entry.get("interrupted_at"):
+                entry["pausing_until"] = entry["interrupted_at"] + late
         live = self.live(context, [entry for entry in external if entry["here"]])
-        # The same for the processes that evaluate problems added to the run (`run.py
-        # add-problems`): not searches, so they never make the run live; the page has a card.
-        external_added = [
-            dict(entry, here=bool(self.ours(entry, context, scan.ADDED_LOCK_FILE)))
-            for entry in self.jobs.external_added()
-        ]
-        job = added_job = research_job = None
+        job = research_job = None
         for candidate in self.jobs.list(200):
             if candidate["kind"] == "research":
-                # Found by its papers folder, which the workflow files of other runs may share.
-                if research_job is None and self.same_papers(candidate, paths["papers_dir"]):
+                if research_job is None and candidate.get("research_dir") == paths["research"]:
                     research_job = candidate
-                continue
-            if candidate.get("run_dir") != paths["run_dir"]:
-                continue
-            if job is None and candidate["kind"] in SEARCH_KINDS:
+            elif job is None and candidate["kind"] in SEARCH_KINDS and candidate.get("run_dir") == paths["run"]:
                 job = candidate
-            elif added_job is None and candidate["kind"] == "add_problems":
-                added_job = candidate
         run = None
-        memory = paths["memory_dir"]
-        if paths["run_dir"]:
-            run = scan.scan_run(paths["run_dir"], paths["memory_dir"], context["iterations"], live)
+        if paths["run"]:
+            run = scan.run_state(paths["run"])
+            if run.get("old_format_next_to_it"):
+                run["old_format_next_to_it"]["command"] = self.import_command(
+                    run["old_format_next_to_it"]["folder"], paths["run"], context["path"]
+                )
+            if run.get("format") == 1:
+                # The records folder itself holds the old run: its copy goes to a new folder beside it.
+                run["import_command"] = self.import_command(run["folder"], None, context["path"])
             if not live:
                 # .lock stays after a search ends: its pid only means something while one runs.
                 run["lock_pid"] = None
-            if run.get("memory_dir"):
-                memory = run["memory_dir"]
-                self.allow(memory)
         state = {
             "now": time.time(),
             "live": live,
             "job": job,
             "running": self.jobs.running(),
             "external": external,
-            # What add-problems did in the run folder and whether it works now (the same as
-            # run.added), the newest job of this UI for it, and the processes started outside the UI.
-            "added": (run or {}).get("added"),
-            "added_job": added_job,
-            "external_added": external_added,
-            # Start research: this UI's newest research job on the papers folder, the newest record.
-            "research": self.research_state(context, research_job),
             "run": run,
-            "memory_harnesses": self.harness_count(memory),
+            "pause_late_after_seconds": late,
+            "research": scan.research_state(paths["research"], paths["papers"]),
+            "research_job": research_job,
+            "external_research": research_outside,
             "config_modified": context["modified"],
             # Read on every request, so the page follows edits made to the files after it selected them.
-            "stand_ins": context.get("stand_ins"),
+            "stand_ins": context["stand_ins"],
         }
-        # A search that paused or completed while no UI watched it ended with an unknown exit code:
-        # that is no failure to explain.
-        settled = bool(
-            run and (run.get("paused") or (run.get("current") or {}).get("stage") == "done")
-        )
+        # A search that paused or finished while no UI watched it ended with an unknown exit code: that is no
+        # failure to explain.
+        now_state = ((run or {}).get("now") or {}).get("state")
+        settled = now_state in ("paused", "finished")
         ended = job and job["status"] in ("failed", "lost", "ended", "stopped")
         if ended and not (job["status"] == "ended" and settled):
             state["diagnosis"] = self.diagnose(job, context)
-        # An add-problems job that ended without leaving a record of its own (run.py refused it):
-        # the record explains every other end.
-        if added_job and added_job["status"] in ("failed", "lost", "ended", "stopped"):
-            if not self.described(added_job, (run or {}).get("added")):
-                state["added_diagnosis"] = self.diagnose(added_job, context)
         return state
 
     @staticmethod
-    def research_folder(paths):
-        """Where `run.py research` keeps one folder of records per research: <parent of
-        search.run_dir>/research ('' without a run folder)."""
-        run_dir = paths.get("run_dir")
-        if not run_dir:
-            return ""
-        return os.path.join(os.path.dirname(run_dir.rstrip("/\\")), "research")
+    def import_command(old, new, config):
+        """The command that imports a run of the old format into a new records folder of this version (the
+        UI never runs it: it writes a new run folder, which the user chooses). Without `new` the importer
+        puts the copy beside a records folder that is not empty, under a name that says when."""
+        to = f" --to {shown(new)}" if new else ""
+        return (
+            f".venv/bin/python -B runner/import_v1_run.py --config {shown(config)} "
+            f"--from-run {shown(old)} --from-memory memory{to}"
+        )
 
-    def research_state(self, context, job):
-        """What the Overview shows of Start research: `job`, the newest research job of this UI on
-        this workflow's papers folder; the newest record run.py research left for that papers
-        folder (scan.research_record, the job's own or an earlier one); index.md when the papers
-        folder holds one; and, for a job that ended without a result of its own, why (from the end
-        of its log)."""
-        paths = context["paths"]
-        folder = (job or {}).get("records_dir") or self.research_folder(paths)
-        self.allow(folder)  # The page reads the prompt sent and the answer from there.
-        record = scan.research_record(folder, paths["papers_dir"]) if folder else None
-        # The job's own record was written when the job started or later; an older one is an
-        # earlier research's. Without a job, the newest record is the one to show.
-        began = (job or {}).get("started_at") or 0
-        own = bool(record) and (record["written"] or 0) + 1 >= began
-        index = os.path.join(paths["papers_dir"], "index.md") if paths["papers_dir"] else ""
-        state = {
-            "job": job,
-            "record": record,
-            "own": own,
-            "papers_dir": paths["papers_dir"],
-            "records_dir": folder,
-            "index": index if index and os.path.isfile(index) else None,
-        }
-        # A job that ended without a result of its own (run.py refused it, it failed before the
-        # end, or it was killed) is explained from the end of its log.
-        ended = job and job["status"] in ("failed", "lost", "ended", "stopped")
-        if ended and not (own and record["status"]):
-            state["diagnosis"] = self.diagnose(job, context)
-        return state
-
-    @staticmethod
-    def same_papers(job, papers):
-        """Whether a research job works on this papers folder, however each spells it."""
-        return bool(papers and job.get("papers_dir")) and same_place(job["papers_dir"], papers)
-
-    @staticmethod
-    def research_alive(folder):
-        """Whether the run.py research whose records are in `folder` still runs: it has written no
-        result.json yet, and the PID its request.json names is a live `run.py research` process
-        (a job of this UI or one started in a terminal). True when the processes cannot be listed:
-        a research is never called over on a guess."""
-        if os.path.isfile(os.path.join(folder, "result.json")):
-            return False
-        pid = ledger.read_object(os.path.join(folder, "request.json")).get("pid")
-        table = jobs.process_table()
-        if table is None:
-            return True
-        info = table.get(pid) if isinstance(pid, int) else None
-        command = (info or {}).get("command") or ""
-        return "run.py" in command and " research" in command and "<defunct>" not in command
-
-    def api_research(self, query):
-        """What the Start research dialog shows before anything starts: the default task
-        (prompts/research_task.md without its outer blank space), the researcher (the proposer's
-        settings, which run.py research uses), the papers folder with what it holds now (all of it
-        but .gitkeep goes to the Trash), where the records go, and `running`: a research on this
-        papers folder that runs now (also one started in a terminal, which this UI has no job of),
-        for the dialog to warn about; it is no reason to refuse."""
+    def api_rounds(self, query):
+        """The problems x rounds view: rounds/index.json plus the live cells of the running round."""
         context = self.context(one(query, "config"))
-        papers = context["paths"]["papers_dir"]
-        task = ledger.read_text(ROOT / "prompts" / "research_task.md")[0]
-        try:
-            held = sorted(name for name in os.listdir(papers) if name != ".gitkeep")
-        except (OSError, ValueError):
-            held = []  # No papers folder, or not there yet: nothing to move.
-        proposer = context["form"]["proposer"]
-        keys = ("backend", "model", "effort", "ultracode", "web_search", "network")
-        folder = self.research_folder(context["paths"])
-        record = scan.research_record(folder, papers) if folder else None
-        running = None
-        if record and not record["status"] and self.research_alive(record["dir"]):
-            running = {key: record.get(key) for key in ("dir", "pid", "started")}
-        return {
-            "error": context["error"],
-            "task": task.strip(),
-            "keep_top": 10,
-            "papers_dir": papers,
-            "papers": {"count": len(held), "names": held[:12]},
-            "researcher": {key: proposer.get(key) for key in keys},
-            "records_dir": folder,
-            "running": running,
-            "searches": self.searches_on(papers) if papers else [],
-        }
+        run = context["paths"]["run"]
+        if not run:
+            raise ApiError(404, "This workflow file names no records folder for its search.")
+        outline = context["outline"] or {}
+        loops = [
+            (step["id"], next((f["value"] for f in step["fields"] if f["key"] == "as"), None) or "item")
+            for step in outline.get("steps") or []
+            if step.get("kind") == "for_each"
+        ]
+        return scan.rounds_view(run, loops)
 
-    def searches_on(self, papers):
-        """The workflow files of the searches running now (this UI's jobs and ones started in a
-        terminal) whose proposer uses this papers folder: it reads it (read-only)."""
-        configs = [job.get("config") for job in self.jobs.running(SEARCH_KINDS)]
-        for entry in self.jobs.external_searches():
-            found = [path for path in jobs.workflow_candidates(entry) if os.path.isfile(path)]
-            configs.append(found[0] if found else None)
-        using = []
-        for config in dict.fromkeys(path for path in configs if path):
-            values = settings.load_yaml(config)[1]
-            other = settings.resolve_paths(values, config)["papers_dir"]
-            if other and same_place(other, papers):
-                using.append(config)
-        return using
+    def api_library(self, query):
+        """papers/ as the proposer reads it: index.md, the files, and the research session it came from."""
+        context = self.context(one(query, "config"))
+        papers = context["paths"]["papers"]
+        if not papers:
+            raise ApiError(404, "This workflow file names no papers folder.")
+        return scan.library(papers, context["paths"]["research"])
 
-    @staticmethod
-    def described(job, record):
-        """Whether the record add-problems kept (run.added) says how this job ended: it is the job's
-        own (it began after the job did) and it was finished (done or failed), not left at running by
-        a process that was killed."""
-        try:
-            began = calendar.timegm(time.strptime(str(record["started"])[:19], "%Y-%m-%dT%H:%M:%S"))
-            finished = record["status"] in ("done", "failed")
-        except (TypeError, KeyError, ValueError, OverflowError):
-            return False
-        # The record's clock has whole seconds; the process starts a moment after the job does.
-        return finished and began + 1 >= (job.get("started_at") or 0)
+    def api_library_file(self, query):
+        """One file of papers/, as bytes (the page opens it as a blob)."""
+        context = self.context(one(query, "config"))
+        papers = context["paths"]["papers"]
+        name = clean(one(query, "name", ""))
+        path = os.path.realpath(os.path.join(papers, name)) if papers and name else ""
+        if not path or not within(path, os.path.realpath(papers)) or not os.path.isfile(path):
+            raise ApiError(404, "That file is not in the papers folder.")
+        return FileAnswer(path)
 
-    @staticmethod
-    def harness_count(memory):
-        """How many harness folders the memory folder holds right now, whichever run made them."""
-        if not isinstance(memory, str) or not memory:
-            return 0
-        try:
-            return sum(
-                1
-                for entry in os.scandir(memory)
-                if scan.HARNESS.fullmatch(entry.name) and entry.is_dir()
-            )
-        except (OSError, ValueError):
-            return 0
+    def post_run_pause_after(self, body):
+        """Plan (round N) or clear (round null) "Pause after round N": <records>/pause-after.json, which the
+        running flow reads at every round boundary (so it can be set, moved or cleared while it runs)."""
+        context = self.context(body.get("config"))
+        run = context["paths"]["run"]
+        if not run:
+            raise ApiError(404, "This workflow file names no records folder for its search.")
+        file = os.path.join(run, "pause-after.json")
+        wanted = body.get("round")
+        if wanted in (None, ""):
+            try:
+                os.unlink(file)
+            except FileNotFoundError:
+                pass
+            return {"round": None}
+        wanted = number(wanted, "round", None)
+        if wanted is None or wanted < 1:
+            raise ApiError(400, "'round' must be a whole number of rounds, 1 or more.")
+        os.makedirs(run, exist_ok=True)
+        temporary = file + ".tmp"
+        with open(temporary, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps({"round": wanted, "at": now_text()}) + "\n")
+        os.replace(temporary, file)
+        return {"round": wanted}
 
     def diagnose(self, job, context=None):
         """Turn the end of a failed job's console into a plain explanation and a next step."""
         kind = job.get("kind")
-        stopped = {"add_problems": STOPPED_ADDED, "research": STOPPED_RESEARCH}.get(kind, STOPPED)
+        stopped = STOPPED_RESEARCH if kind == "research" else STOPPED
         if job.get("stop_requested"):
-            # A search that was force-stopped (the user's click, after a pause that took too
-            # long) saved nothing more: Continue goes on from what was last saved. (A research is
-            # not continued: STOPPED_RESEARCH says what to do.)
-            killed = [jobs.FORCED] if job.get("forced") and kind != "research" else []
+            # A run that was force-stopped (the user's click, after a pause that took too long) saved
+            # nothing more: Continue goes on from what was last saved.
+            killed = [jobs.FORCED_RESEARCH if kind == "research" else jobs.FORCED] if job.get("forced") else []
             return {
                 "summary": "Stopped on request.",
                 "hints": [stopped, *killed],
@@ -1283,6 +943,8 @@ class App:
                 hint = stopped
             if hint not in hints:
                 hints.append(hint)
+        if re.search(r"\.ya?ml:\d+:\d+: ", recent) and YAML_ERROR not in hints:
+            hints.insert(0, YAML_ERROR)  # run.py's one stop besides the lock: path:line:column: message
         if not summary:
             # Nothing that reads like an error: say how the process ended, not just what it printed last.
             code = job.get("exit_code")
@@ -1313,60 +975,30 @@ class App:
         modules = re.findall(r"No module named '?([\w.]+)", recent)
         return hint.format(python=python, module=f" ({modules[-1]})" if modules else "")
 
-    def records(self, context, index=None):
-        """Every call the ledger lists for a workflow file, with "running" settled against what runs now.
-        `index` is scan.run_index of the selected run folder, when the caller has it already: the runs next
-        to it keep the judge records of the runs that share its memory folder."""
-        memory = self.memory_for(context)
-        live = self.live(context)
-        run_dir = context["paths"]["run_dir"]
-        if index is None:
-            index = scan.run_index([run_dir]) if run_dir else {}
-        runs = {
-            run_id: entry.get("dir") for run_id, entry in index.items() if isinstance(entry, dict)
-        }
-        books = ledger.price_books(runs, context.get("text"))
+    def records(self, context):
+        """Every call the ledger lists for a workflow file (the search's calls, then the research sessions'),
+        with "running" settled against what runs now."""
+        paths = context["paths"]
+        live = self.live(context) or scan.lock_held(os.path.join(paths["run"], scan.LOCK_FILE))
+        books = ledger.price_books({}, context["text"])
         calls = []
-        if memory:
-            calls += ledger.scan_memory(memory, runs=runs, books=books)
-        calls += ledger.scan_loose(STATE_DIR / "solve", "s", "(single solve)", books=books)
-        calls += ledger.scan_loose(STATE_DIR / "judge", "u", "(single judge)", books=books)
-        # The researcher's calls of Start research, next to the run folder (not part of any run).
-        research = self.research_folder(context["paths"])
-        if research:
-            calls += ledger.scan_research(research, books=books)
-        busy = {
-            os.path.basename(job.get("solve_dir") or job.get("judge_dir") or "")
-            for job in self.jobs.running()
-        }
-        # The memory folder may be shared: a search of another workflow that writes it keeps its calls running.
-        key = self._memory_key(memory)
-        writing = (
-            live
-            or bool(
-                key
-                and any(
-                    jobs.same_key(job.get("key"), key) for job in self.jobs.running(SEARCH_KINDS)
-                )
-            )
-            or self.adding(context)  # Added problems are evaluated by a process of their own.
-        )
+        if paths["run"]:
+            calls += ledger.scan_run(paths["run"], books=books)
+        if paths["research"]:
+            calls += ledger.scan_research(paths["research"], books=books)
         result = []
         for call in calls:
+            identifier = str(call.get("id") or "")
+            if identifier.startswith("research:"):
+                # A research session works while the run.py that holds its folder's lock does.
+                session = identifier[len("research:") :].split("/")[0]
+                writing = scan.lock_held(os.path.join(paths["research"], session, scan.LOCK_FILE))
+            else:
+                writing = live
             if call.get("retry_pending") and writing:
                 call = dict(call, status="retrying")  # runtime waits to try that request again.
             if call.get("status") == "running":
-                identifier = str(call.get("id") or "")
-                loose = identifier[:2] in ("s:", "u:")
-                if identifier.startswith("r:"):
-                    # A research runs while its run.py research does (scan_research).
-                    name = identifier[2:].split("/")[0]
-                    active = self.research_alive(os.path.join(research, name))
-                else:
-                    active = (
-                        (identifier.split(":", 1)[1].split("/")[0] in busy) if loose else writing
-                    )
-                if not active:
+                if not writing:
                     # Nothing that could still record this call runs any more (run.py itself was killed):
                     # the ledger reads what its event stream holds instead.
                     call = ledger.interrupted(call)
@@ -1390,10 +1022,8 @@ class App:
     @staticmethod
     def ledger_students(context):
         """The base models whose weights the ledger applies: the workflow file's as it is now (see
-        ledger.weights_for), or the run's saved ones (run.json) when the file names none."""
-        run_dir = context["paths"]["run_dir"]
-        found = ledger.workflow_students(context.get("text"))
-        return found or (ledger.run_students(run_dir) if run_dir else [])
+        ledger.weights_for)."""
+        return ledger.workflow_students(context.get("text"))
 
     def record(self, query, fresh=False):
         context = self.context(one(query, "config"))
@@ -1410,16 +1040,18 @@ class App:
 
     def api_ledger(self, query):
         context = self.context(one(query, "config"))
-        run_dir = context["paths"]["run_dir"]
-        index = scan.run_index([run_dir]) if run_dir else {}
-        calls, live = self.records(context, index)
-        saved = ledger.read_json(os.path.join(run_dir, "run.json")) if run_dir else None
+        run = context["paths"]["run"]
+        calls, live = self.records(context)
+        runs = {
+            run_id: dict(entry, name=os.path.basename(run.rstrip("/\\")))
+            for run_id, entry in (scan.run_index(run) if run else {}).items()
+        }
         return {
             "calls": calls,
             "live": live,
-            "runs": index,
-            "current_run": saved.get("id") if isinstance(saved, dict) else None,
-            "memory_dir": self.memory_for(context),
+            "runs": runs,
+            "current_run": next(iter(runs), None),
+            "records": run,
             "students": self.ledger_students(context),
             "default_weights": {
                 name: ledger.default_weights(name) for name in ledger.DEFAULT_PRICES
@@ -1428,20 +1060,19 @@ class App:
         }
 
     def run_calls(self, context):
-        """(the calls of the selected run, run id, run folder, live): the ledger's rows of this run only."""
+        """(the calls of the search of the selected workflow file, run id, records folder, live): the
+        ledger's rows of this run only, not the research sessions'."""
         calls, live = self.records(context)
-        run_dir = context["paths"]["run_dir"]
-        saved = ledger.read_json(os.path.join(run_dir, "run.json")) if run_dir else None
-        run_id = saved.get("id") if isinstance(saved, dict) else None
-        mine = [call for call in calls if run_id is not None and call.get("run_id") == run_id]
-        return mine, run_id, run_dir, live
+        run = context["paths"]["run"]
+        run_id = next(iter(scan.run_index(run) if run else {}), None)
+        return [call for call in calls if call.get("records") == "run"], run_id, run, live
 
     @staticmethod
     def episodes_of(calls):
         """{solver folder: launch.json} of the harness runs the base model calls belong to."""
         found = {}
         for call in calls:
-            if call.get("kind") != "student" or not call.get("path"):
+            if call.get("kind") not in ("base_model", "student") or not call.get("path"):
                 continue
             solver = os.path.dirname(str(call["path"]))
             if solver not in found:
@@ -1477,21 +1108,21 @@ class App:
 
     @staticmethod
     def episode_names(calls, episodes):
-        """{episode folder name (monitor.jsonl's key): "problem, role of harness"} for the run's harness runs."""
+        """{episode folder name (monitor.jsonl's key): "problem, round"} for the run's harness runs."""
         names = {}
         rows = {os.path.dirname(str(call.get("path") or "")): call for call in calls}
         for solver, launch in episodes.items():
             folder = launch.get("episode")
             call = rows.get(solver) or {}
             if isinstance(folder, str) and folder:
-                label = f"{call.get('problem') or '?'} · {call.get('harness') or ''} {call.get('role') or ''}".strip()
+                label = f"{call.get('problem') or '?'} · round {call.get('round') or '?'}"
                 names[os.path.basename(folder.rstrip("/\\"))] = {"label": label, "solver": solver}
         return names
 
     def limits_of(self, calls, run_dir, episodes, live, wait=0.0):
         """The weekly-limit panel: the Codex reading with its history and projection, and the 7-day
         utilization Claude Code reported last in one of the run's Claude Code calls. The running
-        problems' time limits count only while a search (or add-problems) runs."""
+        problems' time limits count only while a search runs."""
         deadlines = self.deadlines(calls, episodes) if live else []
         found = measures.weekly(run_dir, deadlines, wait=wait)
         streams = [
@@ -1538,13 +1169,14 @@ class App:
                     for key in (
                         "id",
                         "kind",
+                        "model_name",
+                        "step",
                         "sub",
                         "model",
                         "backend",
                         "student",
-                        "harness",
-                        "role",
                         "problem",
+                        "round",
                         "iteration",
                         "started",
                         "activity",
@@ -1553,9 +1185,8 @@ class App:
                 }
             )
             flying[-1]["elapsed"] = max(0.0, now - call["started"]) if call.get("started") else None
-        # A search, or the evaluation of added problems, makes calls that wait and have time limits.
-        working = live or self.adding(context)
-        limits = self.limits_of(calls, run_dir, episodes, working)
+        # A search makes calls that wait and have time limits.
+        limits = self.limits_of(calls, run_dir, episodes, live)
         memory = self.memory_of(run_dir, names)
         # The series of the charts change little between two polls: `series=0` leaves them out (the
         # page asks for them about once a minute).
@@ -1572,8 +1203,8 @@ class App:
             "limits": limits,
             "memory": memory,
             # Calls waiting to be tried again after a short outage (the runner's waiting.json); only
-            # a search (or add-problems) that runs now can have them.
-            "waiting": measures.waiting(run_dir) if working else None,
+            # a search that runs now can have them.
+            "waiting": measures.waiting(run_dir) if live else None,
             "students": self.ledger_students(context),
             "series": not trimmed,
             "now": now,
@@ -1581,12 +1212,12 @@ class App:
 
     def post_retry_now(self, body):
         """Ask the search that runs a workflow file to try every waiting call again at once: create
-        <run_dir>/retry-now, which the runner looks for while calls wait (and deletes)."""
+        <records>/retry-now, which the runner looks for while calls wait (and deletes)."""
         context = self.context(body.get("config") if isinstance(body, dict) else None)
-        run_dir = context["paths"]["run_dir"]
-        if not run_dir or not os.path.isfile(os.path.join(run_dir, "run.json")):
+        run_dir = context["paths"]["run"]
+        if not run_dir or not os.path.isfile(os.path.join(run_dir, "now.json")):
             raise ApiError(404, "This workflow file has no run yet.")
-        if not (self.live(context) or self.adding(context)):
+        if not self.live(context):
             raise ApiError(409, "No search of this run is running now: nothing waits.")
         if measures.waiting(run_dir) is None:
             raise ApiError(409, "No call of this run is waiting now.")
@@ -1604,7 +1235,7 @@ class App:
         calls, _, run_dir, live = self.run_calls(context)
         wait = 25.0 if one(query, "wait") == "1" else 0.0
         episodes = self.episodes_of(calls)
-        return self.limits_of(calls, run_dir, episodes, live or self.adding(context), wait=wait)
+        return self.limits_of(calls, run_dir, episodes, live, wait=wait)
 
     def api_memory(self, query):
         """The memory (RAM) of the run (monitor.jsonl: total, each episode, peak so far, series), or with
@@ -1633,116 +1264,23 @@ class App:
     def api_call_line(self, query):
         return {"text": ledger.call_line(self.record(query), number(query.get("line"), "line", 0))}
 
-    def api_harnesses(self, query):
-        context = self.context(one(query, "config"))
-        memory = self.memory_for(context)
-        run_dir = context["paths"]["run_dir"]
-        saved = ledger.read_json(os.path.join(run_dir, "run.json")) if run_dir else None
-        best = ledger.read_json(os.path.join(run_dir, "best", "manifest.json")) if run_dir else None
-        harnesses = scan.scan_harnesses(memory) if memory else []
-        current = saved.get("id") if isinstance(saved, dict) else None
-        winner = best.get("harness") if isinstance(best, dict) else None
-        # The exported winner is offered as "best" only while the memory folder still holds that harness
-        # of this run: the folder may have been cleared, or reused by another run, since the export.
-        if not any(
-            isinstance(entry, dict)
-            and entry.get("name") == winner
-            and entry.get("run_id") == current
-            for entry in harnesses
-        ):
-            winner = None
-        return {
-            "memory_dir": memory,
-            "harnesses": harnesses,
-            "runs": scan.run_index([run_dir]) if run_dir else {},
-            "current_run": current,
-            "best": winner,
-        }
-
-    def api_harness(self, query):
-        context = self.context(one(query, "config"))
-        run_dir = context["paths"]["run_dir"]
-        saved = ledger.read_json(os.path.join(run_dir, "run.json")) if run_dir else None
-        try:
-            # A proposal attempt can be running only in a harness of the run that is live right now.
-            # The run folder holds the memory index its proposer was shown last.
-            return scan.harness_detail(
-                self.memory_for(context),
-                str(one(query, "name", "")),
-                live=self.live(context),
-                run_id=saved.get("id") if isinstance(saved, dict) else None,
-                run_dir=run_dir or None,
-            )
-        except ValueError as error:
-            raise ApiError(404, str(error)) from error
-
-    def api_diff(self, query):
-        context = self.context(one(query, "config"))
-        memory = self.memory_for(context)
-        first, second = one(query, "a", ""), one(query, "b", "")
-        for name in (first, second):
-            if not scan.HARNESS.fullmatch(name):
-                raise ApiError(400, "Choose two harnesses to compare.")
-        return {
-            "a": first,
-            "b": second,
-            "changes": scan.diff_bundles(
-                os.path.join(memory, first, "src"),
-                os.path.join(memory, second, "src"),
-                first,
-                second,
-            ),
-        }
-
     def api_evaluation(self, query):
-        context = self.context(one(query, "config"))
+        """One problem of one round: the solver's tries and calls, the judge's tries and its answer as
+        given, the verdict. `dir` is the problem's folder, rounds/NN/evaluation/problem_<id>."""
+        self.context(one(query, "config"))  # (the folders it names are the ones `dir` may be in)
         folder = self.allowed(one(query, "dir", ""))
-        if not os.path.isfile(os.path.join(folder, "evaluation.json")):
+        if not os.path.isdir(folder):
             raise ApiError(404, "No evaluation is recorded in that folder yet.")
-        judges, hidden = self.judge_records(context, folder)
-        return dict(scan.evaluation_detail(folder, judges), judge_hidden=hidden)
-
-    def judge_records(self, context, folder):
-        """(the folder of an evaluation's judge records, where they are if this UI may not read them).
-
-        run.py keeps them in the run folder, at run_dir/judge/<harness>/<problem>/<evaluation>; the
-        evaluation's result.json names the review it used (judge_dir). Before there is a result, the
-        place is taken from this workflow's run folder. A folder is used only when it mirrors the
-        evaluation's place in memory and lies where this UI may read, so that a result.json edited
-        by hand cannot show other files as judge records."""
-        record = ledger.read_json(os.path.join(folder, "result.json"))
-        named = record.get("judge_dir") if isinstance(record, dict) else None
-        tail = os.path.normpath(folder).split(os.sep)[-3:]
-        candidates = [os.path.dirname(named)] if isinstance(named, str) and named.strip() else []
-        if context["paths"]["run_dir"]:
-            candidates.append(scan.judge_folder(context["paths"]["run_dir"], folder))
-        usable, hidden = [], None
-        for candidate in candidates:
-            parts = os.path.normpath(os.path.realpath(candidate)).split(os.sep)
-            if len(parts) < 5 or parts[-3:] != tail or parts[-4] != "judge":
-                continue
-            try:
-                usable.append(self.allowed(candidate))
-            except ApiError:
-                hidden = hidden or candidate
-        for path in usable:
-            if os.path.isdir(path):
-                return path, None
-        # Not written yet (the proof is still being solved), or kept where this UI may not read.
-        return (usable[0] if usable else None), hidden
+        found = scan.evaluation_detail(folder)
+        if found is None:
+            raise ApiError(404, "That folder is not a problem of a round's evaluation.")
+        return found
 
     # ------------------------------------------------------------------ the problem set (Problems page)
     def problem_set(self, context):
         """The selected workflow's problem set as problems.listing reads it, with its answer files."""
-        form = context.get("form") if isinstance(context.get("form"), dict) else {}
-        benchmark = form.get("benchmark") if isinstance(form.get("benchmark"), dict) else {}
-        batch = benchmark.get("batch_size")
         return problems.listing(
-            context["paths"].get("benchmark") or "",
-            answers=context["paths"].get("answers_dir") or "",
-            id_column=str(benchmark.get("id_column") or "id"),
-            problem_column=str(benchmark.get("problem_column") or "problem_statement"),
-            batch=batch if isinstance(batch, int) and not isinstance(batch, bool) else 0,
+            context["paths"].get("problems") or "", answers=context["paths"].get("answers") or ""
         )
 
     def problems_answer(self, context):
@@ -1751,12 +1289,9 @@ class App:
             self.allow(found["path"])
         found["read_only"] = self._problems_read_only(context, found)
         found["answers_read_only"] = self._writable(found["answers_dir"], "answers")
-        check = problems.run_check(
-            context["paths"]["run_dir"], found["path"], found["problems"], found["mode"]
-        )
-        if check is not None:
-            check["live"] = self.live(context)
-        found["run"] = check
+        found["run"] = problems.run_check(context["paths"]["run"], found["problems"])
+        if found["run"] is not None:
+            found["run"]["live"] = self.live(context)
         return found
 
     def api_problems(self, query):
@@ -1791,18 +1326,10 @@ class App:
     def _problems_read_only(self, context, found):
         """Why problem files cannot be added or changed here ('' when they can)."""
         if found["mode"] == "unset":
-            return "No problem set is configured. Set benchmark.path in Settings; the shipped workflows use ../jobs."
-        if found["mode"] == "file":
-            return (
-                f"This workflow reads its problems from {os.path.basename(found['path'])}, a CSV or JSONL file, so "
-                "they are listed here read-only. Point benchmark.path at a folder (the shipped workflows use "
-                "../jobs) to add and edit problem files here."
-            )
+            return "No problem folder is set. Set folders.problems in Settings; the shipped workflows use ../jobs."
         path = found["path"]
-        if found["mode"] == "missing" and (
-            path.lower().endswith((".csv", ".jsonl")) or not os.path.isdir(os.path.dirname(path))
-        ):
-            return f"The problem set {path} does not exist."
+        if found["mode"] == "missing" and not os.path.isdir(os.path.dirname(path)):
+            return f"The problem folder {path} does not exist."
         return self._writable(path, "problems")
 
     def _problem_folder(self, context, create=False):
@@ -1819,7 +1346,7 @@ class App:
         return folder, found
 
     def _answers_folder(self, context, create=False):
-        answers = context["paths"].get("answers_dir") or ""
+        answers = context["paths"].get("answers") or ""
         reason = self._writable(answers, "answers")
         if reason:
             raise ApiError(403 if "safety" in reason else 400, reason)
@@ -1870,11 +1397,11 @@ class App:
     @staticmethod
     def _id_clash(found, identifier, row=None):
         """A listed problem whose id equals `identifier` when letter case is ignored (run.py refuses that)."""
-        wanted = {identifier.casefold(), scan.problem_folder(identifier).casefold()}
+        wanted = {identifier.casefold(), problems.problem_folder(identifier).casefold()}
         for other in found["problems"]:
             if other is row or (row is not None and other["file"] == row["file"]):
                 continue
-            if {other["id"].casefold(), scan.problem_folder(other["id"]).casefold()} & wanted:
+            if {other["id"].casefold(), problems.problem_folder(other["id"]).casefold()} & wanted:
                 return other
         return None
 
@@ -2076,97 +1603,6 @@ class App:
         self._changing(problems.remove, folder, name)
         return self._problems_changed(context, deleted=name)
 
-    @staticmethod
-    def _tail(path, limit):
-        """(the last `limit` bytes of a file as text, its size); ('', 0) when it is missing."""
-        try:
-            size = os.path.getsize(path)
-            with open(path, "rb") as stream:
-                stream.seek(max(0, size - limit))
-                return stream.read(limit).decode("utf-8", errors="replace"), size
-        except OSError:
-            return "", 0
-
-    def _job_of(self, key, folder):
-        """The newest job started for this solve or judge folder (meta `solve_dir` or `judge_dir`)."""
-        return next((job for job in self.jobs.list(200) if job.get(key) == folder), None)
-
-    def _ended_without(self, key, folder):
-        """When the job for a folder has ended without writing its result: what it said and why."""
-        job = self._job_of(key, folder)
-        if not job or job["status"] in ("running", "stopping", "finished"):
-            return None
-        return dict(self.diagnose(job), status=job["status"], job=job["id"])
-
-    def api_solves(self, query):
-        """Single-problem runs started from the Solve page, newest first, each with the judge runs on its proof.
-
-        A solve folder (ui state/solve/<name>) holds solve.json, problem.md, src/ (the private copy of the harness)
-        and out/, the folder `run.py solve` wrote: result.json, proof.md, harness.log, call-NNN/ and work/. A judge
-        folder (ui state/judge/<name>) holds judge.json and out/, the folder `run.py judge` wrote: result.json,
-        schema.json and one attempt-K/ per critic call (error.json when both attempts failed)."""
-        busy = {
-            str(job.get("judge_dir") or job.get("solve_dir") or "") for job in self.jobs.running()
-        }
-        judged = {}
-        folder = STATE_DIR / "judge"
-        for name in sorted(os.listdir(folder)) if folder.is_dir() else []:
-            base = folder / name
-            info = ledger.read_object(base / "judge.json")
-            result = ledger.read_json(base / "out" / "result.json")
-            error = ledger.read_object(base / "out" / "error.json")
-            seconds = 0.0  # The judge's time: the sum over its attempts, each a Codex call record.
-            for attempt in sorted((base / "out").glob("attempt-*")):
-                value = ledger.read_object(attempt / "process.json").get("elapsed_seconds")
-                if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
-                    seconds += value if math.isfinite(value) else 0
-            entry = {
-                "name": name,
-                "dir": str(base),
-                "result": result if isinstance(result, dict) else None,
-                "error": error.get("error") or None,
-                "seconds": seconds,
-                "finished": isinstance(result, dict),
-                "running": str(base) in busy,
-            }
-            if not entry["finished"] and not entry["running"]:
-                entry["ended"] = self._ended_without("judge_dir", str(base))
-            judged.setdefault(str(info.get("solve_dir") or ""), []).append(entry)
-        solves = []
-        folder = STATE_DIR / "solve"
-        for name in sorted(os.listdir(folder), reverse=True)[:60] if folder.is_dir() else []:
-            base = folder / name
-            result = ledger.read_json(base / "out" / "result.json")
-            proof, _, size = ledger.read_text(base / "out" / "proof.md", 1_000_000)
-            log, log_size = self._tail(base / "out" / "harness.log", 40_000)
-            entry = {
-                "name": name,
-                "dir": str(base),
-                "info": ledger.read_object(base / "solve.json"),
-                "result": result if isinstance(result, dict) else None,
-                "proof": proof,
-                "proof_bytes": size,
-                "log": log,
-                "log_bytes": log_size,
-                "problem": ledger.read_text(base / "problem.md", 200_000)[0],
-                "judges": judged.get(str(base), []),
-                "running": str(base) in busy,
-            }
-            if entry["result"] is None and not entry["running"]:
-                entry["ended"] = self._ended_without("solve_dir", str(base))
-            # Tokens by kind and weighted, per base model: at the workflow file's weights now,
-            # else at those its calls carried.
-            tokens, by_model = ledger.evaluation_tokens(
-                entry["result"], ledger.solver_weights(base / "out"), ledger.current_book()
-            )
-            entry.update(tokens=tokens, model_tokens=by_model)
-            try:
-                entry["memory"] = measures.episode_memory(base / "out", series=False)
-            except Exception:  # noqa: BLE001 -- damaged samples must not hide the solve.
-                entry["memory"] = None
-            solves.append(entry)
-        return {"solves": solves}
-
     def api_file(self, query):
         path = self.allowed(one(query, "path", ""))
         if not os.path.isfile(path):
@@ -2268,165 +1704,121 @@ class App:
         for job in list(self.jobs.jobs.values()):
             self.jobs.refresh_strays(job)
         # `now` is the clock the jobs' times are on: the page compares it with pausing_until.
-        return {"jobs": listed, "external": self.jobs.external_searches(), "now": time.time()}
+        external = self.jobs.external_searches() + self.jobs.external_research()
+        return {"jobs": listed, "external": external, "now": time.time()}
 
     def api_job_log(self, query):
         return self.jobs.tail(
             str(one(query, "id", "")), max(0, number(query.get("offset"), "offset", 0))
         )
 
-    def api_prompts(self, query):
-        """The prompt files Settings edits: text, which part of a run's identity they belong to, and what
-        git knows about them (`changed` since the last commit, and whether a `committed` version exists)."""
-        prompts = []
-        for item in settings.PROMPT_FILES:
-            text, _, size = ledger.read_text(ROOT / item["path"])
-            prompts.append(
-                dict(
-                    item,
-                    text=text,
-                    size=size,
-                    identity_text=settings.IDENTITY[item["identity"]],
-                    blocks_resume=settings.BLOCKS_RESUME[item["identity"]],
-                    changed=self._git_changed(item["path"]),
-                    committed=self._git_committed(item["path"]),
-                )
-            )
-        return {"prompts": prompts}
-
-    @staticmethod
-    def _git(*arguments):
-        """A read-only git command in the repository: (exit code, output), or None when git cannot run."""
-        try:
-            completed = subprocess.run(
-                ["git", *arguments],
-                capture_output=True,
-                text=True,
-                timeout=15,
-                check=False,
-                cwd=str(ROOT),
-            )
-        except (OSError, subprocess.SubprocessError):
-            return None
-        return completed.returncode, completed.stdout
-
-    def _git_changed(self, relative):
-        """True/False when git can tell whether the file differs from the last commit; None otherwise (no git,
-        no repository, or a file git does not track yet)."""
-        answer = self._git("status", "--porcelain", "--", relative)
-        if not answer or answer[0] != 0 or answer[1].startswith("??"):
-            return None
-        return bool(answer[1].strip())
-
-    def _git_committed(self, relative):
-        """Whether the last commit holds this file, so that Restore has a version to go back to."""
-        answer = self._git("cat-file", "-e", "HEAD:./" + relative)
-        return bool(answer) and answer[0] == 0
-
     # ------------------------------------------------------------------ POST handlers
-    def post_config_preview(self, body):
-        values, errors = settings.from_form(form_of(body))
-        return {"yaml": settings.emit_workflow_yaml(values), "errors": errors}
-
-    def _write_config(self, path, body):
-        """(YAML text, field errors) for a save or a check of `path`. Text is taken exactly as typed. A form
-        is written out; when it was loaded from a workflow file in another folder (`rebase_from`), its
-        relative paths are rewritten first so that the new file resolves to the same places."""
-        if "text" in body and body["text"] is not None:
-            text, errors = str(body["text"]), {}
-        else:
-            values, errors = settings.from_form(form_of(body))
-            if body.get("rebase_from"):
-                source = self.config_path(body["rebase_from"])
-                values = settings.rebase_paths(values, source, path)
-            text = settings.emit_workflow_yaml(values)
-        utf8(text)  # Refused here, before any file is touched, when it cannot be stored.
-        return text, errors
-
-    def post_config_validate(self, body):
-        """Check unsaved settings with run.py itself: write them beside the target file, ask, delete. This
-        follows an explicit click on Validate, so it includes run.py's preflight."""
-        path = self.config_path(body.get("path"))
-        text, errors = self._write_config(path, body)
-        temporary = path.with_name(f".{path.stem}.ui-check-{secrets.token_hex(4)}.yaml")
+    def _edit(self, context, body):
+        """What saving the page's edits would write (settings.edit), nothing written: its answer, with the
+        whole new text when the page sent the raw YAML tab instead (saved exactly as typed)."""
+        path = context["path"]
+        if isinstance(body.get("text"), str):
+            text = body["text"]
+            utf8(text)
+            outline = settings.outline_of(text, path)
+            diff = settings.diff_of(context["text"], text, settings.short_label(path))
+            return {"text": text, "files": [], "diff": diff, "outline": outline,
+                    "warnings": outline.get("warnings") or []}
         try:
-            temporary.write_text(text, encoding="utf-8")
-            plan = self.bridge_plan(temporary, fresh=True, preflight=True)
-        except OSError as error:
-            raise ApiError(
-                400, f"Could not write a temporary file next to {path.name}: {error}"
-            ) from error
-        finally:
-            try:
-                temporary.unlink()
-            except OSError:
-                pass
-        return {"plan": plan, "errors": errors, "yaml": text}
+            found = settings.edit(path, context["text"], body.get("changes"), body.get("blocks"))
+        except settings.EditError as error:
+            raise ApiError(400, str(error)) from error
+        utf8(found["text"])
+        for file in found["files"]:
+            utf8(file["new"])
+        return found
 
-    def post_config_save(self, body):
-        path = self.config_path(body.get("path"))
-        reason = settings.writable_config(path, self.prefs.get("recent_configs", []))
+    def post_workflow_preview(self, body):
+        """What saving would write, nothing written: the new text, its unified diff (the YAML's and each
+        changed prompt file's), the outline of the new text and its warnings."""
+        context = self.context(body.get("path"))
+        found = self._edit(context, body)
+        return {
+            "text": found["text"],
+            "diff": found["diff"],
+            "outline": found["outline"],
+            "warnings": found["warnings"],
+            "files": [{"name": file["name"], "path": file["path"]} for file in found["files"]],
+        }
+
+    def post_workflow_save(self, body):
+        """Write the page's edits: each change replaces exactly the span of its one value (comments and
+        every other byte stay), a text kept in a prompt file is written to that file exactly as typed.
+        Only when the file still has the sha256 the page read (else 409: it changed on disk). A shipped
+        file is written only with confirm_shipped; `save_as` writes workflows/<name> instead."""
+        context = self.context(body.get("path"))
+        path = Path(context["path"])
+        current, _ = settings.read_text(path)
+        target = path
+        save_as = body.get("save_as")
+        if save_as:
+            name = settings.safe_name(save_as)
+            if not name:
+                raise ApiError(400, "Choose a name made of letters, digits, . - _ and ending in .yaml.")
+            target = settings.WORKFLOWS / name
+            if target.exists() and not body.get("overwrite"):
+                raise ApiError(409, f"{settings.short_label(target)} exists already. Choose another name.")
+        elif body.get("base_sha256") != settings.sha256(current):
+            raise ApiError(409, "The workflow file changed on disk since this page read it: reload it. Nothing was written.")
+        if settings.is_template(target) and not body.get("confirm_shipped"):
+            raise ApiError(409, settings.shipped_note(target) + " Confirm to write it.")
+        recent = self.prefs.get("recent_configs", [])
+        reason = settings.writable_config(target, recent + [str(path)])
         if reason:
             raise ApiError(403, reason)
-        if path.exists() and not body.get("overwrite") and not body.get("existing"):
-            raise ApiError(409, f"{path.name} already exists. Confirm to replace it.")
-        text, errors = self._write_config(path, body)
-        if errors and not body.get("force"):
-            return {"saved": False, "errors": errors}
-        temporary = path.with_name(f".{path.name}.tmp")
-        temporary.write_text(text, encoding="utf-8")
-        temporary.replace(path)
-        self.prefs.remember_config(str(path))
-        return {"saved": True, "errors": errors, "context": self.context(path)}
+        found = self._edit(context, body)
+        for file in found["files"]:
+            reason = settings.file_writable(file["path"], [path.parent, path.parent.parent])
+            if reason:
+                raise ApiError(403, reason)
+        self._changing_files(found["files"], target, found["text"])
+        with self.lock:
+            self.contexts.pop(str(target), None)
+            self.contexts.pop(str(path), None)
+        return {
+            "saved": True,
+            "path": str(target),
+            "sha256": settings.sha256(found["text"]),
+            "warnings": found["warnings"],
+            "files": [file["name"] for file in found["files"]],
+        }
 
-    def post_prompt_save(self, body):
-        relative = body.get("path")
-        item = next((i for i in settings.PROMPT_FILES if i["path"] == relative), None)
-        if not item:
-            raise ApiError(403, "Only the prompt files listed in Settings can be edited here.")
-        text = str(body.get("text") or "")
-        if not text.strip():
-            raise ApiError(400, "A prompt file cannot be empty.")
-        # Only a strict file (the judge's template) must keep every placeholder; for the others the
-        # page warns about a missing one, and the text is saved as typed.
-        missing = settings.missing_placeholders(item, text)
-        if missing and item.get("strict"):
-            names = ", ".join(item["placeholders"])
-            raise ApiError(
-                400,
-                f"{item['filled_by']} fills in the placeholders {names} of this file, so each must "
-                f"stay in it. Missing: {', '.join(missing)}.",
-            )
-        data = utf8(text)  # Bytes, so that the text is stored exactly as typed on every platform.
-        path = ROOT / relative
-        temporary = path.with_name(f".{path.name}.tmp")
-        temporary.write_bytes(data)
-        temporary.replace(path)
-        return self.api_prompts({})
+    @staticmethod
+    def _changing_files(files, target, text):
+        """Write the prompt files, then the workflow file (each through a temporary file and a rename)."""
+        try:
+            for file in files:
+                settings.write_file(file["path"], file["new"])
+            settings.write_file(target, text)
+        except OSError as error:
+            raise ApiError(500, f"The change was not written completely: {error.strerror or error}") from error
 
-    def post_prompt_restore(self, body):
-        relative = body.get("path")
-        if not any(item["path"] == relative for item in settings.PROMPT_FILES):
-            raise ApiError(403, "Unknown prompt file.")
-        if not self._git_committed(relative):
-            raise ApiError(
-                400,
-                f"git has no committed version of {relative} to restore: the last commit does not "
-                "hold this file, or this folder is not a git repository.",
-            )
-        completed = subprocess.run(
-            ["git", "checkout", "HEAD", "--", relative],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-            cwd=str(ROOT),
-        )
-        if completed.returncode:
-            raise ApiError(
-                400, "git could not restore the file: " + completed.stderr.strip()[-300:]
-            )
-        return self.api_prompts({})
+    def post_workflow_render(self, body):
+        """A text of the file with its placeholders filled in by the runner's own function: the page never
+        fills them itself. `template` is an unsaved draft of the text; `values` the dialog's values; the
+        step that sends the text supplies the others (the research prompt's papers folder and date)."""
+        context = self.context(body.get("path"))
+        workflow = context["workflow"]
+        if workflow is None:
+            raise ApiError(400, "The workflow file cannot be read as YAML.")
+        name = clean(body.get("text") or "")
+        name = name[len("texts.") :] if name.startswith("texts.") else name
+        values = body.get("values")
+        if values is not None and not isinstance(values, dict):
+            raise ApiError(400, "'values' must be an object.")
+        template = body.get("template")
+        if template is not None and not isinstance(template, str):
+            raise ApiError(400, "'template' must be a text.")
+        try:
+            text = settings.render_text(workflow, name, values, template=template)
+        except KeyError:
+            raise ApiError(404, f"The workflow file has no text {name}.") from None
+        return {"text": text, "bytes": len(text.encode("utf-8", errors="replace")), "sha256": settings.sha256(text)}
 
     def post_runner(self, body):
         python = body.get("python")
@@ -2468,89 +1860,45 @@ class App:
     def _start(self, kind, argv, **options):
         return self._managed(self.jobs.start, kind, argv, **options)
 
-    def _stand_in_env(self, context, *roles):
-        """MH_DEMO_SPEED paces the offline stand-in programs, so it is passed whenever one of the roles a job
-        uses is a stand-in, also in a workflow that mixes stand-ins with real CLIs."""
+    def _stand_in_env(self, context, *models):
+        """The environment of a job that may call stand-ins. MH_DEMO_SPEED paces the offline stand-in programs,
+        so it is passed whenever one of the models a job uses is a stand-in (also in a workflow that mixes
+        stand-ins with real CLIs). In the offline demo the Trash is a folder of the demo too: the research
+        flow moves papers/ to the macOS Trash, and a demo must not touch the user's."""
+        env = {}
         stand_ins = context.get("stand_ins") or {}
-        if any(stand_ins.get(role) for role in roles):
-            return {"MH_DEMO_SPEED": str(self.prefs.get("demo_speed", 1))}
-        return None
+        if any(stand_ins.get(name) for name in models):
+            env["MH_DEMO_SPEED"] = str(self.prefs.get("demo_speed", 1))
+        if context.get("demo"):
+            env["MH_TRASH_DIR"] = str(Path(context["path"]).parent / "trash")
+        return env or None
 
     @staticmethod
-    def _memory_key(memory):
-        """The key under which the job manager lets only one search write to a memory folder. It names the
-        folder by what it is on disk (jobs.folder_key), not by how a workflow file spells it: another letter
-        case, a link or a path through `..` is the same folder and gets the same key."""
-        return "memory:" + jobs.folder_key(memory) if memory else None
+    def _run_key(records):
+        """The key under which the job manager lets only one search work in a records folder (run.py's own
+        lock stops a second one too: this says so before it starts). It names the folder by what it is on
+        disk (jobs.folder_key), not by how a workflow file spells it."""
+        return "run:" + jobs.folder_key(records) if records else None
 
     @staticmethod
-    def _added_key(run_dir):
-        """The key under which the job manager lets only one add-problems job work on a run folder.
-        It has a label of its own, so it never collides with the memory key of a search: they are
-        meant to run side by side."""
-        return "added:" + jobs.folder_key(run_dir)
+    def _meta(context):
+        """What every job of a workflow file records about it (the page finds its jobs by these)."""
+        return {
+            "config": context["path"],
+            "run_dir": context["paths"]["run"],
+            "research_dir": context["paths"]["research"],
+            # The page calls a pause late after the file's pause_grace_seconds plus this: it is
+            # read when the job starts, so that a raised grace never makes a pause that is still saving look late.
+            "pause_late_after_seconds": context["pause_late_after_seconds"],
+        }
 
-    def _start_added(self, python, context, meta):
-        """`run.py add-problems`: evaluate round 1's harness on the problems added to the problem
-        folder since the run started, in a process of its own, while the run's search goes on, is
-        paused or stopped. run.py checks the rest (round 1, round 2, batch_size, what changed) and
-        says why not."""
-        run_dir = context["paths"]["run_dir"]
-        if not run_dir or not os.path.isfile(os.path.join(run_dir, "run.json")):
-            raise ApiError(
-                409,
-                "No run to add problems to: this run folder holds no run.json. Start a search "
-                "instead.",
-            )
-        jobs.process_table(fresh=True)  # One started a moment ago must be seen.
-        if self.adding(context) or self.outside_added(context):
-            raise ApiError(
-                409,
-                "The evaluation of the added problems is already running on this run (add-problems "
-                "is already running). Wait for it to end or stop it; it saves what it finished.",
-            )
-        argv = [python, "-B", "run.py", "add-problems", "--config", context["path"]]
-        return self._start(
-            "add_problems",
-            argv,
-            title="Evaluate added problems " + os.path.basename(run_dir.rstrip("/\\")),
-            cwd=ROOT,
-            meta=meta,
-            env=self._stand_in_env(context, "target", "target2", "judge"),
-            key=self._added_key(run_dir),
-        )
-
-    def _start_research(self, python, context, body, meta):
-        """`run.py research`: the papers folder's contents go to the Trash, then one session of the
-        researcher (the proposer's model) collects papers and writes index.md, for the task and the
-        number to keep that were typed in the dialog (left out, run.py takes the task from
-        prompts/research_task.md and keeps 10). A search running meanwhile is no reason to refuse:
-        the dialog warns that its proposer reads the papers folder."""
-        argv = [python, "-B", "run.py", "research", "--config", context["path"]]
-        task = body.get("task")
-        if task is not None:
-            if not isinstance(task, str) or not task.strip():
-                raise ApiError(400, "'task' must be the text of the task, and not empty.")
-            # One argument, so that a task that starts with "-" cannot be taken for an option.
-            argv.append("--task=" + task)
-        keep = number(body.get("keep_top"), "keep_top", None)
-        if keep is not None:
-            if keep < 1:
-                raise ApiError(400, "'keep_top' must be a whole number, 1 or more.")
-            argv += ["--keep-top", str(keep)]
-        paths = context["paths"]
-        papers = paths["papers_dir"]
-        return self._start(
-            "research",
-            argv,
-            title="Research " + (os.path.basename(papers.rstrip("/\\")) or "papers"),
-            cwd=ROOT,
-            meta=dict(meta, papers_dir=papers, records_dir=self.research_folder(paths)),
-            env=self._stand_in_env(context, "proposer"),
-            # One research per papers folder at a time: two would move each other's papers to the
-            # Trash. A search has another key, so the two may run side by side.
-            key="papers:" + jobs.folder_key(papers) if papers else None,
-        )
+    def _models_of(self, context, flow):
+        """The models entries the steps of a flow use (for the stand-in pacing)."""
+        found = []
+        for name, model in (context["outline"].get("models") or {}).items():
+            if any(path.startswith(("steps.", f"flows.{flow}")) for path in model.get("used_by") or []):
+                found.append(name)
+        return found
 
     def post_job_start(self, body):
         kind = body.get("kind")
@@ -2561,105 +1909,82 @@ class App:
         python = self._require_runner()
         if kind in ("tests", "ui-tests"):
             argv = [python, "-B", "-m", "unittest", "discover", "-s", "tests", "-v"]
+            runner = {"PYTHONPATH": str(settings.RUNNER)}
             if kind == "tests":
-                return self._start(kind, argv, title="Offline tests (runner)", cwd=ROOT)
+                return self._start(kind, argv, title="Offline tests (runner)", cwd=ROOT, env=runner)
             # The UI's tests start servers and jobs of their own: never with this UI's state folder.
             state = STATE_DIR / "ui-tests"
             return self._start(
-                kind, argv, title="Offline tests (UI)", cwd=UI_DIR, env={"MH_UI_STATE": str(state)}
+                kind,
+                argv,
+                title="Offline tests (UI)",
+                cwd=UI_DIR,
+                env=dict(runner, MH_UI_STATE=str(state)),
             )
         context = self.context(body.get("config"))
         if context["error"]:
-            raise ApiError(400, context["error"])
-        paths = context["paths"]
-        meta = {
-            "config": context["path"],
-            "run_dir": paths["run_dir"],
-            "memory_dir": paths["memory_dir"],
-        }
+            raise ApiError(400, context["error"]["message"])
+        run_py = str(settings.RUNNER / "run.py")
         if kind == "check":
-            argv = [python, "-B", "run.py", "check", "--config", context["path"]]
-            return self._start(kind, argv, title=f"Check {context['label']}", cwd=ROOT, meta=meta)
-        if kind == "add_problems":
-            return self._start_added(python, context, meta)
-        if kind == "research":
-            return self._start_research(python, context, body, meta)
-        if kind in ("search", "resume"):
-            argv = [python, "-B", "run.py", "search", "--config", context["path"]]
-            if kind == "resume":
-                argv.append("--resume")
-            stop_after = body.get("stop_after")
-            if not isinstance(stop_after, (type(None), str, int, float)):
-                raise ApiError(400, "'stop_after' must be a whole number of rounds, 1 or more.")
-            accept = body.get("accept_runner_changes")
-            if accept is not None and not isinstance(accept, bool):
-                raise ApiError(400, "'accept_runner_changes' must be true or false.")
-            accept_new = body.get("accept_new_problems")
-            if accept_new is not None and not isinstance(accept_new, bool):
-                raise ApiError(400, "'accept_new_problems' must be true or false.")
-            if stop_after not in (None, ""):
-                # Pause once round N has completed (run.py search --stop-after N). On a resume, N at or above
-                # search.iterations cancels a pause asked for earlier.
-                stop_after = number(stop_after, "stop_after", None)
-                if stop_after is None or stop_after < 1:
-                    raise ApiError(400, "'stop_after' must be a whole number of rounds, 1 or more.")
-                argv += ["--stop-after", str(stop_after)]
-            if accept:
-                if kind != "resume":
-                    raise ApiError(
-                        400, "Runner changes can only be accepted when a run is continued."
-                    )
-                argv.append("--accept-runner-changes")
-            if accept_new:
-                if kind != "resume":
-                    raise ApiError(
-                        400, "New problems can only be accepted when a run is continued."
-                    )
-                argv.append("--accept-new-problems")
-            saved = bool(paths["run_dir"]) and os.path.isfile(
-                os.path.join(paths["run_dir"], "run.json")
-            )
-            if kind == "resume" and paths["run_dir"] and not saved:
-                raise ApiError(
-                    409,
-                    "Nothing to resume: this run folder holds no run.json. Start a search instead.",
-                )
-            if kind == "search" and saved:
-                raise ApiError(
-                    409,
-                    "This run folder already holds a run: continue it, or set a new run folder in Settings.",
-                )
-            title = ("Continue " if kind == "resume" else "Search ") + os.path.basename(
-                paths["run_dir"] or "run"
-            )
-            jobs.process_table(fresh=True)  # A search started a moment ago must be seen.
-            if self.outside(context):
-                raise ApiError(
-                    409,
-                    "A 'run.py search' started outside the UI is still running on this run. Stop it first.",
-                )
-            if self.adding(context) or self.outside_added(context):
-                # run.py refuses it too: add-problems and a search would share the round's folders.
-                raise ApiError(
-                    409,
-                    "The evaluation of the added problems (run.py add-problems) is still running "
-                    "on this run: a search cannot start until it ends. It saves what it finished; "
-                    "stop it on the Overview or wait.",
-                )
+            argv = [python, "-B", run_py, "check", "--config", context["path"]]
             return self._start(
-                kind,
-                argv,
-                title=title,
-                cwd=ROOT,
-                meta=meta,
-                env=self._stand_in_env(context, "proposer", "target", "judge"),
-                key=self._memory_key(self.memory_for(context)),
+                kind, argv, title=f"Check {context['label']}", cwd=ROOT, meta=self._meta(context)
             )
-        if kind == "solve":
-            return self._start_solve(python, context, body, meta)
-        if kind == "judge":
-            return self._start_judge(python, context, body, meta)
+        if kind == "research":
+            return self._start_research(python, context, body)
+        if kind == "search":
+            return self._start_search(python, context, body)
         raise ApiError(400, f"Unknown job kind: {kind}")
+
+    def _start_search(self, python, context, body):
+        """`run.py search`: starts the search in the records folder, or continues it (the same command: the
+        markers say what is done). Nothing is refused because of what the records or the file hold: that
+        is a warning in the dialog and in the run's records. Only a run.py that is working in the folder
+        right now stops a second one (its lock)."""
+        records = context["paths"]["run"]
+        argv = [python, "-B", str(settings.RUNNER / "run.py"), "search", "--config", context["path"]]
+        pause_after = body.get("pause_after")
+        if pause_after not in (None, ""):
+            pause_after = number(pause_after, "pause_after", None)
+            if pause_after is None or pause_after < 1:
+                raise ApiError(400, "'pause_after' must be a whole number of rounds, 1 or more.")
+            argv += ["--pause-after", str(pause_after)]
+        jobs.process_table(fresh=True)  # A search started a moment ago must be seen.
+        if self.live(context) or (records and scan.lock_held(os.path.join(records, scan.LOCK_FILE))):
+            raise ApiError(
+                409,
+                "A search is already working in this records folder: a second run.py would stop at its "
+                "lock. Pause it first (the Overview shows it, also when it was started outside the UI).",
+            )
+        return self._start(
+            "search",
+            argv,
+            title="Search " + (os.path.basename(records.rstrip("/\\")) if records else "run"),
+            cwd=ROOT,
+            meta=self._meta(context),
+            env=self._stand_in_env(context, *self._models_of(context, "search")),
+            key=self._run_key(records),
+        )
+
+    def _start_research(self, python, context, body):
+        """`run.py research`: continues the newest research session that has not finished, or with `new`
+        starts one (its first step moves the papers folder's contents to the Trash). The dialog has saved
+        the task, keep_top and the researcher's model into the workflow file first, so that the file says
+        what ran. A search or another session running meanwhile is a warning in the dialog, not a refusal."""
+        argv = [python, "-B", str(settings.RUNNER / "run.py"), "research", "--config", context["path"]]
+        if body.get("new") not in (None, False):
+            if not isinstance(body.get("new"), bool):
+                raise ApiError(400, "'new' must be true or false.")
+            argv.append("--new")
+        papers = context["paths"]["papers"]
+        return self._start(
+            "research",
+            argv,
+            title="Research " + (os.path.basename(papers.rstrip("/\\")) or "papers"),
+            cwd=ROOT,
+            meta=self._meta(context),
+            env=self._stand_in_env(context, *self._models_of(context, "research")),
+        )
 
     def _setup_free(self):
         """Two installations into the same .venv at once would overwrite each other's files."""
@@ -2729,7 +2054,7 @@ class App:
     def _demo_folder():
         """A new folder under runs/ui-demo/ named after the time. Two demos started within the same second
         each get their own."""
-        parent = ROOT / "runs" / "ui-demo"
+        parent = settings.DEMO_PARENT
         parent.mkdir(parents=True, exist_ok=True)
         stamp = settings.stamp()
         for attempt in range(1, 200):
@@ -2745,18 +2070,23 @@ class App:
     def _write_demo(base, python, *, rounds=4, problems=3, workers=3, sandbox=None):
         """Write the offline demo into the folder `base` and return its workflow file.
 
-        Next to workflow.yaml: its own problem set (jobs/, the first `problems` of ui/demo/jobs in
-        DEMO_PROBLEMS order), one reference answer, and the folders for memory and papers. Every
-        model is a stand-in from ui/demo: fake_claude.py for the proposer (a Claude Code proposer
-        with ultracode) and for the second base model, fake_codex.py for the first base model (a
-        goal session of the seed talks to its app-server stand-in, fake_appserver.py) and the
-        judge. Round 1 runs the real seed harness (seeds/goal). The OS sandbox is on when the codex
+        The shipped workflows/workflow.yaml, copied and changed with the Settings splice (every byte that
+        is not changed stays, comments included), so the demo shows the real flows and texts: every
+        model's command is a stand-in program of ui/demo (fake_claude.py for the proposer, the researcher
+        and the second base model; fake_codex.py for the first base model, which also serves the seed's
+        goal session through its app-server, and for the judge), every call times out after 600 s, and
+        the folders are the demo's own: jobs/ (the first `problems` of DEMO_PROBLEMS), answers/, run/,
+        papers/ and research/ inside `base`. The prompt files are copied to base/prompts/, so that
+        editing a prompt in the demo never changes the repository's. The OS sandbox is on when the codex
         CLI is on PATH (sandbox=None): `codex sandbox` itself calls no model."""
         base = Path(base)
         demo = UI_DIR / "demo"
-        (base / "jobs").mkdir(parents=True, exist_ok=True)
-        for name in ("answers", "memory", "papers"):
-            (base / name).mkdir(exist_ok=True)
+        shipped = settings.WORKFLOWS / "workflow.yaml"
+        text, trouble = settings.read_text(shipped)
+        if trouble:
+            raise ApiError(500, f"The shipped workflow file cannot be read: {trouble}")
+        for name in ("jobs", "answers", "papers", "run", "research", "prompts"):
+            (base / name).mkdir(parents=True, exist_ok=True)
         chosen = DEMO_PROBLEMS[: max(1, min(problems, len(DEMO_PROBLEMS)))]
         for identifier in chosen:
             shutil.copyfile(demo / "jobs" / f"{identifier}.md", base / "jobs" / f"{identifier}.md")
@@ -2765,66 +2095,41 @@ class App:
                 shutil.copyfile(answer, base / "answers" / answer.name)
         if sandbox is None:
             sandbox = os.name != "nt" and bool(shutil.which("codex"))
-        codex = json.dumps([python, "-B", str(demo / "fake_codex.py")])
-        claude = json.dumps([python, "-B", str(demo / "fake_claude.py")])
-        text = f"""# OFFLINE DEMO, written by the web UI. Every model is a local stand-in program from ui/demo:
-# nothing is sent to a provider and nothing is billed; the proofs and verdicts are canned text.
-# Round 1 runs the real seed harness; later rounds evaluate what the stand-in proposer writes.
-workflow: [sample, propose, evaluate, select]
-
-benchmark:
-  path: jobs                 # this demo's own problem set: one file per problem
-  batch_size: 0              # every problem, every round
-
-search:
-  iterations: {int(rounds)}
-  run_dir: run
-  evaluation_workers: {int(workers)}
-  seed_harness: {json.dumps(str(ROOT / "seeds" / "goal"))}
-  sandbox: {"true " if sandbox else "false"}             # on when codex is on PATH; `codex sandbox` calls no model
-
-storage:
-  memory_dir: memory
-  answers_dir: answers
-
-proposer:
-  backend: claude            # the Claude Code stand-in, with ultracode: the path the shipped workflow takes
-  command: {claude}
-  model: claude-opus-5-5
-  effort: max
-  ultracode: true
-  timeout_seconds: 600
-  papers_dir: papers
-  web_search: live
-  network: true
-
-target:
-  backend: codex
-  command: {codex}
-  model: gpt-6.1-sol
-  effort: max
-  timeout_seconds: 600
-
-target2:
-  backend: claude
-  command: {claude}
-  model: claude-opus-5-5
-  effort: max
-  timeout_seconds: 600
-
-limits:
-  max_calls: 20
-  problem_timeout_seconds: 900
-  max_parallel_calls: 2
-
-judge:
-  command: {codex}
-  model: gpt-6.1-sol
-  effort: max
-  timeout_seconds: 600
-"""
+        codex = [python, "-B", str(demo / "fake_codex.py")]
+        claude = [python, "-B", str(demo / "fake_claude.py")]
+        loaded = settings.runner_module("workflow").load(shipped)[0]
+        changes = {
+            "models.proposer.command": claude,
+            "models.researcher.command": claude,
+            "models.base_model.command": codex,
+            "models.second_base_model.command": claude,
+            "models.judge.command": codex,
+            "folders.run": "run",
+            "folders.problems": "jobs",
+            "folders.answers": "answers",
+            "folders.papers": "papers",
+            "folders.research": "research",
+            "flows.search.variables.rounds": int(rounds),
+            "flows.search.variables.seed_harness": str(ROOT / "seeds" / "goal"),
+            "steps.evaluation.parallel": int(workers),
+            "limits.problem_timeout_seconds": 900,
+            "limits.max_parallel_calls": 2,
+            "runner.sandbox": bool(sandbox),
+        }
+        for name in loaded.models:
+            changes[f"models.{name}.timeout_seconds"] = 600
+        for name, file in loaded.text_files.items():
+            shutil.copyfile(file, base / "prompts" / file.name)
+            changes[f"texts.{name}.file"] = f"prompts/{file.name}"
+        demo_text = (
+            "# OFFLINE DEMO, written by the web UI: workflows/workflow.yaml with every model changed to a\n"
+            "# local stand-in program of ui/demo, and the folders to this folder's own. Nothing is sent to a\n"
+            "# provider and no usage limit is used; the proofs and verdicts are canned text. Everything below\n"
+            "# is the shipped file's own text.\n"
+        )
+        edited = settings.runner_module("yamledit").splice(text, changes)
         config = base / "workflow.yaml"
-        config.write_text(text, encoding="utf-8")
+        config.write_bytes((demo_text + edited).encode("utf-8"))
         return config
 
     def _start_demo(self, body):
@@ -2841,204 +2146,26 @@ judge:
         context = self.context(config)
         job = self._start(
             "demo",
-            [python, "-B", "run.py", "search", "--config", str(config)],
+            [python, "-B", str(settings.RUNNER / "run.py"), "search", "--config", str(config)],
             title="Offline demo search",
             cwd=ROOT,
-            env={"MH_DEMO_SPEED": str(speed)},
-            meta={
-                "config": str(config),
-                "run_dir": context["paths"]["run_dir"],
-                "memory_dir": context["paths"]["memory_dir"],
-            },
-            key=self._memory_key(context["paths"]["memory_dir"]),
+            env={"MH_DEMO_SPEED": str(speed), "MH_TRASH_DIR": str(base / "trash")},
+            meta=self._meta(context),
+            key=self._run_key(context["paths"]["run"]),
         )
         return dict(job, config=str(config))
 
-    def _seed_harness(self, context):
-        """The workflow's search.seed_harness as run.py resolves it ('' when none is set)."""
-        known = context["paths"].get("seed_harness")
-        if known is not None:
-            return known or ""
-        form = context.get("form") if isinstance(context.get("form"), dict) else {}
-        search = form.get("search") if isinstance(form.get("search"), dict) else {}
-        value = search.get("seed_harness")
-        if not isinstance(value, str) or not value.strip():
-            return ""
-        return os.path.realpath(os.path.join(os.path.dirname(context["path"]), value))
-
-    def _harness_source(self, context, harness):
-        """The folder of the harness a solve runs: the run's best/, a harness in memory, the workflow's seed
-        harness, or any harness.py on disk."""
-        harness = harness if isinstance(harness, dict) else {}
-        kind = harness.get("kind")
-        if kind == "best":
-            source = os.path.join(context["paths"]["run_dir"], "best")
-        elif kind == "memory":
-            name = str(harness.get("name") or "")
-            if not scan.HARNESS.fullmatch(name):
-                raise ApiError(400, "Choose a harness.")
-            source = os.path.join(self.memory_for(context), name, "src")
-        elif kind == "seed":
-            source = self._seed_harness(context)
-            if not source:
-                raise ApiError(400, "This workflow sets no seed harness (search.seed_harness).")
-        else:
-            source = os.path.abspath(os.path.expanduser(clean(harness.get("path"))))
-        if os.path.isfile(source):
-            source = os.path.dirname(source)
-        if not os.path.isfile(os.path.join(source, "harness.py")):
-            raise ApiError(400, f"No harness.py in {source}")
-        return source
-
-    @staticmethod
-    def _copy_harness(source, target):
-        """Copy what a harness bundle may hold, as run.py takes a seed: harness.py and every .md or .txt file,
-        without hidden files, __pycache__ or links. A folder far larger than a harness is refused."""
-        files, total = [], 0
-        for folder, folders, names in os.walk(source):
-            folders[:] = sorted(n for n in folders if not n.startswith(".") and n != "__pycache__")
-            for name in names:
-                path = os.path.join(folder, name)
-                relative = os.path.relpath(path, source)
-                if name.startswith(".") or not (
-                    relative == "harness.py" or name.lower().endswith((".md", ".txt"))
-                ):
-                    continue
-                if os.path.islink(path):
-                    raise ApiError(400, f"Links are not supported in a harness folder: {path}")
-                files.append(relative)
-                total += os.path.getsize(path)
-            if len(files) > 2000 or total > 50_000_000:
-                raise ApiError(
-                    400,
-                    f"{source} holds far more than a harness (over 2000 prompt files or 50 MB). Choose the "
-                    "folder that holds only harness.py and its prompt files.",
-                )
-        for relative in files:
-            destination = os.path.join(str(target), relative)
-            os.makedirs(os.path.dirname(destination), exist_ok=True)
-            shutil.copyfile(os.path.join(source, relative), destination)
-        return sorted(files)
-
-    def _problem_text(self, context, problem):
-        """(statement, label) of the problem a solve is for: one of the problem set, or a typed statement."""
-        problem = problem if isinstance(problem, dict) else {}
-        if problem.get("kind") == "benchmark":
-            wanted = str(problem.get("id"))
-            for row in self.problem_set(context)["problems"]:
-                if row["id"] == wanted and row["statement"].strip() and not row.get("truncated"):
-                    return row["statement"], row["id"]
-            raise ApiError(400, f"The problem set has no usable problem with the id {wanted}.")
-        text = str(problem.get("text") or "")
-        if not text.strip():
-            raise ApiError(400, "Enter a problem statement.")
-        return text, "typed statement"
-
-    def _start_solve(self, python, context, body, meta):
-        """`run.py solve`: one harness on one problem with the workflow's base models, limits and sandbox. The
-        harness runs from a private copy, because run.py refuses an output folder inside the harness's own."""
-        source = self._harness_source(context, body.get("harness"))
-        statement, label = self._problem_text(context, body.get("problem"))
-        base = STATE_DIR / "solve" / (settings.stamp() + "-" + secrets.token_hex(2))
-        files = self._copy_harness(source, base / "src")
-        with open(base / "problem.md", "w", encoding="utf-8", newline="") as stream:
-            stream.write(statement)
-        (base / "solve.json").write_text(
-            json.dumps(
-                {
-                    "harness": body.get("harness"),
-                    "source": source,
-                    "files": files,
-                    "problem": label,
-                    "config": context["path"],
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
-        argv = [
-            python,
-            "-B",
-            "run.py",
-            "solve",
-            "--config",
-            context["path"],
-            "--harness",
-            str(base / "src" / "harness.py"),
-            "--problem",
-            str(base / "problem.md"),
-            "--output",
-            str(base / "out"),
-        ]
-        job = self._start(
-            "solve",
-            argv,
-            title=f"Solve {label}",
-            cwd=ROOT,
-            env=self._stand_in_env(context, "target", "target2"),
-            meta=dict(meta, solve_dir=str(base)),
-        )
-        return dict(job, solve_dir=str(base))
-
-    def _start_judge(self, python, context, body, meta):
-        """`run.py judge` on the proof of one solve, with the workflow's judge settings: one critic call, a
-        second only when the first answer is unusable (paid unless the judge is a stand-in)."""
-        solve_dir = self.allowed(body.get("solve_dir") or "")
-        if not same_place(os.path.dirname(solve_dir), STATE_DIR / "solve"):
-            raise ApiError(400, "Only the proof of a solve from this page can be judged here.")
-        proof = os.path.join(solve_dir, "out", "proof.md")
-        problem = os.path.join(solve_dir, "problem.md")
-        if not (os.path.isfile(proof) and os.path.isfile(problem)):
-            raise ApiError(400, "That solve has no proof to judge.")
-        base = STATE_DIR / "judge" / (settings.stamp() + "-" + secrets.token_hex(2))
-        base.mkdir(parents=True)
-        argv = [
-            python,
-            "-B",
-            "run.py",
-            "judge",
-            "--config",
-            context["path"],
-            "--problem",
-            problem,
-            "--proof",
-            proof,
-            "--output",
-            str(base / "out"),
-        ]
-        (base / "judge.json").write_text(
-            json.dumps(
-                {
-                    "solve_dir": solve_dir,
-                    "problem": problem,
-                    "proof": proof,
-                    "config": context["path"],
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
-        job = self._start(
-            "judge",
-            argv,
-            title="Judge one proof",
-            cwd=ROOT,
-            env=self._stand_in_env(context, "judge"),
-            meta=dict(meta, judge_dir=str(base)),
-        )
-        return dict(job, judge_dir=str(base))
-
     def post_job_stop(self, body):
-        """Pause a search or an add-problems run (one SIGINT, which it answers by saving everything
-        and exiting by itself); stop any other job and what it started."""
+        """Pause a search or a research (one SIGINT, which it answers by saving everything and exiting by
+        itself); stop any other job and what it started."""
         job = self._managed(self.jobs.stop, str(body.get("id") or ""))
         if not job:
             raise ApiError(404, "Unknown job.")
         return job
 
     def post_job_force_stop(self, body):
-        """Kill a search or an add-problems run that was asked to pause and has not finished: the
-        user's own decision, taken in a dialog on the page. The UI does not take it by itself."""
+        """Kill a search or a research that was asked to pause and has not finished: the user's own
+        decision, taken in a dialog on the page. The UI does not take it by itself."""
         job = self._managed(self.jobs.force_stop, str(body.get("id") or ""))
         if not job:
             raise ApiError(404, "Unknown job.")
@@ -3051,9 +2178,9 @@ judge:
         return job
 
     def outside_target(self, body):
-        """(pid, start time) of the search or add-problems process of a request to pause or force
-        stop a process started outside the UI. `config` names the workflow whose page asked: a
-        process that is not one on that workflow file is refused and not signalled."""
+        """(pid, start time) of the search or research process of a request to pause or force stop a
+        process started outside the UI. `config` names the workflow whose page asked: a process that is
+        not one on that workflow file is refused and not signalled."""
         pid = number(body.get("pid"), "pid", None)
         if pid is None:
             raise ApiError(400, "'pid' is missing.")
@@ -3063,17 +2190,17 @@ judge:
             entry = next(
                 (
                     found
-                    for found in self.jobs.external_searches() + self.jobs.external_added()
+                    for found in self.jobs.external_searches() + self.jobs.external_research()
                     if found.get("pid") == pid and found.get("started") == started
                 ),
                 None,
             )
             if entry is None:
                 raise ApiError(400, "That process is no longer running.")
-            adding = bool(jobs.ADDING.search(entry.get("command") or ""))
-            lock = scan.ADDED_LOCK_FILE if adding else scan.LOCK_FILE
-            if not self.ours(entry, self.context(str(path)), lock):
-                what = "an add-problems process" if adding else "a search"
+            research = bool(jobs.RESEARCH.search(entry.get("command") or ""))
+            context = self.context(str(path))
+            if not (jobs.same_workflow(entry, context["path"]) if research else self.ours(entry, context)):
+                what = "a research" if research else "a search"
                 raise ApiError(
                     409,
                     f"Process {pid} is {what} on another workflow file, not on {path.name} in "
@@ -3082,14 +2209,14 @@ judge:
         return pid, started
 
     def post_external_stop(self, body):
-        """Pause a search (or an add-problems process) that was started outside the UI: the same
-        one SIGINT as for a job of the UI, which it answers by saving everything and exiting."""
+        """Pause a search (or a research) that was started outside the UI: the same one SIGINT as for a
+        job of the UI, which it answers by saving everything and exiting."""
         self._managed(self.jobs.stop_external, *self.outside_target(body))
         return {"ok": True}
 
     def post_external_force_stop(self, body):
-        """Kill a search (or an add-problems process) started outside the UI that was asked to
-        pause (post_external_stop) and has not finished: the user's own decision, never the UI's."""
+        """Kill a search (or a research) started outside the UI that was asked to pause
+        (post_external_stop) and has not finished: the user's own decision, never the UI's."""
         self._managed(self.jobs.force_stop_external, *self.outside_target(body))
         return {"ok": True}
 
@@ -3138,9 +2265,13 @@ judge:
 GET_ROUTES = {
     "/api/bootstrap": App.api_bootstrap,
     "/api/configs": App.api_configs,
-    "/api/config": App.api_config,
+    "/api/workflow": App.api_workflow,
+    "/api/workflow/text": App.api_workflow_text,
     "/api/plan": App.api_plan,
     "/api/state": App.api_state,
+    "/api/rounds": App.api_rounds,
+    "/api/library": App.api_library,
+    "/api/library/file": App.api_library_file,
     "/api/ledger": App.api_ledger,
     "/api/usage": App.api_usage,
     "/api/limits": App.api_limits,
@@ -3148,27 +2279,19 @@ GET_ROUTES = {
     "/api/call": App.api_call,
     "/api/call/timeline": App.api_call_timeline,
     "/api/call/line": App.api_call_line,
-    "/api/harnesses": App.api_harnesses,
-    "/api/harness": App.api_harness,
-    "/api/diff": App.api_diff,
     "/api/evaluation": App.api_evaluation,
     "/api/problems": App.api_problems,
     "/api/problem": App.api_problem,
-    "/api/solves": App.api_solves,
     "/api/file": App.api_file,
     "/api/fs": App.api_fs,
     "/api/doctor": App.api_doctor,
     "/api/jobs": App.api_jobs,
     "/api/job/log": App.api_job_log,
-    "/api/prompts": App.api_prompts,
-    "/api/research": App.api_research,
 }
 POST_ROUTES = {
-    "/api/config/preview": App.post_config_preview,
-    "/api/config/validate": App.post_config_validate,
-    "/api/config/save": App.post_config_save,
-    "/api/prompt/save": App.post_prompt_save,
-    "/api/prompt/restore": App.post_prompt_restore,
+    "/api/workflow/preview": App.post_workflow_preview,
+    "/api/workflow/save": App.post_workflow_save,
+    "/api/workflow/render": App.post_workflow_render,
     "/api/runner": App.post_runner,
     "/api/job/start": App.post_job_start,
     "/api/job/stop": App.post_job_stop,
@@ -3184,6 +2307,7 @@ POST_ROUTES = {
     "/api/answer/delete": App.post_answer_delete,
     "/api/export": App.post_export,
     "/api/run/retry-now": App.post_retry_now,
+    "/api/run/pause-after": App.post_run_pause_after,
 }
 
 
@@ -3282,7 +2406,11 @@ class Handler(BaseHTTPRequestHandler):
         # A kept-alive connection serves several requests in one thread: no weights carry over.
         ledger.use_workflow(None)
         try:
-            status, text = 200, dump(route(self.app, argument))
+            answer = route(self.app, argument)
+            if isinstance(answer, FileAnswer):
+                with open(answer.path, "rb") as stream:
+                    return self._send(200, stream.read(), "application/octet-stream")
+            status, text = 200, dump(answer)
         except ApiError as error:
             status, text = error.status, dump({"error": error.message})
         except OSError as error:

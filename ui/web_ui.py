@@ -7,14 +7,14 @@
     python ui/web_ui.py --config workflows/workflow.local.yaml
     python ui/web_ui.py --stop-jobs-on-exit   ask running jobs to stop when the UI exits
 
-The UI is a window onto the project and a remote control for it, never a part of it. A search,
-solve or judge started from it is a process of its own, which keeps running when the UI exits
+The UI is a window onto the project and a remote control for it, never a part of it. A search
+or a research started from it is a process of its own (runner/run.py), which keeps running when the UI exits
 (Ctrl-C, its terminal closed, killed, crashed). Start the UI again on the same state folder and the
 jobs are shown again, with their output, and Pause still works. What the pages show is read from
 the project's own files and from the process list, so a search started in a terminal looks the
 same. The UI's state folder only holds what it needs to find its jobs again.
 
-The UI itself runs on Python 3.8+ with PyYAML. run.py needs Python 3.11+; the UI finds a
+The UI itself runs on Python 3.8+ with PyYAML. runner/run.py needs Python 3.11+; the UI finds a
 suitable interpreter for it (or helps you create one) on its System page.
 
 Only one UI runs per state folder (ui/.state unless MH_UI_STATE names another): started a
@@ -317,21 +317,11 @@ def finish(jobs, stop_jobs=False):
     alive = jobs.running()
     saving = [job for job in alive if job["status"] == "stopping" and job.get("interrupted_at")]
     other = [job for job in alive if job not in saving]
-    # A research is not continued like a search: it is started again.
-    research = [job for job in saving if job.get("kind") == "research"]
-    searches = [job for job in saving if job not in research]
-    if searches:
+    if saving:
         say(
-            f"{len(searches)} job(s) are pausing: {titles(searches)}. A search saves everything by "
-            "itself and exits; it does not need the UI for that.",
+            f"{len(saving)} job(s) are pausing: {titles(saving)}. A search or a research saves "
+            "everything by itself and exits; it does not need the UI for that.",
             "Start the UI again (python ui/web_ui.py) to see it paused, then Continue it.",
-        )
-    if research:
-        say(
-            f"{len(research)} job(s) are pausing: {titles(research)}. A research writes its "
-            "records by itself and exits; it does not need the UI for that.",
-            "A research is not continued: start the UI again (python ui/web_ui.py) to see how it "
-            "ended, and Start research again to redo it.",
         )
     if not stop_jobs:
         if other:

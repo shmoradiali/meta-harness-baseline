@@ -1,19 +1,19 @@
 // Side panels shared by several pages: one model call in full, and one evaluation in full.
 
 import { get } from '../api.js';
-import {
-  h, button, badge, note, replace, fmt, tabs, kv, codeBlock, document_, openDialog, spinner, preserve,
-} from '../ui.js';
-import { configPath, navigate } from '../store.js';
+import { h, button, badge, note, replace, fmt, plural, tabs, kv, openDialog, spinner, preserve } from '../ui.js';
+import { codeBlock, document_ } from '../text.js';
+import { configPath, navigate, runOf } from '../store.js';
 import { timeChart } from '../charts.js';
 import { MEMORY_ROLES, tokenTip, limitsText, pauseReason, stoppedAtText } from '../usage.js';
-import { openCall, viewButton, roleName, named } from './call.js';
+import { openCall, viewButton, roleName } from './call.js';
 
 // The call dialog lives in call.js; the pages that open a call import it from here as well.
-export { openCall, roleName, named };
+export { openCall, roleName };
 
-// The judge's categories (judge/critic.py), and the one run.py gives a harness that returned no proof.
-// [class, glyph, label]: the glyph and the label say it without relying on colour.
+// The categories the shipped workflow file's `result` step gives (the `verdict` and `result` formulas say when):
+// [class, glyph, label]: the glyph and the label say it without relying on colour. Another workflow file may name other
+// categories: they are shown as written, with a neutral mark.
 export const CATEGORY = {
   PASS: ['pass', '✓', 'Pass'],
   PASS_WITH_FIX: ['fix', '✎', 'Pass with fix'],
@@ -22,18 +22,9 @@ export const CATEGORY = {
   LIMIT_EXCEEDED: ['limit', '■', 'Stopped at the limit (no output)'],
 };
 
-// What each category means, for legends and tooltips.
-export const MEANING = {
-  PASS: 'the judge passed the proof as it was: solved, score 1',
-  PASS_WITH_FIX: 'the judge passed the proof after fixing it: solved, score 1',
-  REJECT: 'the judge rejected the proof: score 0',
-  HARNESS_FAILURE: 'the harness crashed or returned no proof: score 0, not judged',
-  LIMIT_EXCEEDED: 'the problem went over its time or token limit and was stopped, with no output: score 0, not judged',
-};
-
-// One row of glyphs that explains the categories, with any extra [class, glyph, text] entries after them.
+// One row of glyphs that names the categories, with any extra [class, glyph, text] entries after them.
 export function legend(...extra) {
-  const entries = Object.entries(CATEGORY).map(([key, [cls, mark, label]]) => [cls, mark, `${label}: ${MEANING[key]}`]);
+  const entries = Object.values(CATEGORY).map(([cls, mark, label]) => [cls, mark, label]);
   return h('div', { class: 'legend-row' }, [...entries, ...extra].map(([cls, mark, text]) => h('span', null, glyph({ cls, glyph: mark }), text)));
 }
 
@@ -59,15 +50,18 @@ export function glyph(view) {
 
 // Calls per base model of one evaluation, e.g. "gpt-6.1-sol 12, claude-opus-5-5 2"; models that made
 // no call are left out. `models` is {name: {calls, tokens}} as the scanner reports it.
-export function modelCalls(models) {
+function modelCalls(models) {
   const used = Object.entries(models || {}).filter(([, entry]) => entry && entry.calls);
   return used.map(([name, entry]) => `${name} ${entry.calls}`).join(', ');
 }
 
 // ------------------------------------------------------------------ one evaluation
-// The ledger id of a call in an evaluation folder: m:<harness>/<problem folder>/<evaluation folder>/...
-function callId(dir, ...parts) {
-  return 'm:' + [...String(dir).split(/[\\/]/).filter(Boolean).slice(-3), ...parts].join('/');
+// The id of a call of an evaluation: the one the server gives, else run:<its path in the records folder>.
+function callId(folder, call) {
+  if (call.id) return call.id;
+  const records = (runOf() || {}).folder || '';
+  const path = `${folder}/${call.name}`;
+  return records && path.startsWith(records + '/') ? 'run:' + path.slice(records.length + 1) : 'run:' + path;
 }
 
 const CALL_STATE = { ok: ['completed', 'good'], error: ['failed', 'bad'], interrupted: ['interrupted', 'warn'], unfinished: ['no end recorded', 'warn'] };
@@ -129,7 +123,7 @@ function solverView(solver, dir) {
       ['Active time', saved && saved.active_seconds !== null && saved.active_seconds !== undefined ? `${fmt.seconds(saved.active_seconds)} (time paused or spent waiting is not counted)` : null],
       ['Started', solver.started ? fmt.full(solver.started) : null],
     ]),
-    h('div', null, h('h3', null, `Base model calls (${solver.calls.length})`), callButtons(solver.calls, (call) => openCall(callId(dir, solver.name, call.name)), 'base model')),
+    h('div', null, h('h3', null, `Base model calls (${solver.calls.length})`), callButtons(solver.calls, (call) => openCall(callId(`${dir}/${solver.name}`, call)), 'base model')),
     h('div', null, h('h3', null, `Work folder: the trajectory (${solver.work.length} file${solver.work.length === 1 ? '' : 's'})`),
       solver.work.length ? h('div', { class: 'table-wrap' }, h('table', null,
         h('tbody', null, solver.work.map((file) => h('tr', null,
@@ -138,16 +132,21 @@ function solverView(solver, dir) {
     harnessLog(solver));
 }
 
-function reviewView(review, dir) {
+// One review of the proof. A v2 review's result.json holds the judge's answer as given; the conclusion is the problem's
+// verdict.json (after the workflow's verdict rules). A v1 review (and an imported round) holds its category itself.
+function reviewView(review, judgeDir) {
   const result = review.result;
   const view = result && result.category ? verdict({ state: 'scored', category: result.category }) : null;
+  const folder = judgeDir ? `${judgeDir.replace(/[\\/][^\\/]*$/, '')}/${review.name}` : review.name;
   return h('div', { class: 'card stack' },
     h('div', { class: 'row' }, h('h3', null, review.name),
-      view ? [glyph(view), h('strong', null, view.label)] : review.interrupted ? badge('interrupted', 'warn') : review.error ? badge('failed', 'bad') : badge('no verdict yet', 'warn')),
-    review.interrupted ? note('warn', 'This review was stopped before it gave a verdict. It is not a failure: a resumed search judges the same proof again, without solving again.') : null,
-    review.error ? note('bad', h('strong', null, 'The judge failed twice: '), review.error.error || JSON.stringify(review.error)) : null,
-    result ? kv([['Verdict', result.verdict], ['Edits', result.edits], ['Attempts', result.attempts], ['Model', [result.model, result.effort].filter(Boolean).join(' · ')]]) : null,
-    h('div', null, h('h3', null, 'Critic calls'), callButtons(review.attempts, (call) => openCall(callId(dir, review.name, call.name)), 'critic')),
+      view ? [glyph(view), h('strong', null, view.label)] : result ? badge('answered', 'info') : review.interrupted ? badge('interrupted', 'warn') : review.error ? badge('failed', 'bad') : badge('no answer yet', 'warn')),
+    review.interrupted ? note('warn', 'This review was stopped before it gave an answer. It is not a failure: Continue starts a new review of the same proof, without solving again.') : null,
+    review.error ? note('bad', h('strong', null, 'Every attempt failed: '), review.error.error || JSON.stringify(review.error)) : null,
+    result && !result.category ? h('p', { class: 'small muted' }, 'The judge\'s answer, as it gave it, before the workflow\'s rules (the verdict step); the Verdict tab shows the conclusion.') : null,
+    result ? kv([['Verdict', result.verdict], ['Edits', result.edits], ['Bugs', result.bugs || null], ['Attempts', result.attempts],
+      ['Model', [result.model, result.effort].filter(Boolean).join(' · ')]]) : null,
+    h('div', null, h('h3', null, 'Judge calls'), callButtons(review.attempts, (call) => openCall(callId(folder, call)), 'judge')),
     review.attempts.filter((call) => call.error).map((call) => note('warn', `${call.name}: ${call.error}`)));
 }
 
@@ -164,7 +163,7 @@ export async function openEvaluation(dir) {
   const info = detail.evaluation || {};
   const result = detail.result;
   const judged = detail.verdict || {};
-  panel.dialog.querySelector('h2').textContent = `${info.harness || ''} on ${info.problem_id || ''}`;
+  panel.dialog.querySelector('h2').textContent = info.round ? `Round ${info.round}: ${info.problem_id || ''}` : `${info.harness || ''} on ${info.problem_id || ''}`;
   const view = result ? verdict({ state: 'scored', category: result.category, score: result.score }) : null;
   const models = {};
   for (const [name, entry] of Object.entries((result && result.usage) || {})) models[name] = entry;
@@ -177,7 +176,7 @@ export async function openEvaluation(dir) {
       { id: 'proof', label: 'Proof', count: detail.fixed_proof ? 2 : undefined, tip: 'The proof the harness returned, and the judge\'s fixed version when it fixed it.' },
       { id: 'problem', label: 'Problem', tip: 'The problem statement given to the harness and to the judge.' },
       { id: 'run', label: 'Harness run', count: detail.solvers.length, tip: 'Every run of the harness on this problem: its base model calls, its log and the files it left (the trajectory).' },
-      { id: 'judge', label: 'Judge', count: detail.judges.length, tip: 'Every review of the proof: the critic calls and what each returned.' },
+      { id: 'judge', label: 'Judge', count: detail.judges.length, tip: 'Every review of the proof: the judge\'s calls and what each returned.' },
       { id: 'memory', label: 'Memory', tip: 'The memory (RAM) of each harness run: its peak, its samples by role and who held the memory at the peak.' },
     ], tab, (next) => { tab = next; draw(); }));
     if (tab === 'verdict') {
@@ -193,7 +192,7 @@ export async function openEvaluation(dir) {
           kv([['Verdict', judged.verdict], ['Edits', judged.edits], ['Score', judged.score]]),
           judged.bugs ? h('div', null, h('h3', null, 'Bugs the judge reported'), h('p', { style: { whiteSpace: 'pre-wrap' } }, judged.bugs))
             : h('p', { class: 'small muted' }, 'The judge reported no bug.'),
-          h('p', { class: 'tiny muted' }, 'This is verdict.json, the judge\'s feedback that run.py keeps in memory for the proposer.'))
+          h('p', { class: 'tiny muted' }, 'This is verdict.json: the judge\'s answer after the workflow\'s verdict rules, saved in the problem\'s folder where the proposer reads it.'))
           : result ? null : note('info', 'Not judged yet.'),
         detail.judge_hidden ? note('info', h('strong', null, 'The judge\'s own records are not shown. '),
           `They are in ${detail.judge_hidden}, in a run folder this workflow file does not name.`) : null));
@@ -210,13 +209,13 @@ export async function openEvaluation(dir) {
       replace(content, h('div', { class: 'stack' },
         detail.solvers.length ? detail.solvers.map((solver) => solverView(solver, detail.dir)) : note('info', 'The harness has not been run on this problem yet.'),
         button({ label: 'Show all calls of this evaluation in the ledger', icon: 'ledger',
-          tip: 'Open the LLM ledger filtered to this harness, this problem and the round it was evaluated in.',
-          onClick: () => { panel.close(); navigate('ledger', { harness: info.harness, problem: info.problem_id, comparison: info.comparison }); } })));
+          tip: 'Open the LLM ledger filtered to this problem and the round it was evaluated in.',
+          onClick: () => { panel.close(); navigate('ledger', { round: info.round, problem: info.problem_id }); } })));
     } else if (tab === 'memory') {
       const runs = detail.solvers.filter((solver) => solver.memory);
       replace(content, h('div', { class: 'stack' },
         h('p', { class: 'small muted' }, 'Resident memory (RSS) of the harness run\'s processes, sampled every 10 s: the harness program, its sandbox, the base model CLIs of its calls and what they started. '
-          + 'Shared pages count once per process, so the sum is an upper bound. The selection rule compares the mean of each problem\'s peak, as its last tie-breaker.'),
+          + 'Shared pages count once per process, so the sum is an upper bound.'),
         runs.length ? runs.map((solver) => h('div', { class: 'card stack' }, h('h3', null, solver.name),
           solver.memory_late ? note('warn', `Sampling began ${fmt.seconds(solver.memory_late)} after this harness run started (the memory monitor was started later): its peak may be higher than shown.`) : null,
           episodeMemory(solver.memory)))
@@ -224,7 +223,7 @@ export async function openEvaluation(dir) {
     } else {
       replace(content, h('div', { class: 'stack' },
         detail.judge_hidden ? note('info', `The judge's records are in ${detail.judge_hidden}, in a run folder this workflow file does not name, so they are not shown.`) : null,
-        detail.judges.length ? detail.judges.map((review) => reviewView(review, detail.dir))
+        detail.judges.length ? detail.judges.map((review) => reviewView(review, detail.judge_dir))
           : result && result.category === 'HARNESS_FAILURE' ? note('info', 'A harness that returns no proof is not judged.')
             : result && result.category === 'LIMIT_EXCEEDED' ? note('info', 'A problem stopped at a limit is not judged.')
             : detail.judge_hidden ? null : note('info', 'The proof has not been judged yet.'),
@@ -240,7 +239,7 @@ export async function openEvaluation(dir) {
   replace(body,
     h('div', { class: 'row' },
       view ? [glyph(view), h('strong', null, view.label), result.score !== undefined && result.score !== null ? badge('score ' + result.score) : null] : badge('not scored yet', 'warn'),
-      info.role ? badge(info.role) : null, info.comparison ? badge('in the round of ' + info.comparison) : null),
+      info.round ? badge('round ' + info.round) : null),
     spent ? h('p', { class: 'small', tip: tokens ? tokenTip(tokens) : null }, spent) : null,
     h('p', { class: 'tiny muted mono' }, detail.dir),
     tabBox, content);
@@ -257,7 +256,6 @@ export function episodeMemory(data) {
   if (data.error) return note('bad', data.error);
   const summary = data.summary || {};
   const roles = (data.roles || []).map((key) => MEMORY_ROLES.find((role) => role.key === key) || { key, label: key, color: 'var(--axis)' });
-  const plural = (n, word) => `${fmt.int(n)} ${word}${n === 1 ? '' : 's'}`;
   return h('div', { class: 'stack' },
     h('p', { class: 'small' }, h('strong', null, `Peak ${fmt.mb(summary.peak_mb)}`), summary.peak_at ? ` at ${fmt.time(summary.peak_at)}` : '',
       `, average ${fmt.mb(summary.average_mb)} over ${plural(summary.samples || 0, 'sample')}`, data.ended ? '.' : ' so far (still running).'),

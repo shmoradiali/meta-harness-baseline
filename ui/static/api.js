@@ -64,3 +64,16 @@ export function post(path, body) {
     body: JSON.stringify(body || {}),
   });
 }
+
+// A file's bytes (a paper of the research library), with the token in the header like every other request.
+export async function getBlob(path, params) {
+  const query = new URLSearchParams(params || {}).toString();
+  let response;
+  try {
+    response = await fetch(path + (query ? '?' + query : ''), { headers: { 'X-MH-Token': token } });
+  } catch (error) {
+    throw new ApiError(0, 'The UI server is not answering. Is `python ui/web_ui.py` still running?');
+  }
+  if (!response.ok) throw new ApiError(response.status, `Request failed (${response.status}).`);
+  return response.blob();
+}

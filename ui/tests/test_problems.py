@@ -2,8 +2,9 @@
 
     python -m unittest discover -s ui/tests -p test_problems.py -v
 
-The listing must say what run.py says about the same folder, so the comparison tests ask run.py
-itself (they need the runner's Python, 3.11+). Every write goes to a temporary folder.
+The listing must say what the runner says about the same folder (workflow.problems_in, loaded by path:
+the one place that knows the rules), so the comparison tests ask it. Every write goes to a temporary
+folder.
 """
 
 import json
@@ -15,27 +16,16 @@ from pathlib import Path
 
 UI = Path(__file__).resolve().parents[1]
 ROOT = UI.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "runner"))
 sys.path.append(str(UI))
-
-from test_server import ServerCase, write
+sys.path.append(str(UI / "tests"))
 
 import problems
 import server
+import settings
+from support import ServerCase, write
 
-try:
-    import run
-    import storage
-except Exception:  # noqa: BLE001 -- an interpreter older than run.py supports.
-    run = storage = None
-
-needs_runner = unittest.skipUnless(run, "needs the Python that can import run.py (3.11+)")
-WORKFLOW = (
-    "workflow: [sample, propose, evaluate, select]\n"
-    "benchmark: {path: jobs}\n"
-    "search: {iterations: 1, run_dir: run}\n"
-    "storage: {memory_dir: memory, answers_dir: answers}\n"
-)
+WORKFLOW = settings.runner_module("workflow")
 
 
 def case_insensitive(folder):
@@ -47,9 +37,8 @@ def case_insensitive(folder):
         probe.rmdir()
 
 
-@needs_runner
-class SameAsRunPyTests(unittest.TestCase):
-    """The listing and run.problem_files/load_problems/storage.answer_files on the same folders."""
+class SameAsTheRunnerTests(unittest.TestCase):
+    """The listing and workflow.problems_in on the same folders."""
 
     def setUp(self):
         holder = tempfile.TemporaryDirectory(prefix="mh-ui-problems-")
@@ -60,20 +49,17 @@ class SameAsRunPyTests(unittest.TestCase):
         self.jobs.mkdir()
         self.answers.mkdir()
 
-    def runs(self, path, batch=0, id_column="id", problem_column="problem_statement"):
-        config = {
-            "path": str(path),
-            "id_column": id_column,
-            "problem_column": problem_column,
-            "batch_size": batch,
-        }
-        return run.load_problems(config)
+    def runs(self, path):
+        """(the problems the runner takes, its warnings for the files it leaves out)."""
+        notes = []
+        return WORKFLOW.problems_in(path, notes), notes
 
-    def test_a_valid_folder_lists_exactly_what_run_py_loads(self):
+    def test_a_valid_folder_lists_exactly_what_the_runner_takes(self):
         write(self.jobs / "p1.md", "Prove that 1 + 1 = 2.\n")
         write(self.jobs / "graph-cut.tex", "\\textbf{Claim.} Every cut...\n")
         write(self.jobs / "P3.TXT", "upper-case suffix\n")
-        (self.jobs / "bom.md").write_bytes("﻿# Title\n\nWith a byte order mark.".encode())
+        (self.jobs / "bom.md").write_bytes("\ufeff# Title\n\nWith a byte order mark.".encode())
+        (self.jobs / "crlf.md").write_bytes(b"line one\r\nline two\r\n")
         for name in ("README.md", "readme.v2.md", "_parked.md", ".hidden.md", "notes.pdf"):
             write(self.jobs / name, "not a problem")
         write(self.jobs / "sub" / "p9.md", "subfolders are not read")
@@ -81,34 +67,34 @@ class SameAsRunPyTests(unittest.TestCase):
         write(self.answers / "p1.md", "answer")
         write(self.answers / "p1" / "proof.md", "more")
         write(self.answers / "p1" / ".hidden", "skipped")
-        write(self.answers / storage.problem_folder("graph-cut") / "old.md", "legacy")
+        write(self.answers / problems.problem_folder("graph-cut") / "old.md", "legacy")
         write(self.answers / "P3.pdf", "binary answer")
         found = problems.listing(str(self.jobs), answers=str(self.answers))
         self.assertEqual((found["mode"], found["error"], found["errors"]), ("folder", "", []))
-        expected = self.runs(self.jobs)
+        taken, notes = self.runs(self.jobs)
+        self.assertEqual(notes, [])
         self.assertEqual(
-            [(row["id"], row["statement"], row["file"]) for row in found["problems"]],
-            [(p["id"], p["problem_statement"], p["source"]) for p in expected],
+            [(row["id"], row["statement"], str(Path(self.jobs) / row["file"]), row["sha256"]) for row in found["problems"]],
+            [(item["id"], item["text"], item["file"], item["sha256"]) for item in taken],
         )
         self.assertEqual(
-            {row["id"]: Path(row["path"]) for row in found["problems"]},
-            dict(run.problem_files(self.jobs)),
+            {row["id"]: row["answers"] for row in found["problems"]},
+            {
+                "P3": ["P3.pdf"],
+                "bom": [],
+                "crlf": [],
+                "graph-cut": ["problem_graph-cut/old.md"],
+                "p1": ["p1/proof.md", "p1.md"],
+            },
         )
-        for row in found["problems"]:
-            self.assertEqual(row["answers"], storage.answer_files(self.answers, row["id"]))
         self.assertEqual(
             sorted(entry["name"] for entry in found["ignored"]),
-            sorted(
-                ["README.md", "readme.v2.md", "_parked.md", ".hidden.md", "notes.pdf", "sub"]
-                + ["folder.md"]
-            ),
+            sorted(["README.md", "readme.v2.md", "_parked.md", ".hidden.md", "notes.pdf", "sub", "folder.md"]),
         )
         self.assertEqual(found["readme"]["name"], "README.md")
-        self.assertEqual(
-            next(row for row in found["problems"] if row["id"] == "bom")["first_line"], "Title"
-        )
+        self.assertEqual(next(row for row in found["problems"] if row["id"] == "bom")["first_line"], "Title")
 
-    def test_every_refusal_is_reported_in_run_py_s_own_words(self):
+    def test_every_file_the_runner_leaves_out_is_reported_in_its_own_words(self):
         def link(folder):
             write(self.root / "outside.md", "elsewhere")
             os.symlink(self.root / "outside.md", folder / "linked.md")
@@ -126,6 +112,11 @@ class SameAsRunPyTests(unittest.TestCase):
                 write(folder / "cut.tex", "b"),
             ),
             "not UTF-8": lambda folder: (folder / "p1.md").write_bytes(b"caf\xe9"),
+            "NUL bytes": lambda folder: (folder / "p1").write_bytes(b"\x00\x01binary"),
+            "the same id with and without an extension": lambda folder: (
+                write(folder / "p1", "a"),
+                write(folder / "p1.md", "b"),
+            ),
             "a link": link,
         }
         for name, make in cases.items():
@@ -133,34 +124,36 @@ class SameAsRunPyTests(unittest.TestCase):
                 folder = self.root / name.replace(" ", "-").replace(",", "")
                 folder.mkdir()
                 make(folder)
-                with self.assertRaises((ValueError, TypeError)) as raised:
-                    self.runs(folder)
+                if name == "ids that differ in case" and len(os.listdir(folder)) < 2:
+                    continue  # A disk that ignores case cannot hold both.
+                taken, notes = self.runs(folder)
                 found = problems.listing(str(folder), answers=str(self.answers))
-                self.assertEqual(found["error"], str(raised.exception))
-        if case_insensitive(self.root):
-            return
-        folder = self.root / "case-sensitive"
-        folder.mkdir()
-        write(folder / "P1.md", "a")
-        write(folder / "p1.md", "b")
-        with self.assertRaises(ValueError) as raised:
-            self.runs(folder)
-        self.assertEqual(problems.listing(str(folder))["error"], str(raised.exception))
+                words = [note.text for note in notes]
+                if not taken and not words:
+                    words = [found["errors"][0]]
+                    self.assertIn("No problems found", words[0])
+                self.assertEqual(found["errors"], words)
+                self.assertEqual(found["error"], words[0])
+                self.assertEqual(
+                    sorted(row["file"] for row in found["problems"] if not row["error"]),
+                    sorted(Path(item["file"]).name for item in taken),
+                )
+                self.assertEqual(
+                    sorted(row["file"] for row in found["problems"] if row["error"]),
+                    sorted(Path(note.where).name for note in notes),
+                )
 
-    def test_every_problem_with_a_flaw_is_marked_not_only_the_first(self):
-        write(self.jobs / "a.md", "")
-        write(self.jobs / "b.md", "fine")
-        write(self.jobs / "c.md", "x")
-        write(self.jobs / "c.tex", "y")
-        found = problems.listing(str(self.jobs))
-        flaws = {row["file"]: row["error"] for row in found["problems"]}
-        self.assertEqual(flaws["b.md"], "")
-        self.assertTrue(flaws["a.md"] and flaws["c.md"] and flaws["c.tex"], flaws)
-        self.assertEqual(len(found["errors"]), 2)
+    def test_a_folder_that_is_not_there_is_missing_and_no_path_is_unset(self):
+        found = problems.listing(str(self.root / "nothing"))
+        self.assertEqual((found["mode"], found["problems"]), ("missing", []))
+        self.assertIn("not found", found["error"])
+        unset = problems.listing("")
+        self.assertEqual(unset["mode"], "unset")
+        self.assertIn("folders.problems", unset["error"])
 
-    def test_files_without_an_extension_and_leftovers_are_read_like_run_py_reads_them(self):
+    def test_files_without_an_extension_and_leftovers_are_read_like_the_runner_reads_them(self):
         """The user's layout: extensionless problems whose ids start with digits, next to the
-        names run.problem_id passes over (editor backups, macOS's Icon\\r, other extensions)."""
+        names the runner passes over (editor backups, macOS's Icon\\r, other extensions)."""
         ids = ["01_det_par_reach", "02_steiner_lower", "03_dirmincut", "04_stream_MCF_lower"]
         for number, identifier in enumerate(ids, 1):
             write(self.jobs / identifier, f"Problem {number}.\n")
@@ -172,54 +165,16 @@ class SameAsRunPyTests(unittest.TestCase):
         (self.jobs / "folder").mkdir()
         found = problems.listing(str(self.jobs), answers=str(self.answers))
         self.assertEqual((found["error"], found["errors"]), ("", []))
-        expected = self.runs(self.jobs)
-        self.assertEqual(
-            [(row["id"], row["statement"], row["file"]) for row in found["problems"]],
-            [(p["id"], p["problem_statement"], p["source"]) for p in expected],
-        )
-        self.assertEqual(
-            {row["id"]: Path(row["path"]) for row in found["problems"]},
-            dict(run.problem_files(self.jobs)),
-        )
+        taken, notes = self.runs(self.jobs)
+        self.assertEqual(notes, [])
+        self.assertEqual([row["id"] for row in found["problems"]], [item["id"] for item in taken])
         self.assertEqual(
             sorted(entry["name"] for entry in found["ignored"]), sorted(leftovers + ["folder"])
         )
-        for name in leftovers + ["folder", *ids, "05_ran_par_reach.TEX"]:
-            self.assertEqual(problems.problem_id(name), run.problem_id(name), name)
+        for name in leftovers + ["folder", *ids, "05_ran_par_reach.TEX", "p1.md", "a.b", "a.b.md"]:
+            self.assertEqual(problems.problem_id(name), WORKFLOW.problem_id(name), name)
 
-    def test_refusals_of_files_without_an_extension_are_run_py_s_own(self):
-        cases = {
-            "the same id with and without an extension": lambda folder: (
-                write(folder / "p1", "a"),
-                write(folder / "p1.md", "b"),
-            ),
-            "ids that differ in case": lambda folder: (
-                write(folder / "P1", "a"),
-                write(folder / "p1.tex", "b"),
-            ),
-            "NUL bytes": lambda folder: (folder / "p1").write_bytes(b"\x00\x01binary"),
-            "not UTF-8 without an extension": lambda folder: (folder / "p1").write_bytes(b"\xff"),
-            # run.py reads every file before it looks at any statement.
-            "an empty file before an unreadable one": lambda folder: (
-                write(folder / "a", ""),
-                (folder / "b.md").write_bytes(b"caf\xe9"),
-            ),
-            "a whitespace id": lambda folder: write(folder / "  ", "statement"),
-        }
-        for name, make in cases.items():
-            with self.subTest(case=name):
-                folder = self.root / name.replace(" ", "-")
-                folder.mkdir()
-                make(folder)
-                if name == "ids that differ in case" and len(os.listdir(folder)) < 2:
-                    continue  # A disk that ignores case cannot hold both.
-                with self.assertRaises((ValueError, TypeError)) as raised:
-                    self.runs(folder)
-                found = problems.listing(str(folder), answers=str(self.answers))
-                self.assertEqual(found["error"], str(raised.exception))
-                self.assertTrue(any(row["error"] for row in found["problems"]), found["problems"])
-
-    def test_answers_are_matched_like_storage_matches_them(self):
+    def test_answers_are_matched_by_id_extension_folder_and_the_problems_folder_name(self):
         """.tex, .txt and extensionless answers, folders, and a digits-only suffix that is part of
         the id (answers/1.5 belongs to problem 1.5 only)."""
         for identifier in ("01_det_par_reach", "02_steiner_lower", "03_dirmincut", "1"):
@@ -236,8 +191,17 @@ class SameAsRunPyTests(unittest.TestCase):
         write(self.answers / ".DS_Store", "hidden")
         found = problems.listing(str(self.jobs), answers=str(self.answers))
         rows = {row["id"]: row for row in found["problems"]}
-        for identifier, row in rows.items():
-            self.assertEqual(row["answers"], storage.answer_files(self.answers, identifier))
+        self.assertEqual(
+            {identifier: row["answers"] for identifier, row in rows.items()},
+            {
+                "01_det_par_reach": ["01_det_par_reach.tex"],
+                "02_steiner_lower": ["02_steiner_lower.pdf", "02_steiner_lower.txt"],
+                "03_dirmincut": ["03_dirmincut"],
+                "1": ["1.tex"],
+                "1.5": ["1.5"],
+                "p4": ["p4/proof.md"],
+            },
+        )
         self.assertEqual(
             {identifier: row["answer_file"] for identifier, row in rows.items()},
             {
@@ -249,77 +213,47 @@ class SameAsRunPyTests(unittest.TestCase):
                 "p4": None,
             },
         )
-        self.assertEqual(rows["02_steiner_lower"]["answers"][0], "02_steiner_lower.pdf")
         self.assertFalse(problems.answer_editable("02_steiner_lower", "02_steiner_lower.pdf"))
         self.assertTrue(problems.answer_editable("p1", "p1.MD"))
         self.assertFalse(problems.answer_editable("p4", "p4/proof.md"))
 
-    def test_csv_and_jsonl_files_are_read_like_run_py_reads_them(self):
-        table = self.root / "set.csv"
-        table.write_text(
-            "key,text\np1,First statement\np2,Second\n", encoding="utf-8-sig", newline=""
-        )
-        lines = self.root / "set.jsonl"
-        lines.write_text(
-            json.dumps({"id": 7, "problem_statement": "Seven"})
-            + "\n\n"
-            + json.dumps({"id": "q", "problem_statement": "Queue"})
-            + "\n",
-            encoding="utf-8",
-        )
-        for path, columns in ((table, ("key", "text")), (lines, ("id", "problem_statement"))):
-            with self.subTest(path=path.name):
-                found = problems.listing(str(path), id_column=columns[0], problem_column=columns[1])
-                expected = self.runs(path, 0, *columns)
-                self.assertEqual((found["mode"], found["error"]), ("file", ""))
-                self.assertEqual(
-                    [(row["id"], row["statement"]) for row in found["problems"]],
-                    [(p["id"], p["problem_statement"]) for p in expected],
-                )
-        broken = self.root / "broken.jsonl"
-        broken.write_text('{"id": "a", "problem_statement": "A"}\n{oops\n', encoding="utf-8")
-        with self.assertRaises(ValueError) as raised:
-            self.runs(broken)
-        self.assertEqual(problems.listing(str(broken))["error"], str(raised.exception))
-        with self.assertRaises(ValueError) as raised:
-            self.runs(table, 5, "key", "text")
-        self.assertEqual(
-            problems.listing(str(table), id_column="key", problem_column="text", batch=5)["error"],
-            str(raised.exception),
-        )
-
-    def test_the_run_check_uses_the_hashes_run_py_records(self):
+    def test_the_run_check_compares_the_folder_with_the_problems_of_the_newest_round(self):
+        records = self.root / "run"
         write(self.jobs / "p1.md", "one")
-        write(self.jobs / "README.md", "not part of the identity")
-        write(self.answers / "p1.md", "answer")
+        write(self.jobs / "README.md", "not a problem")
         write(self.jobs / "p3", "an extensionless problem")
-        identity = {
-            "benchmark_sha256": run.benchmark_hash(self.jobs),
-            "config": {"benchmark": {"path": str(self.jobs)}},
-        }
-        write(self.root / "run" / "run.json", json.dumps({"id": "r1", "identity": identity}))
 
-        def changes():
+        def check():
             found = problems.listing(str(self.jobs), answers=str(self.answers))
-            check = problems.run_check(
-                str(self.root / "run"), str(self.jobs), found["problems"], "folder"
-            )
-            return check["changes"]
+            return problems.run_check(str(records), found["problems"])
 
-        self.assertEqual(changes(), [])
-        write(self.jobs / "README.md", "edited: still not part of it")
-        write(self.jobs / "p3~", "an editor's backup: not part of it either")
-        self.assertEqual(changes(), [])
+        self.assertIsNone(check(), "no run in the folder")
+        write(records / "now.json", json.dumps({"state": "paused"}))
+        self.assertEqual(check(), {"path": str(records), "round": None, "changes": [], "more_changes": 0})
+        taken, _ = self.runs(self.jobs)
+        listed = [{"id": item["id"], "file": item["file"], "sha256": item["sha256"], "text": item["text"]} for item in taken]
+        write(records / "rounds" / "01" / "evaluation" / "items.json", json.dumps(listed))
+        self.assertEqual((check()["round"], check()["changes"]), (1, []))
+        write(self.jobs / "README.md", "edited: still not a problem")
+        write(self.jobs / "p3~", "an editor's backup: not a problem either")
+        self.assertEqual(check()["changes"], [])
         write(self.jobs / "p2.md", "two")
         write(self.jobs / "p3", "changed")
-        # The answers may change between rounds: they are not part of the identity.
+        (self.jobs / "p1.md").unlink()
+        # The answers may change between rounds: they say nothing about the problems.
         write(self.answers / "p1.md", "a better answer")
-        self.assertEqual(changes(), ["problem p2.md was added", "problem p3 was changed"])
-        self.assertIsNone(problems.run_check(str(self.root / "none"), "", [], "folder"))
+        self.assertEqual(
+            check()["changes"], ["problem p1 was removed", "problem p2 was added", "problem p3 was changed"]
+        )
+        # A later round that kept the new problems is the one compared with.
+        taken, _ = self.runs(self.jobs)
+        listed = [{"id": item["id"], "sha256": item["sha256"]} for item in taken]
+        write(records / "rounds" / "02" / "evaluation" / "items.json", json.dumps(listed))
+        self.assertEqual((check()["round"], check()["changes"]), (2, []))
 
 
 class IdTests(unittest.TestCase):
-    def test_names_run_py_would_skip_or_refuse_are_not_ids(self):
+    def test_names_the_runner_would_skip_or_leave_out_are_not_ids(self):
         for bad in (
             "",
             " p1",
@@ -346,26 +280,27 @@ class IdTests(unittest.TestCase):
         # take the part after it for an extension and skip the file).
         self.assertEqual(problems.check_id("01_det_par_reach", ""), "")
         self.assertIn("cannot have a '.'", problems.check_id("Lemma 3.2", ""))
-        if run:
-            self.assertIsNone(run.problem_id("Lemma 3.2"))
-            self.assertEqual(run.problem_id("01_det_par_reach"), "01_det_par_reach")
+        self.assertIsNone(WORKFLOW.problem_id("Lemma 3.2"))
+        self.assertEqual(WORKFLOW.problem_id("01_det_par_reach"), "01_det_par_reach")
 
 
 class ProblemApiTests(ServerCase):
     def setUp(self):
         super().setUp()
-        self.config = str(write(self.root / "w.yaml", WORKFLOW))
+        self.workflow = str(self.config("workflow.local.yaml", problems=1))
         self.jobs = self.root / "jobs"
         self.answers = self.root / "answers"
-        self.jobs.mkdir()
+        for folder in (self.jobs, self.answers):
+            for path in list(folder.iterdir()):
+                path.unlink()  # The workflow file brings the demo's problems; these tests start empty.
 
     def listing(self):
-        status, found = self.get("/api/problems", config=self.config)
+        status, found = self.get("/api/problems", config=self.workflow)
         self.assertEqual(status, 200, found)
         return found
 
     def change(self, endpoint, expected=200, **body):
-        status, answer = self.post(endpoint, config=self.config, **body)
+        status, answer = self.post(endpoint, config=self.workflow, **body)
         self.assertEqual(status, expected, answer)
         return answer
 
@@ -394,7 +329,7 @@ class ProblemApiTests(ServerCase):
         self.assertEqual(renamed["answer_moved"], "cut-lemma.md")
         self.assertEqual(os.listdir(self.answers), ["cut-lemma.md"])
         self.assertEqual(renamed["problems"][0]["answers"], ["cut-lemma.md"])
-        status, detail = self.get("/api/problem", config=self.config, file="cut-lemma.tex")
+        status, detail = self.get("/api/problem", config=self.workflow, file="cut-lemma.tex")
         self.assertEqual(status, 200, detail)
         self.assertEqual(detail["problem"]["statement"], "Prove $y$.")
         self.assertEqual(
@@ -444,7 +379,7 @@ class ProblemApiTests(ServerCase):
             "/api/answer/save", 409, id="01_det_par_reach", suffix=".tex", text="x"
         )
         self.assertIn("already exists", answer["error"])
-        status, detail = self.get("/api/problem", config=self.config, file="01_det_par_reach")
+        status, detail = self.get("/api/problem", config=self.workflow, file="01_det_par_reach")
         self.assertEqual(status, 200, detail)
         entry = detail["answers"][0]
         self.assertEqual((entry["path"], entry["editable"]), ("01_det_par_reach.tex", True))
@@ -514,48 +449,30 @@ class ProblemApiTests(ServerCase):
         os.symlink(outside, self.jobs / "linked.md")
         found = self.listing()
         self.assertTrue(found["problems"][0]["link"])
-        self.assertIn("Links are not supported", found["error"])
+        self.assertIn("is a link", found["error"])
         answer = self.change("/api/problem/save", 400, file="linked.md", text="overwritten?")
         self.assertIn("link", answer["error"])
         self.change("/api/problem/rename", 400, file="linked.md", id="renamed")
         self.change("/api/problem/delete", file="linked.md")
         self.assertEqual((os.listdir(self.jobs), outside.read_text()), ([], "keep me"))
-        self.answers.mkdir()
         write(self.jobs / "p1.md", "one")
         os.symlink(outside, self.answers / "p1.md")
         answer = self.change("/api/answer/save", 400, id="p1", text="through the link?")
         self.assertIn("link", answer["error"])
         self.assertEqual(outside.read_text(), "keep me")
-        status, detail = self.get("/api/problem", config=self.config, file="p1.md")
+        status, detail = self.get("/api/problem", config=self.workflow, file="p1.md")
         self.assertEqual(status, 200, detail)
         self.assertIn("outside the answers folder", detail["answers"][0]["note"])
         self.assertEqual(detail["answers"][0]["text"], "")
-
-    def test_a_csv_problem_set_is_listed_read_only(self):
-        write(self.root / "set.csv", "id,problem_statement\np1,First\n")
-        self.config = str(
-            write(self.root / "w.yaml", WORKFLOW.replace("path: jobs", "path: set.csv"))
-        )
-        found = self.listing()
-        self.assertEqual(
-            (found["mode"], [row["id"] for row in found["problems"]]), ("file", ["p1"])
-        )
-        self.assertIn("read-only", found["read_only"])
-        answer = self.change("/api/problem/add", 400, id="p2", text="x")
-        self.assertIn("CSV or JSONL", answer["error"])
-        # Answers live in their own folder, so a CSV problem can still get one.
-        self.change("/api/answer/save", id="p1", text="answer")
-        self.assertEqual(self.listing()["problems"][0]["answers"], ["p1.md"])
-        self.change("/api/answer/delete", id="p1")
-        self.assertEqual(os.listdir(self.answers), [])
 
     def test_folders_of_the_repository_other_than_jobs_answers_and_runs_are_not_written(self):
         repository = self.root / "repo"
         (repository / "prompts").mkdir(parents=True)
         write(repository / "prompts" / "proposer.md", "the proposer prompt")
         self.swap(server, "ROOT", repository)
-        text = WORKFLOW.replace("path: jobs", f"path: {json.dumps(str(repository / 'prompts'))}")
-        self.config = str(write(self.root / "w.yaml", text))
+        self.workflow = str(
+            self.config("workflow.prompts.yaml", problems=1, **{"folders.problems": str(repository / "prompts")})
+        )
         found = self.listing()
         self.assertIn("only in jobs/, answers/ and runs/", found["read_only"])
         for endpoint, body in (
@@ -565,12 +482,11 @@ class ProblemApiTests(ServerCase):
         ):
             self.change(endpoint, 403, **body)
         self.assertEqual(os.listdir(repository / "prompts"), ["proposer.md"])
-        self.assertEqual(
-            (repository / "prompts" / "proposer.md").read_text(), "the proposer prompt"
-        )
+        self.assertEqual((repository / "prompts" / "proposer.md").read_text(), "the proposer prompt")
         (repository / "jobs").mkdir()
-        text = WORKFLOW.replace("path: jobs", f"path: {json.dumps(str(repository / 'jobs'))}")
-        self.config = str(write(self.root / "w.yaml", text))
+        self.workflow = str(
+            self.config("workflow.jobs.yaml", problems=1, **{"folders.problems": str(repository / "jobs")})
+        )
         self.change("/api/problem/add", id="p1", text="fine")
         self.assertEqual(os.listdir(repository / "jobs"), ["p1.md"])
 
@@ -581,22 +497,23 @@ class ProblemApiTests(ServerCase):
         self.change("/api/problem/add", id="p1", text="first")
         self.assertEqual(os.listdir(self.jobs), ["p1.md"])
 
-    def test_a_run_that_started_with_these_problems_is_reported_with_what_changed(self):
+    def test_a_run_in_the_records_folder_is_reported_with_what_changed_since_its_last_round(self):
         write(self.jobs / "p1.md", "one")
         self.assertIsNone(self.listing()["run"])
-        digest = problems.digest(self.jobs / "p1.md")
-        identity = {
-            "benchmark_sha256": {"p1.md": digest},
-            "config": {"benchmark": {"path": str(self.jobs)}},
-        }
-        write(self.root / "run" / "run.json", json.dumps({"id": "r1", "identity": identity}))
+        records = self.root / "runs" / "search"
+        write(records / "now.json", json.dumps({"state": "paused", "reason": "requested"}))
+        digest = settings.runner_module("workflow").problems_in(self.jobs)[0]["sha256"]
+        write(
+            records / "rounds" / "01" / "evaluation" / "items.json",
+            json.dumps([{"id": "p1", "sha256": digest}]),
+        )
         check = self.listing()["run"]
-        self.assertEqual((check["run_id"], check["changes"], check["live"]), ("r1", [], False))
+        self.assertEqual((check["round"], check["changes"], check["live"]), (1, [], False))
         changed = self.change("/api/problem/add", id="p2", text="two")
-        self.assertEqual(changed["run"]["changes"], ["problem p2.md was added"])
-        # An answer is not part of the run's identity: it changes nothing here.
+        self.assertEqual(changed["run"]["changes"], ["problem p2 was added"])
+        # An answer says nothing about the problems: it changes nothing here.
         answered = self.change("/api/answer/save", id="p1", text="a reference proof")
-        self.assertEqual(answered["run"]["changes"], ["problem p2.md was added"])
+        self.assertEqual(answered["run"]["changes"], ["problem p2 was added"])
 
 
 if __name__ == "__main__":

@@ -1,11 +1,15 @@
 """Offline tests for the model-call ledger (ui/ledger.py). No model, provider or network is involved.
 
-    python -m unittest discover -s ui/tests -v
+    cd <repository> && PYTHONPATH=runner .venv/bin/python -B -m unittest discover -s ui/tests -p test_ledger.py -v
 
-Every folder is built here in the shape runtime.py and run.py leave on disk, including the shapes
-they leave when something was cut short: an episode that hit its time limit, a call cancelled
-when another one failed, a CLI that exited with an error, run.py itself killed mid-call. The
-runner-only tests let the real runtime.py write the records, with stand-in CLIs.
+Most folders are built here by hand, in the shape runtime.py and the steps leave on disk (a search's
+records folder: rounds/NN/..., private/rounds/NN/...), including the shapes they leave when
+something was cut short: an episode that hit its time limit, a call cancelled when another one
+failed, a CLI that exited with an error, run.py itself killed mid-call. The records of the first
+version (request.json with a role, judge attempt-K folders) are built too: the import copies them
+into a v2 run. RuntimeTests let runtime.py itself write single calls, and RealRecordsTests and
+RetriedSessionTests read what a real `run.py search` and `run.py research` write, all with the
+repository's stand-ins (fakerun.py); they compare the rows with the page's own fixtures.
 """
 
 import json
@@ -23,21 +27,28 @@ UI = Path(__file__).resolve().parents[1]
 ROOT = UI.parent
 sys.path.insert(0, str(ROOT))
 sys.path.append(str(UI))
+sys.path.append(str(ROOT / "runner"))
 
 import ledger
 
 try:
-    import run
-    import runtime
-except Exception:  # noqa: BLE001 -- an interpreter older than run.py supports.
-    run = runtime = None
+    import fakerun  # Real runs on stand-ins; it needs PyYAML and the runner's modules.
+except Exception:  # noqa: BLE001 -- the tests of real records skip.
+    fakerun = None
 
-needs_runner = unittest.skipUnless(runtime, "needs the Python that can import run.py (3.11+)")
+try:
+    import runtime
+except Exception:  # noqa: BLE001 -- an interpreter older than runtime.py supports.
+    runtime = None
+
+needs_runner = unittest.skipUnless(runtime, "needs the Python that can import runtime.py (3.11+)")
 try:
     import yaml
 except ImportError:  # The UI server needs PyYAML; these tests only skip without it.
     yaml = None
 needs_yaml = unittest.skipUnless(yaml, "needs PyYAML, which the UI server needs too")
+needs_fakerun = unittest.skipUnless(fakerun and yaml, "needs fakerun.py, PyYAML and the runner")
+FIXTURES = UI / "tests" / "js" / "fixtures"
 
 
 def write(path, text):
@@ -86,6 +97,28 @@ CLAUDE = {
 }
 PROPOSER = {"command": ["codex"], "model": "gpt-6-astra", "effort": "max", "web_search": "live"}
 JUDGE = {"command": ["codex"], "model": "gpt-6-astra", "effort": "max", "web_search": "live"}
+# Who made a call, as request.json says it: (kind, model_name). The first version's records said
+# role instead: proposer, judge, or "student" (a base model).
+ROLES = {
+    "student": ("base_model", "base_model"),
+    "proposer": ("ask", "proposer"),
+    "judge": ("ask", "judge"),
+}
+
+
+def records_folder(folder, run_id="r1"):
+    """A search's records folder: the run.json that names its run. The tests make the calls."""
+    write_json(folder / "run.json", {"version": 2, "id": run_id, "flow": "search"})
+    return folder
+
+
+def workflow_text(base=CODEX, second=CLAUDE):
+    """The YAML of a workflow whose run_harness step lists two base models (and a proposer and a
+    judge, which are no base models)."""
+    models = {"base_model": base, "second_base_model": second, "proposer": PROPOSER, "judge": JUDGE}
+    solver = {"id": "solver", "kind": "run_harness", "models": ["base_model", "second_base_model"]}
+    steps = {"evaluation": {"kind": "for_each", "items": "problems", "do": [solver]}}
+    return yaml.safe_dump({"models": models, "steps": steps})
 
 
 def profile(name, workspace, *, read=(), write=(), network=False, mode="write"):
@@ -141,15 +174,33 @@ def claude_events(requests=((1200, 0, 14000, 2500), (50, 16000, 0, 3100)), resul
     return events
 
 
-def claude_call(
-    folder, events, *, ended=True, stored=True, response="proof", error=None, model=CLAUDE
-):
-    """A call folder as runtime.claude_call leaves it. `ended` is process.json (the CLI exited),
+def who(role, old):
+    """What request.json says of who made a call: kind and model_name, or, as the first version
+    wrote it (old), only the role."""
+    if old:
+        return {"role": role, "proposer": role == "proposer"}
+    kind, name = ROLES[role]
+    return {"kind": kind, "model_name": name}
+
+
+def claude_call(folder, events, *, ended=True, stored=True, response="proof", error=None,
+                model=CLAUDE, role="student", old=False):  # fmt: skip
+    """A call folder as runtime leaves it for Claude Code. `ended` is process.json (the CLI exited),
     `stored` is usage.json (runtime read the stream), then response.txt or error.json."""
     write(folder / "prompt.txt", "prove it")
     tools = ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch"]
-    write_json(folder / "request.json", {"model": model, "role": "student", "proposer": False,
-                                         "backend": "claude", "tools": tools, "deny_read": []})  # fmt: skip
+    request = {
+        "model": model,
+        **who(role, old),
+        "backend": "claude",
+        "tools": tools,
+        "deny_read": [],
+    }
+    if not old:
+        request.update(ultracode=False, access={"sandbox": "claude", "network": False,
+                                                "writable_roots": ["/w"], "add_dirs": [],
+                                                "read_only": [], "hidden": [], "requested": {}})  # fmt: skip
+    write_json(folder / "request.json", request)
     command = ["claude", "--print", "--model", model["model"]]
     write_json(folder / "launch.json", {"command": command, "cwd": "/w", "timeout_seconds": 0})
     write(folder / "stdout.jsonl", lines(events))
@@ -174,13 +225,13 @@ CODEX_USAGE = {
     "output_tokens": 7400,
     "reasoning_output_tokens": 5100,
 }
-# Weighted tokens at the target's weights (price ratios 10 / 1 / 12.5 / 50: 1, 0.1, 1.25 and 5):
-# fresh input, cached input and the whole output (visible and reasoning).
+# Weighted tokens at the first base model's weights (price ratios 10 / 1 / 12.5 / 50: 1, 0.1, 1.25
+# and 5): fresh input, cached input and the whole output (visible and reasoning).
 CODEX_WEIGHTED = 13032 * 1 + 66112 * 0.1 + 7400 * 5
 # A whole Claude Code session (claude_events) at the second base model's weights:
 # 1, 0.025, 1.25 and 5.
 CLAUDE_WEIGHTED = 1250 * 1 + 16000 * 0.025 + 14000 * 1.25 + 5600 * 5
-# The same session at run.py's defaults for claude-opus-5-5 (its official rates, 1 : 0.05 : 1.25 : 5).
+# The same session at the default ratios for claude-opus-5-5 (its official rates, 1 : 0.05 : 1.25 : 5).
 CLAUDE_DEFAULT_WEIGHTED = 1250 * 1 + 16000 * 0.05 + 14000 * 1.25 + 5600 * 5
 
 
@@ -196,13 +247,13 @@ def codex_events(completed=True, usage=CODEX_USAGE):
 
 
 def codex_call(folder, events, *, role="student", model=CODEX, access=None, ended=True,
-               stored=True, response="done", error=None, warnings=None):  # fmt: skip
-    """A call folder as runtime.codex_call leaves it. The Codex CLI writes response.txt itself."""
+               stored=True, response="done", error=None, warnings=None, old=False):  # fmt: skip
+    """A call folder as runtime leaves it for Codex. The Codex CLI writes response.txt itself."""
     write(folder / "prompt.txt", "design a harness" if role == "proposer" else "prove it")
     overrides = {"features.shell_tool": role != "judge", "web_search": "live",
                  "model_reasoning_effort": model["effort"]}  # fmt: skip
-    request = {"model": model, "role": role, "proposer": role == "proposer", "backend": "codex",
-               "access": access or profile(f"mh_{role}", "/w", write=("/w",)),
+    request = {"model": model, **who(role, old), "backend": "codex",
+               "access": access or profile("mh_" + ROLES[role][1], "/w", write=("/w",)),
                "output_schema": "/j/schema.json" if role == "judge" else None,
                "requested_overrides": overrides}  # fmt: skip
     write_json(folder / "request.json", request)
@@ -228,64 +279,90 @@ def episode(solver, result=None, students=(CODEX, CLAUDE)):
     start, result.json once every call has been stopped and recorded."""
     listed = [{key: student[key] for key in ("model", "backend", "effort")} for student in students]
     write_json(solver / "launch.json", {"command": ["python"], "cwd": "/w", "sandbox": "codex",
-                                        "students": listed, "limits": {"max_calls": 0}})  # fmt: skip
+                                        "students": listed, "limits": {"max_parallel_calls": 2}})  # fmt: skip
     if result is not None:
         write_json(solver / "result.json", result)
     return solver
 
 
 def verdict(category="PASS", attempts=1, failed=()):
+    """A judge's result.json as the first version wrote it (and an imported round has it): the
+    normalized figures and the category."""
     return {"score": int(category != "REJECT"), "category": category, "verdict": "pass",
             "edits": "none", "bugs": "", "solution": "", "attempts": attempts,
             "model": "gpt-6-astra", "effort": "max", "failed_attempts": list(failed)}  # fmt: skip
 
 
+def answer(verdict="pass", edits="none", solution="", bugs="", attempts=1, failed=()):
+    """A judge's result.json as a run's judge step writes it: the answer as the judge gave it, with
+    the attempts, and no category or score (the problem's verdict.json holds those)."""
+    return {"verdict": verdict, "edits": edits, "solution": solution, "bugs": bugs,
+            "attempts": attempts, "failed_attempts": list(failed),
+            "model": "gpt-6-astra", "effort": "max"}  # fmt: skip
+
+
 class Folders(unittest.TestCase):
+    """A search's records folder with the places its calls are in: round 1's evaluation of the
+    problem p1 (a harness run, solver-001, and the judge's review in private/), round 2's proposal.
+    """
+
     def setUp(self):
         holder = tempfile.TemporaryDirectory(prefix="mh-ledger-test-")
         self.addCleanup(holder.cleanup)
         self.root = Path(holder.name).resolve()
-        self.memory = self.root / "memory"
-        self.harness = self.memory / "harness1"
-        write_json(self.harness / "origin.json", {"run_id": "r1", "iteration": 1})
-        self.evaluation = self.harness / "problem_p1" / "evaluation_harness1_challenger"
-        write_json(
-            self.evaluation / "evaluation.json",
-            {
-                "harness": "harness1",
-                "comparison": "harness1",
-                "role": "challenger",
-                "problem_id": "p1",
-            },
-        )
+        self.records = records_folder(self.root / "run")
+        self.evaluation = self.records / "rounds" / "01" / "evaluation" / "problem_p1"
         self.solver = episode(self.evaluation / "solver-001")
-        self.run = self.root / "run"
-        config = {"target": CODEX, "target2": CLAUDE, "proposer": PROPOSER, "judge": JUDGE}
-        write_json(self.run / "run.json", {"id": "r1", "identity": {"config": config}})
-        self.judges = (
-            self.run / "judge" / "harness1" / "problem_p1" / "evaluation_harness1_challenger"
-        )
-        self.runs = {"r1": str(self.run)}
+        self.proposals = self.records / "rounds" / "02" / "proposal"
+        self.judges = self.records / "private" / "rounds" / "01" / "evaluation" / "problem_p1"
+        self.text = None  # The workflow file the rows are weighed with, when a test gives one.
         ledger.forget()
         self.addCleanup(ledger.forget)
 
-    def rows(self, kind=None):
-        books = ledger.price_books(self.runs)
-        found = ledger.scan_memory(self.memory, runs=self.runs, books=books)
+    def rows(self, role=None):
+        books = ledger.price_books({}, self.text)
+        found = ledger.scan_run(self.records, books=books)
         json.dumps(found, ensure_ascii=False).encode("utf-8")  # What the server does with them.
-        return [row for row in found if kind in (None, row["kind"])]
+        return [row for row in found if role in (None, ledger.role_of(row))]
 
-    def row(self, kind=None):
-        found = self.rows(kind)
+    def row(self, role=None):
+        found = self.rows(role)
         self.assertEqual(len(found), 1, [row["id"] for row in found])
         return found[0]
 
     def tokens(self, row):
         return row["usage"] and (row["usage"]["input"], row["usage"]["output"])
 
-    def judge(self, name="judge-001", attempt="attempt-1", **options):
-        return codex_call(self.judges / name / attempt, codex_events(), role="judge", model=JUDGE,
+    def judge(self, name="judge-001", call="call-001", **options):
+        return codex_call(self.judges / name / call, codex_events(), role="judge", model=JUDGE,
                           access=profile("mh_judge", "/s", mode="read"), **options)  # fmt: skip
+
+
+# What a workflow's proposer section holds: no prices, which only the base models have.
+CLAUDE_PROPOSER = {key: value for key, value in dict(CLAUDE, model="claude-opus-5-5", ultracode=True,
+                                                     tools=None).items() if key != "tools"
+                   and not key.startswith("price_") and key != "shell"}  # fmt: skip
+CLAUDE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebSearch", "WebFetch",
+                "Agent", "Workflow", "TaskOutput", "TaskStop"]  # fmt: skip
+
+
+def claude_proposal(folder, events, *, ultracode=True, network=True, **options):
+    """A call folder as runtime leaves it for a session of Claude Code that has tools: the usual
+    call files, with the folders and the network it was given in request.json."""
+    options.setdefault("role", "proposer")
+    claude_call(folder, events, model=CLAUDE_PROPOSER, **options)
+    request = json.loads((folder / "request.json").read_text())
+    request.update(
+        tools=CLAUDE_TOOLS, ultracode=ultracode,
+        deny_read=["/repo/prompts", "/runs/r1/private"], deny_rules=["Read(//repo/prompts/**)"],
+        access={"sandbox": "claude", "network": network,
+                "writable_roots": ["/w", "/papers"], "add_dirs": ["/mem", "/ans", "/papers"],
+                "read_only": ["/mem", "/ans"], "hidden": ["/repo/prompts", "/runs/r1/private"],
+                "requested": {"read": ["/mem", "/ans", "/papers"], "write": ["/papers"],
+                              "network": network}},
+    )  # fmt: skip
+    write_json(folder / "request.json", request)
+    return folder
 
 
 class CacheTests(Folders):
@@ -295,11 +372,11 @@ class CacheTests(Folders):
         call = self.solver / "call-001"
         events = claude_events()
         claude_call(call, events, stored=False, response=None)
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual((row["status"], row["usage"], row["tokens"]), ("running", None, None))
 
         claude_call(call, events)
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual((row["status"], self.tokens(row)), ("ok", (31250, 5600)))
         # Claude Code's reported cost is not used: its tokens are weighted like any other call's.
         self.assertEqual(
@@ -312,7 +389,7 @@ class CacheTests(Folders):
     def test_a_codex_call_gains_its_usage_and_a_late_error(self):
         """codex_call writes usage.json after process.json, and run.propose can still reject the
         attempt afterwards: each later file must reach the row."""
-        attempt = self.harness / "proposal-001"
+        attempt = self.proposals / "call-001"
         codex_call(attempt, codex_events(), role="proposer", model=PROPOSER, stored=False)
         row = self.row("proposer")
         # Codex wrote response.txt itself; the totals are already in the stream, which runtime
@@ -326,24 +403,24 @@ class CacheTests(Folders):
         self.assertEqual((row["usage"]["cached"], row["usage"]["reasoning"]), (66112, 5100))
         self.assertEqual((row["usage"]["fresh"], row["turns"]), (13032, 1))
 
-        write_json(attempt / "error.json", {"error": "Proposer did not create harness.py"})
+        write_json(attempt / "error.json", {"error": "The session ended without harness.py"})
         row = self.row("proposer")
         self.assertEqual(
-            (row["status"], row["error"]), ("error", "Proposer did not create harness.py")
+            (row["status"], row["error"]), ("error", "The session ended without harness.py")
         )
 
     def test_folders_created_again_are_read_again(self):
-        """A run and its memory are deleted and the same paths are written by a new run while the
+        """A run's records folder is deleted and the same paths are written by a new run while the
         UI stays open: the rows must be the new run's."""
         claude_call(self.solver / "call-001", claude_events())
-        codex_call(self.harness / "proposal-001", codex_events(), role="proposer", model=PROPOSER)
+        codex_call(self.proposals / "call-001", codex_events(), role="proposer", model=PROPOSER)
         first = self.rows()
         self.assertEqual({row["run_id"] for row in first}, {"r1"})
         self.assertEqual({row["status"] for row in first}, {"ok"})
 
-        shutil.rmtree(self.harness)
-        write_json(self.harness / "origin.json", {"run_id": "r2", "iteration": 1})
-        codex_call(self.harness / "proposal-001", codex_events(completed=False), role="proposer",
+        shutil.rmtree(self.records)
+        records_folder(self.records, "r2")
+        codex_call(self.proposals / "call-001", codex_events(completed=False), role="proposer",
                    model=PROPOSER, ended=False, stored=False, response=None)  # fmt: skip
         row = self.row()
         self.assertEqual((row["run_id"], row["status"], row["usage"]), ("r2", "running", None))
@@ -357,7 +434,7 @@ class EpisodeTests(Folders):
         call = claude_call(self.solver / "call-001", claude_events(), stored=False, response=None,
                            error={"type": "InfrastructureError", "error": "Evaluation cancelled"})  # fmt: skip
         episode(self.solver, {"status": "timeout", "error": "Whole-problem time limit exceeded"})
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual((row["status"], self.tokens(row)), ("interrupted", (31250, 5600)))
         # The CLI had printed its totals: runtime still calls figures read from the stream partial.
         self.assertEqual((row["usage_partial"], row["usage_lower_bound"]), (True, False))
@@ -376,7 +453,7 @@ class EpisodeTests(Folders):
         limit = {"status": "limit", "error": "Whole-problem token limit exceeded",
                  "limit": "tokens", "limit_value": 50000, "used": 54187.5}  # fmt: skip
         episode(self.solver, limit)
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual(row["status"], "interrupted")
         notes = " ".join(ledger.call_detail(row)["notes"])
         self.assertIn("reached its whole-problem token limit (50,000 weighted tokens)", notes)
@@ -385,11 +462,11 @@ class EpisodeTests(Folders):
         # The time limit says so in seconds of active time; a figure that is not a number is left out.
         episode(self.solver, {**limit, "limit": "time", "limit_value": 3600})
         ledger.forget()
-        notes = " ".join(ledger.call_detail(self.row("student"))["notes"])
+        notes = " ".join(ledger.call_detail(self.row("base_model"))["notes"])
         self.assertIn("whole-problem time limit (3,600 s of active time)", notes)
         episode(self.solver, {**limit, "limit_value": "lots"})
         ledger.forget()
-        notes = " ".join(ledger.call_detail(self.row("student"))["notes"])
+        notes = " ".join(ledger.call_detail(self.row("base_model"))["notes"])
         self.assertIn("whole-problem token limit, and runtime stopped", notes)
 
     def test_a_call_stopped_because_another_failed_says_so(self):
@@ -399,7 +476,7 @@ class EpisodeTests(Folders):
                    response=None, error={"type": "InfrastructureError", "error": "Process exited 7"})  # fmt: skip
         episode(self.solver, {"status": "infrastructure_error",
                               "error": "call-002 failed: InfrastructureError: Process exited 7"})  # fmt: skip
-        first, second = self.rows("student")
+        first, second = self.rows("base_model")
         self.assertEqual((first["status"], second["status"]), ("interrupted", "error"))
         # Stopped during its first request: what the stream holds is a lower bound.
         self.assertEqual((self.tokens(first), first["usage_lower_bound"]), ((15200, 2500), True))
@@ -422,20 +499,20 @@ class EpisodeTests(Folders):
         events = claude_events()
         claude_call(call, events[:4], ended=False, stored=False, response=None)
         episode(self.evaluation / "solver-002")  # Resumed: the old episode is over.
-        row = self.rows("student")[0]
+        row = self.rows("base_model")[0]
         self.assertEqual((row["status"], self.tokens(row), row["usage_lower_bound"]),
                          ("interrupted", (15200, 2500), True))  # fmt: skip
 
         with open(call / "stdout.jsonl", "a", encoding="utf-8") as stream:
             stream.write(lines(events[4:-1]) + json.dumps(events[-1])[:40])  # A line being written.
-        row = self.rows("student")[0]
+        row = self.rows("base_model")[0]
         self.assertEqual((self.tokens(row), row["usage_lower_bound"]), ((31250, 5600), True))
         reader = ledger._readers[str(call / "stdout.jsonl")]
         consumed = reader.offset
 
         with open(call / "stdout.jsonl", "a", encoding="utf-8") as stream:
             stream.write(json.dumps(events[-1])[40:] + "\n")
-        row = self.rows("student")[0]
+        row = self.rows("base_model")[0]
         self.assertEqual((self.tokens(row), row["usage_lower_bound"], row["tokens"]["weighted"]),
                          ((31250, 5600), False, CLAUDE_WEIGHTED))  # fmt: skip
         self.assertIs(ledger._readers[str(call / "stdout.jsonl")], reader)
@@ -444,9 +521,9 @@ class EpisodeTests(Folders):
     def test_a_call_is_in_flight_until_its_episode_ends(self):
         call = claude_call(self.solver / "call-001", claude_events(result=None), ended=False,
                            stored=False, response=None)  # fmt: skip
-        self.assertEqual(self.row("student")["status"], "running")
+        self.assertEqual(self.row("base_model")["status"], "running")
         episode(self.solver, {"status": "infrastructure_error", "error": "Interrupted"})
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual((row["status"], self.tokens(row)), ("interrupted", (31250, 5600)))
         self.assertIn("search was stopped", " ".join(ledger.call_detail(row)["notes"]))
         self.assertIsNotNone(row["seconds"])
@@ -459,28 +536,29 @@ class EpisodeTests(Folders):
         for solver in (old, new):
             claude_call(solver / "call-001", claude_events(result=None), ended=False,
                         stored=False, response=None)  # fmt: skip
-        for name in ("proposal-001", "proposal-002"):
-            codex_call(self.harness / name, codex_events(completed=False), role="proposer",
+        for name in ("call-001", "call-002"):  # A proposal's second call: a new attempt.
+            codex_call(self.proposals / name, codex_events(completed=False), role="proposer",
                        model=PROPOSER, ended=False, stored=False, response=None)  # fmt: skip
         found = {row["sub"]: row for row in self.rows()}
         self.assertEqual(
             {sub: row["status"] for sub, row in found.items()},
             {
-                "proposal-001": "interrupted",
-                "proposal-002": "running",
+                "call-001": "interrupted",
+                "call-002": "running",
                 "solver-001/call-001": "interrupted",
                 "solver-002/call-001": "running",
             },
         )
         self.assertEqual(self.tokens(found["solver-001/call-001"]), (31250, 5600))
         self.assertIsNone(found["solver-002/call-001"]["usage"])
-        self.assertIsNone(found["proposal-001"]["usage"])
+        self.assertIsNone(found["call-001"]["usage"])
+        # A base model call's attempt is its harness run, a session's its call.
         self.assertEqual(
-            (found["solver-002/call-001"]["attempt"], found["proposal-002"]["attempt"]), (2, 2)
+            (found["solver-002/call-001"]["attempt"], found["call-002"]["attempt"]), (2, 2)
         )
 
     def test_a_proposal_stopped_by_the_user_is_interrupted_not_failed(self):
-        attempt = self.harness / "proposal-001"
+        attempt = self.proposals / "call-001"
         codex_call(attempt, codex_events(completed=False), role="proposer", model=PROPOSER,
                    stored=False, response=None, error={"type": "KeyboardInterrupt", "error": ""})  # fmt: skip
         row = self.row("proposer")
@@ -491,7 +569,7 @@ class EpisodeTests(Folders):
         """The server settles "running" rows when nothing runs any more; interrupted() does it."""
         call = self.solver / "call-001"
         claude_call(call, claude_events(), ended=False, stored=False, response=None)
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual(row["status"], "running")
         fixed = ledger.interrupted(row)
         self.assertEqual((fixed["status"], self.tokens(fixed)), ("interrupted", (31250, 5600)))
@@ -510,7 +588,7 @@ class FailedCallTests(Folders):
         error = {"type": "InfrastructureError", "error": "Process exited 1; see ..."}
         claude_call(self.solver / "call-001", claude_events(result="error_during_execution"),
                     stored=False, response=None, error=error)  # fmt: skip
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual((row["status"], self.tokens(row)), ("error", (31250, 5600)))
         self.assertEqual((row["tokens"]["weighted"], row["turns"]), (CLAUDE_WEIGHTED, 2))
         self.assertEqual((row["usage_partial"], row["usage_lower_bound"]), (True, False))
@@ -519,7 +597,7 @@ class FailedCallTests(Folders):
         error = {"type": "TimeoutExpired", "error": "timed out after 5 seconds"}
         claude_call(self.solver / "call-001", claude_events(result=None), stored=False,
                     response=None, error=error)  # fmt: skip
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual((row["status"], self.tokens(row)), ("error", (31250, 5600)))
         self.assertEqual((row["usage_partial"], row["usage_lower_bound"]), (True, True))
         # The base model's weights apply.
@@ -531,7 +609,7 @@ class FailedCallTests(Folders):
         claude_call(self.solver / "call-001", claude_events(result=None), response=None,
                     error={"type": "InfrastructureError", "error": "Claude Code did not complete successfully"})  # fmt: skip
         self.assertEqual(json.loads((self.solver / "call-001" / "usage.json").read_text()), [])
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual((self.tokens(row), row["usage_partial"], row["usage_lower_bound"]),
                          ((31250, 5600), True, True))  # fmt: skip
 
@@ -548,7 +626,9 @@ class RetryTests(Folders):
                           stored=False, response=None, error=error or FAILED)  # fmt: skip
 
     def statuses(self):
-        return {row["sub"]: (row["status"], row["retry_pending"]) for row in self.rows("student")}
+        return {
+            row["sub"]: (row["status"], row["retry_pending"]) for row in self.rows("base_model")
+        }
 
     def test_a_failed_attempt_that_was_tried_again_is_retried_not_failed(self):
         self.failed("call-001")
@@ -578,7 +658,7 @@ class RetryTests(Folders):
     def test_a_retried_attempt_is_explained_as_one(self):
         self.failed("call-001")
         codex_call(self.solver / "call-002", codex_events())
-        row = next(row for row in self.rows("student") if row["sub"] == "solver-001/call-001")
+        row = next(row for row in self.rows("base_model") if row["sub"] == "solver-001/call-001")
         self.assertEqual(row["status"], "retried")
         notes = " ".join(ledger.call_detail(row)["notes"])
         self.assertIn("sent the same request again", notes)
@@ -622,7 +702,7 @@ class RetryTests(Folders):
             "type": "invalid_request_error", "message": "The 'gpt-6.1-sol' model is not supported when using "
             "Codex with a ChatGPT account."}})}  # fmt: skip
         self.failed("call-003", events=[{"type": "thread.started", "thread_id": "t"}, refusal])
-        row = next(row for row in self.rows("student") if row["sub"] == "solver-001/call-003")
+        row = next(row for row in self.rows("base_model") if row["sub"] == "solver-001/call-003")
         self.assertEqual((row["status"], row["retry_pending"]), ("error", False))
         self.assertEqual(
             row["refused"],
@@ -638,14 +718,14 @@ class RetryTests(Folders):
                           "2.1.269 does not support this model; version 2.1.280 or newer is required. "
                           "Run 'claude update'")  # fmt: skip
         claude_call(self.solver / "call-001", events, stored=False, response=None, error=FAILED)
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertIn("does not support this model", row["refused"])
         self.assertEqual((row["status"], row["retry_pending"]), ("error", False))
         # A server error (5xx) is no refusal: runtime retries it.
         events[-1].update(api_error_status=529, result="API Error: 529 Overloaded")
         claude_call(self.solver / "call-001", events, stored=False, response=None, error=FAILED)
         ledger.forget()
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual((row["refused"], row["retry_pending"]), (None, True))
 
     def test_a_403_is_no_refusal_and_waits_for_its_retry(self):
@@ -661,7 +741,7 @@ class RetryTests(Folders):
             {"type": "turn.failed", "error": {"message": words}},
         ]
         self.failed("call-001", events=events)
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual(
             (row["status"], row["retry_pending"], row["refused"]), ("error", True, None)
         )
@@ -723,9 +803,7 @@ class RetryTests(Folders):
                     if isinstance(text, str):
                         self.assertEqual(ledger.stream_status(text), runtime.stream_status(text))
         # The last case: the refusal after the notice.
-        self.assertEqual(
-            [ledger.refusal(folder), runtime.client_rejection(folder)], ["bad", "bad"]
-        )
+        self.assertEqual([ledger.refusal(folder), runtime.client_rejection(folder)], ["bad", "bad"])
 
     def test_a_refusal_is_read_from_the_end_of_a_long_stream(self):
         """How the call ended is at the end of its stream, however long the stream is."""
@@ -738,66 +816,158 @@ class RetryTests(Folders):
 
 
 class JudgeTests(Folders):
-    def test_judge_calls_are_read_from_the_run_folder_with_their_evaluation(self):
+    """A judge call is an ask call of the step judge, in private/. The conclusion of its review is
+    the problem's verdict.json (the answer after the workflow's rules); its result.json holds the
+    answer as the judge gave it. A review of the first version has its category in result.json."""
+
+    def verdict_file(self, **figures):
+        """The problem's verdict.json, as the verdict step saves it."""
+        saved = {"score": 1, "category": "PASS", "verdict": "pass", "edits": "none", "bugs": ""}
+        return write_json(self.evaluation / "verdict.json", dict(saved, **figures))
+
+    def test_a_judge_call_is_labelled_and_concluded_by_the_verdict_file(self):
         self.judge()
-        write_json(self.judges / "judge-001" / "result.json", verdict("PASS_WITH_FIX"))
+        write_json(
+            self.judges / "judge-001" / "result.json",
+            answer("pass", edits="applied", solution="fixed"),
+        )
+        self.verdict_file(category="PASS_WITH_FIX", edits="applied")
         row = self.row("judge")
         self.assertEqual(
-            row["id"], "m:harness1/problem_p1/evaluation_harness1_challenger/judge-001/attempt-1"
+            row["id"], "run:private/rounds/01/evaluation/problem_p1/judge-001/call-001"
         )
         self.assertEqual(
-            (row["sub"], row["judge"], row["attempt"]), ("judge-001/attempt-1", "judge-001", 1)
+            (row["kind"], row["model_name"], row["step"]), ("ask", "judge", "evaluation.judge")
         )
+        self.assertEqual((row["sub"], row["attempt"], row["call"]), ("judge-001/call-001", 1, 1))
         self.assertEqual(
-            (row["iteration"], row["run_id"], row["problem"], row["role"]),
-            (1, "r1", "p1", "challenger"),
+            (row["round"], row["iteration"], row["records"], row["run_id"], row["problem"]),
+            (1, 1, "run", "r1", "p1"),
         )
         self.assertEqual(
             (row["status"], row["verdict"], row["model"], row["effort"]),
             ("ok", "PASS_WITH_FIX", "gpt-6-astra", "max"),
         )
         self.assertEqual((row["sandbox"], row["network"], row["tools"]), ("mh_judge", False, False))
-        # No weights of its own: weighted like the run's base model with the same model (no workflow
-        # file is given here; it would come first).
-        self.assertEqual(row["weights_source"], "run")
+        self.assertEqual(row["weights_source"], "default")  # No workflow file is given here.
         self.assertAlmostEqual(row["tokens"]["weighted"], CODEX_WEIGHTED)
-        self.assertTrue(row["path"].startswith(str(self.run)))
-        detail = ledger.call_detail(row)
+        self.assertTrue(row["path"].startswith(str(self.records)))
+        self.assertIsNone(row["student"])
+        detail = ledger.call_detail(row)["judge"]
         self.assertEqual(
-            (detail["judge"]["category"], detail["judge"]["attempts"]), ("PASS_WITH_FIX", 1)
+            (detail["category"], detail["score"], detail["verdict"]), ("PASS_WITH_FIX", 1, "pass")
         )
-        self.assertEqual(detail["settings"]["output_schema"], "/j/schema.json")
-        # What a critic call is: an explanation that holds for every one, kept apart from the notes
-        # about how this call went.
-        self.assertIn("critic", " ".join(detail["about"]))
-        self.assertNotIn("critic", " ".join(detail["notes"]))
+        self.assertEqual(
+            (detail["edits"], detail["attempts"], detail["failed_attempts"]), ("applied", 1, [])
+        )
+        self.assertEqual(detail["folder"], str(self.judges / "judge-001"))
+        self.assertEqual(detail["verdict_file"], str(self.evaluation / "verdict.json"))
+        self.assertEqual(
+            (detail["answer"]["verdict"], detail["answer"]["solution"]), ("pass", "fixed")
+        )
+        self.assertEqual(ledger.call_detail(row)["settings"]["output_schema"], "/j/schema.json")
+        # What an ask call is, kept apart from the notes about how this call went.
+        about = " ".join(ledger.call_detail(row)["about"])
+        self.assertIn("one session of the model named in the step", about)
+        self.assertNotIn("critic", about)
 
-    def test_a_retry_after_an_unusable_answer_is_a_second_call(self):
+    def test_a_pass_the_rules_turned_into_a_reject_is_never_the_conclusion(self):
         self.judge()
-        self.judge(attempt="attempt-2")
+        write_json(
+            self.judges / "judge-001" / "result.json",
+            answer("pass", edits="applied", solution="short"),
+        )
+        self.verdict_file(score=0, category="REJECT", verdict="reject", edits="applied",
+                          bugs="The repaired proof is shorter than half of the proof.")  # fmt: skip
+        row = self.row("judge")
+        self.assertEqual(row["verdict"], "REJECT")
+        detail = ledger.call_detail(row)["judge"]
+        self.assertEqual(
+            (detail["category"], detail["score"], detail["verdict"]), ("REJECT", 0, "reject")
+        )
+        self.assertIn("shorter than half", detail["bugs"])
+        self.assertEqual(detail["answer"]["verdict"], "pass")  # Shown apart, as the judge gave it.
+
+    def test_a_problem_without_a_verdict_file_has_no_conclusion_yet(self):
+        self.judge()
+        write_json(self.judges / "judge-001" / "result.json", answer("pass"))
+        row = self.row("judge")
+        self.assertEqual(row["verdict"], "")
+        detail = ledger.call_detail(row)["judge"]
+        self.assertEqual(
+            (detail["category"], detail["score"], detail["verdict_file"]), ("", None, None)
+        )
+        self.assertEqual(
+            detail["answer"]["verdict"], "pass"
+        )  # The judge's own words are still shown.
+        # A review that has not answered has no answer either.
+        (self.judges / "judge-001" / "result.json").unlink()
+        self.assertIsNone(ledger.call_detail(self.row("judge"))["judge"]["answer"])
+
+    def test_a_review_of_the_first_version_holds_its_category_itself(self):
+        """request.json says role judge; the review folder has attempt-K folders and a result.json with
+        a category, which is read as it is (there is no verdict.json to read, nor to be wrong by).
+        """
+        for number in (1, 2):
+            codex_call(self.judges / "judge-001" / f"attempt-{number}", codex_events(), role="judge",
+                       model=JUDGE, old=True, access=profile("mh_judge", "/s", mode="read"))  # fmt: skip
         failed = [{"attempt": 1, "error": "Expecting value: line 1 column 1"}]
         write_json(self.judges / "judge-001" / "result.json", verdict("REJECT", 2, failed))
+        first, second = self.rows("judge")
+        self.assertEqual((first["id"], first["sub"], first["step"], first["model_name"], first["kind"]),
+                         ("run:private/rounds/01/evaluation/problem_p1/judge-001/attempt-1",
+                          "judge-001/attempt-1", "evaluation.judge", "judge", "ask"))  # fmt: skip
+        self.assertEqual((first["verdict"], second["verdict"]), ("", "REJECT"))
+        self.assertIn("could not use this answer", first["note"])
+        self.assertEqual(second["note"], "")
+        detail = ledger.call_detail(second)["judge"]
+        self.assertEqual(
+            (detail["category"], detail["attempts"], detail["answer"]), ("REJECT", 2, None)
+        )
+        self.assertEqual(detail["failed_attempts"], failed)
+
+    def test_a_retry_after_an_unusable_answer_is_a_second_call_of_the_review(self):
+        self.judge()
+        self.judge(call="call-002")
+        failed = [{"attempt": 1, "error": "Expecting value: line 1 column 1"}]
+        write_json(
+            self.judges / "judge-001" / "result.json", answer("reject", attempts=2, failed=failed)
+        )
+        self.verdict_file(score=0, category="REJECT", verdict="reject", bugs="wrong")
         first, second = self.rows("judge")
         self.assertEqual(
             (first["status"], first["verdict"], second["verdict"]), ("ok", "", "REJECT")
         )
         self.assertIn("could not use this answer", first["note"])
         self.assertEqual(second["note"], "")
+        self.assertEqual((first["attempt"], second["attempt"]), (1, 2))
+        self.assertEqual(ledger.call_detail(first)["judge"]["failed_attempts"], failed)
 
-    def test_a_judge_call_is_in_flight_until_the_judge_ends(self):
+    def test_a_judge_call_is_in_flight_until_the_review_ends(self):
         self.judge(ended=False, stored=False, response=None)
         self.assertEqual(self.row("judge")["status"], "running")
-        # Both attempts failed: the judge wrote its error, so nothing is in flight any more.
+        # Every attempt failed: the step wrote its error, so nothing is in flight any more.
         write_json(self.judges / "judge-001" / "error.json", {"type": "InfrastructureError",
                                                               "error": "attempt 1: timed out",
                                                               "failed_attempts": []})  # fmt: skip
-        self.assertEqual(self.row("judge")["status"], "interrupted")
+        row = self.row("judge")
+        self.assertEqual(row["status"], "interrupted")
+        self.assertEqual(ledger.call_detail(row)["judge"]["error"], "attempt 1: timed out")
         shutil.rmtree(self.judges / "judge-001")
         self.judge(ended=False, stored=False, response=None)
-        self.judge(name="judge-002")  # Resume judged again.
+        self.judge(name="judge-002")  # Continue made a new review.
         first, second = self.rows("judge")
         self.assertEqual((first["status"], second["status"]), ("interrupted", "ok"))
-        self.assertEqual((first["judge"], second["judge"]), ("judge-001", "judge-002"))
+        self.assertEqual(
+            (first["sub"], second["sub"]), ("judge-001/call-001", "judge-002/call-001")
+        )
+        # A later call of the same review replaces the one before it as well.
+        shutil.rmtree(self.judges / "judge-002")
+        shutil.rmtree(self.judges / "judge-001")
+        self.judge(ended=False, stored=False, response=None)
+        self.judge(call="call-002", ended=False, stored=False, response=None)
+        first, second = self.rows("judge")
+        self.assertEqual((first["status"], second["status"]), ("interrupted", "running"))
 
     def test_a_cancelled_judge_call_is_interrupted(self):
         self.judge(
@@ -811,64 +981,33 @@ class JudgeTests(Folders):
             ("interrupted", (79144, 7400), True),
         )
 
-    def test_another_run_keeps_its_judge_records_in_its_own_run_folder(self):
-        """A second run that shares the memory folder: its run folder is not next to the selected
-        one, but the evaluation's result.json names its judge folder."""
-        other = self.root / "elsewhere" / "run-b"
-        write_json(
-            other / "run.json",
-            {"id": "r2", "identity": {"config": {"target": dict(CODEX, price_input=2.0)}}},
-        )
-        harness = self.memory / "harness2"
-        write_json(harness / "origin.json", {"run_id": "r2", "iteration": 1})
-        evaluation = harness / "problem_p1" / "evaluation_harness2_challenger"
-        write_json(
-            evaluation / "evaluation.json",
-            {"comparison": "harness2", "role": "challenger", "problem_id": "p1"},
-        )
-        folder = (
-            other
-            / "judge"
-            / "harness2"
-            / "problem_p1"
-            / "evaluation_harness2_challenger"
-            / "judge-001"
-        )
-        codex_call(folder / "attempt-1", codex_events(), role="judge", model=JUDGE)
-        write_json(evaluation / "result.json", {"id": "p1", "score": 1, "judge_dir": str(folder)})
-        row = self.row("judge")
-        self.assertEqual((row["run_id"], row["harness"]), ("r2", "harness2"))
-        self.assertEqual(
-            row["id"], "m:harness2/problem_p1/evaluation_harness2_challenger/judge-001/attempt-1"
-        )
-        # Run r2 is not among the known runs: the workflow file's base models would apply, and it names none.
-        self.assertEqual(row["weights_source"], "default")
-        self.runs["r2"] = str(other)
-        row = self.row("judge")
-        # Input 2 against cached 1: a cached token counts half a fresh one in run r2.
-        self.assertEqual((row["weights_source"], row["weights"]["cached_input"]), ("run", 0.5))
-
-    def test_without_a_student_on_its_model_a_judge_call_is_priced_at_the_default(self):
-        config = {"target": dict(CLAUDE, backend="claude"), "judge": JUDGE}
-        write_json(self.run / "run.json", {"id": "r1", "identity": {"config": config}})
+    @needs_yaml
+    def test_a_judge_call_is_weighed_like_the_base_model_that_runs_its_model(self):
         self.judge()
+        self.text = workflow_text(base=dict(CODEX, price_output=100.0))
         row = self.row("judge")
-        # run.py's default for its model (gpt-6-astra: 1 : 0.1 : 1.25 : 5).
+        self.assertEqual((row["weights_source"], row["weights"]["output"]), ("workflow", 10.0))
+        # No base model runs its model, but one runs a model of its backend: the first one weighs it.
+        self.text = workflow_text(base=dict(CODEX, model="other", price_output=200.0))
+        row = self.row("judge")
+        self.assertEqual((row["weights_source"], row["weights"]["output"]), ("workflow", 20.0))
+        # None on its backend: the default ratios of its model.
+        self.text = workflow_text(base=dict(CLAUDE, model="c"), second=dict(CLAUDE, model="d"))
+        row = self.row("judge")
         self.assertEqual(
             (row["weights_source"], row["weights"]),
             ("default", ledger.default_weights("codex", "gpt-6-astra")),
         )
-        self.assertAlmostEqual(row["tokens"]["weighted"], CODEX_WEIGHTED)
 
 
 class PriceTests(Folders):
-    def test_a_student_call_is_priced_with_the_prices_recorded_with_it(self):
+    def test_a_base_model_call_is_priced_with_the_prices_recorded_with_it(self):
         model = dict(
             CODEX, price_input=2.0, price_cached_input=0.5, price_cache_write=3.0, price_output=8.0
         )
         usage = dict(CODEX_USAGE, cache_write_input_tokens=1000)
         codex_call(self.solver / "call-001", codex_events(usage=usage), model=model)
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual(
             row["weights"],
             {"fresh_input": 1.0, "cached_input": 0.25, "cache_write": 1.5, "output": 4.0},
@@ -889,61 +1028,91 @@ class PriceTests(Folders):
         events = claude_events()
         del events[-1]["total_cost_usd"]
         claude_call(self.solver / "call-002", events)
-        reported, plain = self.rows("student")
+        reported, plain = self.rows("base_model")
         self.assertEqual(reported["tokens"], plain["tokens"])
         self.assertAlmostEqual(reported["tokens"]["weighted"], CLAUDE_WEIGHTED)
         for row in (reported, plain):
             self.assertFalse([key for key in row if "cost" in key or "price" in key])
 
-    def test_a_proposer_is_priced_like_the_student_with_its_model_else_at_the_default(self):
-        codex_call(self.harness / "proposal-001", codex_events(), role="proposer", model=PROPOSER)
+    @needs_yaml
+    def test_a_proposer_is_priced_like_the_base_model_with_its_model_else_at_the_default(self):
+        codex_call(self.proposals / "call-001", codex_events(), role="proposer", model=PROPOSER)
         row = self.row("proposer")
         self.assertEqual(
             (row["weights_source"], row["weights"]),
-            ("run", ledger.default_weights("codex", "gpt-6-astra")),
+            ("default", ledger.default_weights("codex", "gpt-6-astra")),
         )
         self.assertAlmostEqual(row["tokens"]["weighted"], CODEX_WEIGHTED)
-        write_json(
-            self.run / "run.json",
-            {"id": "r1", "identity": {"config": {"target": dict(CODEX, price_output=5.0)}}},
-        )
-        self.assertEqual(self.row("proposer")["weights"]["output"], 0.5)
-        codex_call(self.harness / "proposal-001", codex_events(), role="proposer",
+        self.text = workflow_text(base=dict(CODEX, price_output=5.0))
+        row = self.row("proposer")
+        self.assertEqual((row["weights_source"], row["weights"]["output"]), ("workflow", 0.5))
+        codex_call(self.proposals / "call-001", codex_events(), role="proposer",
                    model=dict(PROPOSER, model="gpt-other"))  # fmt: skip
+        row = self.row("proposer")
+        # No base model on that model, but one on its backend: the first one there weighs it.
+        self.assertEqual((row["weights_source"], row["weights"]["output"]), ("workflow", 0.5))
+        self.text = workflow_text(base=dict(CLAUDE, model="c"), second=dict(CLAUDE, model="d"))
         self.assertEqual(self.row("proposer")["weights_source"], "default")
 
     @needs_yaml
-    def test_students_are_read_as_run_py_fills_them_in(self):
+    def test_the_base_models_are_the_models_a_run_harness_step_lists(self):
         self.assertEqual(ledger.students(None), [])
-        found = ledger.students({"target": {}, "target2": {"model": ""}})
-        self.assertEqual([(s["student"], s["slot"], s["model"], s["backend"]) for s in found],
-                         [(1, "target", "gpt-6.1-sol", "codex")])  # fmt: skip
-        self.assertNotIn("prices", found[0])  # Only the weights: no money-like figures.
-        self.assertEqual(found[0]["weights"], ledger.default_weights("codex"))
-        found = ledger.students({"target": {"backend": "claude", "model": "c", "price_output": "x"},
-                                 "target2": {"model": "d", "price_input": 1}})  # fmt: skip
         self.assertEqual(
-            [(s["model"], s["backend"]) for s in found], [("c", "claude"), ("d", "claude")]
-        )
-        # "x" is no number: run.py's default for the backend (claude: output 20 to input 4).
-        self.assertEqual(found[0]["weights"]["output"], 5.0)
-        self.assertEqual(
-            found[1]["weights"]["cached_input"], 0.2
-        )  # Input 1: the ratio is the setting.
-        text = "target:\n  model: m1\n  price_input: 3\ntarget2:\n  backend: codex\n  model: m2\n"
+            ledger.students({"models": {"a": {"model": "m"}}}), []
+        )  # No step lists it.
+        text = """
+models:
+  first: {backend: codex, model: m1, effort: high, price_input: 3}
+  second: {backend: claude, model: m2, price_output: x}
+  third: {backend: codex}
+  helper: {backend: codex, model: not-a-base-model}
+steps:
+  evaluation:
+    kind: for_each
+    items: problems
+    do:
+      - {id: solver, kind: run_harness, models: [second, first, missing]}
+      - {id: again, kind: run_harness, models: [first, third]}
+  other: {kind: ask, model: helper}
+"""
         found = ledger.workflow_students(text)
         self.assertEqual(
-            [(s["model"], s["weights"]["output"], s["student"]) for s in found],
-            [("m1", 10.0 / 3, 1), ("m2", 5.0, 2)],
-        )
+            [(s["student"], s["slot"], s["model"], s["backend"], s["effort"]) for s in found],
+            [(1, "second", "m2", "claude", "max"), (2, "first", "m1", "codex", "high"),
+             (3, "third", "gpt-6.1-sol", "codex", "max")],
+        )  # fmt: skip
+        self.assertNotIn("prices", found[0])  # Only the weights: no money-like figures.
+        # Without prices of its own, a base model has the defaults of its model, else of its backend
+        # (claude: output 20 to input 4); "x" is no number.
+        self.assertEqual(found[0]["weights"], ledger.default_weights("claude"))
+        self.assertEqual(found[1]["weights"]["output"], 10.0 / 3)
+        self.assertEqual(found[2]["weights"], ledger.default_weights("codex", "gpt-6.1-sol"))
         self.assertEqual(ledger.workflow_students("{not yaml"), [])
-        books = ledger.price_books({"r1": str(self.run), "gone": str(self.root / "missing")}, text)
-        self.assertEqual(sorted(books[None]), ["m1", "m2"])
-        self.assertEqual(sorted(books["r1"]), ["claude-fable-5-1", "gpt-6-astra"])
-        self.assertEqual(books["gone"], {})
+        self.assertEqual(ledger.workflow_students(""), [])
+        books = ledger.price_books({"r1": str(self.records)}, text)
+        self.assertEqual(sorted(books[None]), ["gpt-6.1-sol", "m1", "m2"])
+        self.assertIs(books["r1"], books[None])  # A run has no weights of its own.
+        self.assertEqual(ledger.price_books({}, None), {None: {}})
+
+    @needs_yaml
+    def test_the_shipped_workflow_names_its_two_base_models(self):
+        text = (ROOT / "workflows" / "workflow.yaml").read_text(encoding="utf-8")
+        found = ledger.workflow_students(text)
+        self.assertEqual(
+            [(s["student"], s["slot"], s["model"], s["backend"]) for s in found],
+            [
+                (1, "base_model", "gpt-6.1-sol", "codex"),
+                (2, "second_base_model", "claude-opus-5-5", "claude"),
+            ],
+        )
+        self.assertEqual(
+            found[0]["weights"],
+            {"fresh_input": 1.0, "cached_input": 0.05, "cache_write": 1.25, "output": 5.0},
+        )
+        self.assertEqual(found[1]["weights"]["output"], 5.0)
 
     def test_spend_adds_up_by_role_and_by_model(self):
-        codex_call(self.harness / "proposal-001", codex_events(), role="proposer", model=PROPOSER)
+        codex_call(self.proposals / "call-001", codex_events(), role="proposer", model=PROPOSER)
         codex_call(self.solver / "call-001", codex_events())
         claude_call(self.solver / "call-002", claude_events())
         claude_call(self.solver / "call-003", claude_events(result=None), stored=False, response=None,
@@ -954,20 +1123,20 @@ class PriceTests(Folders):
         totals = ledger.usage_totals(self.rows())
         roles, models, total = totals["roles"], totals["models"], totals["total"]
         self.assertEqual(
-            {kind: entry["calls"] for kind, entry in roles.items()},
-            {"proposer": 1, "student": 4, "judge": 1},
+            {role: entry["calls"] for role, entry in roles.items()},
+            {"proposer": 1, "base_model": 4, "judge": 1},
         )
-        student = roles["student"]
-        self.assertEqual(
-            (student["failed"], student["interrupted"], student["unreported"]), (1, 1, 1)
-        )
-        self.assertEqual((student["partial"], student["lower_bound"]), (1, 1))
-        self.assertEqual(student["input"], 79144 + 31250 + 31250)
-        self.assertAlmostEqual(student["weighted"], CODEX_WEIGHTED + 2 * CLAUDE_WEIGHTED)
-        self.assertEqual(student["reasoning"], 5100)
-        self.assertEqual(student["output"], 7400 - 5100 + 2 * 5600)
+        base = roles["base_model"]
+        self.assertEqual((base["failed"], base["interrupted"], base["unreported"]), (1, 1, 1))
+        self.assertEqual((base["partial"], base["lower_bound"]), (1, 1))
+        self.assertEqual(base["input"], 79144 + 31250 + 31250)
+        self.assertAlmostEqual(base["weighted"], CODEX_WEIGHTED + 2 * CLAUDE_WEIGHTED)
+        self.assertEqual(base["reasoning"], 5100)
+        self.assertEqual(base["output"], 7400 - 5100 + 2 * 5600)
         self.assertEqual(sorted(models), ["claude-fable-5-1", "gpt-6-astra"])
-        self.assertEqual(models["gpt-6-astra"]["roles"], {"proposer": 1, "student": 2, "judge": 1})
+        self.assertEqual(
+            models["gpt-6-astra"]["roles"], {"proposer": 1, "base_model": 2, "judge": 1}
+        )
         self.assertEqual(
             (models["gpt-6-astra"]["student"], models["claude-fable-5-1"]["student"]), (1, 2)
         )
@@ -975,50 +1144,378 @@ class PriceTests(Folders):
         self.assertEqual(total["calls"], 6)
         self.assertAlmostEqual(total["weighted"], 3 * CODEX_WEIGHTED + 2 * CLAUDE_WEIGHTED)
         self.assertEqual(ledger.usage_totals([])["total"]["weighted"], 0)
-
-
-class LooseTests(Folders):
-    """Single solves and single judge runs started from the UI live in its state folder."""
-
-    def test_a_single_solve_that_was_stopped_is_interrupted_and_counted(self):
-        out = episode(self.root / "solve" / "20261002-solve" / "out")
-        claude_call(out / "call-001", claude_events())
-        claude_call(
-            out / "call-002", claude_events(result=None), ended=False, stored=False, response=None
-        )
-        first, second = ledger.scan_loose(self.root / "solve", "s", "(single solve)")
-        self.assertEqual((first["id"], first["status"]), ("s:20261002-solve/out/call-001", "ok"))
+        # By round (the harness of round N is what its proposal wrote and its evaluation ran), by
+        # problem and by evaluation, which holds the harness run's calls and the judge's together.
         self.assertEqual(
-            (first["student"], first["sub"], first["kind"]), (2, "call-001", "student")
+            {key: entry["calls"] for key, entry in totals["harnesses"].items()},
+            {"round 1": 5, "round 2": 1},
         )
-        self.assertEqual((second["status"], second["usage"]), ("running", None))
         self.assertEqual(
-            (second["harness"], second["problem"]), ("(single solve)", "20261002-solve")
+            {key: entry["calls"] for key, entry in totals["problems"].items()}, {"p1": 5}
         )
-        # `run.py solve` records how the episode ended in the output folder itself.
-        write_json(out / "result.json", {"status": "infrastructure_error", "error": "Interrupted"})
-        second = ledger.scan_loose(self.root / "solve", "s", "(single solve)")[1]
-        self.assertEqual((second["status"], self.tokens(second)), ("interrupted", (31250, 5600)))
-        self.assertTrue(second["usage_lower_bound"])
-        self.assertEqual(ledger.scan_loose(self.root / "missing", "s", "x"), [])
+        self.assertEqual(
+            {key: entry["calls"] for key, entry in totals["evaluations"].items()},
+            {"rounds/01/evaluation/problem_p1": 5},
+        )
+
+    def test_a_call_counts_in_the_evaluation_of_its_round_and_problem(self):
+        base = "run:rounds/01/evaluation/problem_p1"
+        calls = [
+            {"id": base + "/solver-001/call-001", "kind": "base_model", "problem": "p1", "status": "ok", "usage": {"input": 10, "cached": 0, "output": 5, "reasoning": 0}, "tokens": ledger.breakdown({"input": 10, "output": 5})},
+            {"id": "run:private/rounds/01/evaluation/problem_p1/judge-001/call-001", "kind": "ask", "model_name": "judge", "problem": "p1", "status": "running", "live": {"tokens": {"input": 7, "output": 1, "reasoning": 0, "total": 8}, "steps": {"model_steps": 2}}},
+            {"id": "run:rounds/02/proposal/call-001", "kind": "ask", "model_name": "proposer", "status": "ok"},
+        ]  # fmt: skip
+        found = ledger.usage_totals(calls)["evaluations"]
+        self.assertEqual(list(found), ["rounds/01/evaluation/problem_p1"])
+        entry = found["rounds/01/evaluation/problem_p1"]
+        self.assertEqual(
+            (entry["calls"], entry["running"], entry["total"], entry["in_flight"]["total"]),
+            (2, 1, 15, 8),
+        )
+        row = ledger.export_row(calls[1])
+        self.assertEqual((row["live_total_at_least"], row["live_model_steps"]), (8, 2))
+        self.assertIn("lower bound", row["live_note"])
+        self.assertIsNone(ledger.export_row(calls[0])["live_total_at_least"])
+        self.assertEqual(
+            [ledger.role_of(call) for call in calls], ["base_model", "judge", "proposer"]
+        )
+        self.assertEqual(
+            ledger.role_of({"kind": "student"}), "base_model"
+        )  # The first version's word.
+
+
+class ScanTests(Folders):
+    """Which folders are calls, and what their paths and request.json say about them."""
+
+    def test_a_call_is_a_folder_with_a_prompt_and_a_request_below_rounds_or_private_rounds(self):
+        codex_call(self.proposals / "call-001", codex_events(), role="proposer", model=PROPOSER)
+        claude_call(self.solver / "call-001", claude_events())
+        self.judge()
+        # Not calls: no request.json, a working folder, work set aside, a place outside rounds/.
+        write(self.proposals / "call-002" / "prompt.txt", "just a prompt")
+        for place in (self.solver / "work", self.proposals / "set-aside-001",
+                      self.records / "workspace", self.records / "sandbox" / "x"):  # fmt: skip
+            claude_call(place / "call-001", claude_events())
+        found = ledger.scan_run(self.records)
+        self.assertEqual(
+            [row["id"] for row in found],
+            [
+                "run:private/rounds/01/evaluation/problem_p1/judge-001/call-001",
+                "run:rounds/01/evaluation/problem_p1/solver-001/call-001",
+                "run:rounds/02/proposal/call-001",
+            ],
+        )
+        judge, base, proposal = found
+        self.assertEqual(
+            [
+                (r["kind"], r["model_name"], r["step"], r["round"], r["problem"], r["sub"])
+                for r in found
+            ],
+            [
+                ("ask", "judge", "evaluation.judge", 1, "p1", "judge-001/call-001"),
+                ("base_model", "base_model", "evaluation.solver", 1, "p1", "solver-001/call-001"),
+                ("ask", "proposer", "proposal", 2, "", "call-001"),
+            ],
+        )
+        self.assertEqual({r["records"] for r in found}, {"run"})
+        self.assertEqual({r["run_id"] for r in found}, {"r1"})
+        self.assertEqual((proposal["iteration"], base["iteration"]), (2, 1))
+        self.assertEqual((base["student"], proposal["student"], judge["student"]), (2, None, None))
+        self.assertEqual(ledger.scan_run(self.records, label="tcs2")[0]["records"], "tcs2")
+        self.assertEqual(ledger.scan_run(self.root / "missing"), [])
+        self.assertEqual(
+            ledger.scan_run(self.records / "rounds" / "01"), []
+        )  # No rounds/ below it.
+
+    def test_the_problem_is_decoded_and_a_second_visit_of_a_step_keeps_its_name(self):
+        for folder in ("problem_07_Naskrecki", "problem_a%2Fb", "problem_x%2E1"):
+            claude_call(self.records / "rounds" / "01" / "evaluation" / folder / "solver-001" / "call-001",
+                        claude_events())  # fmt: skip
+        codex_call(self.records / "rounds" / "03" / "proposal-2" / "call-001", codex_events(),
+                   role="proposer", model=PROPOSER)  # fmt: skip
+        found = {row["problem"] or row["step"]: row for row in self.rows()}
+        self.assertEqual(sorted(found), ["07_Naskrecki", "a/b", "proposal", "x.1"])
+        self.assertEqual(found["proposal"]["round"], 3)
+        self.assertEqual(
+            found["a/b"]["id"], "run:rounds/01/evaluation/problem_a%2Fb/solver-001/call-001"
+        )
+
+    def test_a_failed_attempt_is_a_call_when_it_holds_a_prompt_and_a_request(self):
+        """runtime.set_aside moves the failed attempt's records into call-NNN/failed-NN/ and the retry
+        goes on in call-NNN/. Listed when the attempt's folder holds prompt.txt and request.json."""
+        call = self.proposals / "call-001"
+        codex_call(call / "failed-01", codex_events(completed=False), role="proposer", model=PROPOSER,
+                   stored=False, response=None, error={"type": "InfrastructureError", "error": "stalled"})  # fmt: skip
+        write_json(
+            call / "failed-02" / "error.json", {"error": "no prompt"}
+        )  # What set_aside leaves.
+        codex_call(call, codex_events(), role="proposer", model=PROPOSER)
+        found = self.rows("proposer")
+        self.assertEqual([row["sub"] for row in found], ["call-001", "call-001/failed-01"])
+        retry, failed = found
+        self.assertEqual((retry["status"], failed["status"]), ("ok", "error"))
+        self.assertEqual(failed["id"], "run:rounds/02/proposal/call-001/failed-01")
+        self.assertEqual((failed["step"], failed["call"], failed["attempt"]), ("proposal", 1, 1))
+        self.assertIn("A failed attempt", " ".join(ledger.call_detail(failed)["notes"]))
+        self.assertNotIn("A failed attempt", " ".join(ledger.call_detail(retry)["notes"]))
+
+    def test_a_failed_attempt_that_kept_only_the_clis_records_is_described_by_its_call(self):
+        """runtime.set_aside moves launch.json, stdout.jsonl, process.json, error.json ... into
+        failed-NN/ but not prompt.txt and request.json, which the retry rewrites in call-NNN/. The
+        attempt used tokens, so it is a row, described by the call that holds it."""
+        call = self.proposals / "call-001"
+        failed = claude_proposal(call / "failed-01", claude_events(result=None), stored=False,
+                                 response=None, error={"type": "InfrastructureError", "error": "stalled"})  # fmt: skip
+        for name in ("prompt.txt", "request.json"):
+            (failed / name).unlink()
+        claude_proposal(call, claude_events())
+        request = json.loads((call / "request.json").read_text(encoding="utf-8"))
+        write_json(call / "request.json", dict(request, resumed_from="call-001/failed-01"))
+        # Not a failed attempt of a call: a folder of that name beside the call, with a stream.
+        claude_proposal(self.proposals / "failed-02", claude_events(), role="proposer")
+        for name in ("prompt.txt", "request.json"):
+            (self.proposals / "failed-02" / name).unlink()
+        retry, attempt = self.rows("proposer")
+        self.assertEqual((retry["sub"], attempt["sub"]), ("call-001", "call-001/failed-01"))
+        self.assertEqual(
+            (attempt["kind"], attempt["model_name"], attempt["backend"], attempt["step"]),
+            ("ask", "proposer", "claude", "proposal"),
+        )
+        self.assertEqual((attempt["status"], attempt["unreadable"]), ("error", False))
+        self.assertTrue(attempt["usage_lower_bound"] and attempt["usage"]["output"] > 0)
+        self.assertEqual(attempt["prompt_bytes"], len("prove it"))
+        self.assertIsNone(
+            attempt["resumed_from"]
+        )  # The call's own request says it resumed this one.
+        self.assertEqual(retry["resumed_from"], attempt["id"])
+        detail = ledger.call_detail(attempt)
+        self.assertEqual(
+            (detail["prompt"], detail["request"]["model_name"]), ("prove it", "proposer")
+        )
+        self.assertIn("prompt and request shown are that call's", " ".join(detail["notes"]))
+        self.assertEqual(ledger.usage_totals([retry, attempt])["total"]["calls"], 2)
+
+    def test_a_retry_that_resumed_the_session_of_its_failed_attempt_links_to_it(self):
+        call = self.proposals / "call-001"
+        codex_call(call / "failed-01", codex_events(completed=False), role="proposer", model=PROPOSER,
+                   stored=False, response=None, error={"type": "InfrastructureError", "error": "stalled"})  # fmt: skip
+        codex_call(call, codex_events(), role="proposer", model=PROPOSER)
+        request = json.loads((call / "request.json").read_text(encoding="utf-8"))
+        write_json(call / "request.json", dict(request, resumed_from="call-001/failed-01"))
+        retry = next(row for row in self.rows("proposer") if row["sub"] == "call-001")
+        failed_id = "run:rounds/02/proposal/call-001/failed-01"
+        self.assertEqual(retry["resumed_from"], failed_id)
+        self.assertEqual(ledger.call_detail(retry)["request"]["resumed_from"], failed_id)
+
+    def test_a_resumed_session_names_the_call_it_continues(self):
+        first = codex_call(
+            self.proposals / "call-001", codex_events(), role="proposer", model=PROPOSER
+        )
+        second = codex_call(
+            self.proposals / "call-002", codex_events(), role="proposer", model=PROPOSER
+        )
+        request = json.loads((second / "request.json").read_text(encoding="utf-8"))
+        # The step records a path from the records folder.
+        write_json(
+            second / "request.json", dict(request, resumed_from="rounds/02/proposal/call-001")
+        )
+        # A goal session of a harness run names the folder next to its own.
+        goal = codex_call(self.solver / "call-003", codex_events(), model=CODEX)
+        write_json(
+            goal / "request.json",
+            dict(json.loads((goal / "request.json").read_text()), resumed_from="call-001"),
+        )
+        codex_call(self.solver / "call-001", codex_events())
+        found = {row["sub"]: row for row in self.rows()}
+        self.assertEqual(found["call-002"]["resumed_from"], "run:rounds/02/proposal/call-001")
+        self.assertEqual(found["solver-001/call-003"]["resumed_from"],
+                         "run:rounds/01/evaluation/problem_p1/solver-001/call-001")  # fmt: skip
+        self.assertIsNone(found["call-001"]["resumed_from"])
+        self.assertTrue(first.is_dir())
+        # Something that names no folder stays as it was recorded; so does a path that leaves the records.
+        for text in ("call-009", "../../outside", "/etc"):
+            write_json(second / "request.json", dict(request, resumed_from=text))
+            found = {row["sub"]: row for row in self.rows("proposer")}
+            self.assertEqual(found["call-002"]["resumed_from"], text)
+
+    def test_a_folder_that_says_nothing_is_what_its_place_says_it_is(self):
+        """Unreadable request.json: no kind or model in it. A call next to a harness run's launch.json
+        is a base model's; any other is a session of an ask step."""
+        claude_call(self.solver / "call-001", claude_events())
+        codex_call(self.proposals / "call-001", codex_events(), role="proposer", model=PROPOSER)
+        write(self.solver / "call-001" / "request.json", "[1]")
+        write(self.proposals / "call-001" / "request.json", "{not json")
+        base, ask = sorted(self.rows(), key=lambda row: row["sub"])[::-1]
+        self.assertEqual(
+            (base["kind"], base["model_name"], base["step"], base["problem"]),
+            ("base_model", "", "evaluation.solver", "p1"),
+        )
+        self.assertEqual((ask["kind"], ask["model_name"], ask["step"]), ("ask", "", "proposal"))
+        self.assertEqual((base["unreadable"], ask["unreadable"]), (True, True))
+        self.assertEqual(ledger.role_of(ask), "")
+
+    def test_the_old_role_names_are_a_kind_and_a_model_name(self):
+        """Records an import copied from the first version: request.json says role, the proposal is a
+        proposal-NNN folder, the judge's calls are attempt-K folders."""
+        codex_call(
+            self.proposals / "proposal-001",
+            codex_events(),
+            role="proposer",
+            model=PROPOSER,
+            old=True,
+        )
+        codex_call(self.solver / "call-001", codex_events(), old=True)
+        claude_call(self.solver / "call-002", claude_events(), old=True)
+        codex_call(self.judges / "judge-001" / "attempt-1", codex_events(), role="judge", model=JUDGE,
+                   old=True, access=profile("mh_judge", "/s", mode="read"))  # fmt: skip
+        found = {row["sub"]: row for row in self.rows()}
+        self.assertEqual(
+            {sub: (row["kind"], row["model_name"], row["step"]) for sub, row in found.items()},
+            {
+                "proposal-001": ("ask", "proposer", "proposal"),
+                "solver-001/call-001": ("base_model", "gpt-6-astra", "evaluation.solver"),
+                "solver-001/call-002": ("base_model", "claude-fable-5-1", "evaluation.solver"),
+                "judge-001/attempt-1": ("ask", "judge", "evaluation.judge"),
+            },
+        )
+        self.assertEqual(
+            [found[sub]["student"] for sub in ("solver-001/call-001", "solver-001/call-002")],
+            [1, 2],
+        )
+        self.assertEqual(ledger.role_of(found["proposal-001"]), "proposer")
+        self.assertEqual(ledger.role_of(found["solver-001/call-001"]), "base_model")
 
     @needs_yaml
-    def test_a_single_judge_run_lists_its_attempts(self):
-        out = self.root / "judge" / "20261002-judge" / "out"
-        codex_call(out / "attempt-1", codex_events(), role="judge", model=JUDGE)
-        codex_call(out / "attempt-2", codex_events(completed=False), role="judge", model=JUDGE,
-                   ended=False, stored=False, response=None)  # fmt: skip
-        books = ledger.price_books({}, "target:\n  model: gpt-6-astra\n  price_output: 1\n")
-        first, second = ledger.scan_loose(self.root / "judge", "u", "(single judge)", books)
-        self.assertEqual(
-            (first["id"], first["kind"], first["attempt"]),
-            ("u:20261002-judge/out/attempt-1", "judge", 1),
+    def test_a_base_model_is_found_by_its_models_entry_else_by_its_place_in_the_harness_run(self):
+        self.text = workflow_text()
+        codex_call(self.solver / "call-001", codex_events())
+        claude_call(self.solver / "call-002", claude_events())
+        for name, number in (("base_model", 1), ("second_base_model", 2)):
+            path = self.solver / f"call-00{number}" / "request.json"
+            write_json(path, dict(json.loads(path.read_text()), model_name=name))
+        self.assertEqual([row["student"] for row in self.rows("base_model")], [1, 2])
+        # Calls that name an entry the workflow does not have are told by the order in launch.json.
+        for number in (1, 2):
+            path = self.solver / f"call-00{number}" / "request.json"
+            write_json(path, dict(json.loads(path.read_text()), model_name="renamed"))
+        self.assertEqual([row["student"] for row in self.rows("base_model")], [1, 2])
+        # An entry the workflow names wins over a harness run that listed its models differently.
+        episode(self.solver, students=(CLAUDE, CODEX))
+        write_json(
+            self.solver / "call-001" / "request.json",
+            dict(
+                json.loads((self.solver / "call-001" / "request.json").read_text()),
+                model_name="second_base_model",
+            ),
         )
-        self.assertEqual((first["weights_source"], first["weights"]["output"]), ("workflow", 0.1))
-        self.assertEqual(second["status"], "running")
-        write_json(out / "result.json", verdict())
-        second = ledger.scan_loose(self.root / "judge", "u", "(single judge)", books)[1]
-        self.assertEqual(second["status"], "interrupted")
+        self.assertEqual([row["student"] for row in self.rows("base_model")], [2, 1])
+
+    def test_what_made_a_session_ending_ends_its_calls(self):
+        """A call with no record of its own end is "running" only while nothing says that what made
+        it has ended: its step's marker, its review's result or error, a later call, a later try."""
+        call = codex_call(self.proposals / "call-001", codex_events(completed=False), role="proposer",
+                          model=PROPOSER, ended=False, stored=False, response=None)  # fmt: skip
+        self.assertEqual(self.row("proposer")["status"], "running")
+        write_json(self.records / "rounds" / "02" / "proposal.json", {"status": "done"})
+        row = self.row("proposer")
+        self.assertEqual(row["status"], "interrupted")
+        self.assertTrue(call.is_dir())
+        (self.records / "rounds" / "02" / "proposal.json").unlink()
+        write_json(
+            self.proposals / "error.json", {"error": "every attempt failed"}
+        )  # The step's own.
+        self.assertEqual(self.row("proposer")["status"], "interrupted")
+
+    def test_a_paused_harness_run_ends_the_calls_it_had_in_flight(self):
+        claude_call(
+            self.solver / "call-001",
+            claude_events(result=None),
+            ended=False,
+            stored=False,
+            response=None,
+        )
+        self.assertEqual(self.row("base_model")["status"], "running")
+        write_json(self.solver / "state.json", {"status": "running"})
+        self.assertEqual(self.row("base_model")["status"], "running")
+        write_json(
+            self.solver / "state.json", {"status": "paused", "pause": {"kind": "usage_limit"}}
+        )
+        self.assertEqual(self.row("base_model")["status"], "interrupted")  # Continue resumes it.
+
+
+class ResearchTests(unittest.TestCase):
+    """The researcher's calls of Start research: a session folder per research, in <base>/<stamp>/."""
+
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory(prefix="mh-ledger-research-")
+        self.addCleanup(holder.cleanup)
+        self.base = Path(holder.name).resolve() / "research"
+        self.session = self.base / "20261007-101500"
+        write_json(self.session / "now.json", {"state": "running", "flow": "research"})
+        ledger.forget()
+        self.addCleanup(ledger.forget)
+
+    def call(self, name, **request):
+        folder = claude_proposal(self.session / "find_papers" / name, claude_events())
+        saved = json.loads((folder / "request.json").read_text(encoding="utf-8"))
+        saved.update(model_name="researcher", step="find_papers", **request)
+        write_json(folder / "request.json", saved)
+        return folder
+
+    def test_a_session_has_its_calls_in_the_step_folder(self):
+        self.call("call-001")
+        self.call("call-002", resumed_from="find_papers/call-001")
+        claude_call(
+            self.session / "find_papers" / "workspace" / "call-001", claude_events()
+        )  # Scratch.
+        (self.base / "stray").mkdir()  # Not a session.
+        found = ledger.scan_research(self.base)
+        self.assertEqual(
+            [row["id"] for row in found],
+            [
+                "research:20261007-101500/find_papers/call-001",
+                "research:20261007-101500/find_papers/call-002",
+            ],
+        )
+        first, second = found
+        self.assertEqual(
+            (first["kind"], first["model_name"], first["step"], first["sub"], first["records"]),
+            ("ask", "researcher", "find_papers", "call-001", "research"),
+        )
+        self.assertEqual(
+            (first["run_id"], first["round"], first["iteration"], first["problem"]),
+            (None, None, None, ""),
+        )
+        self.assertIsNone(first["resumed_from"])
+        self.assertEqual(second["resumed_from"], "research:20261007-101500/find_papers/call-001")
+        detail = ledger.call_detail(second)
+        self.assertEqual(
+            detail["request"]["resumed_from"], "research:20261007-101500/find_papers/call-001"
+        )
+
+    def test_the_last_call_of_a_session_is_in_flight_until_the_step_has_ended(self):
+        folder = self.call("call-001")
+        for name in ("process.json", "usage.json", "response.txt"):
+            (folder / name).unlink()
+        self.assertEqual(ledger.scan_research(self.base)[0]["status"], "running")
+        write_json(self.session / "find_papers.json", {"status": "done"})
+        self.assertEqual(ledger.scan_research(self.base)[0]["status"], "interrupted")
+
+    def test_a_session_of_the_first_version_is_listed_read_only_as_the_researchers(self):
+        old = self.base / "20261006-201137"
+        write_json(old / "request.json", {"task": "x"})  # Its records, beside call-001.
+        claude_proposal(old / "call-001", claude_events(), role="proposer", old=True)
+        write_json(old / "result.json", {"status": "done"})
+        found = ledger.scan_research(self.base)
+        self.assertEqual([row["id"] for row in found], ["research:20261006-201137/call-001"])
+        row = found[0]
+        self.assertEqual(
+            (row["kind"], row["model_name"], row["step"], row["sub"]),
+            ("ask", "researcher", "", "call-001"),
+        )
+        self.assertEqual((row["records"], row["status"], row["run_id"]), ("research", "ok", None))
+        self.assertEqual(ledger.scan_research(self.base / "missing"), [])
+        self.assertEqual(ledger.role_of(row), "researcher")
 
 
 class RowTests(Folders):
@@ -1026,20 +1523,25 @@ class RowTests(Folders):
 
     def test_every_row_carries_the_same_fields(self):
         claude_call(self.solver / "call-001", claude_events())
-        codex_call(self.harness / "proposal-001", codex_events(), role="proposer", model=PROPOSER)
+        codex_call(self.proposals / "call-001", codex_events(), role="proposer", model=PROPOSER)
         self.judge()
-        self.judge(name="judge-002", ended=False, stored=False, response=None)
+        self.judge(call="call-002", ended=False, stored=False, response=None)
         found = self.rows()
-        self.assertEqual([row["kind"] for row in found], ["proposer", "student", "judge", "judge"])
+        self.assertEqual(
+            [ledger.role_of(row) for row in found], ["judge", "judge", "base_model", "proposer"]
+        )
         names = set(ledger._fields())
         for row in found:
             self.assertEqual(set(row), names)
             self.assertEqual([type(row[flag]) for flag in self.FLAGS], [bool] * len(self.FLAGS))
             self.assertIn(row["status"], ("running", "ok", "error", "interrupted"))
-            self.assertIn(row["weights_source"], ("call", "workflow", "run", "default"))
-        self.assertEqual(found[1]["sub"], "solver-001/call-001")
-        self.assertEqual((found[2]["judge"], found[3]["judge"]), ("judge-001", "judge-002"))
-        self.assertEqual(found[3]["status"], "running")
+            self.assertIn(row["weights_source"], ("call", "workflow", "default"))
+        self.assertEqual(
+            [row["sub"] for row in found],
+            ["judge-001/call-001", "judge-001/call-002", "solver-001/call-001", "call-001"],
+        )
+        self.assertEqual(found[1]["status"], "running")
+        self.assertFalse(names & {"harness", "comparison", "role", "judge", "outside_round"})
 
     def test_helpers_other_modules_rely_on(self):
         folder = write_json(self.root / "x" / "process.json", {}).parent
@@ -1062,7 +1564,7 @@ class RowTests(Folders):
 
     def test_a_call_whose_folder_is_gone_still_opens(self):
         call = claude_call(self.solver / "call-001", claude_events())
-        row = self.row("student")
+        row = self.row("base_model")
         shutil.rmtree(call)
         detail = ledger.call_detail(row)
         self.assertEqual((detail["files"], detail["prompt"], detail["stream"]), ([], "", None))
@@ -1070,6 +1572,14 @@ class RowTests(Folders):
         self.assertEqual((ledger.call_line(row, 1), ledger.tool_results(row)), ("", []))
         self.assertEqual(self.rows(), [])
         self.assertEqual([key for key in ledger._final if "call-001" in key], [])
+
+    def test_a_scan_twice_gives_the_same_rows_and_forgets_what_was_deleted(self):
+        claude_call(self.solver / "call-001", claude_events())
+        codex_call(self.proposals / "call-001", codex_events(), role="proposer", model=PROPOSER)
+        self.assertEqual(self.rows(), self.rows())
+        shutil.rmtree(self.proposals)
+        self.assertEqual(len(self.rows()), 1)
+        self.assertEqual([key for key in ledger._final if "proposal" in key], [])
 
 
 class DetailTests(Folders):
@@ -1087,27 +1597,36 @@ class DetailTests(Folders):
             self.solver,
             {"status": "ok", "calls": 1, "seconds": 3.0, "cost_usd": 0.5, "sandbox": "codex"},
         )
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual(
             (row["warnings"], row["effort"], row["sandbox"], row["network"]),
-            (2, "low", "mh_student", False),
+            (2, "low", "mh_base_model", False),
         )
         detail = ledger.call_detail(row)
         self.assertEqual(detail["warnings"], warnings)
         self.assertEqual((detail["response"], detail["prompt"]), ("done", "prove it"))
         self.assertEqual(detail["reasoning"], "# Reasoning summaries\n")
         self.assertEqual(detail["settings"]["effort"], "low")
+        self.assertEqual(
+            (detail["settings"]["kind"], detail["settings"]["model_name"]),
+            ("base_model", "base_model"),
+        )
         self.assertEqual(detail["settings"]["tools"], ["shell", "file changes"])
         self.assertEqual(
             (detail["episode"]["status"], detail["episode"]["configured_effort"]), ("ok", "max")
         )
         self.assertEqual(detail["access"]["summary"][-1], "Network: off.")
         self.assertIsNone(detail["judge"])
+        self.assertIsNone(detail["goal"])
         exported = ledger.export_row(row)
         self.assertEqual(set(exported), set(ledger.EXPORT_COLUMNS))
         self.assertEqual(
             (exported["weight_output"], exported["weights_source"], exported["warnings"]),
             (5.0, "call", 2),
+        )
+        self.assertEqual(
+            (exported["model_name"], exported["step"], exported["round"]),
+            ("base_model", "evaluation.solver", 1),
         )
         self.assertAlmostEqual(exported["weighted"], CODEX_WEIGHTED)
         self.assertEqual((exported["output"], exported["reasoning"]), (7400 - 5100, 5100))
@@ -1116,6 +1635,29 @@ class DetailTests(Folders):
         self.assertEqual((quoted["sent"]["prompt"], quoted["received"]), ("prove it", "done"))
         self.assertEqual(quoted["warnings_raw"], warnings)
         self.assertIn("Network: off.", quoted["sent"]["access"])
+
+    def test_what_a_reader_is_told_names_no_money_and_no_student(self):
+        claude_call(self.solver / "call-001", claude_events(), stored=False, response=None,
+                    error={"type": "InfrastructureError", "error": "Evaluation cancelled"})  # fmt: skip
+        codex_call(self.solver / "call-002", codex_events(completed=False), stored=False, response=None,
+                   error=FAILED)  # fmt: skip
+        codex_call(self.solver / "call-003", codex_events(), old=True)
+        codex_call(
+            self.proposals / "call-001" / "failed-01",
+            codex_events(),
+            role="proposer",
+            model=PROPOSER,
+        )
+        self.judge()
+        episode(self.solver, {"status": "timeout", "error": "Whole-problem time limit exceeded"})
+        words = []
+        for row in self.rows():
+            detail = ledger.call_detail(row)
+            words += detail["notes"] + detail["about"] + [row["note"], str(row["error"])]
+        text = "\n".join(words)
+        self.assertGreater(len(text), 500)
+        # (The word of the first version, written in two pieces: this file is read for it as well.)
+        self.assertNotRegex(text, r"(?i)\b" + "stud" + r"ents?\b|\busd\b|dollar|\$")
 
 
 class AccessTests(unittest.TestCase):
@@ -1148,13 +1690,13 @@ class AccessTests(unittest.TestCase):
             (judge["workspace_access"], judge["summary"][2], judge["summary"][3]),
             ("read", "Writes: nothing.", "Network: off."),
         )
-        student = ledger.access_of(
-            {"backend": "codex", "access": profile("mh_student", "/w", write=("/w",))},
+        base = ledger.access_of(
+            {"backend": "codex", "access": profile("mh_base_model", "/w", write=("/w",))},
             {"cwd": "/w"},
         )
-        self.assertEqual(student["summary"][2], "Writes: its working folder.")
+        self.assertEqual(base["summary"][2], "Writes: its working folder.")
 
-    def test_the_legacy_sandbox_and_claude_code(self):
+    def test_the_legacy_sandbox_and_a_call_that_records_none(self):
         legacy = {
             "sandbox": "workspace-write",
             "writable_roots": ["/w", "/runs/papers"],
@@ -1172,21 +1714,61 @@ class AccessTests(unittest.TestCase):
         )
         self.assertIn("read-only mode", found["summary"][0])
         self.assertEqual(found["summary"][2], "Writes: nothing.")
+        self.assertEqual(
+            ledger.access_of({}, {})["summary"],
+            ["request.json does not record the sandbox of this call."],
+        )
+
+    def test_claude_code_in_words(self):
         tools = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebSearch"]
+        # A record of the first version: tools and the folders its shell may not read.
         found = ledger.access_of(
             {"backend": "claude", "tools": tools, "deny_read": ["/repo", "/runs/memory"]},
             {"cwd": "/w"},
         )
         self.assertEqual(
-            (found["mode"], found["write"], found["hidden"]),
-            ("claude", ["/w"], ["/repo", "/runs/memory"]),
+            (
+                found["mode"],
+                found["workspace_access"],
+                found["write"],
+                found["hidden"],
+                found["network"],
+            ),
+            ("claude", "write", [], ["/repo", "/runs/memory"], False),
         )
-        self.assertIn("may not read the 2 folders", found["summary"][1])
-        self.assertIn("hosted web search", found["summary"][2])
+        self.assertIn("restricted file tools (Read, Write, Edit, Glob, Grep)", found["summary"][0])
+        self.assertIn("Shell (Bash)", found["summary"][1])
         self.assertEqual(
-            ledger.access_of({}, {})["summary"],
-            ["request.json does not record the sandbox of this call."],
+            found["summary"][2],
+            "Network: off for the shell and WebFetch; the hosted web search runs on the provider's side.",
         )
+        # A session of an ask step that has no tools: no files, no shell, only the hosted web search.
+        found = ledger.access_of(
+            {
+                "backend": "claude",
+                "tools": ["WebSearch"],
+                "access": {"sandbox": "claude", "network": False},
+            },
+            {"cwd": "/w"},
+        )
+        self.assertEqual((found["workspace_access"], found["read"], found["write"]), ("", [], []))
+        self.assertEqual(
+            found["summary"][:2],
+            ["Claude Code without file tools: it can neither read nor write files.", "No shell."],
+        )
+        # With the folders and the network an ask step was given, and a base model's sandbox.
+        access = {"sandbox": "claude", "network": True, "writable_roots": ["/w", "/papers"],
+                  "add_dirs": ["/papers", "/answers"], "read_only": ["/answers"], "hidden": ["/prompts"]}  # fmt: skip
+        found = ledger.access_of(
+            {"backend": "claude", "tools": tools, "access": access, "ultracode": True},
+            {"cwd": "/w"},
+        )
+        self.assertEqual((found["read"], found["write"], found["read_only"], found["hidden"], found["network"]),
+                         (["/papers"], ["/papers"], ["/answers"], ["/prompts"], True))  # fmt: skip
+        self.assertIn(
+            "Network: on, for the shell and the WebFetch tool", " ".join(found["summary"])
+        )
+        self.assertIn("Ultracode", " ".join(found["summary"]))
 
 
 class StreamTests(Folders):
@@ -1200,7 +1782,7 @@ class StreamTests(Folders):
             {"type": "assistant", "message": {"content": [{"type": "text", "text": "done"}]}},
         ]  # fmt: skip
         call = claude_call(self.solver / "call-001", events)
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual(ledger.tool_results(row), [{"line": 2, "tool": "Read", "text": long}])
         shown = ledger.call_timeline(row)["entries"][1]
         self.assertEqual((len(shown["text"]), shown["len"]), (ledger.TEXT_LIMIT, 20000))
@@ -1221,7 +1803,7 @@ class StreamTests(Folders):
             {"type": "item.started", "item": {"id": "item_3", "type": "command_execution",
                                               "command": "sleep 9", "aggregated_output": "so far", "exit_code": None}},
         ]  # fmt: skip
-        codex_call(self.harness / "proposal-001", events, role="proposer", model=PROPOSER)
+        codex_call(self.proposals / "call-001", events, role="proposer", model=PROPOSER)
         row = self.row("proposer")
         results = ledger.tool_results(row)
         self.assertEqual(
@@ -1278,7 +1860,7 @@ class StreamTests(Folders):
         call = claude_call(self.solver / "call-001", [])
         write(call / "stdout.jsonl", half + whole)
         write(call / "error.json", '{"type": "X", "error": "bad \\udc00 text"}')
-        row = self.row("student")  # rows() encodes what it returns.
+        row = self.row("base_model")  # rows() encodes what it returns.
         self.assertEqual(row["error"], "bad \ufffd text")
         entries = ledger.call_timeline(row)["entries"]
         self.assertEqual([entry["text"] for entry in entries], ["cut \ufffd", "\U0001f600"])
@@ -1398,7 +1980,7 @@ class GoalTests(Folders):
 
     def test_a_goal_session_is_marked_and_names_its_thread(self):
         self.goal_call()
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual(
             (row["goal"], row["thread_id"], row["resumed_from"]), (True, "thr-1", "call-000")
         )
@@ -1407,7 +1989,7 @@ class GoalTests(Folders):
         # A plain call has none of it.
         plain = codex_call(self.solver / "call-002", codex_events())
         self.assertTrue(plain.is_dir())
-        other = [r for r in self.rows("student") if r["sub"].endswith("call-002")][0]
+        other = [r for r in self.rows("base_model") if r["sub"].endswith("call-002")][0]
         self.assertEqual(
             (other["goal"], other["thread_id"], other["resumed_from"]), (False, None, None)
         )
@@ -1415,12 +1997,12 @@ class GoalTests(Folders):
         write_json(self.solver / "call-002" / "goal.json", ["not", "an", "object"])
         for odd in ({}, {"thread_id": 7, "resumed_from": ["x"]}):
             write_json(self.solver / "call-002" / "goal.json", odd)
-            row2 = [r for r in self.rows("student") if r["sub"].endswith("call-002")][0]
+            row2 = [r for r in self.rows("base_model") if r["sub"].endswith("call-002")][0]
             self.assertEqual((row2["thread_id"], row2["resumed_from"]), (None, None))
 
     def test_the_timeline_lists_turns_goal_status_changes_and_compactions_and_notes_the_rest(self):
         self.goal_call()
-        row = self.row("student")
+        row = self.row("base_model")
         entries = ledger.call_timeline(row)["entries"]
         titles = [entry["title"] for entry in entries]
         self.assertIn("Turn 1 started (started by the meta-harness)", titles)
@@ -1486,7 +2068,7 @@ class GoalTests(Folders):
 
     def test_a_call_that_is_no_goal_has_no_goal_detail(self):
         codex_call(self.solver / "call-001", codex_events())
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertIsNone(ledger.call_detail(row)["goal"])
         # Its turn.started carries nothing, and is no entry.
         titles = [entry["title"] for entry in ledger.call_timeline(row)["entries"]]
@@ -1494,7 +2076,7 @@ class GoalTests(Folders):
 
     def test_a_running_goal_session_shows_the_servers_running_total_not_an_estimate(self):
         call = self.goal_call(goal_events(finished=False), ended=False, stored=False, response=None)
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual(row["status"], "running")
         live = ledger.live_estimate(call / "stdout.jsonl", "codex")
         self.assertTrue(live["exact"])
@@ -1519,7 +2101,7 @@ class GoalTests(Folders):
             response=None,
             error={"type": "Interruption", "error": "usage_limit: You've hit your usage limit"},
         )
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual(row["status"], "interrupted")
         # The first turn completed (1000 in); the second never did, but the server's total says
         # 2500 in all.
@@ -1566,7 +2148,7 @@ class GoalTests(Folders):
             error={"type": "Interruption", "error": "usage_limit: You've hit your usage limit"},
         )
         write_json(call / "usage.json", [GOAL_USAGE, rest])
-        row = self.row("student")
+        row = self.row("base_model")
         self.assertEqual(row["status"], "interrupted")
         self.assertEqual(self.tokens(row), (2500, 300))
         self.assertEqual((row["usage_partial"], row["usage_lower_bound"]), (False, False))
@@ -1577,7 +2159,7 @@ class GoalTests(Folders):
 
     def test_the_explanations_are_kept_apart_from_the_notes_about_how_a_call_went(self):
         self.goal_call()
-        row = self.row("student")
+        row = self.row("base_model")
         detail = ledger.call_detail(row)
         self.assertEqual(detail["notes"], [])  # It went well: nothing to say about it.
         about = " ".join(detail["about"])
@@ -1593,7 +2175,7 @@ class GoalTests(Folders):
             response=None,
             error={"type": "RuntimeError", "error": "boom"},
         )
-        other = [r for r in self.rows("student") if r["sub"].endswith("call-002")][0]
+        other = [r for r in self.rows("base_model") if r["sub"].endswith("call-002")][0]
         found = ledger.call_detail(other)
         self.assertTrue(failed.is_dir())
         self.assertIn(
@@ -1607,10 +2189,12 @@ class GoalTests(Folders):
         launch = json.loads((call / "launch.json").read_text(encoding="utf-8"))
         launch["command"] = ["python", "-B", "/repo/ui/demo/fake_codex.py", "exec"]
         write_json(call / "launch.json", launch)
-        detail = ledger.call_detail(self.row("student"))
+        detail = ledger.call_detail(self.row("base_model"))
         self.assertEqual(len(detail["notes"]), 1)
         self.assertIn("Offline demo call", detail["notes"][0])
-        self.assertEqual(detail["about"], [])
+        # What a base model call is, and nothing of what the CLI sends to a provider.
+        self.assertEqual(len(detail["about"]), 1)
+        self.assertIn("base model call", detail["about"][0])
 
     def test_what_is_stopped_is_a_pause_or_a_stop_and_nothing_else(self):
         for error, expected in (
@@ -1625,6 +2209,41 @@ class GoalTests(Folders):
         ):
             with self.subTest(error=error):
                 self.assertEqual(ledger.stopped(error), expected)
+
+    def test_every_turn_input_is_listed_whole_in_order(self):
+        """turns.jsonl: one line per turn input, whole (the event stream keeps 600 characters)."""
+        call = self.goal_call()
+        first = "Solve the following problem. " + "x" * 5000
+        inputs = [
+            {"at": 1791000001.0, "turn_id": "turn-a", "trigger": "explicit", "source": "prompt", "text": first},
+            {"at": 1791000052.0, "turn_id": "turn-b", "trigger": "auto", "source": "codex", "text": "Continue working toward the goal."},
+            {"at": 1791000099.0, "turn_id": "turn-unknown", "trigger": "explicit", "source": "continue", "text": "Go on."},
+        ]  # fmt: skip
+        write(call / "turns.jsonl", lines(inputs) + "not json\n" + json.dumps([1]) + "\n")
+        goal = ledger.call_detail(self.row("base_model"))["goal"]
+        self.assertEqual(
+            [(item["turn"], item["at"], item["trigger"], item["source"], len(item["text"])) for item in goal["turn_inputs"]],
+            [(1, 1791000001.0, "explicit", "prompt", len(first)),
+             (2, 1791000052.0, "auto", "codex", 33),
+             (3, 1791000099.0, "explicit", "continue", 6)],
+        )  # fmt: skip
+        self.assertEqual(goal["turn_inputs"][0]["text"], first)  # Whole, not cut.
+        # No turns.jsonl (an older session): no inputs, and the rest of the record is as before.
+        (call / "turns.jsonl").unlink()
+        goal = ledger.call_detail(self.row("base_model"))["goal"]
+        self.assertEqual(goal["turn_inputs"], [])
+        self.assertEqual(goal["thread_id"], "thr-1")
+
+    def test_a_goal_session_that_continues_another_names_it(self):
+        self.goal_call()
+        codex_call(self.solver / "call-000", codex_events())
+        found = {row["sub"]: row for row in self.rows("base_model")}
+        row = found["solver-001/call-001"]
+        # goal.json says call-000: the folder next to this one.
+        self.assertEqual(
+            row["resumed_from"], "run:rounds/01/evaluation/problem_p1/solver-001/call-000"
+        )
+        self.assertEqual(ledger.call_detail(row)["goal"]["resumed_from"], row["resumed_from"])
 
 
 class StandInTests(unittest.TestCase):
@@ -1663,25 +2282,25 @@ class StandInTests(unittest.TestCase):
 class RobustnessTests(Folders):
     def build(self):
         claude_call(self.solver / "call-001", claude_events())
-        codex_call(self.harness / "proposal-001", codex_events(), role="proposer", model=PROPOSER)
+        codex_call(self.proposals / "call-001", codex_events(), role="proposer", model=PROPOSER)
         self.judge()
-        return {row["kind"]: row for row in self.rows()}
+        return {row["sub"]: row for row in self.rows()}
 
     def test_unexpected_shapes_do_not_blank_the_ledger(self):
         clean = self.build()
-        self.assertEqual({kind: row["status"] for kind, row in clean.items()},
-                         {"proposer": "ok", "student": "ok", "judge": "ok"})  # fmt: skip
+        self.assertEqual({sub: row["status"] for sub, row in clean.items()},
+                         {"call-001": "ok", "solver-001/call-001": "ok", "judge-001/call-001": "ok"})  # fmt: skip
         call = self.solver / "call-001"
-        attempt = self.judges / "judge-001" / "attempt-1"
+        attempt = self.judges / "judge-001" / "call-001"
         write_json(call / "request.json", [1])
         write_json(call / "launch.json", "x")
         write_json(call / "process.json", {"elapsed_seconds": "12", "exit_code": [0]})
         write_json(call / "usage.json", {"usage": 1})
-        write_json(self.harness / "origin.json", ["r1"])
-        write_json(self.evaluation / "evaluation.json", [{"comparison": ["harness1"]}])
+        write_json(self.records / "run.json", ["r1"])
         write_json(self.solver / "launch.json", {"students": "two"})
-        write_json(self.harness / "proposal-001" / "request.json", {"model": ["m"], "access": 3})
-        write_json(self.harness / "proposal-001" / "usage.json", [3, {"input_tokens": "9"}, None])
+        write_json(self.solver / "result.json", {"warnings": 5, "usage": [1], "calls": "x"})
+        write_json(self.proposals / "call-001" / "request.json", {"model": ["m"], "access": 3})
+        write_json(self.proposals / "call-001" / "usage.json", [3, {"input_tokens": "9"}, None])
         write_json(
             attempt / "request.json",
             {"model": {"model": 5, "price_input": "x"}, "backend": "codex"},
@@ -1692,23 +2311,25 @@ class RobustnessTests(Folders):
             self.judges / "judge-001" / "result.json",
             {"failed_attempts": {"a": 1}, "attempts": "1"},
         )
-        shutil.copytree(attempt, self.judges / "judge-001" / "attempt-1 copy")
+        write_json(self.evaluation / "verdict.json", ["not", "an", "object"])
+        shutil.copytree(attempt, self.judges / "judge-001" / "call-001 copy")
         shutil.copytree(self.solver, self.evaluation / "solver-001 copy")
-        shutil.copytree(self.harness / "proposal-001", self.harness / "proposal-001.bak")
+        shutil.copytree(self.proposals / "call-001", self.proposals / "call-001.bak")
         write(self.judges / "judge-001" / "notes.txt", "stray")
         ledger.forget()
-        found = {row["kind"]: row for row in self.rows()}
-        self.assertEqual(len(self.rows()), 3)  # The copies are not calls.
-        student, judge, proposer = found["student"], found["judge"], found["proposer"]
-        self.assertEqual(
-            (student["unreadable"], student["seconds"], student["backend"]), (True, None, "codex")
+        found = {row["sub"]: row for row in self.rows()}
+        self.assertEqual(len(found), 3)  # The copies are not calls.
+        base, judge, proposer = (
+            found[sub] for sub in ("solver-001/call-001", "judge-001/call-001", "call-001")
         )
-        self.assertIn("request.json", student["error"])
         self.assertEqual(
-            (student["iteration"], student["run_id"], student["problem"]), (None, None, "p1")
+            (base["unreadable"], base["seconds"], base["backend"]), (True, None, "codex")
         )
+        self.assertIn("request.json", base["error"])
+        self.assertEqual((base["round"], base["run_id"], base["problem"]), (1, None, "p1"))
+        self.assertEqual((base["kind"], base["step"]), ("base_model", "evaluation.solver"))
         # usage.json holds a list, as runtime writes it, of something else: runtime counts nothing.
-        self.assertEqual((judge["model"], self.tokens(judge), judge["warnings"]), ("", (0, 0), 0))
+        self.assertEqual((judge["model"], self.tokens(judge), judge["warnings"]), ("", (0, 0), 1))
         # An input weight that is not a number: the fallback ratios apply.
         self.assertEqual(
             (judge["weights_source"], judge["weights"]),
@@ -1727,7 +2348,11 @@ class RobustnessTests(Folders):
                     ledger.export_row(row),
                 ]
             ).encode("utf-8")
-        self.assertIn("do not have the shape", " ".join(ledger.call_detail(student)["notes"]))
+        self.assertIn("do not have the shape", " ".join(ledger.call_detail(base)["notes"]))
+        detail = ledger.call_detail(judge)["judge"]  # Without a usable verdict file or answer.
+        self.assertEqual(
+            (detail["category"], detail["attempts"], detail["failed_attempts"]), ("", None, [])
+        )
 
     def test_numbers_that_are_not_numbers_count_as_nothing(self):
         totals = ledger.tally([{"input_tokens": float("inf"), "output_tokens": True,
@@ -1739,7 +2364,8 @@ class RobustnessTests(Folders):
                          [1.5, None, None, None, None, None])  # fmt: skip
         self.assertEqual([ledger.whole(v) for v in (3, 3.0, True, -1)], [3, None, None, None])
         self.assertEqual(
-            (ledger.number(10**400), ledger.measure(10**400), ledger.count(10**400)), (0, None, 0)
+            (ledger.number(10**400), ledger.measure(10**400), ledger.count(10**400)),
+            (0, None, 0),
         )
         self.assertEqual(
             [ledger.rate(v) for v in (2, "1", True, float("nan"), None)], [2.0, 0.0, 0.0, 0.0, 0.0]
@@ -1752,6 +2378,10 @@ class RobustnessTests(Folders):
         self.assertEqual(ledger.read_object(self.root / "missing.json"), {})
         deep = write(self.root / "deep.json", "[" * 100000 + "]" * 100000)
         self.assertEqual(ledger.read_json(deep, "default"), "default")
+        # warnings.json: a number is a note, a list counts its items, the turns of each result none.
+        self.assertEqual([ledger._warning_count(v) for v in (None, [1], {}, {"errors": 3}, {"killed_tasks": [1, 2]},
+                          {"result_events": [1, 2], "empty_final_response": True}, {"web_search_budget_hit": 0})],
+                         [0, 0, 0, 1, 2, 1, 0])  # fmt: skip
 
     def test_a_folder_that_cannot_be_read_gives_one_row_that_says_so(self):
         self.build()
@@ -1759,33 +2389,34 @@ class RobustnessTests(Folders):
         real = ledger._call_fields
 
         def broken(key, files, abandoned):
-            if "solver-001" in key or "attempt-1" in key:
+            if "solver-001" in key or "judge-001" in key:
                 raise TypeError("unhashable type: 'list'")
             return real(key, files, abandoned)
 
         with mock.patch.object(ledger, "_call_fields", broken):
-            found = {row["kind"]: row for row in self.rows()}
-        self.assertEqual(found["proposer"]["status"], "ok")
-        for kind, sub in (("student", "solver-001/call-001"), ("judge", "judge-001/attempt-1")):
-            row = found[kind]
+            found = {row["sub"]: row for row in self.rows()}
+        self.assertEqual(found["call-001"]["status"], "ok")
+        for sub in ("solver-001/call-001", "judge-001/call-001"):
+            row = found[sub]
             self.assertEqual((row["unreadable"], row["status"], row["sub"]), (True, "error", sub))
             self.assertIn("could not be read", row["error"])
             self.assertEqual((row["problem"], row["run_id"], row["usage"]), ("p1", "r1", None))
             self.assertEqual(set(row), set(ledger._fields()))
+            self.assertIn(row["kind"], ("base_model", "ask"))  # The folders say that much.
             detail = ledger.call_detail(row)
             self.assertTrue(detail["files"])
 
     @unittest.skipIf(os.name != "posix" or os.geteuid() == 0, "needs file permissions that bind")
     def test_a_folder_that_may_not_be_opened_is_not_shown_as_a_call_in_flight(self):
         self.build()
-        closed = [self.solver / "call-001", self.judges / "judge-001" / "attempt-1"]
+        closed = [self.solver / "call-001", self.judges / "judge-001" / "call-001"]
         for folder in closed:
             os.chmod(folder, 0)
             self.addCleanup(os.chmod, folder, 0o755)
-        found = {row["kind"]: row for row in self.rows()}
-        self.assertEqual(found["proposer"]["status"], "ok")
-        for kind in ("student", "judge"):
-            row = found[kind]
+        found = {row["sub"]: row for row in self.rows()}
+        self.assertEqual(found["call-001"]["status"], "ok")
+        for sub in ("solver-001/call-001", "judge-001/call-001"):
+            row = found[sub]
             self.assertEqual(
                 (row["unreadable"], row["status"], row["usage"]), (True, "error", None)
             )
@@ -1850,76 +2481,46 @@ class RobustnessTests(Folders):
             )
 
 
-# What a workflow's proposer section holds: no prices, which only the base models have.
-CLAUDE_PROPOSER = {key: value for key, value in dict(CLAUDE, model="claude-opus-5-5", ultracode=True,
-                                                     tools=None).items() if key != "tools"
-                   and not key.startswith("price_") and key != "shell"}  # fmt: skip
-CLAUDE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebSearch", "WebFetch",
-                "Agent", "Workflow", "TaskOutput", "TaskStop"]  # fmt: skip
+class ClaudeAskTests(Folders):
+    """An ask step's session on Claude Code (the proposer, the researcher ...) is a row like a Codex one."""
 
-
-def claude_proposal(folder, events, *, ultracode=True, network=True, **options):
-    """A proposal folder as runtime.claude_call leaves it for a Claude Code proposer: the usual
-    call files, with the folders and the network it was given in request.json."""
-    claude_call(folder, events, model=CLAUDE_PROPOSER, **options)
-    request = json.loads((folder / "request.json").read_text())
-    request.update(
-        role="proposer", proposer=True, tools=CLAUDE_TOOLS, ultracode=ultracode,
-        deny_read=["/repo/judge", "/runs/r1/judge"], deny_rules=["Read(//repo/judge/**)"],
-        access={"sandbox": "claude", "network": network,
-                "writable_roots": ["/w", "/papers"], "add_dirs": ["/mem", "/ans", "/papers"],
-                "read_only": ["/mem", "/ans"], "hidden": ["/repo/judge", "/runs/r1/judge"],
-                "requested": {"read": ["/mem", "/ans", "/papers"], "write": ["/papers"],
-                              "network": network}},
-    )  # fmt: skip
-    write_json(folder / "request.json", request)
-    return folder
-
-
-class ClaudeProposerTests(Folders):
-    """A proposal made by Claude Code (proposer.backend: claude) is a proposer row like a Codex one."""
-
-    def test_the_row_is_a_proposer_call_counted_in_tokens(self):
-        claude_proposal(self.harness / "proposal-001", claude_events())
+    def test_the_row_is_an_ask_call_counted_in_tokens(self):
+        claude_proposal(self.proposals / "call-001", claude_events())
         row = self.row("proposer")
         self.assertEqual(
-            (row["kind"], row["backend"], row["model"]), ("proposer", "claude", "claude-opus-5-5")
+            (row["kind"], row["backend"], row["model"]), ("ask", "claude", "claude-opus-5-5")
         )
         self.assertEqual((row["provider"], row["via"]), ("Anthropic", "Claude Code CLI"))
         self.assertEqual((row["sandbox"], row["network"], row["tools"], row["web"]),
                          ("claude", True, True, "live"))  # fmt: skip
-        # No base model on its model: weighted with run.py's defaults for it; its reported cost is not used.
+        # No base model on its model: weighted with the defaults for it; its reported cost is not used.
         self.assertEqual(row["weights_source"], "default")
         self.assertAlmostEqual(row["tokens"]["weighted"], CLAUDE_DEFAULT_WEIGHTED)
         self.assertEqual((row["turns"], row["web_searches"]), (2, 2))
         self.assertEqual(self.tokens(row), (31250, 5600))
         self.assertIsNone(row["student"])
 
-    def test_the_network_is_the_proposers_setting_and_a_student_never_has_it(self):
-        claude_proposal(self.harness / "proposal-001", claude_events(), network=False)
+    def test_the_network_is_the_asks_setting_and_a_base_model_never_has_it(self):
+        claude_proposal(self.proposals / "call-001", claude_events(), network=False)
         self.assertIs(self.row("proposer")["network"], False)
         claude_call(self.solver / "call-001", claude_events())
-        self.assertIs(self.row("student")["network"], False)
+        self.assertIs(self.row("base_model")["network"], False)
 
-    def test_its_weights_come_from_the_student_of_the_same_model_and_backend(self):
-        claude_proposal(self.harness / "proposal-001", claude_events(), stored=False, response=None)
+    @needs_yaml
+    def test_its_weights_come_from_the_base_model_of_the_same_model_and_backend(self):
+        claude_proposal(self.proposals / "call-001", claude_events(), stored=False, response=None)
         self.assertEqual(self.row("proposer")["weights_source"], "default")
-        second = dict(CLAUDE, model="claude-opus-5-5", price_output=75.0)
-        write_json(self.run / "run.json", {"id": "r1", "identity": {"config": {
-            "target": CODEX, "target2": second, "proposer": CLAUDE_PROPOSER, "judge": JUDGE}}})  # fmt: skip
-        ledger.forget()
+        self.text = workflow_text(second=dict(CLAUDE, model="claude-opus-5-5", price_output=75.0))
         row = self.row("proposer")
-        self.assertEqual((row["weights_source"], row["weights"]["output"]), ("run", 7.5))
+        self.assertEqual((row["weights_source"], row["weights"]["output"]), ("workflow", 7.5))
         # The same name on another backend has other weights.
-        other = dict(CODEX, model="claude-opus-5-5", price_output=99.0)
-        write_json(self.run / "run.json", {"id": "r1", "identity": {"config": {
-            "target": other, "proposer": CLAUDE_PROPOSER, "judge": JUDGE}}})  # fmt: skip
-        ledger.forget()
+        self.text = workflow_text(base=dict(CODEX, model="claude-opus-5-5", price_output=99.0),
+                                  second=dict(CODEX, model="x"))  # fmt: skip
         row = self.row("proposer")
         self.assertEqual((row["weights_source"], row["weights"]["output"]), ("default", 5.0))
 
     def test_the_call_says_where_it_could_read_write_and_what_is_hidden(self):
-        call = claude_proposal(self.harness / "proposal-001", claude_events())
+        call = claude_proposal(self.proposals / "call-001", claude_events())
         detail = ledger.call_detail(self.row("proposer"))
         access = detail["access"]
         self.assertEqual(
@@ -1929,15 +2530,17 @@ class ClaudeProposerTests(Folders):
         self.assertEqual(access["read"], ["/papers"])  # The read-only ones are listed apart.
         self.assertEqual(access["read_only"], ["/mem", "/ans"])
         self.assertEqual(access["write"], ["/papers"])
-        self.assertEqual(access["hidden"], ["/repo/judge", "/runs/r1/judge"])
+        self.assertEqual(access["hidden"], ["/repo/prompts", "/runs/r1/private"])
         text = " ".join(access["summary"])
         self.assertIn("Network: on", text)
         self.assertIn("Ultracode", text)
         self.assertEqual(detail["settings"]["ultracode"], True)
-        self.assertEqual(detail["settings"]["role"], "proposer")
+        self.assertEqual(
+            (detail["settings"]["kind"], detail["settings"]["model_name"]), ("ask", "proposer")
+        )
         shutil.rmtree(call)
         claude_proposal(
-            self.harness / "proposal-001", claude_events(), ultracode=False, network=False
+            self.proposals / "call-001", claude_events(), ultracode=False, network=False
         )
         ledger.forget()
         quiet = ledger.call_detail(self.row("proposer"))
@@ -1945,11 +2548,14 @@ class ClaudeProposerTests(Folders):
         self.assertIn("off for the shell", " ".join(quiet["access"]["summary"]))
         self.assertEqual(quiet["settings"]["ultracode"], False)
 
-    def test_a_student_call_has_no_ultracode_setting(self):
+    def test_a_base_model_call_has_the_ultracode_setting_only_when_its_record_says_so(self):
         claude_call(self.solver / "call-001", claude_events())
-        detail = ledger.call_detail(self.row("student"))
-        self.assertIsNone(detail["settings"]["ultracode"])
+        detail = ledger.call_detail(self.row("base_model"))
+        self.assertEqual(detail["settings"]["ultracode"], False)
         self.assertEqual(detail["access"]["read_only"], [])
+        claude_call(self.solver / "call-001", claude_events(), old=True)  # The first version's.
+        ledger.forget()
+        self.assertIsNone(ledger.call_detail(self.row("base_model"))["settings"]["ultracode"])
 
     def test_sub_agent_events_are_marked_in_the_timeline_and_the_activity(self):
         events = claude_events()[:-1]
@@ -1959,7 +2565,7 @@ class ClaudeProposerTests(Folders):
             {"type": "tool_result", "tool_use_id": "toolu_2", "content": "contents"}]}}  # fmt: skip
         top = {"type": "assistant", "parent_tool_use_id": None, "message": {"id": "msg_t", "content": [
             {"type": "tool_use", "id": "toolu_3", "name": "Bash", "input": {"command": "ls memory"}}]}}  # fmt: skip
-        call = claude_proposal(self.harness / "proposal-001", [*events, nested, answer])
+        call = claude_proposal(self.proposals / "call-001", [*events, nested, answer])
         parsed = ledger.parse_stream(call / "stdout.jsonl", "claude")
         marked = [(e["title"], e.get("sub_agent")) for e in parsed["entries"] if e.get("sub_agent")]
         self.assertEqual(marked, [("Tool call: Read (sub-agent)", True),
@@ -1981,8 +2587,8 @@ class ClaudeProposerTests(Folders):
     def test_the_last_result_of_several_carries_the_totals(self):
         events = claude_events()
         first = dict(events[-1], total_cost_usd=0.1, num_turns=1)
-        call = claude_proposal(self.harness / "proposal-001", [*events[:-1], first, events[-1]])
-        # runtime keeps only the last result of a proposer session in usage.json.
+        call = claude_proposal(self.proposals / "call-001", [*events[:-1], first, events[-1]])
+        # runtime keeps only the last result of a session in usage.json.
         keys = ("usage", "modelUsage", "total_cost_usd", "num_turns")
         write_json(call / "usage.json", [{key: events[-1].get(key) for key in keys}])
         row = self.row("proposer")
@@ -1993,15 +2599,59 @@ class ClaudeProposerTests(Folders):
         ledger.forget()
         self.assertEqual(self.row("proposer")["turns"], 1)
 
+    def test_the_tokens_of_the_whole_process_are_counted_as_runtime_wrote_them(self):
+        """usage.json holds usage raised to the sum of modelUsage (sub-agents, the web search model):
+        the row counts that, and the thinking tokens come from where runtime finds them."""
+        call = claude_proposal(self.proposals / "call-001", claude_events())
+        usage = {"input_tokens": 100, "cache_read_input_tokens": 900, "cache_creation_input_tokens": 0,
+                 "output_tokens": 2000, "output_tokens_details": {"thinking_tokens": 500}}  # fmt: skip
+        flat = dict(usage, output_tokens_details=None, thinking_tokens=300)
+        write_json(call / "usage.json", [{"usage": usage, "modelUsage": {"m": {"thinkingTokens": 9}}},
+                                         {"usage": flat}])  # fmt: skip
+        row = self.row("proposer")
+        self.assertEqual(
+            (row["usage"]["input"], row["usage"]["output"], row["usage"]["reasoning"]),
+            (2000, 4000, 800),
+        )
+        write_json(
+            call / "usage.json",
+            [
+                {
+                    "usage": {"output_tokens": 50},
+                    "modelUsage": {"a": {"thinkingTokens": 7}, "b": {"thinkingTokens": 8}},
+                }
+            ],
+        )
+        self.assertEqual(self.row("proposer")["usage"]["reasoning"], 15)
+
+    @needs_runner
+    def test_the_thinking_tokens_are_found_where_runtime_finds_them(self):
+        cases = [
+            ({"output_tokens_details": {"thinking_tokens": 5}}, None),
+            ({"thinking_tokens": 7}, None),
+            ({"output_tokens_details": {"thinking_tokens": 0}}, {"m": {"thinkingTokens": 40}}),
+            ({}, {"a": {"thinkingTokens": 7}, "b": {"thinkingTokens": 8}, "c": 3}),
+            ({"output_tokens_details": {"thinking_tokens": "x"}, "thinking_tokens": 2}, None),
+            ({}, None),
+        ]
+        for usage, models in cases:
+            with self.subTest(usage=usage, models=models):
+                record = dict(
+                    {"usage": usage}, **({} if models is None else {"modelUsage": models})
+                )
+                self.assertEqual(
+                    ledger.thinking(record, usage), runtime.claude_thinking(usage, models)
+                )
+
     def test_what_claude_code_refused_counts_as_warnings(self):
-        call = claude_proposal(self.harness / "proposal-001", claude_events())
+        call = claude_proposal(self.proposals / "call-001", claude_events())
         write_json(call / "warnings.json", {"permission_denials": [{"tool_name": "Read"}],
                                             "permission_events": [{"subtype": "permission_denied"}],
                                             "subagent_errors": ["rate_limit"]})  # fmt: skip
         self.assertEqual(self.row("proposer")["warnings"], 3)
 
     def test_background_tasks_killed_or_failed_count_as_warnings(self):
-        call = claude_proposal(self.harness / "proposal-001", claude_events())
+        call = claude_proposal(self.proposals / "call-001", claude_events())
         stalled = "Agent stalled: no progress for 600s (stream watchdog did not recover)"
         write_json(call / "warnings.json", {"killed_tasks": ["wf1 (Literature sweep)"],
                                             "failed_tasks": [f"a1 (Proof check): {stalled}",
@@ -2011,14 +2661,14 @@ class ClaudeProposerTests(Folders):
 
     def test_web_searches_past_the_budget_count_as_one_warning(self):
         """web_search_budget_hit holds how many searches the CLI did not perform: one note."""
-        call = claude_proposal(self.harness / "proposal-001", claude_events())
+        call = claude_proposal(self.proposals / "call-001", claude_events())
         write_json(call / "warnings.json", {"web_search_budget_hit": 7,
                                             "failed_tasks": ["a1 (Proof check)"]})  # fmt: skip
         ledger.forget()
         self.assertEqual(self.row("proposer")["warnings"], 2)
 
     def test_ultracode_notes_count_as_warnings(self):
-        call = claude_proposal(self.harness / "proposal-001", claude_events())
+        call = claude_proposal(self.proposals / "call-001", claude_events())
         write_json(call / "warnings.json", {"ultracode_unused": "never started a sub-agent",
                                             "subagent_unexpected_tools": ["NotebookEdit"],
                                             "result_events": [{"total_cost_usd": 1}]})  # fmt: skip
@@ -2026,65 +2676,49 @@ class ClaudeProposerTests(Folders):
         # The result events are for comparison only; they are not a problem.
         self.assertEqual(self.row("proposer")["warnings"], 2)
 
-
-class OutsideRoundTests(Folders):
-    """The problems added after a run started are evaluated by add-problems in round 1's harness
-    folder, which round 1's batch does not list until the run is continued with them: their calls
-    are in the ledger, marked."""
-
-    def added(self):
-        """The evaluation of an added problem p9, with a call and the critic's call on its proof."""
-        folder = self.harness / "problem_p9" / "evaluation_harness1_challenger"
-        write_json(folder / "evaluation.json", {"harness": "harness1", "comparison": "harness1",
-                                                "role": "challenger", "problem_id": "p9"})  # fmt: skip
-        claude_call(episode(folder / "solver-001") / "call-001", claude_events())
-        judges = self.run / "judge" / "harness1" / "problem_p9" / "evaluation_harness1_challenger"
-        codex_call(judges / "judge-001" / "attempt-1", codex_events(), role="judge", model=JUDGE,
-                   access=profile("mh_judge", "/s", mode="read"))  # fmt: skip
-
-    def marks(self):
-        rows = self.rows()
-        return {(row["kind"], row["problem"]): row.get("outside_round", False) for row in rows}
-
-    def test_calls_of_a_problem_outside_its_rounds_batch_are_marked(self):
-        claude_call(self.solver / "call-001", claude_events())
-        self.judge()
-        self.added()
-        # No batch.json: nothing is known about the round, nothing is marked.
-        self.assertEqual(set(self.marks().values()), {False})
-        write_json(self.harness / "batch.json", [{"id": "p1", "problem_statement": "S"}])
-        self.assertEqual(
-            self.marks(),
-            {("student", "p1"): False, ("judge", "p1"): False,
-             ("student", "p9"): True, ("judge", "p9"): True},
-        )  # fmt: skip
-        # The run was continued with it: round 1's batch lists it, and the same rows are not marked.
-        write_json(self.harness / "batch.json", [{"id": "p1"}, {"id": "p9"}])
-        self.assertEqual(set(self.marks().values()), {False})
-        # A batch.json that holds anything else says nothing about the round.
-        write(self.harness / "batch.json", '{"p1": 1}')
-        self.assertEqual(set(self.marks().values()), {False})
-        self.assertEqual(ledger.batch_ids(self.harness), None)
+    def test_everything_runtime_finds_in_a_session_counts(self):
+        call = claude_proposal(self.proposals / "call-001", claude_events())
+        write_json(call / "warnings.json", {"model": ["a gpt- model"], "error_events": [{}], "api_errors": ["x", "y"],
+                                            "mcp_servers": [{"name": "m"}], "plugins": ["p"], "unexpected_tools": ["T"],
+                                            "unexpected_subagents": ["toolu_1"], "background_tasks_ended": ["line"],
+                                            "empty_final_response": True, "refused_requests": ["r"]})  # fmt: skip
+        self.assertEqual(self.row("proposer")["warnings"], 11)
 
 
+@needs_runner
 class RuntimeTests(Folders):
-    """The real runtime.py writes the records; only the model CLIs are the repository's stand-ins."""
+    """The real runtime.py writes the records of one call (call_once), with the repository's
+    stand-ins for the CLIs: the row's figures are runtime.usage_of's in every ending a call has."""
 
-    FAKES = ROOT / "tests"
+    def model(self, backend, *extra):
+        fake = "fake_claude.py" if backend == "claude" else "fake_codex.py"
+        command = [sys.executable, "-B", str(ROOT / "tests" / fake), *extra]
+        prices = {key: CODEX[key] for key in ledger.PRICE_KEYS}
+        return dict(prices, backend=backend, command=command, model="m-" + backend, effort="max",
+                    timeout_seconds=30, web_search="live", reasoning_summary="auto")  # fmt: skip
 
-    def student(self, backend, *extra, **settings):
-        if backend == "claude":
-            command = [sys.executable, "-B", str(self.FAKES / "fake_claude.py"), *extra]
-            return dict(CLAUDE, command=command, timeout_seconds=30, **settings)
-        command = [sys.executable, "-B", str(self.FAKES / "fake_codex.py"), *extra]
-        return dict(CODEX, command=command, timeout_seconds=30, **settings)
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(runtime, "WARN", lambda text, where: None)  # No console noise.
+        patch.start()
+        self.addCleanup(patch.stop)
 
-    def same_as_runtime(self, folder, profile=None):
-        """The row of a call folder agrees with runtime.usage_of (and runtime.weighted_tokens, where the
-        core has it) on it."""
+    def call(self, backend, name, *extra):
+        """A call folder runtime leaves; the call may fail, as the stand-in says."""
+        folder = self.root / "calls" / f"{backend}-{name}"
+        (self.root / "work").mkdir(exist_ok=True)
+        session = runtime.Session(kind="ask", step="x", model_name="proposer")
+        try:
+            runtime.call_once(
+                self.model(backend, *extra), "prove it", folder, self.root / "work", session
+            )
+        except runtime.InfrastructureError:
+            pass
+        return folder
+
+    def same_as_runtime(self, folder):
         expected = runtime.usage_of(folder)
-        request = json.loads((folder / "request.json").read_text())
-        row = ledger.call_row(folder, "x", {"kind": "student"}, True, {})
+        row = ledger.call_row(folder, "x", {}, True, {})
         if row["usage"] is None:
             # Nothing on record anywhere: runtime counts zeros and partial; the ledger says unknown.
             self.assertEqual(
@@ -2097,19 +2731,9 @@ class RuntimeTests(Folders):
             self.assertEqual(row["usage"][key], expected[key], (folder, key))
         self.assertEqual(row["usage_partial"], bool(expected.get("partial")), folder)
         self.assertEqual(row["backend"], expected["backend"])
-        if hasattr(runtime, "weighted_tokens"):
-            self.assertAlmostEqual(
-                row["tokens"]["weighted"],
-                runtime.weighted_tokens(expected, profile or request["model"]),
-                places=3,
-            )
         return row
 
-    @needs_runner
-    def test_the_figures_are_runtimes_on_real_records(self):
-        workspace = self.root / "workspace"
-        workspace.mkdir()
-        calls = self.root / "calls"
+    def test_the_figures_are_runtimes_in_every_ending(self):
         usage = json.dumps(dict(CODEX_USAGE, cache_write_input_tokens=900))
         cases = [
             ("codex", "ok", (f"--fake-usage={usage}",)),
@@ -2120,18 +2744,10 @@ class RuntimeTests(Folders):
             ("claude", "missing-result", ("--fake-mode=missing_result",)),
             ("claude", "exit", ("--fake-mode=exit",)),
         ]
-        rows = {}
-        for backend, name, extra in cases:
-            folder = calls / f"{backend}-{name}"
-            model = self.student(backend, *extra)
-            try:
-                if backend == "claude":
-                    runtime.claude_call(model, "prove it", folder, workspace)
-                else:
-                    runtime.codex_call(model, "prove it", folder, workspace, sandbox=False)
-            except runtime.InfrastructureError:
-                pass
-            rows[(backend, name)] = self.same_as_runtime(folder)
+        rows = {
+            (backend, name): self.same_as_runtime(self.call(backend, name, *extra))
+            for backend, name, extra in cases
+        }
         self.assertEqual(rows[("codex", "ok")]["usage"]["cache_write"], 900)
         self.assertEqual(
             (rows[("codex", "no-completion")]["usage"], rows[("codex", "exit")]["status"]),
@@ -2141,156 +2757,342 @@ class RuntimeTests(Folders):
         self.assertEqual(rows[("claude", "ok")]["tokens"], rows[("claude", "no-cost")]["tokens"])
         self.assertTrue(rows[("claude", "missing-result")]["usage_lower_bound"])
         self.assertEqual(rows[("claude", "exit")]["usage"]["output"], 1)
-        # A proposer or judge call is weighted as runtime weights it with the base model's weights.
-        judge = calls / "judge"
-        unpriced = {
-            key: value for key, value in self.student("codex").items() if key not in run.PRICES
-        }
-        runtime.codex_call(unpriced, "judge it", judge, workspace, role="judge", sandbox=False)
-        self.same_as_runtime(judge, profile=CODEX)
+        # What runtime itself writes reads back as it was recorded.
+        ask = rows[("claude", "ok")]
+        self.assertEqual(
+            (ask["backend"], ask["provider"], ask["sandbox"], ask["fake"]),
+            ("claude", "offline demo", "claude", True),
+        )
+        request = json.loads(
+            (self.root / "calls" / "claude-ok" / "request.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            (request["kind"], request["model_name"], request["step"]), ("ask", "proposer", "x")
+        )
 
-    @needs_runner
-    def test_a_claude_code_proposal_written_by_the_runtime_reads_back_as_it_was_recorded(self):
-        workspace = self.root / "run" / "workspace"
-        (workspace / "src").mkdir(parents=True)
-        write_json(workspace / "context.json", {"iteration": 2})
-        memory, answers = self.root / "memory", self.root / "answers"
-        answers.mkdir()
-        model = self.student("claude", "--fake-mode=subagent", model="claude-opus-5-5")
-        model.pop("shell", None)
-        folder = self.harness / "proposal-001"
-        access = runtime.Access(read=(memory, answers), write=(), network=True)
-        runtime.claude_call(model, "ultracode\nwrite a harness", folder, workspace, role="proposer",
-                            access=access, deny_read=[self.root / "run" / "judge"],
-                            ultracode=True)  # fmt: skip
+    def test_the_stream_of_a_session_with_sub_agents_is_read_whole(self):
+        folder = self.call("claude", "sub-agents", "--fake-mode=subagent", "--fake-side-model")
         row = self.same_as_runtime(folder)
-        self.assertEqual((row["backend"], row["status"]), ("claude", "ok"))
-        row = self.row("proposer")
-        self.assertEqual(
-            (row["backend"], row["sandbox"], row["network"]), ("claude", "claude", True)
-        )
-        detail = ledger.call_detail(row)
-        self.assertEqual(detail["settings"]["ultracode"], True)
-        self.assertIn(str((self.root / "run" / "judge").resolve()), detail["access"]["hidden"])
-        self.assertIn(str(memory.resolve()), detail["access"]["read_only"])
-        self.assertNotIn(str(workspace.resolve()), detail["access"]["write"])
         parsed = ledger.parse_stream(folder / "stdout.jsonl", "claude")
-        self.assertTrue(any(e.get("sub_agent") for e in parsed["entries"]))
+        self.assertTrue(any(entry.get("sub_agent") for entry in parsed["entries"]))
+        # The tokens of the whole process (the side model's too) are the call's, as runtime counts them.
+        self.assertGreater(row["usage"]["output"], 0)
 
-    @needs_runner
-    def test_two_students_in_parallel_use_what_the_episode_says(self):
-        source = write(
-            self.root / "src" / "harness.py",
-            "import threading\n"
-            "def solve(problem, llm):\n"
-            "    out = {}\n"
-            "    def ask(name, effort):\n"
-            "        out[name] = llm(problem, model=name, effort=effort)\n"
-            "    threads = [threading.Thread(target=ask, args=(llm.models[0], 'low')),\n"
-            "               threading.Thread(target=ask, args=(llm.models[1], None))]\n"
-            "    [thread.start() for thread in threads]\n"
-            "    [thread.join() for thread in threads]\n"
-            "    return out[llm.models[0]] + out[llm.models[1]]\n",
+
+def build_real(folder):
+    """A search of two rounds on two problems and a research session: what `run.py search` and
+    `run.py research` write with the repository's stand-ins (fakerun.py), built once per process."""
+    fakerun.run(fakerun.search(folder, rounds=2, problems=2), "research")
+
+
+@needs_fakerun
+class RealRecordsTests(unittest.TestCase):
+    """The ledger on records a real run.py wrote, compared with the fixtures the page was written
+    against (ui/tests/js/fixtures/ledger.json and calls.json, which ui/tests/record_fixtures.py records from
+    another run of the same stand-ins)."""
+
+    def setUp(self):
+        self.copy = fakerun.copy_of(fakerun.shared("ledger-real", build_real))
+        self.records = self.copy / "runs" / "search"
+        self.research = self.copy / "runs" / "research"
+        self.text = (self.copy / "workflows" / "workflow.yaml").read_text(encoding="utf-8")
+        ledger.forget()
+        self.addCleanup(ledger.forget)
+
+    def scan(self):
+        books = ledger.price_books({}, self.text)
+        return ledger.scan_run(self.records, books=books) + ledger.scan_research(
+            self.research, books=books
         )
-        students = [
-            self.student("codex", "--fake-reasoning"),
-            self.student("claude", "--fake-no-cost"),
+
+    def row(self, **labels):
+        found = [
+            row for row in self.scan() if all(row[key] == value for key, value in labels.items())
         ]
-        limits = {"max_calls": 4, "problem_timeout_seconds": 60, "max_parallel_calls": 2}
-        result = runtime.run_harness(source, "Prove 1 + 1 = 2.", students, limits, self.solver,
-                                     sandbox_root=self.root / "sandbox", sandbox=False)  # fmt: skip
-        self.assertEqual((result["status"], result["calls"]), ("ok", 2))
-        rows = {row["model"]: row for row in self.rows("student")}
-        self.assertEqual(sorted(rows), ["claude-fable-5-1", "gpt-6-astra"])
+        self.assertTrue(found, labels)
+        return found[0]
+
+    def test_every_call_of_a_real_search_and_research_is_a_row_with_its_labels(self):
+        found = self.scan()
+        evaluation = self.records / "rounds" / "01" / "evaluation"
+        problems = sorted(path.name for path in evaluation.glob("problem_*") if path.is_dir())
+        self.assertEqual(len(problems), 2)
+        expected = {"run:rounds/02/proposal/call-001"}
+        for number in ("01", "02"):
+            for problem in problems:
+                expected.add(f"run:rounds/{number}/evaluation/{problem}/solver-001/call-001")
+                expected.add(f"run:private/rounds/{number}/evaluation/{problem}/judge-001/call-001")
+        session = next(self.research.iterdir()).name
+        expected.add(f"research:{session}/find_papers/call-001")
+        self.assertEqual(sorted(row["id"] for row in found), sorted(expected))
+        run_id = json.loads((self.records / "run.json").read_text(encoding="utf-8"))["id"]
+        by_step = {}
+        for row in found:
+            by_step.setdefault((row["kind"], row["model_name"], row["step"]), []).append(row)
+        self.assertEqual({key: len(rows) for key, rows in by_step.items()},
+                         {("ask", "proposer", "proposal"): 1, ("ask", "judge", "evaluation.judge"): 4,
+                          ("base_model", "base_model", "evaluation.solver"): 4,
+                          ("ask", "researcher", "find_papers"): 1})  # fmt: skip
+        for row in found:
+            self.assertEqual(row["status"], "ok", row["id"])
+            self.assertEqual(row["weights_source"], "workflow", row["id"])
+            if row["records"] == "run":
+                self.assertEqual((row["run_id"], row["iteration"]), (run_id, row["round"]))
+        for row in by_step[("base_model", "base_model", "evaluation.solver")]:
+            self.assertEqual(
+                (row["student"], row["sub"], row["records"]), (1, "solver-001/call-001", "run")
+            )
+            self.assertIn(row["problem"], [name[len("problem_") :] for name in problems])
+            self.assertEqual(
+                row["goal"], row["round"] == 1
+            )  # Round 1 runs the seed, which asks for goal sessions.
+        for row in by_step[("ask", "judge", "evaluation.judge")]:
+            self.assertEqual(row["verdict"], "PASS")
+        research = by_step[("ask", "researcher", "find_papers")][0]
         self.assertEqual(
-            (rows["gpt-6-astra"]["effort"], rows["gpt-6-astra"]["student"]), ("low", 1)
+            (research["records"], research["run_id"], research["round"]), ("research", None, None)
         )
+
+    def test_the_rows_and_details_hold_every_key_the_page_was_written_against(self):
+        found = self.scan()
+        rows = json.loads((FIXTURES / "ledger.json").read_text(encoding="utf-8"))
+        wanted = set().union(*(set(call) for call in rows["calls"]))
+        for row in found:
+            self.assertEqual(wanted - set(row), set(), row["id"])
+        # The page reads the base models' model and number; the ledger gives no prices.
+        students = ledger.workflow_students(self.text)
+        self.assertEqual(set().union(*(set(item) for item in rows["students"])) - set(students[0]), set())
+        self.assertNotIn("prices", students[0])
+        details = json.loads((FIXTURES / "calls.json").read_text(encoding="utf-8"))
+        chosen = {
+            "proposal": self.row(step="proposal"),
+            "judge_v2": self.row(step="evaluation.judge", round=1),
+            "goal": self.row(step="evaluation.solver", round=1),
+            "research_resumed": self.row(step="find_papers"),
+        }
+        for name, row in chosen.items():
+            detail = ledger.call_detail(row)
+            fixture = details[name]
+            self.assertEqual(set(fixture) - set(detail), set(), name)
+            self.assertEqual(set(fixture["record"]) - set(detail["record"]), set(), name)
+            self.assertEqual(set(fixture["request"]) - set(detail["request"]), set(), name)
+            for key in ("judge", "goal"):
+                if fixture[key]:
+                    self.assertEqual(set(fixture[key]) - set(detail[key]), set(), (name, key))
+            self.assertEqual(set(fixture["access"]) - set(detail["access"]), set(), name)
+            self.assertEqual(set(fixture["settings"]) - set(detail["settings"]), set(), name)
+        proposal = ledger.call_detail(chosen["proposal"])["request"]
         self.assertEqual(
-            (rows["claude-fable-5-1"]["effort"], rows["claude-fable-5-1"]["student"]), ("max", 2)
+            (proposal["template"], len(proposal["template_sha256"])), ("texts.proposer_prompt", 64)
         )
-        weights = ledger.solver_weights(self.solver)
-        tokens, models = ledger.evaluation_tokens(result, weights)
-        for row in rows.values():
-            self.same_as_runtime(Path(row["path"]))
-            self.assertEqual(row["tokens"], models[row["model"]])
-        self.assertAlmostEqual(
-            sum(row["tokens"]["weighted"] for row in rows.values()), tokens["weighted"], places=3
-        )
+        self.assertIn("round", proposal["values"])
 
     @needs_runner
-    def test_a_cli_that_reports_an_error_and_exits_1_still_shows_what_it_used(self):
-        events = claude_events(result="error_during_execution")
-        script = write(
-            self.root / "cli.py",
-            f"import sys\nsys.stdin.read()\nprint({lines(events)!r}, end='')\nsys.exit(1)\n",
-        )
-        model = dict(CLAUDE, command=[sys.executable, "-B", str(script)], model="claude-x")
-        call = self.solver / "call-001"
-        (self.root / "workspace").mkdir()
-        with self.assertRaises(runtime.InfrastructureError):
-            runtime.claude_call(model, "prove it", call, self.root / "workspace")
-        self.assertFalse((call / "usage.json").exists())  # What runtime leaves out.
-        row = self.row("student")
-        self.assertEqual((row["status"], self.tokens(row)), ("error", (31250, 5600)))
-        self.assertEqual(
-            (row["tokens"]["weighted"], row["turns"], row["usage_partial"]),
-            (CLAUDE_WEIGHTED, 2, True),
-        )
-        self.assertEqual(row["provider"], "Anthropic")
-        self.same_as_runtime(call)
+    def test_the_figures_are_runtimes_on_real_records(self):
+        for row in self.scan():
+            folder = Path(row["path"])
+            expected = runtime.usage_of(folder)
+            for key in ("input", "cached", "cache_write", "output", "reasoning"):
+                self.assertEqual(row["usage"][key], expected[key], (row["id"], key))
+            self.assertEqual(row["usage_partial"], bool(expected.get("partial")), row["id"])
+            self.assertEqual(row["backend"], expected["backend"])
+            if row["kind"] == "base_model":  # The workflow's prices are the ones the call recorded.
+                request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
+                self.assertAlmostEqual(
+                    row["tokens"]["weighted"],
+                    runtime.weighted_tokens(expected, request["model"]),
+                    places=3,
+                )
 
-    @needs_runner
-    def test_a_call_cancelled_with_its_episode_is_interrupted_and_counted(self):
-        """The evaluation is cancelled (another one failed, or Stop): the episode kills the call it
-        has in flight, and the call's error.json says it was cancelled."""
-        source = write(
-            self.root / "src" / "harness.py", "def solve(problem, llm):\n    return llm(problem)\n"
+    def test_a_judge_call_is_concluded_by_the_verdict_file_never_by_the_judges_raw_answer(self):
+        row = self.row(step="evaluation.judge", round=1)
+        item = self.records / "rounds" / "01" / "evaluation" / f"problem_{row['problem']}"
+        review = (
+            self.records
+            / "private"
+            / "rounds"
+            / "01"
+            / "evaluation"
+            / f"problem_{row['problem']}"
+            / "judge-001"
         )
-        record = self.root / "record"
-        record.mkdir()
-        student = self.student("claude", "--fake-mode=hang", f"--fake-record={record}")
-        cancel, result = threading.Event(), {}
+        original = json.loads((item / "verdict.json").read_text(encoding="utf-8"))
+        self.assertEqual((row["verdict"], original["category"]), ("PASS", "PASS"))
+        asked = json.loads((review / "result.json").read_text(encoding="utf-8"))
+        self.assertEqual(ledger.call_detail(row)["judge"]["answer"], asked)
+        # The workflow's rules turn the judge's pass into a reject: that is the conclusion.
+        write_json(
+            item / "verdict.json",
+            dict(original, category="REJECT", score=0, verdict="reject", bugs="the rules"),
+        )
+        row = self.row(step="evaluation.judge", round=1, problem=row["problem"])
+        judge = ledger.call_detail(row)["judge"]
+        self.assertEqual((row["verdict"], judge["category"], judge["score"], judge["verdict"], judge["bugs"]),
+                         ("REJECT", "REJECT", 0, "reject", "the rules"))  # fmt: skip
+        self.assertEqual((judge["answer"]["verdict"], judge["attempts"]), ("pass", 1))
+        self.assertEqual(judge["verdict_file"], str(item / "verdict.json"))
+        # The problem has no verdict yet: no conclusion, the answer is still shown.
+        (item / "verdict.json").unlink()
+        row = self.row(step="evaluation.judge", round=1, problem=row["problem"])
+        judge = ledger.call_detail(row)["judge"]
+        self.assertEqual((row["verdict"], judge["category"], judge["verdict_file"]), ("", "", None))
+        self.assertEqual(judge["answer"]["verdict"], "pass")
+        # A review whose result.json has a category (the first version, an imported round) is read as it is.
+        write_json(review / "result.json", verdict("PASS_WITH_FIX"))
+        row = self.row(step="evaluation.judge", round=1, problem=row["problem"])
+        judge = ledger.call_detail(row)["judge"]
+        self.assertEqual(
+            (row["verdict"], judge["category"], judge["answer"]),
+            ("PASS_WITH_FIX", "PASS_WITH_FIX", None),
+        )
 
-        def episode_run():
-            result.update(runtime.run_harness(source, "prove it", [student], {"max_calls": 0},
-                                              self.solver, sandbox_root=self.root / "sandbox",
-                                              sandbox=False, cancel_event=cancel))  # fmt: skip
+    def test_a_goal_call_lists_the_whole_input_of_every_turn(self):
+        row = self.row(step="evaluation.solver", round=1)
+        call = Path(row["path"])
+        recorded = [
+            json.loads(line)
+            for line in (call / "turns.jsonl").read_text(encoding="utf-8").splitlines()
+        ]
+        goal = ledger.call_detail(row)["goal"]
+        self.assertEqual(
+            [item["text"] for item in goal["turn_inputs"]], [item["text"] for item in recorded]
+        )
+        self.assertEqual(
+            [(item["turn"], item["trigger"]) for item in goal["turn_inputs"]],
+            [(1, recorded[0]["trigger"])],
+        )
+        more = {
+            "at": 1791403200.0,
+            "turn_id": "turn-later",
+            "trigger": "auto",
+            "source": "codex",
+            "text": "Continue working toward the goal.",
+        }
+        with open(call / "turns.jsonl", "a", encoding="utf-8") as stream:
+            stream.write(json.dumps(more) + "\n")
+        goal = ledger.call_detail(self.row(step="evaluation.solver", round=1))["goal"]
+        self.assertEqual([(item["turn"], item["trigger"], item["text"]) for item in goal["turn_inputs"]][1:],
+                         [(2, "auto", "Continue working toward the goal.")])  # fmt: skip
 
-        thread = threading.Thread(target=episode_run)
-        thread.start()
-        deadline = time.time() + 60
-        while time.time() < deadline and not any(record.iterdir()):
-            time.sleep(0.05)
-        time.sleep(0.3)  # The stand-in has printed its first request.
-        cancel.set()
-        thread.join(60)
+    def test_a_resumed_research_session_links_to_the_call_it_continues(self):
+        session = next(self.research.iterdir())
+        first = session / "find_papers" / "call-001"
+        second = session / "find_papers" / "call-002"
+        shutil.copytree(first, second)
+        request = json.loads((second / "request.json").read_text(encoding="utf-8"))
+        self.assertIsNone(request["resumed_from"])
+        write_json(second / "request.json", dict(request, resumed_from="find_papers/call-001"))
+        found = ledger.scan_research(self.research)
         self.assertEqual(
-            (result.get("status"), result.get("error")),
-            ("infrastructure_error", "Evaluation cancelled"),
+            [row["resumed_from"] for row in found],
+            [None, f"research:{session.name}/find_papers/call-001"],
         )
-        call = self.solver / "call-001"
+        detail = ledger.call_detail(found[1])
         self.assertEqual(
-            json.loads((call / "error.json").read_text())["error"], "Evaluation cancelled"
+            detail["request"]["resumed_from"], f"research:{session.name}/find_papers/call-001"
         )
-        row = self.row("student")
-        self.assertEqual(
-            (row["status"], row["usage_partial"], row["usage_lower_bound"]),
-            ("interrupted", True, True),
-        )
-        self.assertEqual(self.tokens(row), (2400, 1))
-        self.assertIn("cancelled", " ".join(ledger.call_detail(row)["notes"]))
-        self.same_as_runtime(call)
+        self.assertEqual(detail["record"]["resumed_from"], found[1]["resumed_from"])
 
-    @needs_runner
-    def test_the_defaults_are_run_pys(self):
+    def test_a_call_with_no_end_is_running_until_what_made_it_has_ended(self):
+        row = self.row(step="proposal")
+        call = Path(row["path"])
+        for name in ("process.json", "usage.json", "response.txt"):
+            (call / name).unlink()
+        marker = self.records / "rounds" / "02" / "proposal.json"
+        saved = marker.read_text(encoding="utf-8")
+        marker.unlink()
+        row = self.row(step="proposal")
+        self.assertEqual((row["status"], row["usage"]), ("running", None))
+        fixed = ledger.interrupted(row)  # What the server does when no run.py works in the folder.
+        self.assertEqual(fixed["status"], "interrupted")
+        self.assertIsNotNone(fixed["usage"])  # Read from the stream.
+        self.assertEqual(row["status"], "running")
+        marker.write_text(saved, encoding="utf-8")  # The step is done: nothing is in flight.
+        self.assertEqual(self.row(step="proposal")["status"], "interrupted")
+
+    def test_an_unreadable_request_in_a_real_run_leaves_the_labels_the_folders_give(self):
+        row = self.row(step="evaluation.solver", round=2)
+        write(Path(row["path"]) / "request.json", "{broken")
+        found = self.row(id=row["id"])
+        self.assertEqual((found["unreadable"], found["kind"], found["model_name"], found["step"], found["round"]),
+                         (True, "base_model", "", "evaluation.solver", 2))  # fmt: skip
+        self.assertEqual((found["problem"], found["sub"]), (row["problem"], "solver-001/call-001"))
+        json.dumps(ledger.call_detail(found))
+
+    def test_the_base_models_of_the_run_are_those_the_workflow_file_lists(self):
+        found = ledger.workflow_students(self.text)
+        self.assertEqual([(s["student"], s["slot"], s["model"], s["backend"]) for s in found],
+                         [(1, "base_model", "gpt-6.1-sol", "codex"), (2, "second_base_model", "claude-opus-5-5", "claude")])  # fmt: skip
+        self.assertEqual(found[0]["weights"]["cached_input"], 0.05)
+        row = self.row(step="evaluation.solver", round=1)
+        self.assertEqual((row["weights"], row["weights_source"]), (found[0]["weights"], "workflow"))
+
+
+def build_retried(folder):
+    """A search whose proposer is unreachable at first (its stand-in exits with code 7, as a provider
+    that is down does) and works once the first attempt has failed: runtime sets the failed attempt
+    aside in call-001/failed-01/ and tries the same request again in call-001/."""
+    switch = folder / "switch.json"
+    write_json(switch, {"outage": [""]})
+    fakes = ROOT / "tests"
+    command = [
+        fakerun.python(),
+        "-B",
+        str(fakes / "fake_switch.py"),
+        str(switch),
+        str(fakes / "fake_claude.py"),
+    ]
+    config = fakerun.write(folder, rounds=2, problems=1,
+                           **{"models.proposer.command": command, "runner.retries.waits_seconds": [1]})  # fmt: skip
+    runs = []
+    thread = threading.Thread(target=lambda: runs.append(fakerun.run(config, "search")))
+    thread.start()
+    log = Path(str(switch) + ".log")
+    deadline = time.time() + 60
+    while time.time() < deadline and not (log.is_file() and '"code": 7' in log.read_text()):
+        time.sleep(0.05)
+    write(switch, "{}")
+    thread.join(120)
+    if not runs:
+        raise RuntimeError("the search did not end")
+
+
+@needs_fakerun
+class RetriedSessionTests(unittest.TestCase):
+    """The failed attempts of a session that runtime tried again, as the real runtime leaves them."""
+
+    def setUp(self):
+        self.copy = fakerun.copy_of(fakerun.shared("ledger-retried", build_retried))
+        self.records = self.copy / "runs" / "search"
+        self.text = (self.copy / "workflows" / "workflow.yaml").read_text(encoding="utf-8")
+        ledger.forget()
+        self.addCleanup(ledger.forget)
+
+    def test_every_failed_attempt_is_a_row_described_by_the_call_that_holds_it(self):
+        call = self.records / "rounds" / "02" / "proposal" / "call-001"
+        failed = sorted(path.name for path in call.glob("failed-*"))
+        self.assertTrue(failed)
+        # What runtime.set_aside moves: the CLI's own files, not the prompt and the request.
+        self.assertFalse((call / failed[0] / "request.json").exists())
+        books = ledger.price_books({}, self.text)
+        rows = [r for r in ledger.scan_run(self.records, books=books) if r["step"] == "proposal"]
         self.assertEqual(
-            {k: tuple(v) for k, v in ledger.DEFAULT_PRICES.items()}, run.DEFAULT_PRICES
+            [row["sub"] for row in rows], ["call-001"] + [f"call-001/{name}" for name in failed]
         )
-        self.assertEqual(ledger.DEFAULT_MODELS, run.DEFAULT_MODELS)
-        self.assertEqual(ledger.PRICE_KEYS, run.PRICES)
-        self.assertEqual(
-            ledger.PRICE_NAMES, tuple(key.removeprefix("price_") for key in run.PRICES)
-        )
+        retry, attempts = rows[0], rows[1:]
+        self.assertEqual(retry["status"], "ok")
+        for attempt in attempts:
+            self.assertEqual((attempt["status"], attempt["kind"], attempt["model_name"], attempt["backend"]),
+                             ("error", "ask", "proposer", "claude"))  # fmt: skip
+            self.assertIn("Process exited 7", attempt["error"])
+            self.assertIsNone(attempt["resumed_from"])
+            self.assertEqual(attempt["round"], 2)
+            detail = ledger.call_detail(attempt)
+            self.assertEqual(detail["prompt"], (call / "prompt.txt").read_text(encoding="utf-8"))
+            self.assertEqual(detail["request"]["template"], "texts.proposer_prompt")
+            self.assertIn("that call's", " ".join(detail["notes"]))
+        self.assertEqual(ledger.usage_totals(rows)["total"]["calls"], len(rows))
+        self.assertEqual(ledger.usage_totals(rows)["total"]["failed"], len(attempts))
 
 
 if __name__ == "__main__":

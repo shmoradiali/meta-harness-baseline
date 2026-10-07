@@ -1,0 +1,2642 @@
+"""The workflow file: reading it, checking it, its formula language and its texts.
+
+A workflow file (workflows/workflow.yaml and its copies) is the whole method: folders, models, the
+limits, flows, steps, texts and the runner's settings (README.md, "The workflow file"). This module
+reads one and knows its format; engine.py walks its flows and steps.py runs its steps.
+
+Python 3.8 with the standard library and PyYAML only: the web UI loads this file by path and never
+imports the runner, so nothing newer is used here.
+
+What is here, top to bottom:
+  ParseError, Note, Missing        what reading the file can give besides values
+  load, Workflow                   reading the file: its values, the line of each, texts from files
+  check, defaults_used             every warning about the file (nothing is ever refused)
+  parse, formula, FUNCTIONS        the small formula language (README.md, "Formulas")
+  render, placeholders             texts and their {placeholders}
+  problems_in, item_folder_name    the problems of a folder; the folder name of a for_each item
+  flow_variables, dry_walk         a flow's starting values; its path without running any step
+  outline                          what the web UI's Settings page draws
+"""
+
+import ast
+import functools
+import hashlib
+import json
+import math
+import os
+import re
+import shutil
+from datetime import date
+from pathlib import Path
+from typing import Callable, Dict, NamedTuple, Optional
+from urllib.parse import quote
+
+import yaml
+
+VERSION = 2
+REPOSITORY = Path(__file__).resolve().parent.parent  # the repository folder (this file is in runner/)
+
+# Top-level keys that are not sections. Every other top-level key is a section, which formulas read
+# by its key (folders.run, limits, texts.judge_prompt).
+STRUCTURE = ("version", "flows", "steps")
+ENGINE_SECTIONS = ("folders", "models", "texts", "runner")  # sections with a meaning for run.py
+
+BACKENDS = ("codex", "claude")
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+SUMMARIES = {"codex": ("auto", "concise", "detailed", "none"), "claude": ("auto", "none")}
+WEB_SEARCH = ("live", "disabled")
+PRICES = ("price_input", "price_cached_input", "price_cache_write", "price_output")
+KINDS = ("copy", "for_each", "run_harness", "ask", "compute", "choose", "trash")
+INNER_KINDS = ("run_harness", "ask", "compute", "copy")  # the kinds a for_each may run per item
+AGGREGATES = ("count", "sum", "mean", "max", "min")
+# Names formulas give a meaning of their own.
+RESERVED = ("step", "true", "false", "none", "True", "False", "None")
+WALK_LIMIT = 1000  # nodes a dry walk visits before it says the flow may never end
+
+
+class Required:
+    """The default of a key that has none: the file must give it."""
+
+    def __repr__(self):
+        return "required"
+
+
+REQUIRED = Required()
+
+# Every key of each part of the file, with its default (README.md, "The workflow file").
+MODEL_KEYS = {
+    "backend": REQUIRED,
+    "command": REQUIRED,
+    "model": REQUIRED,
+    "effort": REQUIRED,
+    "reasoning_summary": "auto",
+    "timeout_seconds": 0,
+    "web_search": REQUIRED,
+    "env": {},
+    "tools": True,  # base models only
+    "shell": False,  # base models only, claude only
+    "windows_sandbox": "unelevated",  # codex only
+    "compact_tokens": 0,  # codex only
+    "ultracode": False,  # base models only, claude only: the sub-agent tools in its sessions
+    "price_input": None,  # required for a model a run_harness step lists
+    "price_cached_input": None,
+    "price_cache_write": None,
+    "price_output": None,
+}
+ONLY_FOR = {"shell": "claude", "windows_sandbox": "codex", "compact_tokens": "codex",
+            "ultracode": "claude"}
+BASE_MODEL_KEYS = ("tools", "shell", "compact_tokens", "ultracode") + PRICES  # base models only
+FLOW_KEYS = {
+    "title": None,
+    "records": REQUIRED,
+    "new_folder_each_start": False,
+    "variables": {},
+    "start": REQUIRED,
+    "nodes": REQUIRED,
+}
+NODE_KEYS = {"title": None, "steps": [], "new_round": None, "next": REQUIRED}
+ARROW_KEYS = {"if": None, "go": REQUIRED, "label": None}
+STEP_KEYS = {"kind": REQUIRED, "id": None, "title": None, "if": None, "set": {}, "save": {},
+             "private": False}
+KIND_KEYS = {
+    "copy": {"from": REQUIRED, "only": None},
+    "for_each": {"items": REQUIRED, "as": "item", "parallel": 1, "do": REQUIRED, "summary": {},
+                 "index": {}},
+    "run_harness": {"harness": REQUIRED, "problem": REQUIRED, "models": REQUIRED,
+                    "limits": REQUIRED, "goal_session": None},
+    "ask": {"model": REQUIRED, "prompt": REQUIRED, "values": {}, "tools": False, "ultracode": False,
+            "network": False, "workspace": None, "reads": [], "writes": [], "move_aside": [],
+            "must_exist": [], "keep": [], "schema": None, "attempts": 1, "retry_prompt": None,
+            "retry_previous": None, "resume_session": False, "continue_prompt": None},
+    "compute": {"compute": REQUIRED, "outputs": None},
+    "choose": {"candidates": REQUIRED, "order": REQUIRED, "copy": None},
+    "trash": {"folder": REQUIRED, "keep": []},
+}
+# What a default of None means where run.py works it out itself.
+WORKED_OUT = {
+    "workspace": "<step folder>/workspace",
+    "continue_prompt": "the prompt",
+    "only": "every file",
+    "outputs": "every name it computes",
+    "copy": "nothing is copied",
+    "goal_session": "none (llm(..., goal=True) then pauses the step)",
+    "retry_prompt": "none",
+    "retry_previous": "none",
+    "schema": "none",
+}
+GOAL_SESSION_KEYS = ("long_prompt_objective", "resume", "resume_long_prompt", "continue")
+RETRY_PREVIOUS_KEYS = ("when_empty", "max_chars", "cut")
+# The limits of one harness run (a run_harness step's `limits`); 0 = none. There is no limit on
+# the number of calls (the user's decision of 2026-10-07).
+LIMIT_KEYS = {"problem_timeout_seconds": 0, "problem_token_limit": 0, "max_parallel_calls": 2}
+RUNNER_KEYS = {
+    "sandbox": True,
+    "retries": {"waits_seconds": [30, 60, 120, 300], "give_up_after_seconds": 900,
+                "silent_start_seconds": 120, "pause_grace_seconds": 90},
+    "goal_sessions": {"objective_max_chars": 3900, "idle_restart_seconds": 120},
+    "copy_limit_mb": 20,
+    "claude_env": {},
+    "codex_settings": {},
+    "network_sites": [],
+    "repository_readable": [],
+    "never_readable": [],
+}
+# The outputs of each kind of step (a for_each outputs its summary, a compute step its names, an
+# ask step with a schema also the schema's fields). Formulas read them as <step>.<output>.
+OUTPUTS = {
+    "copy": ("folder", "from", "files"),
+    "run_harness": ("status", "output", "calls", "seconds", "paused_seconds", "waits", "tokens",
+                    "memory_peak_mb", "memory", "usage", "limit", "limit_value", "used", "error",
+                    "folder"),
+    "ask": ("text", "attempts", "failed_attempts", "workspace", "folder", "calls", "session",
+            "model", "effort"),
+    "choose": ("round", "folder", "files", "ranking"),
+    "trash": ("moved", "trash_name", "in_trash"),
+}
+ITEM_FIELDS = ("id", "file", "sha256", "text")  # an item of problems_in(...)
+# The fields of a step that hold formulas (README.md, "Formulas"); lists and mappings of them too.
+FORMULA_FIELDS = ("if", "items", "from", "harness", "problem", "limits", "workspace", "folder",
+                  "prompt", "continue_prompt", "schema", "retry_prompt")
+FORMULA_LISTS = ("reads", "writes", "must_exist")
+FORMULA_MAPS = ("values", "set", "compute", "save", "index")
+
+
+# ==================================================================================================
+# Errors, warnings and missing values
+# ==================================================================================================
+class ParseError(Exception):
+    """The file cannot be read as YAML (or is not a mapping): the one error load() raises."""
+
+    def __init__(self, path, line, column, message):
+        self.path, self.line, self.column, self.message = str(path), line, column, message
+        where = self.path + ("" if line is None else f":{line}:{column}")
+        super().__init__(f"{where}: {message}")
+
+
+class Note(NamedTuple):
+    """A warning about the file: what looks wrong, the dotted path of the value, and its line."""
+
+    text: str
+    where: str = ""
+    line: Optional[int] = None
+
+
+class Missing:
+    """A value the file does not give in a usable form: a text whose file cannot be read, a folder
+    that is not set, a flow variable whose formula fails. A formula that reads it raises
+    FormulaError with the reason, so the step that needs it pauses with that reason."""
+
+    def __init__(self, reason):
+        self.reason = reason
+
+    def __repr__(self):
+        return f"Missing({self.reason!r})"
+
+
+# ==================================================================================================
+# Reading the file
+# ==================================================================================================
+class Workflow:
+    """A workflow file as load() read it.
+
+    path       the file, resolved (relative paths in it are relative to path.parent)
+    given      the file as it was named (made absolute, links not followed)
+    text, data the file's text and its parsed values, as written (texts' {file: ...} included)
+    sections   every section; folders resolved to absolute paths (texts), texts read from their
+               files, the first word of a model's command resolved when it is a relative path
+    folders    name -> Path of every folder that is set; models, texts, runner, flows, steps
+    text_files name -> the file (resolved) of every text given as {file: ...}
+    notes      the warnings found while reading (check() adds the others)
+    """
+
+    def __init__(self, path, given, text, root, data, sections, text_files, notes):
+        self.path, self.given, self.text, self.data = path, given, text, data
+        self.sections, self.text_files, self.notes = sections, text_files, notes
+        self._root = root
+        folders = sections.get("folders") if isinstance(sections.get("folders"), dict) else {}
+        self.folders = {name: Path(value) for name, value in folders.items()
+                        if isinstance(value, str)}
+        models = sections.get("models")
+        self.models = models if isinstance(models, dict) else {}
+        texts = sections.get("texts") if isinstance(sections.get("texts"), dict) else {}
+        self.texts = {name: value for name, value in texts.items() if isinstance(value, str)}
+        runner = sections.get("runner")
+        self.runner = runner if isinstance(runner, dict) else {}
+        self.flows = data.get("flows") if isinstance(data.get("flows"), dict) else {}
+        self.steps = data.get("steps") if isinstance(data.get("steps"), dict) else {}
+
+    def line(self, dotted):
+        """The line (from 1) where the value at a dotted path is written, or None."""
+        key, value = find_node(self._root, dotted)
+        node = key if key is not None else value
+        return None if node is None else node.start_mark.line + 1
+
+    def near_line(self, dotted):
+        """The line of a dotted path, or of the nearest enclosing value that is written."""
+        parts = dotted.split(".") if dotted else []
+        while parts:
+            found = self.line(".".join(parts))
+            if found is not None:
+                return found
+            parts.pop()
+        return None
+
+    def node(self, dotted):
+        """The YAML node of the value at a dotted path, or None (for outline and yamledit)."""
+        return find_node(self._root, dotted)[1]
+
+    def step(self, name):
+        """A step by name: "evaluation", or an inner step of a for_each by its id,
+        "evaluation.judge". KeyError when there is none."""
+        first, _, rest = name.partition(".")
+        step = self.steps[first]
+        while rest:
+            inner, _, rest = rest.partition(".")
+            found = [item for item in (step.get("do") or []) if isinstance(item, dict)
+                     and item.get("id") == inner]
+            if not found:
+                raise KeyError(name)
+            step = found[0]
+        return step
+
+
+def load(path, text=None):
+    """Read a workflow file: (Workflow, notes). With `text`, that text is read as the file at `path`
+    (a preview of an edit); the texts it names in files are read from disk either way.
+
+    ParseError is the only error: the file cannot be read, is not YAML, or is not a mapping. Every
+    other problem is a Note (here: keys written twice, YAML 1.1 words such as `on`, text files that
+    cannot be read; check() finds the rest), and a value that cannot be used is Missing."""
+    given = Path(os.path.abspath(str(path)))
+    resolved = given.resolve()
+    if text is None:
+        try:
+            text = resolved.read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            raise ParseError(given, None, None, f"cannot read the file: {error}") from None
+    root, data = compose(text, given)
+    if not isinstance(data, dict):
+        raise ParseError(given, 1, 1, "the file must be a mapping: version, folders, models, "
+                         "flows, steps, texts, runner, ...")
+    notes = []
+    duplicate_keys(root, "", notes)
+    yes_and_no(root, "", notes)
+    base = resolved.parent
+    sections, text_files = {}, {}
+    for key, value in data.items():
+        if isinstance(key, str) and key not in STRUCTURE:
+            sections[key] = value
+    if isinstance(data.get("folders"), dict):
+        sections["folders"] = {name: folder_path(base, value, name)
+                               for name, value in data["folders"].items()}
+    if isinstance(data.get("models"), dict):
+        sections["models"] = {name: model_entry(base, entry)
+                              for name, entry in data["models"].items()}
+    if isinstance(data.get("texts"), dict):
+        texts = {}
+        for name, value in data["texts"].items():
+            if isinstance(value, dict) and set(value) == {"file"} \
+                    and isinstance(value["file"], str):
+                file = text_file(base, value["file"])
+                text_files[name] = file
+                texts[name] = read_text_file(file, value["file"], name, notes, root)
+            elif isinstance(value, str):
+                texts[name] = value
+            else:
+                texts[name] = Missing(f"texts.{name} must be a text or {{file: <path>}}")
+        sections["texts"] = texts
+    workflow = Workflow(resolved, given, text, root, data, sections, text_files, notes)
+    return workflow, notes
+
+
+def compose(text, path="<text>"):
+    """(root node, data) of a YAML text, with PyYAML's safe constructors. ParseError if it is not
+    YAML. The nodes know where each value is written (start_mark, end_mark)."""
+    loader = None
+    try:
+        loader = yaml.SafeLoader(text)  # it may already refuse a character it cannot read
+        root = loader.get_single_node()
+        data = loader.construct_document(root) if root is not None else None
+    except yaml.MarkedYAMLError as error:
+        mark = error.problem_mark or error.context_mark
+        message = error.problem or str(error)
+        if error.context:
+            message = f"{message} ({error.context})"
+        if mark is None:
+            raise ParseError(path, None, None, message) from None
+        raise ParseError(path, mark.line + 1, mark.column + 1, message) from None
+    except yaml.reader.ReaderError as error:
+        index = error.position
+        line = text.count("\n", 0, index) + 1
+        column = index - (text.rfind("\n", 0, index) + 1) + 1
+        raise ParseError(path, line, column, str(error).splitlines()[0]) from None
+    except yaml.YAMLError as error:
+        raise ParseError(path, None, None, str(error)) from None
+    finally:
+        if loader is not None:
+            loader.dispose()
+    return root, data
+
+
+def folder_path(base, value, name):
+    """A folder of `folders`: the absolute, resolved path as a text, or Missing when not set."""
+    if not isinstance(value, str) or not value.strip():
+        return Missing(f"folders.{name} is not set: write the path of a folder")
+    return str((base / os.path.expanduser(value)).resolve())
+
+
+def model_entry(base, entry):
+    """A copy of a model entry whose command's first word, a path relative to the file's folder
+    (it holds a /), is made absolute (links are not followed: a virtual environment's python is a
+    link that must stay as named)."""
+    if not isinstance(entry, dict):
+        return entry
+    entry = dict(entry)
+    command = entry.get("command")
+    if isinstance(command, list) and command and isinstance(command[0], str):
+        first = os.path.expanduser(command[0])
+        if ("/" in first or "\\" in first) and not os.path.isabs(first):
+            entry["command"] = [os.path.normpath(str(base / first))] + list(command[1:])
+    return entry
+
+
+def text_file(base, name):
+    """The file a text names ({file: ...}): relative to the workflow file's folder, resolved."""
+    return (base / os.path.expanduser(name)).resolve()
+
+
+def read_text_file(file, written, name, notes, root):
+    """A text file's text exactly as stored (UTF-8; nothing changed), or Missing with a Note."""
+    try:
+        return file.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        reason = error.strerror if isinstance(error, OSError) and error.strerror else str(error)
+        text = (f"texts.{name}: the file {written} ({file}) cannot be read ({reason}): a step "
+                "that sends this text will pause")
+        key, _ = find_node(root, f"texts.{name}")
+        notes.append(Note(text, f"texts.{name}", None if key is None else key.start_mark.line + 1))
+        return Missing(text)
+
+
+# --- The YAML node tree: finding a value by its dotted path ---------------------------------------
+def key_text(node):
+    """The text of a mapping key as written, or None for a key that is not a plain value."""
+    return node.value if isinstance(node, yaml.ScalarNode) else None
+
+
+def find_node(root, dotted):
+    """(key node, value node) of the value at a dotted path, or (None, None).
+
+    Each part names a key of a mapping (a key may hold dots itself: in runner.codex_settings the
+    path `runner.codex_settings.agents.enabled` finds the key `agents.enabled`; the longest key
+    that fits wins), or an item of a list by its position (from 0) or by its `id` (an inner step:
+    `steps.evaluation.do.judge`). The empty path is the whole file (key None)."""
+    if root is None:
+        return None, None
+    parts = dotted.split(".") if dotted else []
+    key, node, index = None, root, 0
+    while index < len(parts):
+        if isinstance(node, yaml.MappingNode):
+            found = None
+            for end in range(len(parts), index, -1):
+                wanted = ".".join(parts[index:end])
+                for key_node, value_node in node.value:  # the later of two equal keys wins
+                    if key_text(key_node) == wanted:
+                        found = (key_node, value_node, end)
+                if found:
+                    break
+            if not found:
+                return None, None
+            key, node, index = found
+        elif isinstance(node, yaml.SequenceNode):
+            part, item = parts[index], None
+            if part.isdigit() and int(part) < len(node.value):
+                item = node.value[int(part)]
+            else:
+                for candidate in node.value:
+                    if isinstance(candidate, yaml.MappingNode) and any(
+                        key_text(k) == "id" and isinstance(v, yaml.ScalarNode) and v.value == part
+                        for k, v in candidate.value
+                    ):
+                        item = candidate
+            if item is None:
+                return None, None
+            key, node, index = None, item, index + 1
+        else:
+            return None, None
+    return key, node
+
+
+def child_path(parent, part):
+    return f"{parent}.{part}" if parent else str(part)
+
+
+def item_part(node, position):
+    """How a dotted path names an item of a list: its id when it is a mapping with one."""
+    if isinstance(node, yaml.MappingNode):
+        for key_node, value_node in node.value:
+            if key_text(key_node) == "id" and isinstance(value_node, yaml.ScalarNode):
+                return value_node.value
+    return str(position)
+
+
+def walk_nodes(node, where=""):
+    """Every (dotted path, key node, value node) below a node, in file order."""
+    if isinstance(node, yaml.MappingNode):
+        for key_node, value_node in node.value:
+            name = key_text(key_node)
+            if name is None:
+                continue
+            path = child_path(where, name)
+            yield path, key_node, value_node
+            yield from walk_nodes(value_node, path)
+    elif isinstance(node, yaml.SequenceNode):
+        for position, item in enumerate(node.value):
+            path = child_path(where, item_part(item, position))
+            yield path, None, item
+            yield from walk_nodes(item, path)
+
+
+def duplicate_keys(node, where, notes):
+    """A key written twice in one mapping: PyYAML keeps the later value; say so."""
+    for path, _, value in [(where, None, node)] + list(walk_nodes(node, where)):
+        if not isinstance(value, yaml.MappingNode):
+            continue
+        seen = {}
+        for key_node, _ in value.value:
+            name = key_text(key_node)
+            if name is None:
+                continue
+            if name in seen:
+                notes.append(Note(
+                    f"{child_path(path, name)} is written twice (lines {seen[name]} and "
+                    f"{key_node.start_mark.line + 1}): the later one is used",
+                    child_path(path, name), key_node.start_mark.line + 1))
+            seen[name] = key_node.start_mark.line + 1
+
+
+def yes_and_no(root, where, notes):
+    """YAML 1.1 reads the plain words yes, no, on and off as true and false."""
+    for path, key_node, value_node in walk_nodes(root, where):
+        for node in (key_node, value_node):
+            if (isinstance(node, yaml.ScalarNode) and node.style is None
+                    and node.tag == "tag:yaml.org,2002:bool"
+                    and node.value.lower() in ("yes", "no", "on", "off")):
+                meaning = "true" if node.value.lower() in ("yes", "on") else "false"
+                notes.append(Note(
+                    f"`{node.value}` reads as {meaning} (YAML 1.1): write {meaning}, or quote the "
+                    "word if you mean it", path, node.start_mark.line + 1))
+
+
+# ==================================================================================================
+# Checking the file: every warning (none of them stops anything)
+# ==================================================================================================
+def check(workflow):
+    """Every warning about the file besides those load() returned: the sections, folders, models,
+    runner settings, flows (with a dry walk of each) and steps; texts and their placeholders; and
+    the names check: every formula is in the language, every name it reads exists where it is
+    read, and every <step>.<output> is an output of that step. Nothing here stops anything."""
+    notes = []
+
+    def warn(text, where):
+        notes.append(Note(text, where, workflow.near_line(where)))
+
+    check_top(workflow, warn)
+    check_folders(workflow, warn)
+    check_models(workflow, warn)
+    check_runner(workflow, warn)
+    check_flows(workflow, warn, notes)
+    check_steps(workflow, warn)
+    check_names(workflow, warn)
+    return notes
+
+
+def is_name(value, names):
+    """True when a value written as a name (a node, a step, a model) is one of `names`."""
+    return isinstance(value, str) and value in names
+
+
+def is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def is_text_list(value):
+    return isinstance(value, list) and all(isinstance(item, str) and item for item in value)
+
+
+def kind_of(value):
+    """A value's kind in plain words, for warnings."""
+    if value is None:
+        return "none"
+    if isinstance(value, bool):
+        return "true/false"
+    if isinstance(value, (int, float)):
+        return "a number"
+    if isinstance(value, str):
+        return "a text"
+    if isinstance(value, list):
+        return "a list"
+    if isinstance(value, dict):
+        return "a mapping"
+    return type(value).__name__
+
+
+def check_keys(value, known, where, warn, what):
+    """Unknown keys (ignored) and missing required ones (a step that needs them pauses)."""
+    for key in value:
+        if key not in known:
+            warn(f"{child_path(where, key)} is not a setting of {what}: ignored",
+                 child_path(where, key))
+    for key, default in known.items():
+        if default is REQUIRED and key not in value:
+            warn(f"{child_path(where, key)} is missing: {what} needs it (a step that needs it "
+                 "pauses)", where)
+
+
+def check_top(workflow, warn):
+    data = workflow.data
+    if data.get("version") != VERSION:
+        shown = "not set" if "version" not in data else repr(data.get("version"))
+        warn(f"version is {shown}: this runner reads version {VERSION} files", "version")
+    for key in ("flows", "steps"):
+        if key not in data:
+            warn(f"{key} is missing: the file has no {key}", "")
+        elif not isinstance(data[key], dict):
+            warn(f"{key} must be a mapping, not {kind_of(data[key])}", key)
+    for key in data:
+        if not isinstance(key, str):
+            warn(f"the top-level key {key!r} is not a name: ignored", "")
+    for name in ENGINE_SECTIONS:
+        if name in data and not isinstance(data[name], dict):
+            warn(f"{name} must be a mapping, not {kind_of(data[name])}", name)
+    texts = data.get("texts") if isinstance(data.get("texts"), dict) else {}
+    for name, value in texts.items():
+        if not (isinstance(value, str) or (isinstance(value, dict) and set(value) == {"file"}
+                                           and isinstance(value["file"], str))):
+            warn(f"texts.{name} must be a text or {{file: <path>}}, not {kind_of(value)}",
+                 f"texts.{name}")
+    read = names_read(workflow)
+    for name in workflow.sections:
+        if name not in ENGINE_SECTIONS and name not in read:
+            warn(f"section `{name}` is not used by any formula: a typo?", name)
+    texts_read = attributes_read(workflow, "texts")
+    for name in texts:
+        if name not in texts_read:
+            warn(f"texts.{name} is not used by any step or formula: a typo?", f"texts.{name}")
+
+
+def inside(path, folder):
+    """True when `path` is `folder` or lies in it (Path.is_relative_to is Python 3.9)."""
+    try:
+        Path(path).relative_to(folder)
+        return True
+    except ValueError:
+        return False
+
+
+def check_folders(workflow, warn):
+    folders = workflow.sections.get("folders")
+    if "folders" not in workflow.data:
+        warn("folders is missing: the steps that use a folder will pause", "")
+        return
+    if not isinstance(folders, dict):
+        return
+    usable = []
+    for name, value in folders.items():
+        where = f"folders.{name}"
+        if isinstance(value, Missing):
+            warn(f"{value.reason} (a step that uses it pauses)", where)
+            continue
+        path = Path(value)
+        if path.exists() and not path.is_dir():
+            warn(f"{where} is not a folder: {path}", where)
+        if inside(REPOSITORY, path):
+            warn(f"{where} ({path}) holds the runner's repository: keep the folders apart from "
+                 "the runner", where)
+        usable.append((name, path))
+    for index, (name, path) in enumerate(usable):
+        for other, other_path in usable[:index]:
+            if path == other_path:
+                warn(f"folders.{name} and folders.{other} are the same folder ({path})",
+                     f"folders.{name}")
+            elif inside(path, other_path) or inside(other_path, path):
+                inner, outer = (name, other) if inside(path, other_path) else (other, name)
+                warn(f"folders.{inner} is inside folders.{outer}: keep the folders separate",
+                     f"folders.{name}")
+    if workflow.runner.get("sandbox", True) is True:
+        shared = (Path("/tmp").resolve(), Path("/private/tmp"))
+        for name, path in usable:
+            if any(inside(path, root) for root in shared):
+                warn(f"folders.{name} ({path}) is under /tmp, where sandboxed harnesses can read "
+                     "and write it: keep the folders under your home folder", f"folders.{name}")
+
+
+def used_models(workflow):
+    """model name -> the steps that use it (an ask's model, a run_harness's models)."""
+    used = {}
+    for where, step in every_step(workflow):
+        if step.get("kind") == "ask" and isinstance(step.get("model"), str):
+            used.setdefault(step["model"], []).append(where)
+        if step.get("kind") == "run_harness" and isinstance(step.get("models"), list):
+            for name in step["models"]:
+                if isinstance(name, str):
+                    used.setdefault(name, []).append(where)
+    return used
+
+
+def every_step(workflow):
+    """(dotted path, step) of every step, inner steps of a for_each included, in file order."""
+    found = []
+    for name, step in workflow.steps.items():
+        if not isinstance(step, dict):
+            continue
+        found.append((f"steps.{name}", step))
+        if step.get("kind") == "for_each" and isinstance(step.get("do"), list):
+            for position, inner in enumerate(step["do"]):
+                if isinstance(inner, dict):
+                    part = inner.get("id") if isinstance(inner.get("id"), str) else str(position)
+                    found.append((f"steps.{name}.do.{part}", inner))
+    return found
+
+
+def check_models(workflow, warn):
+    models = workflow.data.get("models")
+    if not isinstance(models, dict):
+        if "models" not in workflow.data:
+            warn("models is missing: no step can call a model", "")
+        return
+    used = used_models(workflow)
+    priced = set()
+    for _, step in every_step(workflow):
+        if step.get("kind") == "run_harness" and isinstance(step.get("models"), list):
+            priced.update(name for name in step["models"] if isinstance(name, str))
+    for name, entry in models.items():
+        where = f"models.{name}"
+        if not isinstance(entry, dict):
+            warn(f"{where} must be a mapping of settings, not {kind_of(entry)}", where)
+            continue
+        check_model(workflow, warn, name, entry, name in used, name in priced)
+    for name, places in used.items():
+        if name not in models:
+            for place in places:
+                warn(f"{place} names the model `{name}`, which is not under models: the step will "
+                     "pause", place)
+
+
+def check_model(workflow, warn, name, entry, used, priced):
+    where = f"models.{name}"
+    for key in entry:
+        if key not in MODEL_KEYS:
+            warn(f"{where}.{key} is not a setting of a model: ignored", f"{where}.{key}")
+    backend = entry.get("backend")
+    if backend not in BACKENDS:
+        shown = "missing" if "backend" not in entry else f"{backend!r}"
+        warn(f"{where}.backend is {shown}: write codex or claude", where)
+    for key, only in ONLY_FOR.items():
+        if key in entry and backend in BACKENDS and backend != only:
+            words = "Codex" if only == "codex" else "Claude Code"
+            warn(f"{where}.{key} applies only to {words}: ignored", f"{where}.{key}")
+    command = entry.get("command")
+    if "command" not in entry:
+        warn(f"{where}.command is missing: write the program, e.g. [{backend or 'codex'}]", where)
+    elif not is_text_list(command) or not command:
+        warn(f"{where}.command must be a list of words, e.g. [codex]", f"{where}.command")
+    elif used and shutil.which(workflow.models[name]["command"][0]) is None:
+        warn(f"{where}.command: `{command[0]}` is not found (not on PATH): the steps that use "
+             "this model will pause", f"{where}.command")
+    for key in ("model", "effort"):
+        value = entry.get(key)
+        if not isinstance(value, str) or not value.strip():
+            if used or key not in entry:
+                shown = "missing" if key not in entry else "empty"
+                warn(f"{where}.{key} is {shown}: a step that uses this model will pause",
+                     child_path(where, key) if key in entry else where)
+        elif key == "effort" and value not in EFFORTS:
+            warn(f"{where}.effort `{value}` is not one of {', '.join(EFFORTS)}: the CLI gets it "
+                 "as written", f"{where}.effort")
+    allowed = SUMMARIES.get(backend if isinstance(backend, str) else "codex", SUMMARIES["codex"])
+    if "reasoning_summary" in entry and entry["reasoning_summary"] not in allowed:
+        warn(f"{where}.reasoning_summary must be one of {', '.join(allowed)}",
+             f"{where}.reasoning_summary")
+    if "timeout_seconds" in entry and not (is_number(entry["timeout_seconds"])
+                                           and entry["timeout_seconds"] >= 0):
+        warn(f"{where}.timeout_seconds must be a number of seconds (0 = no limit)",
+             f"{where}.timeout_seconds")
+    if entry.get("web_search") not in WEB_SEARCH:
+        shown = "missing" if "web_search" not in entry else repr(entry.get("web_search"))
+        warn(f"{where}.web_search is {shown}: write live or disabled",
+             f"{where}.web_search" if "web_search" in entry else where)
+    env = entry.get("env", {})
+    if not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str)
+                                            for k, v in env.items()):
+        warn(f"{where}.env must map names to texts (quote numbers: \"0\")", f"{where}.env")
+    for key in ("tools", "shell", "ultracode"):
+        if key in entry and not isinstance(entry[key], bool):
+            warn(f"{where}.{key} must be true or false", f"{where}.{key}")
+    if "windows_sandbox" in entry and entry["windows_sandbox"] not in ("unelevated", "elevated"):
+        warn(f"{where}.windows_sandbox must be unelevated or elevated", f"{where}.windows_sandbox")
+    if "compact_tokens" in entry and not (isinstance(entry["compact_tokens"], int)
+                                          and not isinstance(entry["compact_tokens"], bool)
+                                          and entry["compact_tokens"] >= 0):
+        warn(f"{where}.compact_tokens must be a whole number >= 0", f"{where}.compact_tokens")
+    for key in PRICES:
+        if key in entry and not (is_number(entry[key]) and entry[key] > 0):
+            warn(f"{where}.{key} must be a number > 0", f"{where}.{key}")
+        elif key not in entry and priced:
+            warn(f"{where}.{key} is missing: the tokens it weighs count 1 each", where)
+
+
+def check_runner(workflow, warn):
+    runner = workflow.data.get("runner")
+    if runner is None:
+        return
+    if not isinstance(runner, dict):
+        return
+    for key in runner:
+        if key not in RUNNER_KEYS:
+            warn(f"runner.{key} is not a setting of the runner: ignored", f"runner.{key}")
+    for key in ("retries", "goal_sessions"):
+        part = runner.get(key, {})
+        if not isinstance(part, dict):
+            warn(f"runner.{key} must be a mapping", f"runner.{key}")
+            continue
+        for inner in part:
+            if inner not in RUNNER_KEYS[key]:
+                warn(f"runner.{key}.{inner} is not a setting: ignored", f"runner.{key}.{inner}")
+        for inner, value in part.items():
+            where = f"runner.{key}.{inner}"
+            if inner == "waits_seconds":
+                if not (isinstance(value, list) and value
+                        and all(is_number(item) and item >= 0 for item in value)):
+                    warn(f"{where} must be a list of seconds, e.g. [30, 60, 120, 300]", where)
+            elif inner in RUNNER_KEYS[key] and not (is_number(value) and value >= 0):
+                warn(f"{where} must be a number >= 0", where)
+    sandbox = runner.get("sandbox", True)
+    if not isinstance(sandbox, bool):
+        warn("runner.sandbox must be true or false", "runner.sandbox")
+    elif sandbox is False:
+        warn("runner.sandbox is false: harness runs and Codex calls have no OS sandbox",
+             "runner.sandbox")
+    elif os.name != "nt" and shutil.which("codex") is None:
+        warn("runner.sandbox needs the codex command on PATH (it gives `codex sandbox` and the "
+             "permission profiles): harness runs pause until it is installed, or set sandbox: "
+             "false", "runner.sandbox")
+    if "copy_limit_mb" in runner and not (is_number(runner["copy_limit_mb"])
+                                          and runner["copy_limit_mb"] >= 0):
+        warn("runner.copy_limit_mb must be a number of MB >= 0", "runner.copy_limit_mb")
+    claude_env = runner.get("claude_env", {})
+    if not isinstance(claude_env, dict) or not all(isinstance(k, str) and isinstance(v, str)
+                                                   for k, v in claude_env.items()):
+        warn("runner.claude_env must map names to texts (quote numbers: \"15\")",
+             "runner.claude_env")
+    if not isinstance(runner.get("codex_settings", {}), dict):
+        warn("runner.codex_settings must be a mapping of key: value", "runner.codex_settings")
+    for key in ("network_sites", "repository_readable", "never_readable"):
+        if key in runner and not (isinstance(runner[key], list)
+                                  and all(isinstance(item, str) for item in runner[key])):
+            warn(f"runner.{key} must be a list of texts", f"runner.{key}")
+
+
+def runner_settings(workflow):
+    """The runner section with every default filled in (README.md, "RUNNER")."""
+    runner = workflow.runner
+    settings = {}
+    for key, default in RUNNER_KEYS.items():
+        if isinstance(default, dict):
+            given = runner.get(key) if isinstance(runner.get(key), dict) else {}
+            settings[key] = {**default, **given}
+        else:
+            settings[key] = runner.get(key, default)
+    return settings
+
+
+# --- Flows ----------------------------------------------------------------------------------------
+def arrows(node):
+    """A node's `next` as a list of choices {if, go, label}."""
+    following = node.get("next")
+    if isinstance(following, list):
+        return [arrow for arrow in following if isinstance(arrow, dict)]
+    if isinstance(following, str):
+        return [{"go": following}]
+    return []
+
+
+def round_variable(flow):
+    """The variable a flow's `new_round` nodes count rounds with, or None (no rounds)."""
+    nodes = flow.get("nodes") if isinstance(flow, dict) else None
+    for node in nodes.values() if isinstance(nodes, dict) else []:
+        if isinstance(node, dict) and isinstance(node.get("new_round"), str):
+            return node["new_round"]
+    return None
+
+
+def check_flows(workflow, warn, notes):
+    for name, flow in workflow.flows.items():
+        where = f"flows.{name}"
+        if not isinstance(flow, dict):
+            warn(f"{where} must be a mapping", where)
+            continue
+        if name in ("check", "render"):
+            warn(f"a flow named {name} cannot be started (run.py {name} is a command of its own): "
+                 "rename it", where)
+        check_keys(flow, FLOW_KEYS, where, warn, "a flow")
+        variables = flow.get("variables", {})
+        if not isinstance(variables, dict):
+            warn(f"{where}.variables must be a mapping of names to values", f"{where}.variables")
+            variables = {}
+        for key, value in variables.items():
+            if isinstance(value, str) and not variable_formula(value, workflow.sections) \
+                    and looks_like_formula(value, workflow.sections):
+                warn(f"{where}.variables.{key} looks like a formula but is taken as the text "
+                     f"{short(value)}: a formula of a variable may read only the sections and "
+                     "call the six functions", f"{where}.variables.{key}")
+        nodes = flow.get("nodes")
+        if not isinstance(nodes, dict):
+            if "nodes" in flow:
+                warn(f"{where}.nodes must be a mapping of nodes", f"{where}.nodes")
+            continue
+        if "start" in flow and not is_name(flow["start"], nodes):
+            warn(f"{where}.start names `{flow['start']}`, which is not one of its nodes",
+                 f"{where}.start")
+        counters = set()
+        for node_name, node in nodes.items():
+            place = f"{where}.nodes.{node_name}"
+            if node_name == "end":
+                warn(f"{place}: a node cannot be named end (it is where a flow stops)", place)
+            if not isinstance(node, dict):
+                warn(f"{place} must be a mapping", place)
+                continue
+            check_keys(node, NODE_KEYS, place, warn, "a node")
+            steps = node.get("steps", [])
+            if not isinstance(steps, list):
+                warn(f"{place}.steps must be a list of step names", f"{place}.steps")
+                steps = []
+            for step_name in steps:
+                if not is_name(step_name, workflow.steps):
+                    warn(f"{place}.steps names `{step_name}`, which is not under steps: the flow "
+                         "pauses there", f"{place}.steps")
+            counter = node.get("new_round")
+            if counter is not None:
+                if not isinstance(counter, str):
+                    warn(f"{place}.new_round must name a flow variable (new_round: round)",
+                         f"{place}.new_round")
+                else:
+                    counters.add(counter)
+                    if counter not in variables:
+                        warn(f"{place}.new_round names `{counter}`, which is not a variable of "
+                             "the flow: it starts at 0", f"{place}.new_round")
+            check_arrows(warn, place, node, nodes)
+        if len(counters) > 1:
+            warn(f"the nodes of {where} count rounds with different variables "
+                 f"({', '.join(sorted(counters))}): name the same one", where)
+        start = flow.get("start")
+        reached, waiting = set(), [start] if is_name(start, nodes) else []
+        while waiting:
+            current = waiting.pop()
+            if not is_name(current, nodes) or current in reached:
+                continue
+            reached.add(current)
+            node = nodes[current]
+            if isinstance(node, dict):
+                waiting.extend(arrow.get("go") for arrow in arrows(node))
+        for node_name in nodes:
+            if is_name(start, nodes) and node_name not in reached:
+                warn(f"{where}.nodes.{node_name} cannot be reached from the start node",
+                     f"{where}.nodes.{node_name}")
+        _, walk_notes = dry_walk(workflow, name)
+        notes.extend(walk_notes)
+
+
+def looks_like_formula(text, sections):
+    """A text that reads like a formula (a call, or <section>.<name>) though it is not one."""
+    if re.match(r"\s*[A-Za-z_]\w*\s*\(", text):
+        return True
+    return any(re.search(r"\b" + re.escape(name) + r"\.\w", text) for name in sections)
+
+
+def check_arrows(warn, place, node, nodes):
+    following = node.get("next")
+    if following is None:
+        return
+    if isinstance(following, str):
+        choices = [{"go": following}]
+    elif isinstance(following, list):
+        choices = following
+    else:
+        warn(f"{place}.next must be a node, end, or a list of choices {{if, go, label}}",
+             f"{place}.next")
+        return
+    for position, arrow in enumerate(choices):
+        where = f"{place}.next" if isinstance(following, str) else f"{place}.next.{position}"
+        if not isinstance(arrow, dict):
+            warn(f"{where} must be a choice {{if, go, label}}", where)
+            continue
+        check_keys(arrow, ARROW_KEYS, where, warn, "an arrow")
+        target = arrow.get("go")
+        if "go" in arrow and target != "end" and not is_name(target, nodes):
+            warn(f"{where} goes to `{target}`, which is not a node of the flow (nor end)", where)
+        if "if" not in arrow and position < len(choices) - 1:
+            warn(f"{where} has no `if`, so the choices after it are never taken", where)
+
+
+# --- Steps ----------------------------------------------------------------------------------------
+def text_name(value):
+    """NAME when a formula is exactly texts.NAME, else None."""
+    if isinstance(value, str):
+        found = re.fullmatch(r"\s*texts\.([A-Za-z_][A-Za-z0-9_]*)\s*", value)
+        if found:
+            return found.group(1)
+    return None
+
+
+def check_steps(workflow, warn):
+    sections = set(workflow.sections)
+    variables = set()
+    for flow in workflow.flows.values():
+        if isinstance(flow, dict) and isinstance(flow.get("variables"), dict):
+            variables.update(flow["variables"])
+    for name, step in workflow.steps.items():
+        where = f"steps.{name}"
+        if not isinstance(step, dict):
+            warn(f"{where} must be a mapping", where)
+            continue
+        check_step(workflow, warn, where, step, inner=False)
+        for word, group in (("a section", sections), ("a flow variable", variables),
+                            ("a name formulas give a meaning", set(RESERVED))):
+            if name in group:
+                warn(f"the step name `{name}` is also {word}: formulas read the innermost one",
+                     where)
+    for name in variables & sections:
+        warn(f"`{name}` is both a flow variable and a section: formulas read the variable", "flows")
+    check_sources(workflow, warn)
+
+
+def harness_runners(workflow):
+    """copy step -> the run_harness steps that run what it copies: directly (harness: <copy>.folder),
+    or through a flow variable (the step's `set` puts its folder in V, and the copy that a
+    run_harness step runs says `from: V`: use_seed and harness in the shipped files)."""
+    runs = {}
+    for where, step in every_step(workflow):
+        found = re.fullmatch(r"\s*([A-Za-z_]\w*)\.folder\s*", str(step.get("harness", "")))
+        if step.get("kind") == "run_harness" and found:
+            runs.setdefault(found.group(1), []).append(where)
+    copies = {name: step for name, step in workflow.steps.items()
+              if isinstance(step, dict) and step.get("kind") == "copy"}
+    for name, step in copies.items():
+        variable = step.get("from")
+        for other, other_step in copies.items():
+            if name in runs and isinstance(variable, str) and variable.strip() in (other_step.get("set") or {}):
+                runs.setdefault(other, []).extend(runs[name])
+    return runs
+
+
+def check_sources(workflow, warn):
+    """The folder a copy step copies, as the flow starts (the seed harness of round 1): it must
+    exist, and hold harness.py when a run_harness step runs the copy. A blank source is no
+    source (no seed: the proposer writes the first harness)."""
+    users = flows_of(workflow)
+    runs = harness_runners(workflow)
+    for name, step in workflow.steps.items():
+        if not isinstance(step, dict) or step.get("kind") != "copy" or "from" not in step:
+            continue
+        for flow in users.get(name, []):
+            names = {**workflow.sections, **flow_variables(workflow, flow)}
+            try:
+                source = formula(step["from"], names)
+            except FormulaError:
+                continue  # it reads what only a running flow has; the names check covers typos
+            if not isinstance(source, str) or not source.strip():
+                continue
+            folder = (workflow.path.parent / os.path.expanduser(source)).resolve()
+            where = f"steps.{name}.from"
+            if not folder.is_dir():
+                warn(f"{where} names {source} ({folder}) as flow {flow} starts, which is not a "
+                     "folder: the step pauses when it runs", where)
+            elif runs.get(name) and not (folder / "harness.py").is_file():
+                warn(f"{where}: {source} ({folder}) has no harness.py, which "
+                     f"{', '.join(runs[name])} runs: those steps pause when they run", where)
+
+
+def check_step(workflow, warn, where, step, inner):
+    kind = step.get("kind")
+    if kind not in KINDS:
+        shown = "missing" if "kind" not in step else f"`{kind}`"
+        warn(f"{where}.kind is {shown}: one of {', '.join(KINDS)} (the step pauses when it runs)",
+             where)
+        return
+    if inner and kind not in INNER_KINDS:
+        warn(f"{where}: a for_each runs only {', '.join(INNER_KINDS)} steps for an item", where)
+    known = {**STEP_KEYS, **KIND_KEYS[kind]}
+    check_keys(step, known, where, warn, f"a {kind} step")
+    if inner and "set" in step:
+        warn(f"{where}.set: set is not allowed inside a for_each (its items run at the same "
+             "time): ignored", f"{where}.set")
+    if not inner and "id" in step:
+        warn(f"{where}.id: a step under steps: is named by its key: ignored", f"{where}.id")
+    if "private" in step and not isinstance(step["private"], bool):
+        warn(f"{where}.private must be true or false", f"{where}.private")
+    for key in ("set", "save"):
+        if key in step and not isinstance(step[key], dict):
+            warn(f"{where}.{key} must be a mapping", f"{where}.{key}")
+    CHECKS[kind](workflow, warn, where, step)
+
+
+def check_for_each(workflow, warn, where, step):
+    name = step.get("as", "item")
+    if not isinstance(name, str) or not name.isidentifier() or name.startswith("_"):
+        warn(f"{where}.as must be a name, e.g. problem", f"{where}.as")
+    elif name in workflow.sections or name in workflow.steps or name in RESERVED:
+        warn(f"{where}.as: the item's name `{name}` is also a section or a step: formulas read "
+             "the item", f"{where}.as")
+    parallel = step.get("parallel", 1)
+    if isinstance(parallel, bool) or not isinstance(parallel, int) or parallel < 0:
+        warn(f"{where}.parallel must be a whole number >= 0 (0 = all at once)",
+             f"{where}.parallel")
+    inner_steps = step.get("do")
+    if not isinstance(inner_steps, list) or not inner_steps:
+        if "do" in step:
+            warn(f"{where}.do must be a list of steps", f"{where}.do")
+        inner_steps = []
+    seen = set()
+    for position, inner in enumerate(inner_steps):
+        if not isinstance(inner, dict):
+            warn(f"{where}.do.{position} must be a step (a mapping)", f"{where}.do.{position}")
+            continue
+        identifier = inner.get("id")
+        place = f"{where}.do.{identifier if isinstance(identifier, str) else position}"
+        if not isinstance(identifier, str) or not identifier.isidentifier():
+            warn(f"{where}.do.{position}.id is missing: an inner step needs a name (id)", place)
+        elif identifier in seen:
+            warn(f"{place}: two inner steps are named {identifier}", place)
+        else:
+            seen.add(identifier)
+            if identifier == name:
+                warn(f"{place}: the inner step's id is also the item's name ({name})", place)
+        check_step(workflow, warn, place, inner, inner=True)
+    summary = step.get("summary", {})
+    if not isinstance(summary, dict):
+        warn(f"{where}.summary must be a mapping of names to aggregates", f"{where}.summary")
+        summary = {}
+    for key, rule in summary.items():
+        place = f"{where}.summary.{key}"
+        kinds = [word for word in AGGREGATES if isinstance(rule, dict) and word in rule]
+        extra = [word for word in (rule if isinstance(rule, dict) else {})
+                 if word not in AGGREGATES and word != "where"]
+        if len(kinds) != 1 or extra:
+            warn(f"{place} must be one of {{count: F}}, {{sum: F}}, {{mean: F}}, {{max: F}}, "
+                 "{min: F}, with an optional where: F", place)
+    if not isinstance(step.get("index", {}), dict):
+        warn(f"{where}.index must be a mapping of columns to formulas", f"{where}.index")
+
+
+def check_run_harness(workflow, warn, where, step):
+    names = step.get("models")
+    if "models" in step and not is_text_list(names):
+        warn(f"{where}.models must be a list of model names", f"{where}.models")
+    elif isinstance(names, list):
+        seen = {}
+        for name in names:
+            entry = workflow.models.get(name)
+            if isinstance(entry, dict) and isinstance(entry.get("model"), str):
+                if entry["model"] in seen:
+                    warn(f"{where}.models: {seen[entry['model']]} and {name} have the same model "
+                         f"`{entry['model']}`: llm(model=...) reaches the first", f"{where}.models")
+                seen.setdefault(entry["model"], name)
+    session = step.get("goal_session")
+    if session is not None:
+        if not isinstance(session, dict):
+            warn(f"{where}.goal_session must be a mapping", f"{where}.goal_session")
+        else:
+            for key in session:
+                if key not in GOAL_SESSION_KEYS:
+                    warn(f"{where}.goal_session.{key} is not a goal-session text: ignored",
+                         f"{where}.goal_session.{key}")
+            for key in GOAL_SESSION_KEYS:
+                if key not in session:
+                    warn(f"{where}.goal_session.{key} is missing: a goal session pauses without "
+                         "it", f"{where}.goal_session")
+                    continue
+                name = text_name(session[key])
+                text = workflow.texts.get(name) if name else None
+                allowed = ("prompt",) if key == "resume_long_prompt" else ()
+                for word in placeholders(text or ""):
+                    if word not in allowed:
+                        warn(f"texts.{name} has {{{word}}}, which nothing fills: it is sent as "
+                             "written", f"{where}.goal_session.{key}")
+    limits = static_value(workflow, step.get("limits"))
+    if limits is not None and not isinstance(limits, dict):
+        warn(f"{where}.limits must be a mapping of {', '.join(LIMIT_KEYS)}, not {kind_of(limits)}"
+             " (the step pauses when it runs)", f"{where}.limits")
+    if isinstance(limits, dict):
+        for key in limits:
+            if key not in LIMIT_KEYS:
+                warn(f"{where}.limits: `{key}` is not a limit of a harness run: ignored",
+                     f"{where}.limits")
+        for key, value in limits.items():
+            if key in LIMIT_KEYS and not (is_number(value) and value >= 0):
+                warn(f"{where}.limits: {key} must be a number >= 0", f"{where}.limits")
+
+
+def check_ask(workflow, warn, where, step):
+    entry = workflow.models.get(step["model"]) if is_name(step.get("model"), workflow.models) \
+        else None
+    if isinstance(entry, dict) and entry.get("backend") == "codex" and step.get("ultracode"):
+        warn(f"{where}.ultracode applies only to Claude Code: ignored", f"{where}.ultracode")
+    for key in ("tools", "ultracode", "network", "resume_session"):
+        if key in step and not isinstance(step[key], bool):
+            warn(f"{where}.{key} must be true or false", f"{where}.{key}")
+    for key in ("move_aside", "keep"):
+        if key in step and not is_text_list(step[key]):
+            warn(f"{where}.{key} must be a list of names", f"{where}.{key}")
+    for key in FORMULA_LISTS:
+        if key in step and not isinstance(step[key], list):
+            warn(f"{where}.{key} must be a list of formulas", f"{where}.{key}")
+    attempts = step.get("attempts", 1)
+    if isinstance(attempts, bool) or not isinstance(attempts, int) or attempts < 1:
+        warn(f"{where}.attempts must be a whole number >= 1", f"{where}.attempts")
+    elif attempts > 1 and "retry_prompt" not in step:
+        warn(f"{where}.retry_prompt is missing: attempts after the first need it",
+             f"{where}.attempts")
+    values = step.get("values", {})
+    if not isinstance(values, dict):
+        warn(f"{where}.values must be a mapping of placeholders to formulas", f"{where}.values")
+        values = {}
+    for field in ("prompt", "continue_prompt"):
+        name = text_name(step.get(field))
+        if name is None or not isinstance(workflow.texts.get(name), str):
+            continue
+        used = placeholders(workflow.texts[name])
+        for word in used:
+            if word not in values:
+                warn(f"texts.{name} has {{{word}}}, which step {where} does not fill: a likely "
+                     "missing value (it is sent as written)", f"{where}.{field}")
+        if field == "prompt":
+            for key in values:
+                if key not in used:
+                    warn(f"{where}.values.{key} is not used by texts.{name}",
+                         f"{where}.values.{key}")
+    retry = text_name(step.get("retry_prompt"))
+    if retry and isinstance(workflow.texts.get(retry), str):
+        used = placeholders(workflow.texts[retry])
+        for word in used:
+            if word not in ("prompt", "schema", "previous"):
+                warn(f"texts.{retry} has {{{word}}}: a retry fills only {{prompt}}, {{schema}} "
+                     "and {previous}", f"{where}.retry_prompt")
+        if "previous" in used and "retry_previous" not in step:
+            warn(f"{where}.retry_previous is missing: texts.{retry} has {{previous}}",
+                 f"{where}.retry_prompt")
+    previous = step.get("retry_previous")
+    if previous is not None:
+        if not isinstance(previous, dict):
+            warn(f"{where}.retry_previous must be a mapping (when_empty, max_chars, cut)",
+                 f"{where}.retry_previous")
+        else:
+            for key in RETRY_PREVIOUS_KEYS:
+                if key not in previous:
+                    warn(f"{where}.retry_previous.{key} is missing", f"{where}.retry_previous")
+            for key in previous:
+                if key not in RETRY_PREVIOUS_KEYS:
+                    warn(f"{where}.retry_previous.{key} is not a setting: ignored",
+                         f"{where}.retry_previous.{key}")
+            chars = previous.get("max_chars", 1)
+            if isinstance(chars, bool) or not isinstance(chars, int) or chars < 2:
+                warn(f"{where}.retry_previous.max_chars must be a whole number >= 2",
+                     f"{where}.retry_previous.max_chars")
+    if step.get("schema") is not None:
+        schema = static_value(workflow, step["schema"])
+        if isinstance(schema, str):
+            for problem in schema_problems(schema):
+                warn(f"{where}.schema: {problem}", f"{where}.schema")
+    workspace = static_value(workflow, step.get("workspace"))
+    reads = static_value(workflow, step.get("reads"))
+    if isinstance(workspace, str) and isinstance(reads, list):
+        for folder in reads:
+            if isinstance(folder, str) and inside(Path(workspace), Path(folder)):
+                warn(f"{where}.workspace lies inside a folder it reads ({folder}): Claude Code's "
+                     "rules for read folders would deny it", f"{where}.workspace")
+
+
+def schema_problems(text):
+    """What run.py cannot check of a JSON schema (it checks only this subset): type object;
+    properties of type string, number, integer or boolean with an optional enum; required;
+    additionalProperties false."""
+    try:
+        schema = json.loads(text)
+    except ValueError as error:
+        return [f"the schema is not JSON ({error})"]
+    if not isinstance(schema, dict):
+        return ["the schema must be a JSON object"]
+    problems = []
+    for key in schema:
+        if key not in ("type", "properties", "required", "additionalProperties", "$schema",
+                       "title", "description"):
+            problems.append(f"`{key}` is outside the subset run.py checks: not checked")
+    if schema.get("type") != "object":
+        problems.append("the schema's type must be object")
+    properties = schema.get("properties", {})
+    if not isinstance(properties, dict):
+        problems.append("properties must be a mapping")
+        properties = {}
+    for name, rule in properties.items():
+        if not isinstance(rule, dict) or rule.get("type") not in ("string", "number", "integer",
+                                                                   "boolean"):
+            problems.append(f"property {name}: only string, number, integer or boolean are "
+                            "checked")
+            continue
+        for key in rule:
+            if key not in ("type", "enum", "description"):
+                problems.append(f"property {name}: `{key}` is not checked")
+    required = schema.get("required", [])
+    if not isinstance(required, list) or any(item not in properties for item in required):
+        problems.append("required must list properties of the schema")
+    if schema.get("additionalProperties", False) is not False:
+        problems.append("additionalProperties other than false is not checked")
+    return problems
+
+
+def check_compute(workflow, warn, where, step):
+    computed = step.get("compute")
+    if not isinstance(computed, dict) or not computed:
+        if "compute" in step:
+            warn(f"{where}.compute must be a mapping of names to formulas", f"{where}.compute")
+        return
+    outputs = step.get("outputs")
+    if outputs is not None:
+        if not is_text_list(outputs):
+            warn(f"{where}.outputs must be a list of names", f"{where}.outputs")
+        else:
+            for name in outputs:
+                if name not in computed:
+                    warn(f"{where}.outputs names `{name}`, which the step does not compute",
+                         f"{where}.outputs")
+
+
+def check_choose(workflow, warn, where, step):
+    candidates = step.get("candidates")
+    if "candidates" in step and not is_name(candidates, workflow.steps):
+        warn(f"{where}.candidates names `{candidates}`, which is not under steps",
+             f"{where}.candidates")
+    if "copy" in step and not is_name(step["copy"], workflow.steps):
+        warn(f"{where}.copy names `{step['copy']}`, which is not under steps", f"{where}.copy")
+    order = step.get("order")
+    if "order" not in step:
+        return
+    figures = None
+    if is_name(candidates, workflow.steps) and isinstance(workflow.steps[candidates], dict):
+        figures = step_outputs(workflow, workflow.steps[candidates])
+    if not isinstance(order, list) or not order:
+        warn(f"{where}.order must be a list of {{most: name}} or {{least: name}}",
+             f"{where}.order")
+        return
+    for position, rule in enumerate(order):
+        place = f"{where}.order.{position}"
+        if not (isinstance(rule, dict) and len(rule) == 1 and next(iter(rule)) in ("most", "least")
+                and isinstance(next(iter(rule.values())), str)):
+            warn(f"{place} must be {{most: name}} or {{least: name}}", place)
+            continue
+        figure = next(iter(rule.values()))
+        if figures is not None and figure != "round" and figure not in figures:
+            warn(f"{place}: `{figure}` is not an output of step {candidates}", place)
+
+
+def check_copy(workflow, warn, where, step):
+    if "only" in step and not is_text_list(step["only"]):
+        warn(f"{where}.only must be a list of file patterns", f"{where}.only")
+
+
+def check_trash(workflow, warn, where, step):
+    if "keep" in step and not is_text_list(step["keep"]):
+        warn(f"{where}.keep must be a list of names", f"{where}.keep")
+
+
+CHECKS = {
+    "copy": check_copy,
+    "for_each": check_for_each,
+    "run_harness": check_run_harness,
+    "ask": check_ask,
+    "compute": check_compute,
+    "choose": check_choose,
+    "trash": check_trash,
+}
+
+
+def static_value(workflow, value):
+    """A formula's value worked out from the sections alone (folders, texts, ...), or None when it
+    reads anything else (a variable, a step's outputs) or fails. For checks only."""
+    if value is None:
+        return None
+    try:
+        return formula(value, workflow.sections)
+    except FormulaError:
+        return None
+
+
+def step_outputs(workflow, step):
+    """The outputs formulas may read of a step (a set), or None when they cannot be known."""
+    kind = step.get("kind") if isinstance(step.get("kind"), str) else None
+    if kind == "for_each":
+        summary = step.get("summary", {})
+        return set(summary) if isinstance(summary, dict) else set()
+    if kind == "compute":
+        computed = step.get("compute") if isinstance(step.get("compute"), dict) else {}
+        outputs = step.get("outputs")
+        return set(outputs) if is_text_list(outputs) else set(computed)
+    if kind not in OUTPUTS:
+        return None
+    found = set(OUTPUTS[kind])
+    if kind == "ask" and step.get("schema") is not None:
+        schema = static_value(workflow, step["schema"])
+        try:
+            properties = json.loads(schema).get("properties") if isinstance(schema, str) else None
+        except (ValueError, AttributeError):
+            properties = None
+        if not isinstance(properties, dict):
+            return None
+        found |= set(properties)
+    return found
+
+
+# --- The names check (README.md, "run.py check") --------------------------------------------------
+class Known(NamedTuple):
+    """A name a formula may read where it is read: what it is (for messages) and the names it holds
+    (for <name>.<field>), or None when any field may be read."""
+
+    what: str
+    fields: Optional[frozenset]
+
+
+def known(what, fields):
+    return Known(what, None if fields is None else frozenset(fields))
+
+
+def formula_leaves(value, where):
+    """(dotted path, formula text) of every text in a value in a formula's place (a text, or a list
+    or mapping of them, nested). Numbers, true/false and none are values, not formulas."""
+    if isinstance(value, str):
+        yield where, value
+    elif isinstance(value, list):
+        for position, item in enumerate(value):
+            yield from formula_leaves(item, f"{where}.{position}")
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from formula_leaves(item, f"{where}.{key}")
+
+
+def unknown_names(text, scope):
+    """The problems of one formula: not in the language, a name `scope` does not have, or a
+    <name>.<field> its Known does not hold."""
+    try:
+        tree = parse(text)
+    except FormulaError as error:
+        return [error.reason]
+    problems = []
+    called = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and id(node) not in called:
+            if node.id not in scope and node.id not in CONSTANTS:
+                problems.append(f"unknown name `{node.id}`")
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            entry = scope.get(node.value.id)
+            if isinstance(entry, Known) and entry.fields is not None \
+                    and node.attr not in entry.fields:
+                problems.append(f"`{node.value.id}.{node.attr}`: {entry.what} has no "
+                                f"`{node.attr}`")
+    return problems
+
+
+def flows_of(workflow):
+    """step name -> the flows whose nodes run it."""
+    found = {}
+    for flow_name, flow in workflow.flows.items():
+        nodes = flow.get("nodes") if isinstance(flow, dict) else None
+        for node in (nodes or {}).values() if isinstance(nodes, dict) else []:
+            steps = node.get("steps") if isinstance(node, dict) else None
+            for step_name in steps if isinstance(steps, list) else []:
+                if isinstance(step_name, str):
+                    found.setdefault(step_name, []).append(flow_name)
+    return found
+
+
+def section_scope(workflow):
+    scope = {}
+    for name, value in workflow.sections.items():
+        if isinstance(name, str):
+            fields = set(value) if isinstance(value, dict) else None
+            scope[name] = known(f"the section {name}", fields)
+    return scope
+
+
+def check_names(workflow, warn):
+    sections = section_scope(workflow)
+    steps = {}
+    for name, step in workflow.steps.items():
+        if isinstance(step, dict):
+            steps[name] = known(f"step {name} ({step.get('kind')})", step_outputs(workflow, step))
+    users = flows_of(workflow)
+
+    def report(where, text, scope):
+        for problem in unknown_names(text, scope):
+            warn(f"{where}: {problem} (formula: {one_line(text)})", where)
+
+    for flow_name, flow in workflow.flows.items():
+        if not isinstance(flow, dict):
+            continue
+        variables = flow.get("variables") if isinstance(flow.get("variables"), dict) else {}
+        for name, value in variables.items():
+            if isinstance(value, str) and variable_formula(value, workflow.sections):
+                report(f"flows.{flow_name}.variables.{name}", value, sections)
+        scope = {**sections, **{name: known(f"the variable {name}", None) for name in variables},
+                 **steps}
+        if isinstance(flow.get("records"), str):
+            report(f"flows.{flow_name}.records", flow["records"], scope)
+        nodes = flow.get("nodes") if isinstance(flow.get("nodes"), dict) else {}
+        for node_name, node in nodes.items():
+            if not isinstance(node, dict):
+                continue
+            for position, arrow in enumerate(arrows(node)):
+                if isinstance(arrow.get("if"), str):
+                    where = f"flows.{flow_name}.nodes.{node_name}.next"
+                    if isinstance(node.get("next"), list):
+                        where = f"{where}.{position}.if"
+                    report(where, arrow["if"], scope)
+    for name, step in workflow.steps.items():
+        if not isinstance(step, dict):
+            continue
+        variables = {}
+        for flow_name in users.get(name, []):
+            flow_variables_ = workflow.flows[flow_name].get("variables")
+            if isinstance(flow_variables_, dict):
+                variables.update({key: known(f"the variable {key}", None)
+                                  for key in flow_variables_})
+        scope = {**sections, **variables, **steps}
+        check_step_names(workflow, report, f"steps.{name}", name, step, scope)
+
+
+def check_step_names(workflow, report, where, name, step, scope):
+    """The names check of one step; for a for_each, of its inner steps, summary and index too."""
+    outputs = step_outputs(workflow, step)
+    plain = {**scope, "step": known(f"step ({where})", set(step))}
+    own = {key: known(f"the output {key}", None) for key in (outputs or ())}
+    after = {**plain, name: known(f"step {name} ({step.get('kind')})", outputs), **own}
+    if step.get("kind") == "compute" and isinstance(step.get("compute"), dict):
+        working = dict(plain)
+        for key, text in step["compute"].items():
+            for path, leaf in formula_leaves(text, f"{where}.compute.{key}"):
+                report(path, leaf, working)
+            working[key] = known(f"the value {key}", None)
+        after = {**working, name: after[name], **own}
+    for key in FORMULA_FIELDS + ("values", "reads", "writes", "goal_session"):
+        if key not in step:
+            continue
+        for path, leaf in formula_leaves(step[key], f"{where}.{key}"):
+            report(path, leaf, plain)
+    previous = step.get("retry_previous")
+    if isinstance(previous, dict):
+        for key in ("when_empty", "cut"):
+            if isinstance(previous.get(key), str):
+                report(f"{where}.retry_previous.{key}", previous[key], plain)
+    for key in ("set", "save", "must_exist"):
+        for path, leaf in formula_leaves(step.get(key, {}), f"{where}.{key}"):
+            report(path, leaf, after)
+    if step.get("kind") == "for_each" and isinstance(step.get("do"), list):
+        item = step.get("as", "item") if isinstance(step.get("as", "item"), str) else "item"
+        items = step.get("items")
+        fields = ITEM_FIELDS if isinstance(items, str) and "problems_in(" in items else None
+        item_scope = {**scope, item: known(f"the item {item}", fields)}
+        inner_known = {}
+        for position, inner in enumerate(step["do"]):
+            if not isinstance(inner, dict):
+                continue
+            inner_name = inner.get("id") if isinstance(inner.get("id"), str) else str(position)
+            check_step_names(workflow, report, f"{where}.do.{inner_name}", inner_name, inner,
+                             {**item_scope, **inner_known})
+            inner_known[inner_name] = known(f"step {inner_name} ({inner.get('kind')})",
+                                            step_outputs(workflow, inner))
+        every = {**item_scope, **inner_known}
+        for key in ("summary", "index"):
+            value = step.get(key)
+            if isinstance(value, dict):
+                for path, leaf in formula_leaves(value, f"{where}.{key}"):
+                    report(path, leaf, every)
+
+
+def formula_places(workflow):
+    """(dotted path, text) of every formula of the file: the flows' records, arrows and formula
+    variables, and every formula field of every step (inner steps included)."""
+    places = []
+    for flow_name, flow in workflow.flows.items():
+        if not isinstance(flow, dict):
+            continue
+        where = f"flows.{flow_name}"
+        variables = flow.get("variables") if isinstance(flow.get("variables"), dict) else {}
+        for name, value in variables.items():
+            if isinstance(value, str) and variable_formula(value, workflow.sections):
+                places.append((f"{where}.variables.{name}", value))
+        if isinstance(flow.get("records"), str):
+            places.append((f"{where}.records", flow["records"]))
+        nodes = flow.get("nodes") if isinstance(flow.get("nodes"), dict) else {}
+        for node_name, node in nodes.items():
+            if not isinstance(node, dict):
+                continue
+            for position, arrow in enumerate(arrows(node)):
+                if isinstance(arrow.get("if"), str):
+                    places.append((f"{where}.nodes.{node_name}.next.{position}.if", arrow["if"]))
+    for where, step in every_step(workflow):
+        for key in FORMULA_FIELDS + FORMULA_LISTS + FORMULA_MAPS + ("goal_session", "summary"):
+            if key == "do":
+                continue
+            places += list(formula_leaves(step.get(key), f"{where}.{key}"))
+        previous = step.get("retry_previous")
+        if isinstance(previous, dict):
+            places += [(f"{where}.retry_previous.{key}", previous[key])
+                       for key in ("when_empty", "cut") if isinstance(previous.get(key), str)]
+    return places
+
+
+def names_read(workflow):
+    """The names every formula of the file reads (to find sections no formula reads)."""
+    found = set()
+    for _, text in formula_places(workflow):
+        try:
+            tree = parse(text)
+        except FormulaError:
+            continue
+        found.update(node.id for node in ast.walk(tree) if isinstance(node, ast.Name))
+    return found
+
+
+def attributes_read(workflow, section):
+    """name -> the dotted paths of the formulas that read section.name (texts.judge_prompt)."""
+    found = {}
+    for where, text in formula_places(workflow):
+        try:
+            tree = parse(text)
+        except FormulaError:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) \
+                    and node.value.id == section:
+                found.setdefault(node.attr, [])
+                if where not in found[node.attr]:
+                    found[node.attr].append(where)
+    return found
+
+
+def defaults_used(workflow):
+    """(dotted path, default) of every optional key the file leaves out, for `run.py check`: no
+    value is hidden. A default that run.py works out itself is given in words."""
+    found = []
+
+    def missing(where, value, keys):
+        for key, default in keys.items():
+            if key in value or default is REQUIRED or key in ("id", "title", "if", "label"):
+                continue
+            found.append((child_path(where, key),
+                          WORKED_OUT.get(key, "none") if default is None else default))
+
+    base_models = set()
+    for _, step in every_step(workflow):
+        if step.get("kind") == "run_harness" and isinstance(step.get("models"), list):
+            base_models.update(name for name in step["models"] if isinstance(name, str))
+    for name, entry in workflow.models.items():
+        if isinstance(entry, dict):
+            keys = {key: default for key, default in MODEL_KEYS.items()
+                    if (key not in ONLY_FOR or ONLY_FOR[key] == entry.get("backend"))
+                    and (key not in BASE_MODEL_KEYS or name in base_models)}
+            missing(f"models.{name}", entry, keys)
+    for name, flow in workflow.flows.items():
+        if isinstance(flow, dict):
+            missing(f"flows.{name}", flow, FLOW_KEYS)
+    for where, step in every_step(workflow):
+        if is_name(step.get("kind"), KIND_KEYS):
+            missing(where, step, {**{"private": False}, **KIND_KEYS[step["kind"]]})
+    runner = workflow.runner
+    for key, default in RUNNER_KEYS.items():
+        if isinstance(default, dict):
+            given = runner.get(key) if isinstance(runner.get(key), dict) else {}
+            missing(f"runner.{key}", given, default)
+        elif key not in runner:
+            found.append((f"runner.{key}", default))
+    return found
+
+
+# ==================================================================================================
+# Formulas (README.md, "Formulas"): one Python expression, read by ast, worked out by a small walker
+# that knows only the forms below.
+# ==================================================================================================
+class FormulaError(ValueError):
+    """A formula that cannot be read or worked out: the formula and the reason."""
+
+    def __init__(self, reason, text=None):
+        self.reason, self.formula = reason, text
+        super().__init__(reason if text is None else f"{reason} (formula: {one_line(text)})")
+
+
+class Skipped(FormulaError):
+    """Reading the outputs of a step that did not run (its `if` did not hold)."""
+
+
+class SkippedStep:
+    """The value of a step that did not run: reading any of its outputs raises Skipped."""
+
+    def __repr__(self):
+        return "SKIPPED"
+
+
+SKIPPED = SkippedStep()
+CONSTANTS = {"true": True, "false": False, "none": None, "True": True, "False": False,
+             "None": None}
+COMPARE = {
+    ast.Eq: ("==", lambda a, b: a == b),
+    ast.NotEq: ("!=", lambda a, b: a != b),
+    ast.Lt: ("<", lambda a, b: a < b),
+    ast.LtE: ("<=", lambda a, b: a <= b),
+    ast.Gt: (">", lambda a, b: a > b),
+    ast.GtE: (">=", lambda a, b: a >= b),
+    ast.In: ("in", None),
+    ast.NotIn: ("not in", None),
+}
+ARITHMETIC = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/"}
+# What the language refuses, in words (anything else not allowed is named by its ast type).
+REFUSED = {
+    "Subscript": "a subscript such as a[0] (use a mapping's names: a.b)",
+    "ListComp": "a comprehension", "SetComp": "a comprehension", "DictComp": "a comprehension",
+    "GeneratorExp": "a comprehension", "Lambda": "a lambda", "JoinedStr": "an f-string",
+    "FormattedValue": "an f-string", "Dict": "a mapping {...}", "Set": "a set {...}",
+    "Tuple": "a tuple (use a list [...])", "Starred": "a starred argument", "keyword":
+    "a keyword argument", "NamedExpr": "an assignment (:=)", "Pow": "**", "FloorDiv": "//",
+    "Mod": "%", "MatMult": "@", "BitAnd": "&", "BitOr": "|", "BitXor": "^", "LShift": "<<",
+    "RShift": ">>", "Invert": "~", "UAdd": "unary +", "Is": "is", "IsNot": "is not",
+    "Await": "await", "Yield": "yield", "YieldFrom": "yield", "Slice": "a slice",
+}
+
+
+def one_line(text):
+    """A formula's text with its line breaks read as spaces (a YAML block may spread it)."""
+    return " ".join(str(text).replace("\r\n", "\n").replace("\r", "\n").split("\n")).strip()
+
+
+@functools.lru_cache(maxsize=4096)
+def parse(text):
+    """The ast of a formula (its expression), after checking that it uses only the language's
+    forms. FormulaError for anything else, with its name."""
+    source = one_line(text)
+    try:
+        tree = ast.parse(source, mode="eval")
+    except SyntaxError as error:
+        raise FormulaError(f"cannot read the formula: {error.msg}", source) from None
+    for node in ast.walk(tree):
+        refused = refused_form(node)
+        if refused:
+            raise FormulaError(f"{refused} is not allowed in a formula", source)
+    return tree.body
+
+
+def refused_form(node):
+    """Why a node is not in the language, or None when it is."""
+    if isinstance(node, (ast.Expression, ast.Load, ast.And, ast.Or, ast.Not, ast.USub, ast.IfExp,
+                         ast.BoolOp, ast.UnaryOp, ast.Compare, ast.List)):
+        if isinstance(node, ast.UnaryOp) and not isinstance(node.op, (ast.Not, ast.USub)):
+            return REFUSED.get(type(node.op).__name__, type(node.op).__name__)
+        if isinstance(node, ast.Compare):
+            for op in node.ops:
+                if type(op) not in COMPARE:
+                    return REFUSED.get(type(op).__name__, type(op).__name__)
+        return None
+    if isinstance(node, tuple(COMPARE)) or isinstance(node, tuple(ARITHMETIC)):
+        return None
+    if isinstance(node, ast.BinOp):
+        if type(node.op) not in ARITHMETIC:
+            return REFUSED.get(type(node.op).__name__, type(node.op).__name__)
+        return None
+    if isinstance(node, ast.Constant):
+        value = node.value
+        if value is None or isinstance(value, (str, bool, int, float)):
+            return None
+        return f"the constant {value!r}"
+    if isinstance(node, ast.Name):
+        return "a name starting with _" if node.id.startswith("_") else None
+    if isinstance(node, ast.Attribute):
+        return "a name starting with _" if node.attr.startswith("_") else None
+    if isinstance(node, ast.Call):
+        if not isinstance(node.func, ast.Name) or node.func.id not in FUNCTIONS:
+            return "a call of anything but len, strip, same_text, first, problems_in, today"
+        if node.keywords:
+            return "a keyword argument"
+        return None
+    return REFUSED.get(type(node).__name__, f"the form {type(node).__name__}")
+
+
+def formula(value, names, notes=None):
+    """A value in a formula's place, worked out with `names` (README.md, "Formulas"):
+    a number, true/false or none is itself; a list or a mapping holds formulas; a text is a
+    formula. A function that warns (problems_in) adds its Notes to `notes`.
+    FormulaError (Skipped is one kind) when it cannot be worked out: nothing is guessed."""
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, list):
+        return [formula(item, names, notes) for item in value]
+    if isinstance(value, dict):
+        return {key: formula(item, names, notes) for key, item in value.items()}
+    if not isinstance(value, str):
+        raise FormulaError(f"a formula must be a text, a number, true/false, none, a list or a "
+                           f"mapping, not {kind_of(value)}")
+    tree = parse(value)
+    walker = Walker(names, notes, one_line(value))
+    try:
+        result = walker.value(tree)
+        walker.usable(result, "the formula")
+        return result
+    except FormulaError as error:
+        if error.formula is not None:
+            raise
+        kind = Skipped if isinstance(error, Skipped) else FormulaError
+        raise kind(error.reason, one_line(value)) from None
+
+
+class Walker:
+    """Works out one parsed formula with the names it may read."""
+
+    def __init__(self, names, notes, source):
+        self.names, self.notes, self.source = names, notes, source
+
+    def shown(self, node):
+        """The text of a part of the formula, for messages."""
+        return ast.get_source_segment(self.source, node) or "?"
+
+    def usable(self, value, what):
+        """Missing values never go further: the reason they are missing is the error."""
+        if isinstance(value, Missing):
+            raise FormulaError(f"{what}: {value.reason}")
+        if isinstance(value, list):
+            for item in value:
+                self.usable(item, what)
+        elif isinstance(value, dict):
+            for item in value.values():
+                self.usable(item, what)
+
+    def value(self, node):
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, ast.Name):
+            if node.id in CONSTANTS:
+                return CONSTANTS[node.id]
+            if node.id not in self.names:
+                raise FormulaError(f"unknown name `{node.id}`")
+            found = self.names[node.id]
+            if found is SKIPPED:
+                raise Skipped(f"the step {node.id} did not run (its if did not hold): "
+                              f"{node.id} cannot be read")
+            if isinstance(found, Missing):
+                raise FormulaError(found.reason)  # it names the value itself
+            return found
+        if isinstance(node, ast.Attribute):
+            if isinstance(node.value, ast.Name) and self.names.get(node.value.id) is SKIPPED:
+                raise Skipped(f"the step {node.value.id} did not run (its if did not hold): "
+                              f"{self.shown(node)} cannot be read")
+            outer = self.value(node.value)
+            if not isinstance(outer, dict):
+                raise FormulaError(f"{self.shown(node)}: {self.shown(node.value)} is "
+                                   f"{kind_of(outer)}, not a mapping")
+            if node.attr not in outer:
+                raise FormulaError(f"{self.shown(node)}: {self.shown(node.value)} has no value "
+                                   f"named {node.attr}")
+            found = outer[node.attr]
+            if isinstance(found, Missing):
+                raise FormulaError(found.reason)
+            return found
+        if isinstance(node, ast.BoolOp):
+            result = None
+            for part in node.values:  # left to right, stopping early (Python's rule)
+                result = self.value(part)
+                if isinstance(node.op, ast.And) and not result:
+                    return result
+                if isinstance(node.op, ast.Or) and result:
+                    return result
+            return result
+        if isinstance(node, ast.UnaryOp):
+            operand = self.value(node.operand)
+            if isinstance(node.op, ast.Not):
+                return not operand
+            self.number(operand, node.operand)
+            return -operand
+        if isinstance(node, ast.BinOp):
+            return self.arithmetic(node)
+        if isinstance(node, ast.Compare):
+            left = self.value(node.left)
+            for op, right_node in zip(node.ops, node.comparators):
+                right = self.value(right_node)
+                if not self.compare(op, left, right, node):
+                    return False
+                left = right
+            return True
+        if isinstance(node, ast.IfExp):  # only the chosen branch is worked out
+            return self.value(node.body if self.value(node.test) else node.orelse)
+        if isinstance(node, ast.List):
+            return [self.value(item) for item in node.elts]
+        if isinstance(node, ast.Call):
+            arguments = [self.value(argument) for argument in node.args]
+            for argument in arguments:
+                self.usable(argument, f"{node.func.id}()")
+            try:
+                if node.func.id == "problems_in":
+                    return problems_in(*arguments, notes=self.notes)
+                return FUNCTIONS[node.func.id](*arguments)
+            except FormulaError:
+                raise
+            except (TypeError, ValueError, OSError) as error:
+                raise FormulaError(f"{self.shown(node)}: {error}") from None
+        raise FormulaError(f"{type(node).__name__} is not allowed in a formula")
+
+    def number(self, value, node):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise FormulaError(f"{self.shown(node)} is {kind_of(value)} ({short(value)}): a "
+                               "number was expected")
+
+    def arithmetic(self, node):
+        left, right = self.value(node.left), self.value(node.right)
+        if isinstance(node.op, ast.Add) and isinstance(left, str) and isinstance(right, str):
+            return left + right  # + joins two texts
+        self.number(left, node.left)
+        self.number(right, node.right)
+        if isinstance(node.op, ast.Add):
+            return left + right
+        if isinstance(node.op, ast.Sub):
+            return left - right
+        if isinstance(node.op, ast.Mult):
+            return left * right
+        if right == 0:
+            raise FormulaError(f"{self.shown(node)}: division by zero")
+        return left / right
+
+    def compare(self, op, left, right, node):
+        words, test = COMPARE[type(op)]
+        if test is not None:
+            try:
+                return test(left, right)
+            except TypeError:
+                raise FormulaError(f"{self.shown(node)}: {short(left)} and {short(right)} cannot "
+                                   f"be compared with {words}") from None
+        if isinstance(right, str):
+            if not isinstance(left, str):
+                raise FormulaError(f"{self.shown(node)}: `in` a text needs a text on its left")
+            found = left in right
+        elif isinstance(right, (list, dict)):
+            found = left in right
+        else:
+            raise FormulaError(f"{self.shown(node)}: `in` needs a text or a list on its right, "
+                               f"not {kind_of(right)}")
+        return found if isinstance(op, ast.In) else not found
+
+
+def short(value):
+    """A value in a few characters, for messages."""
+    text = repr(value)
+    return text if len(text) <= 60 else text[:57] + "..."
+
+
+# --- The six functions ----------------------------------------------------------------------------
+def length(value):
+    """len(x): the length of a text or a list."""
+    if isinstance(value, (str, list, dict)):
+        return len(value)
+    raise FormulaError(f"len() needs a text or a list, not {kind_of(value)}")
+
+
+def strip(value):
+    """strip(t): t without blank space (spaces, tabs, line breaks) at its start and end."""
+    if not isinstance(value, str):
+        raise FormulaError(f"strip() needs a text, not {kind_of(value)}")
+    return value.strip()
+
+
+def tidy(text):
+    """A text with LF line ends, no trailing spaces, and no blank lines at its start and end."""
+    lines = [line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    while lines and not lines[0]:
+        lines.pop(0)
+    while lines and not lines[-1]:
+        lines.pop()
+    return "\n".join(lines)
+
+
+def same_text(a, b):
+    """same_text(a, b): equal once line ends are LF, every line's trailing spaces are removed and
+    blank lines at the start and end are dropped (tcs-prover's normalized_text)."""
+    if not isinstance(a, str) or not isinstance(b, str):
+        raise FormulaError("same_text() needs two texts")
+    return tidy(a) == tidy(b)
+
+
+def first(items, count):
+    """first(list, n): the first n items of a list."""
+    if not isinstance(items, list):
+        raise FormulaError(f"first() needs a list, not {kind_of(items)}")
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        raise FormulaError("first() needs a whole number >= 0 as its second value")
+    return items[:count]
+
+
+def today():
+    """today(): the local date, YYYY-MM-DD."""
+    return date.today().isoformat()
+
+
+# --- Problems -------------------------------------------------------------------------------------
+PROBLEM_SUFFIXES = (".md", ".txt", ".tex")
+
+
+def problem_id(name):
+    """The problem id a file name stands for, or None when the file is not a problem: a name
+    without any "." (the whole name) or a .md, .txt or .tex file in any case (the name without the
+    extension). Not problems: READMEs, names starting with ".", "_" or "#", names ending in "~",
+    names holding a control character (macOS's "Icon\\r")."""
+    if (name.startswith((".", "_", "#")) or name.endswith("~")
+            or any(ord(character) < 32 or ord(character) == 127 for character in name)
+            or name.lower() == "readme" or name.lower().startswith("readme.")):
+        return None
+    if "." not in name:
+        return name
+    stem, _, suffix = name.rpartition(".")
+    return stem if "." + suffix.lower() in PROBLEM_SUFFIXES and stem else None
+
+
+def problems_in(folder, notes=None):
+    """problems_in(folder): the problems of a folder, sorted by id, as {id, file, sha256, text}.
+
+    One file per problem (README.md, "Problems"). The text is UTF-8 with a byte-order mark dropped
+    and line ends made LF; sha256 is that of the file's bytes. A link, a file that is not UTF-8 or
+    holds NUL, an empty statement, a second file with the same id, or an id that differs from
+    another only in case is left out, with a Note in `notes`. These rules are the one piece of
+    knowledge about problem folders in the runner."""
+    notes = [] if notes is None else notes
+    if not isinstance(folder, (str, Path)):
+        raise FormulaError(f"problems_in() needs a folder, not {kind_of(folder)}")
+    path = Path(folder)
+    if not path.is_dir():
+        notes.append(Note(f"problems_in: {path} is not a folder: no problems", str(path)))
+        return []
+    found, folded = {}, {}
+    for entry in sorted(path.iterdir(), key=lambda item: item.name):
+        identifier = problem_id(entry.name)
+        if identifier is None:
+            continue
+        if entry.is_symlink():
+            notes.append(Note(f"problem file {entry.name} is a link: left out", str(entry)))
+            continue
+        if not entry.is_file():
+            continue
+        data = entry.read_bytes()
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError as error:
+            notes.append(Note(f"problem file {entry.name} is not UTF-8 text (byte {error.start}): "
+                              "left out", str(entry)))
+            continue
+        if "\x00" in text:
+            notes.append(Note(f"problem file {entry.name} holds NUL bytes (not text): left out",
+                              str(entry)))
+            continue
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        if not text.strip():
+            notes.append(Note(f"problem file {entry.name} is empty: left out", str(entry)))
+            continue
+        if identifier in found:
+            notes.append(Note(f"two problem files have the id {identifier}: "
+                              f"{Path(found[identifier]['file']).name} and {entry.name}; "
+                              f"{entry.name} is left out", str(entry)))
+            continue
+        if identifier.casefold() in folded:
+            notes.append(Note(f"the problem ids {folded[identifier.casefold()]} and {identifier} "
+                              f"differ only in case: {entry.name} is left out", str(entry)))
+            continue
+        found[identifier] = {"id": identifier, "file": str(entry),
+                             "sha256": hashlib.sha256(data).hexdigest(), "text": text}
+        folded[identifier.casefold()] = identifier
+    return [found[key] for key in sorted(found)]
+
+
+FUNCTIONS: Dict[str, Callable] = {
+    "len": length,
+    "strip": strip,
+    "same_text": same_text,
+    "first": first,
+    "problems_in": problems_in,
+    "today": today,
+}
+
+
+def item_folder_name(prefix, item, position):
+    """The folder of one for_each item: <prefix>_<encoded id> for a mapping with an id (URL
+    quoting with - and _ kept, "." as %2E, a name over 100 characters shortened with a hash: the
+    names v1 gave problem folders), else <prefix>_<NNN>, its position counted from 1."""
+    if isinstance(item, dict) and item.get("id") is not None:
+        identifier = str(item["id"])
+        name = quote(identifier, safe="-_").replace(".", "%2E")
+        if len(name) > 100:
+            name = name[:60] + "-" + hashlib.sha256(identifier.encode()).hexdigest()[:32]
+        return f"{prefix}_{name}"
+    return f"{prefix}_{position:03d}"
+
+
+# ==================================================================================================
+# Texts and placeholders
+# ==================================================================================================
+def as_text(value):
+    """A value as it goes into a text: a text as it is, anything else as JSON."""
+    return value if isinstance(value, str) else json.dumps(value)
+
+
+def render(template, values):
+    """{name} -> values[name] for the names in `values`, once, left to right. Text put in is never
+    searched again, and every other brace stays as written (LaTeX, JSON, {identifiers} of the
+    text). A text value goes in as it is; anything else as json.dumps(value)."""
+    if not values:
+        return template
+    pattern = re.compile(r"\{(" + "|".join(re.escape(name) for name in values) + r")\}")
+    return pattern.sub(lambda found: as_text(values[found.group(1)]), template)
+
+
+def placeholders(template):
+    """The {names} of a text that a step could fill (plain lower-case names), each once, in the
+    order they first appear."""
+    found = []
+    for name in re.findall(r"\{([a-z_][a-z0-9_]*)\}", template or ""):
+        if name not in found:
+            found.append(name)
+    return found
+
+
+# ==================================================================================================
+# Flows: their starting values, and a walk that runs no step
+# ==================================================================================================
+def variable_formula(text, sections):
+    """True when a flow variable's text is a formula: it parses, and it calls a function or reads
+    a section of the file (`strip(texts.research_task)`). Any other text is taken as it is
+    (`../seeds/goal`, `goal`, `"10"`)."""
+    try:
+        tree = parse(text)
+    except FormulaError:
+        return False
+    called = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    names = [node.id for node in ast.walk(tree)
+             if isinstance(node, ast.Name) and id(node) not in called
+             and node.id not in CONSTANTS]
+    reads_file = any(name in sections for name in names)
+    if called or reads_file:
+        return all(name in sections for name in names)
+    return False
+
+
+def flow_variables(workflow, flow, notes=None):
+    """A flow's variables as they are when it starts: each value as written (a number, a text, a
+    list, ...), except a text that is a formula over the file's sections, such as
+    `strip(texts.research_task)`, which is worked out now. One that fails is Missing (a step
+    that reads it pauses with the reason), with a Note."""
+    notes = [] if notes is None else notes
+    spec = workflow.flows.get(flow)
+    variables = spec.get("variables") if isinstance(spec, dict) else None
+    found = {}
+    for name, value in (variables or {}).items() if isinstance(variables, dict) else []:
+        if isinstance(value, str) and variable_formula(value, workflow.sections):
+            try:
+                found[name] = formula(value, workflow.sections, notes)
+            except FormulaError as error:
+                where = f"flows.{flow}.variables.{name}"
+                notes.append(Note(f"{where}: {error}", where, workflow.near_line(where)))
+                found[name] = Missing(f"{where}: {error}")
+        else:
+            found[name] = value
+    return found
+
+
+def dry_walk(workflow, flow):
+    """The path of a flow from its start, with its starting variables and no step run: [(node,
+    round)] (round None for a flow without rounds), and Notes: a walk that does not reach end
+    within 1,000 nodes, a node that is not there, an arrow that cannot be decided without running
+    the steps, more rounds than the variable `rounds` says. Node-level compute steps are worked
+    out on the way (they are pure), so a loop that counts with one is walked as it runs."""
+    notes, path = [], []
+    spec = workflow.flows.get(flow)
+    where = f"flows.{flow}"
+
+    def note(text):
+        notes.append(Note(text, where, workflow.near_line(where)))
+
+    if not isinstance(spec, dict) or not isinstance(spec.get("nodes"), dict):
+        return path, notes
+    nodes = spec["nodes"]
+    names = flow_variables(workflow, flow)
+    counter = round_variable(spec)
+    if counter is not None and not is_number(names.get(counter)):
+        names[counter] = 0  # the first node with new_round makes round 1
+    scope = dict(workflow.sections)
+    node, said = spec.get("start"), set()
+    for _ in range(WALK_LIMIT):
+        if node == "end":
+            break
+        if not is_name(node, nodes) or not isinstance(nodes[node], dict):
+            note(f"the walk of {where} reaches `{node}`, which is not one of its nodes")
+            break
+        current = nodes[node]
+        if isinstance(current.get("new_round"), str):
+            variable = current["new_round"]
+            names[variable] = (names[variable] + 1) if is_number(names.get(variable)) else 1
+        path.append((node, names.get(counter) if counter else None))
+        steps = current.get("steps") if isinstance(current.get("steps"), list) else []
+        for step_name in steps:
+            step = workflow.steps.get(step_name) if isinstance(step_name, str) else None
+            if not isinstance(step, dict) or step.get("kind") != "compute":
+                continue
+            try:
+                walk_compute(step, {**scope, **names}, names)
+            except FormulaError as error:
+                if step_name not in said:
+                    said.add(step_name)
+                    note(f"the dry walk cannot work out step {step_name} ({error.reason}): its "
+                         "set is left out of the walk")
+        following = None
+        try:
+            for arrow in arrows(current):
+                if "if" not in arrow or formula(arrow["if"], {**scope, **names}):
+                    following = arrow.get("go")
+                    break
+        except FormulaError as error:
+            note(f"the dry walk stops at node {node}: its arrows depend on what the steps do "
+                 f"({error.reason})")
+            return path, notes
+        if following is None:
+            note(f"no arrow of node {node} holds at its start values: the flow would pause there")
+            return path, notes
+        node = following
+    else:
+        note(f"{where} may never end: its walk does not reach end within {WALK_LIMIT} nodes (a "
+             "loop without a new_round node bounded by an if?)")
+    start_rounds = (spec.get("variables") or {}).get("rounds") \
+        if isinstance(spec.get("variables"), dict) else None
+    reached = [entry[1] for entry in path if is_number(entry[1])]
+    if counter and is_number(start_rounds) and reached and max(reached) > start_rounds:
+        note(f"the walk of {where} makes {max(reached)} rounds, more than rounds: "
+             f"{start_rounds} says")
+    return path, notes
+
+
+def walk_compute(step, scope, names):
+    """A compute step during a dry walk: its formulas, then its set (on `names`)."""
+    if "if" in step and not formula(step["if"], scope):
+        return
+    computed = dict(scope)
+    for key, text in (step.get("compute") or {}).items():
+        computed[key] = formula(text, computed)
+    for key, text in (step.get("set") or {}).items():
+        names[key] = formula(text, computed)
+
+
+def walk_text(workflow, flow, path):
+    """A dry walk in words: "Propose and Evaluate for rounds 1-9, then Propose, Evaluate and Final
+    evaluate for round 10"."""
+    spec = workflow.flows.get(flow)
+    nodes = spec.get("nodes") if isinstance(spec, dict) else None
+    nodes = nodes if isinstance(nodes, dict) else {}
+
+    def title(name):
+        node = nodes.get(name)
+        given = node.get("title") if isinstance(node, dict) else None
+        return given if isinstance(given, str) and given else name
+
+    if not path:
+        return "nothing"
+    if all(entry[1] is None for entry in path):
+        return ", then ".join(title(name) for name, _ in path)
+    rounds = []  # [(round, [titles])]
+    for name, number in path:
+        if rounds and rounds[-1][0] == number:
+            rounds[-1][1].append(title(name))
+        else:
+            rounds.append((number, [title(name)]))
+    groups = []  # [(first round, last round, titles)]
+    for number, titles in rounds:
+        if groups and groups[-1][2] == titles and is_number(number) \
+                and groups[-1][1] == number - 1:
+            groups[-1] = (groups[-1][0], number, titles)
+        else:
+            groups.append((number, number, titles))
+    parts = []
+    for low, high, titles in groups:
+        words = " and ".join([", ".join(titles[:-1]), titles[-1]] if len(titles) > 2 else titles)
+        if low == high:
+            parts.append(f"{words} (round {low})" if not parts else f"{words} for round {low}")
+        else:
+            parts.append(f"{words} for rounds {low}-{high}")
+    return ", then ".join(parts)
+
+
+# ==================================================================================================
+# The outline: what the web UI draws (Settings, the diagrams, the Texts tab, the Guide)
+# ==================================================================================================
+CHOICES = {"backend": list(BACKENDS), "effort": list(EFFORTS), "web_search": list(WEB_SEARCH)}
+# Mappings whose values are fields of their own (values.round, retries.waits_seconds, ...).
+FLATTENED = ("values", "compute", "set", "save", "index", "goal_session", "retry_previous",
+             "retries", "goal_sessions", "variables")
+
+
+def outline(text, path=None):
+    """What the web UI draws for a workflow text (the texts themselves are not in it: only their
+    figures). `path` is the file the text is (or will be): its folder resolves folders and text
+    files. A FIELD is {path, key, kind, value, line, comment, trailing, [choices], [resolved]}: the
+    comment block right above the key, the comment after the value; kind is one of backend,
+    effort, reasoning_summary, web_search (with choices), model, model_ref, model_refs, path (a
+    folder, with resolved), number, bool, text, formula, list, mapping, other. Inner steps are named
+    by their position: steps.evaluation.do.1.
+
+    {"error": {line, column, message} or None (then nothing else is filled),
+     "header": the comment at the top of the file,
+     "sections": {name: {path, line, comment, [fields]}}: version, folders, limits, runner and any
+                 other plain section with their fields; models, flows, steps, texts without,
+     "models": {name: {path, line, comment, backend, model, effort, web_search,
+                reasoning_summary, timeout_seconds, tools, shell, compact_tokens, ultracode,
+                fields, used_by}},
+     "flows": {name: {path, line, end_line, comment, title, records, new_folder_each_start,
+               variables, start, fields, walk: [[node, round]], walk_text,
+               nodes: [{id, path, title, steps, new_round, next: [{if, go, label}], line, comment,
+                        fields}]}},
+     "steps": [{id, path, kind, title, line, end_line, comment, model, fields, texts: [{path,
+                name}], do: [the inner steps, the same shape]}],
+     "texts": [{name, path, line, comment, file: None or {path, resolved, exists}, style, bytes,
+                lines, final_newline, sha256, placeholders, filled, used_by, carriage_returns,
+                error}],
+     "warnings": [{line, path, text}]: load's and check's}"""
+    path = Path(path) if path is not None else Path("workflow.yaml")
+    result = {"error": None, "header": "", "sections": {}, "models": {}, "flows": {},
+              "steps": [], "texts": [], "warnings": []}
+    try:
+        workflow, notes = load(path, text)
+    except ParseError as error:
+        result["error"] = {"line": error.line, "column": error.column, "message": error.message}
+        return result
+    notes = list(notes) + check(workflow)
+    lines = text.split("\n")
+    result["header"] = header_comment(lines)
+    result["warnings"] = [{"line": note.line, "path": note.where, "text": note.text}
+                          for note in notes]
+    for key_node, value_node in workflow._root.value:
+        name = key_text(key_node)
+        if name is None:
+            continue
+        section = {"path": name, "line": key_node.start_mark.line + 1,
+                   "comment": comment_above(lines, key_node.start_mark.line,
+                                            key_node.start_mark.column)}
+        if name not in ("models", "flows", "steps", "texts"):
+            if isinstance(value_node, yaml.MappingNode):
+                section["fields"] = fields(workflow, lines, value_node, name)
+            else:
+                section["fields"] = [field(workflow, lines, name, key_node, value_node, ())]
+        result["sections"][name] = section
+    used = used_models(workflow)
+    for name, entry in workflow.models.items():
+        key, node = find_node(workflow._root, f"models.{name}")
+        if key is None or not isinstance(entry, dict) or not isinstance(node, yaml.MappingNode):
+            continue
+        model = {"path": f"models.{name}", "line": key.start_mark.line + 1,
+                 "comment": comment_above(lines, key.start_mark.line, key.start_mark.column)}
+        for setting in ("backend", "model", "effort", "web_search", "reasoning_summary",
+                        "timeout_seconds", "tools", "shell", "compact_tokens", "ultracode"):
+            if setting in entry:
+                model[setting] = workflow.data["models"][name][setting]
+        model["fields"] = fields(workflow, lines, node, f"models.{name}",
+                                 backend=entry.get("backend"))
+        model["used_by"] = used.get(name, [])
+        result["models"][name] = model
+    for name, flow in workflow.flows.items():
+        if isinstance(flow, dict):
+            result["flows"][name] = outline_flow(workflow, lines, name, flow)
+    text_users = {}
+    for name, step in workflow.steps.items():
+        key, node = find_node(workflow._root, f"steps.{name}")
+        if isinstance(step, dict) and isinstance(node, yaml.MappingNode):
+            entry = outline_step(workflow, lines, f"steps.{name}", name, key, node, text_users)
+            result["steps"].append(entry)
+    result["texts"] = outline_texts(workflow, lines, text_users)
+    return result
+
+
+def field_kind(workflow, path, key, node, value, parents):
+    """The control the page gives a value (see outline)."""
+    section = path.split(".")[0]
+    if section == "models" and key in ("backend", "effort", "web_search", "reasoning_summary",
+                                       "model") and len(path.split(".")) == 3:
+        return key
+    if section == "folders" and len(path.split(".")) == 2:
+        return "path"
+    if section == "steps" and key == "model":
+        return "model_ref"
+    if section == "steps" and key == "models":
+        return "model_refs"
+    if isinstance(node, yaml.MappingNode):
+        return "mapping"
+    if isinstance(node, yaml.SequenceNode):
+        return "list" if all(isinstance(item, yaml.ScalarNode) for item in node.value) \
+            else "other"
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, (int, float)):
+        return "number"
+    if section == "flows" and "variables" in parents:
+        return "formula" if isinstance(value, str) and variable_formula(
+            value, workflow.sections) else "text"
+    if section in ("steps", "flows") and (
+            key in FORMULA_FIELDS + FORMULA_LISTS + ("records",) or (section == "flows"
+                                                                    and key == "if")
+            or any(part in parents for part in FORMULA_MAPS + ("goal_session",))
+            or ("retry_previous" in parents and key in ("when_empty", "cut"))):
+        return "formula"
+    if key == "kind":
+        return "other"
+    return "text"
+
+
+def field(workflow, lines, path, key_node, value_node, parents, backend=None):
+    """One FIELD of the outline."""
+    key = key_text(key_node)
+    value = path_value(workflow.data, path)
+    kind = field_kind(workflow, path, key, value_node, value, parents)
+    entry = {"path": path, "key": key, "kind": kind, "value": value,
+             "line": key_node.start_mark.line + 1,
+             "comment": comment_above(lines, key_node.start_mark.line, key_node.start_mark.column),
+             "trailing": comment_after(lines, value_node)}
+    if kind in CHOICES:
+        entry["choices"] = list(CHOICES[kind])
+    elif kind == "reasoning_summary":
+        entry["choices"] = list(SUMMARIES.get(backend if isinstance(backend, str) else "codex",
+                                              SUMMARIES["codex"]))
+    elif kind in ("model_ref", "model_refs"):
+        entry["choices"] = list(workflow.models)
+    elif kind == "path":
+        resolved = workflow.sections["folders"].get(key)
+        entry["resolved"] = resolved if isinstance(resolved, str) else None
+    return entry
+
+
+def fields(workflow, lines, node, prefix, parents=(), backend=None, skip=()):
+    """The FIELDs of a mapping, in file order: the values of FLATTENED mappings are fields of
+    their own (values.round), so are the parts of a node's arrows (next.0.if, next.0.go)."""
+    found = []
+    for key_node, value_node in node.value:
+        key = key_text(key_node)
+        if key is None or key in skip:
+            continue
+        path = child_path(prefix, key)
+        if isinstance(value_node, yaml.MappingNode) and key in FLATTENED:
+            found += fields(workflow, lines, value_node, path, parents + (key,), backend)
+        elif key == "next" and isinstance(value_node, yaml.SequenceNode):
+            for position, arrow in enumerate(value_node.value):
+                if isinstance(arrow, yaml.MappingNode):
+                    found += fields(workflow, lines, arrow, f"{path}.{position}",
+                                    parents + ("next",), backend)
+        else:
+            found.append(field(workflow, lines, path, key_node, value_node, parents, backend))
+    return found
+
+
+def comment_above(lines, line_index, column):
+    """The comment block right above a line (from 0): the comment lines just above it whose # is
+    not to the right of `column` (lines further right continue the comment of the value above),
+    without their #. Rule lines of - and = are dropped, and the runs of - or = around a heading."""
+    found = []
+    index = line_index - 1
+    while index >= 0:
+        stripped = lines[index].strip()
+        if not stripped.startswith("#") or lines[index].index("#") > column:
+            break
+        found.insert(0, stripped[1:])
+        index -= 1
+    text = []
+    for line in found:
+        words = line.strip()
+        if words and set(words) <= set("-="):
+            continue
+        words = re.sub(r"^[-=]{3,}\s*|\s*[-=]{3,}$", "", words)
+        text.append(line[1:] if line.startswith(" ") and words == line.strip() else words)
+    while text and not text[0].strip():
+        text.pop(0)
+    while text and not text[-1].strip():
+        text.pop()
+    return "\n".join(text)
+
+
+def comments_inside(lines, first, last):
+    """The comment lines between two lines (from 1, both included), without their #."""
+    found = [line.strip()[1:] for line in lines[first - 1:last] if line.strip().startswith("#")]
+    return "\n".join(line[1:] if line.startswith(" ") else line for line in found)
+
+
+def comment_after(lines, node):
+    """The comment written after a value on its line, with the comment lines below it that
+    continue it (their # in the same column). Empty for a value written over several lines."""
+    end = node.end_mark
+    if end.line != node.start_mark.line or end.line >= len(lines):
+        return ""
+    line = lines[end.line]
+    found = re.search(r"(?:^|\s)#", line[end.column:])
+    if not found:
+        return ""
+    column = end.column + found.end() - 1
+    text = [line[column + 1:].strip()]
+    index = end.line + 1
+    while index < len(lines) and lines[index].strip().startswith("#") \
+            and lines[index].index("#") == column:
+        text.append(lines[index][column + 1:].strip())
+        index += 1
+    return "\n".join(text)
+
+
+def header_comment(lines):
+    """The comment lines at the top of the file."""
+    found = []
+    for line in lines:
+        if not line.strip().startswith("#"):
+            break
+        found.append(line)
+    return comment_above(found + ["x"], len(found), 0) if found else ""
+
+
+def path_value(data, dotted):
+    """The parsed value at a dotted path of the data (lists by position or by id), or None."""
+    value = data
+    parts = dotted.split(".") if dotted else []
+    index = 0
+    while index < len(parts):
+        if isinstance(value, dict):
+            for end in range(len(parts), index, -1):
+                key = ".".join(parts[index:end])
+                if key in value:
+                    value, index = value[key], end
+                    break
+            else:
+                return None
+        elif isinstance(value, list):
+            part = parts[index]
+            if part.isdigit() and int(part) < len(value):
+                value = value[int(part)]
+            else:
+                matches = [item for item in value if isinstance(item, dict)
+                           and str(item.get("id")) == part]
+                if not matches:
+                    return None
+                value = matches[-1]
+            index += 1
+        else:
+            return None
+    return value
+
+
+def end_line(node):
+    """The last line (from 1) that holds the value of a node."""
+    last = node.end_mark.line if node.end_mark.column > 0 else node.end_mark.line - 1
+    return max(node.start_mark.line, last) + 1
+
+
+def outline_flow(workflow, lines, name, flow):
+    key, value = find_node(workflow._root, f"flows.{name}")
+    walk, _ = dry_walk(workflow, name)
+    nodes = []
+    spec_nodes = flow.get("nodes") if isinstance(flow.get("nodes"), dict) else {}
+    for node_name, node in spec_nodes.items():
+        node_key, node_value = find_node(workflow._root, f"flows.{name}.nodes.{node_name}")
+        if not isinstance(node, dict) or node_key is None:
+            continue
+        place = f"flows.{name}.nodes.{node_name}"
+        above = comment_above(lines, node_key.start_mark.line, node_key.start_mark.column)
+        nodes.append({
+            "id": node_name,
+            "path": place,
+            "title": node.get("title") if isinstance(node.get("title"), str) else node_name,
+            "steps": node.get("steps") if isinstance(node.get("steps"), list) else [],
+            "new_round": node.get("new_round"),
+            "next": [{"if": arrow.get("if"), "go": arrow.get("go"), "label": arrow.get("label")}
+                     for arrow in arrows(node)],
+            "line": node_key.start_mark.line + 1,
+            "comment": above or comments_inside(lines, node_key.start_mark.line + 2,
+                                                end_line(node_value)),
+            "fields": fields(workflow, lines, node_value, place)
+            if isinstance(node_value, yaml.MappingNode) else [],
+        })
+    return {
+        "path": f"flows.{name}",
+        "line": key.start_mark.line + 1 if key is not None else None,
+        "end_line": end_line(value) if value is not None else None,
+        "comment": comment_above(lines, key.start_mark.line, key.start_mark.column)
+        if key is not None else "",
+        "title": flow.get("title") if isinstance(flow.get("title"), str) else name,
+        "records": flow.get("records"),
+        "new_folder_each_start": flow.get("new_folder_each_start", False),
+        "variables": flow.get("variables") if isinstance(flow.get("variables"), dict) else {},
+        "start": flow.get("start"),
+        "fields": fields(workflow, lines, value, f"flows.{name}", skip=("nodes",))
+        if isinstance(value, yaml.MappingNode) else [],
+        "nodes": nodes,
+        "walk": [[node, number] for node, number in walk],
+        "walk_text": walk_text(workflow, name, walk),
+    }
+
+
+def outline_step(workflow, lines, where, name, key, node, text_users):
+    """One step of the outline (and its inner steps); notes in text_users the texts it reads."""
+    step = workflow.data["steps"][name] if where == f"steps.{name}" else path_value(
+        workflow.data, where)
+    anchor = key if key is not None else node
+    column = anchor.start_mark.column if key is not None else max(anchor.start_mark.column - 2, 0)
+    texts = []
+    for path, formula_text in formula_leaves({k: v for k, v in step.items() if k != "do"}, where):
+        for text_name_ in re.findall(r"\btexts\.([A-Za-z_][A-Za-z0-9_]*)", formula_text):
+            texts.append({"path": path, "name": text_name_})
+            users = text_users.setdefault(text_name_, [])
+            if where not in users:
+                users.append(where)
+    inner = []
+    if step.get("kind") == "for_each" and isinstance(node, yaml.MappingNode):
+        do_key, do_node = find_node(workflow._root, f"{where}.do")
+        if isinstance(do_node, yaml.SequenceNode):
+            for position, item in enumerate(do_node.value):
+                if isinstance(item, yaml.MappingNode):
+                    item_name = path_value(workflow.data, f"{where}.do.{position}.id")
+                    inner.append(outline_step(workflow, lines, f"{where}.do.{position}",
+                                              item_name if isinstance(item_name, str)
+                                              else str(position), None, item, text_users))
+    comment = comment_above(lines, anchor.start_mark.line, column)
+    found = fields(workflow, lines, node, where, skip=("do",))
+    if key is None and found and found[0]["line"] == anchor.start_mark.line + 1:
+        found[0]["comment"] = ""  # the first key of an item: its comment is the step's
+    return {
+        "id": name,
+        "path": where,
+        "kind": step.get("kind"),
+        "title": step.get("title") if isinstance(step.get("title"), str) else name,
+        "line": anchor.start_mark.line + 1,
+        "end_line": end_line(node),
+        "comment": comment,
+        "model": step.get("model") if isinstance(step.get("model"), str) else None,
+        "fields": found,
+        "texts": texts,
+        "do": inner,
+    }
+
+
+def text_figures(text):
+    """Size, lines, final line break, sha256, placeholders and carriage returns of a text (none
+    when it is missing)."""
+    if not isinstance(text, str):
+        return {"bytes": None, "lines": None, "final_newline": None, "sha256": None,
+                "placeholders": [], "carriage_returns": None}
+    data = text.encode("utf-8")
+    return {"bytes": len(data),
+            "lines": text.count("\n") + (0 if text.endswith("\n") or not text else 1),
+            "final_newline": text.endswith("\n"),
+            "sha256": hashlib.sha256(data).hexdigest(), "placeholders": placeholders(text),
+            "carriage_returns": "\r" in text}
+
+
+def outline_texts(workflow, lines, text_users):
+    """Every text of the file: where it is written, its file, its figures, the placeholders the
+    steps that send it fill (and those run.py fills), and who reads it."""
+    filled = {"judge_retry": {"prompt", "schema", "previous"},
+              "goal_resume_long_prompt": {"prompt"}}  # filled by run.py
+    for _, step in every_step(workflow):
+        values = step.get("values") if isinstance(step.get("values"), dict) else {}
+        for field_name in ("prompt", "continue_prompt"):
+            name = text_name(step.get(field_name))
+            if name:
+                filled.setdefault(name, set()).update(values)
+        if step.get("kind") == "ask" and text_name(step.get("retry_prompt")):
+            filled.setdefault(text_name(step["retry_prompt"]), set()).update(
+                {"prompt", "schema", "previous"})
+        session = step.get("goal_session") if isinstance(step.get("goal_session"), dict) else {}
+        if text_name(session.get("resume_long_prompt")):
+            filled.setdefault(text_name(session["resume_long_prompt"]), set()).add("prompt")
+    readers = attributes_read(workflow, "texts")
+    found = []
+    texts = workflow.data.get("texts") if isinstance(workflow.data.get("texts"), dict) else {}
+    for name, written in texts.items():
+        key, node = find_node(workflow._root, f"texts.{name}")
+        value = workflow.sections["texts"].get(name)
+        file = None
+        if isinstance(written, dict) and isinstance(written.get("file"), str):
+            resolved = workflow.text_files.get(name)
+            file = {"path": written["file"], "resolved": str(resolved) if resolved else None,
+                    "exists": bool(resolved and resolved.is_file())}
+        style = "file" if file else {"|": "literal", ">": "folded", '"': "quoted", "'": "quoted"}\
+            .get(getattr(node, "style", None), "plain")
+        users = list(text_users.get(name, []))
+        users += [where for where in readers.get(name, []) if where.startswith("flows.")
+                  and where not in users]
+        entry = {"name": name, "path": f"texts.{name}",
+                 "line": key.start_mark.line + 1 if key is not None else None,
+                 "comment": comment_above(lines, key.start_mark.line, key.start_mark.column)
+                 if key is not None else "",
+                 "file": file, "style": style}
+        entry.update(text_figures(value))
+        entry["filled"] = sorted(filled.get(name, set()))
+        entry["used_by"] = users
+        entry["error"] = value.reason if isinstance(value, Missing) else None
+        found.append(entry)
+    return found

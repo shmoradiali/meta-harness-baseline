@@ -2,17 +2,16 @@
 // One filter row scopes the tiles, the charts and the table, so the numbers always agree.
 
 import { get, post } from '../api.js';
-import { h, button, badge, note, replace, fmt, emptyState, openDialog, reportError, toast, spinner, preserve, activate } from '../ui.js';
+import { h, button, badge, note, replace, fmt, plural, emptyState, openDialog, reportError, toast, spinner, preserve, activate, named } from '../ui.js';
 import { store, configPath, isLive } from '../store.js';
 import { stackedBars, stackedColumns } from '../charts.js';
-import { openCall, statusBadge, statusName, roleName, stepName, studentName, named, weightsSource, VERDICTS } from './call.js';
-import { KINDS, tokensOf, tokenTip, liveText, weightsText } from '../usage.js';
+import { openCall, statusBadge, statusName, roleName, roleKey, roundOf, stepName, baseModelWords, weightsSource, VERDICTS } from './call.js';
+import { KINDS, tokensOf, tokenTip, liveText } from '../usage.js';
 
 const PAGE = 100;
-// The researcher's calls are those of Start research (run.py research), outside every run.
-const ROLES = ['proposer', 'student', 'judge', 'researcher'];
-const BY_ROLE = ROLES.map((role, index) => ({ key: role, label: roleName(role), color: `var(--series-${index + 1})` }));
-const MENUS = ['kind', 'model', 'iteration', 'harness', 'problem', 'comparison', 'status'];
+// Roles in the order the page lists them; any other models entry a workflow file names comes after them.
+const KNOWN = ['proposer', 'base_model', 'judge', 'researcher'];
+const MENUS = ['role', 'model', 'round', 'step', 'problem', 'status'];
 
 let root = null;
 let data = null;
@@ -24,34 +23,47 @@ let again = false;        // a reload was asked for while one was in flight: it 
 let lastLoad = 0;
 let shown = '';           // what is on screen, so a poll that brings nothing new redraws nothing
 let wasLive = false;
-let sideJobs = new Set(); // single solves and judge runs in progress, to notice when one ends
+let researchJobs = new Set(); // the research jobs in progress, to notice when one ends (it writes calls while the search is paused)
 const view = { explain: null, tables: {} };  // what the reader opened; kept across redraws and visits
 
 function defaults(params) {
-  return {
-    scope: 'run', kind: '', model: '', round: params.round || '', harness: params.harness || '', problem: params.problem || '',
-    comparison: params.comparison || '', status: '', text: '',
-  };
+  return { scope: params.scope || 'run', role: params.role || '', model: '', round: params.round || '', step: params.step || '', problem: params.problem || '', status: '', text: '' };
+}
+
+// The roles that occur in the records, known ones first.
+function roles() {
+  const found = [...new Set(((data && data.calls) || []).map(roleKey).filter(Boolean))];
+  return [...KNOWN.filter((role) => found.includes(role)), ...found.filter((role) => !KNOWN.includes(role)).sort()];
+}
+
+function series() {
+  return roles().map((role, index) => ({ key: role, label: roleName(role), color: `var(--series-${(index % 5) + 1})` }));
+}
+
+// Which records a call is in: this run's records folder, a research session, or another run.
+function inScope(call) {
+  if (filters.scope === 'all') return true;
+  if (filters.scope === 'research') return call.records === 'research' || roleKey(call) === 'researcher';
+  return call.records === 'run' || (Boolean(data.current_run) && call.run_id === data.current_run);
 }
 
 // "This run" means the run of the selected workflow file. Before that run exists nothing belongs to it.
 function noRunYet() {
-  return filters.scope === 'run' && !data.current_run;
+  return filters.scope === 'run' && !data.current_run && !data.calls.some((call) => call.records === 'run');
 }
 
 function visible() {
   if (!data) return [];
   const needle = filters.text.trim().toLowerCase();
   return data.calls.filter((call) => {
-    if (filters.scope === 'run' && (!data.current_run || call.run_id !== data.current_run)) return false;
-    if (filters.kind && call.kind !== filters.kind) return false;
+    if (!inScope(call)) return false;
+    if (filters.role && roleKey(call) !== filters.role) return false;
     if (filters.model && call.model !== filters.model) return false;
-    if (filters.round && String(call.iteration) !== String(filters.round)) return false;
-    if (filters.harness && call.harness !== filters.harness) return false;
+    if (filters.round && String(roundOf(call)) !== String(filters.round)) return false;
+    if (filters.step && call.step !== filters.step) return false;
     if (filters.problem && call.problem !== filters.problem) return false;
-    if (filters.comparison && call.comparison !== filters.comparison) return false;
     if (filters.status && call.status !== filters.status) return false;
-    if (needle && ![call.id, call.problem, call.model, call.sub, call.harness, call.error, call.verdict].some((value) => String(value || '').toLowerCase().includes(needle))) return false;
+    if (needle && ![call.id, call.problem, call.model, call.sub, call.step, call.error, call.verdict].some((value) => String(value || '').toLowerCase().includes(needle))) return false;
     return true;
   });
 }
@@ -89,14 +101,10 @@ function totals(calls) {
   return sum;
 }
 
-function plural(count, word) {
-  return `${fmt.int(count)} ${word}${count === 1 ? '' : 's'}`;
-}
-
 // The model a call ran on, with the base model it belongs to when it is one of the workflow's base models.
 function modelLabel(model) {
   const student = ((data && data.students) || []).find((item) => item.model === model);
-  return student ? `${model} (${studentName(student.student)})` : String(model);
+  return student ? `${model} (${baseModelWords(student.student)})` : String(model);
 }
 
 function options(values, label, current, name) {
@@ -116,24 +124,22 @@ function filterRow() {
     element.value = filters[key];
     return h('label', null, label, element);
   };
-  const scope = h('select', { tip: 'This run only, or every call recorded for the memory folder across all runs, plus single solves and judge runs started from Solve one and the researcher\'s calls of Start research.',
+  const scope = h('select', { tip: 'This run\'s records only, the research sessions (the researcher\'s calls of Start research), or every call the UI finds.',
     onchange: (event) => { filters.scope = event.target.value; page = 0; drawBody(); } },
-  h('option', { value: 'run' }, 'This run'), h('option', { value: 'all' }, 'Everything in memory'));
+  h('option', { value: 'run' }, 'This run'), h('option', { value: 'research' }, 'Research sessions'), h('option', { value: 'all' }, 'Everything'));
   scope.value = filters.scope;
-  const search = h('input', { type: 'search', placeholder: 'problem, model, id…', value: filters.text, tip: 'Show only calls whose problem, model, harness, step, verdict or error contains this text.',
+  const search = h('input', { type: 'search', placeholder: 'problem, model, id…', value: filters.text, tip: 'Show only calls whose problem, model, step, verdict or error contains this text.',
     oninput: (event) => { filters.text = event.target.value; page = 0; drawBody(); } });
   return h('div', { class: 'filters' },
     h('label', null, 'Scope', scope),
-    select('kind', 'Role', calls.map((c) => c.kind), 'All roles', 'Proposer, base model, judge or researcher calls.', roleName),
+    select('role', 'Role', calls.map(roleKey), 'All roles', 'Proposer, base model, judge, researcher or another models entry of the workflow file.', roleName),
     select('model', 'Model', calls.map((c) => c.model), 'All models', 'Only calls made with this model. The workflow\'s base models are named first and second base model.', modelLabel),
-    select('round', 'Round', calls.map((c) => c.iteration), 'All rounds', 'Only calls made in the round with this number. Rounds are numbered per run, so under "Everything in memory" this matches that round of every run.'),
-    select('comparison', 'In the round of', calls.map((c) => c.comparison), 'Any challenger',
-      'Only calls made in the round in which this harness was the challenger: its own evaluations and those of the incumbent it faced. Unlike a round number, this names one round of one run.'),
-    select('harness', 'Harness', calls.map((c) => c.harness), 'All harnesses', 'Only calls made for this harness.'),
+    select('round', 'Round', calls.map(roundOf), 'All rounds', 'Only calls made in the round with this number.'),
+    select('step', 'Step', calls.map((c) => c.step), 'All steps', 'Only calls of this step of the workflow file (proposal, evaluation.solver, evaluation.judge, find_papers, ...).'),
     select('problem', 'Problem', calls.map((c) => c.problem), 'All problems', 'Only calls made for this problem.'),
     select('status', 'Status', calls.map((c) => c.status), 'Any status', 'Completed, running, failed, retried or interrupted calls.', statusName),
     h('label', null, 'Search', search),
-    named(button({ label: 'Clear', icon: 'x', small: true, kind: 'ghost', tip: 'Remove every filter and show this run\'s calls again.', onClick: clearFilters }), 'clear'));
+    named('clear', button({ label: 'Clear', icon: 'x', small: true, kind: 'ghost', tip: 'Remove every filter and show this run\'s calls again.', onClick: clearFilters })));
 }
 
 function clearFilters() {
@@ -153,10 +159,10 @@ function tiles(sum) {
   ].filter(Boolean).join(' · ');
   return h('div', { class: 'tiles' },
     tile('Model calls', fmt.int(sum.calls), `${sum.running} running · ${sum.failed} failed` + (sum.retried ? ` · ${sum.retried} retried` : '') + (sum.interrupted ? ` · ${sum.interrupted} interrupted` : ''),
-      'Calls in the current filter. A call is one CLI session: a proposer session, one llm() call of a harness, or one call of the judge\'s critic.'),
+      'Calls in the current filter. A call is one CLI session: a proposer or researcher session, one llm() call of a harness, or one call of the judge.'),
     tile('Weighted tokens', (short ? '≥ ' : '') + fmt.compact(sum.weighted), how,
       'Every kind of token counted with its weight: what one cached, cache-write or output token counts against one fresh input token, from the base models\' token weights (their price_* settings, of which only the ratios matter). '
-      + 'Proposer and judge calls are weighted like the base model that runs the same model, else with run.py\'s default weights. This is what the selection rule compares.'),
+      + 'Calls of other models entries are weighted like the base model that runs the same model, else with the default weights.'),
     tile('Input tokens', fmt.compact(input), `${fmt.percent(share)} read from cache` + (sum.cache_write ? ` · ${fmt.compact(sum.cache_write)} written to it` : '') + ` · ${fmt.compact(sum.fresh_input)} fresh`,
       'Everything the models read, summed over every request of every session. Agent sessions resend their context on each step, so most of it is cache reads.'),
     tile('Output tokens', fmt.compact(sum.output + sum.reasoning), `${fmt.compact(sum.output)} visible · ${fmt.compact(sum.reasoning)} reasoning`,
@@ -201,26 +207,26 @@ function weightsCard(calls) {
     if (!groups.has(key)) groups.set(key, { call, roles: {}, calls: 0, weighted: 0 });
     const group = groups.get(key);
     group.calls += 1;
-    group.roles[call.kind] = (group.roles[call.kind] || 0) + 1;
+    group.roles[roleKey(call)] = (group.roles[roleKey(call)] || 0) + 1;
     group.weighted += (tokensOf(call) || {}).weighted || 0;
   }
   const rows = [...groups.values()].sort((a, b) => b.weighted - a.weighted);
   const cell = (value) => h('td', { class: 'num' }, value === undefined || value === null ? '-' : String(Number(Number(value).toPrecision(4))));
-  const students = (data.students || []).map((item) => `${studentName(item.student)} ${item.model}`).join(', ');
+  const students = (data.students || []).map((item) => `${baseModelWords(item.student)} ${item.model}`).join(', ');
   return h('details', { class: 'card', open: view.prices ? true : null, ontoggle: (event) => { view.prices = event.target.open; } },
     h('summary', { style: { cursor: 'pointer', fontWeight: '650' } }, 'Token weights applied', h('span', { class: 'small muted', style: { fontWeight: '400' } },
       rows.length ? ` · ${plural(rows.length, 'set')} of weights in this filter` : '')),
     h('div', { class: 'stack', style: { marginTop: '10px' } },
-      h('p', { class: 'small' }, 'What one token of each kind counts against one fresh input token. They come from each base model\'s token-weight settings in the workflow (price_input, price_cached_input, price_cache_write, price_output), '
-        + 'of which only the ratios matter. Every call, earlier ones too, is weighed with the weights the workflow file sets now, so changing them changes every figure on these pages. '
-        + 'Proposer and judge calls are weighted like the base model that runs the same model; a model no base model runs now keeps the weights recorded with its calls, else run.py\'s defaults for its backend.'),
+      h('p', { class: 'small' }, 'What one token of each kind counts against one fresh input token. They come from each base model\'s token-weight settings in the workflow file (price_input, price_cached_input, price_cache_write, price_output), '
+        + 'of which only the ratios matter. A harness run\'s weighted tokens are worked out when it ends, with the weights of that time; the rows here show the weights the page applied to each call. '
+        + 'Calls of other models entries are weighted like the base model that runs the same model, else with the default weights of their backend.'),
       students ? h('p', { class: 'small muted' }, 'Base models of this run: ', students, '.') : null,
       rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'dense' },
         h('thead', null, h('tr', null, h('th', null, 'Model'), h('th', null, 'Calls'), h('th', { class: 'num' }, 'Fresh input'), h('th', { class: 'num' }, 'Cached input'),
           h('th', { class: 'num' }, 'Cache write'), h('th', { class: 'num' }, 'Output'), h('th', null, 'Applied as'), h('th', { class: 'num' }, 'Weighted tokens'))),
         h('tbody', null, rows.map((group) => h('tr', null,
           h('td', { class: 'mono small' }, modelLabel(group.call.model || '-')),
-          h('td', { class: 'small' }, ROLES.filter((role) => group.roles[role]).map((role) => `${group.roles[role]} ${roleName(role).toLowerCase()}`).join(', ')),
+          h('td', { class: 'small' }, Object.keys(group.roles).map((role) => `${group.roles[role]} ${roleName(role).toLowerCase()}`).join(', ')),
           ...['fresh_input', 'cached_input', 'cache_write', 'output'].map((name) => cell(group.call.weights[name])),
           h('td', { class: 'small' }, weightsSource(group.call)),
           h('td', { class: 'num' }, fmt.compact(group.weighted)))))))
@@ -233,26 +239,29 @@ function keepSwitch(figure, key) {
   if (!toggle) return figure;
   if (view.tables[key] && toggle.getAttribute('aria-pressed') !== 'true') toggle.click();
   toggle.addEventListener('click', () => { view.tables[key] = toggle.getAttribute('aria-pressed') === 'true'; });
-  named(toggle, 'chart-' + key);
+  named('chart-' + key, toggle);
   return figure;
 }
 
 function charts(calls) {
+  const ROLES = roles();
+  const BY_ROLE = series();
   const blankTokens = () => Object.fromEntries(KINDS.map((kind) => [kind.key, 0]));
-  const blankRoles = () => ({ proposer: 0, student: 0, judge: 0, researcher: 0 });
-  const tokens = { proposer: blankTokens(), student: blankTokens(), judge: blankTokens(), researcher: blankTokens() };
+  const blankRoles = () => Object.fromEntries(ROLES.map((role) => [role, 0]));
+  const tokens = Object.fromEntries(ROLES.map((role) => [role, blankTokens()]));
   const models = new Map();
   const rounds = new Map();
   for (const call of calls) {
     const found = tokensOf(call);
-    if (!found || !ROLES.includes(call.kind)) continue;
-    for (const kind of KINDS) tokens[call.kind][kind.key] += found[kind.key] || 0;
+    const role = roleKey(call);
+    if (!found || !ROLES.includes(role)) continue;
+    for (const kind of KINDS) tokens[role][kind.key] += found[kind.key] || 0;
     const model = call.model || '(model unknown)';
     if (!models.has(model)) models.set(model, blankRoles());
-    models.get(model)[call.kind] += found.weighted || 0;
-    const round = call.iteration || 0;
+    models.get(model)[role] += found.weighted || 0;
+    const round = roundOf(call) || 0;
     if (!rounds.has(round)) rounds.set(round, blankRoles());
-    rounds.get(round)[call.kind] += found.weighted || 0;
+    rounds.get(round)[role] += found.weighted || 0;
   }
   const byModel = [...models.entries()].sort((a, b) => ROLES.reduce((sum, role) => sum + b[1][role] - a[1][role], 0));
   const labels = byModel.map(([model]) => model);
@@ -274,9 +283,10 @@ function charts(calls) {
     }), 'round') : emptyState('No tokens yet', 'Token figures appear when the first call finishes.')));
 }
 
-// Which run a call of another run belongs to, for rows shown under "Everything in memory".
+// Which records a call of another run belongs to, for rows shown under "Everything".
 function otherRun(call) {
-  if (!call.run_id || call.run_id === data.current_run) return '';
+  if (call.records === 'research') return 'research';
+  if (!call.run_id || call.run_id === data.current_run || call.records === 'run') return '';
   const run = (data.runs || {})[call.run_id];
   return run ? run.name : 'another run';
 }
@@ -296,25 +306,21 @@ function tokenCell(key) {
 
 const COLUMNS = [
   { key: 'started', label: 'Started', tight: true, value: (c) => c.started || 0, cell: (c) => fmt.time(c.started), tip: 'When the call began (local time).' },
-  { key: 'kind', label: 'Role', value: (c) => roleName(c.kind), cell: (c) => roleName(c.kind), tip: 'Proposer, base model, judge or researcher.' },
-  { key: 'sub', label: 'Step', tight: true, value: (c) => stepName(c),
-    cell: (c) => (c.verdict ? h('div', null, h('div', null, stepName(c)), h('div', { class: 'tiny muted' }, VERDICTS[c.verdict] || c.verdict)) : stepName(c)),
+  { key: 'kind', label: 'Role', value: (c) => roleName(c), cell: (c) => roleName(c), tip: 'Proposer, base model, judge, researcher, or another models entry of the workflow file.' },
+  { key: 'sub', label: 'Step', tight: true, value: (c) => `${c.step || ''} ${stepName(c)}`,
+    cell: (c) => h('div', null, h('div', null, c.step || stepName(c)), c.step ? h('div', { class: 'tiny muted' }, stepName(c)) : null,
+      c.verdict ? h('div', { class: 'tiny muted' }, VERDICTS[c.verdict] || c.verdict) : null),
     hint: (c) => c.note || null,
-    tip: 'Which call within its evaluation: the n-th llm() call of the harness run, the proposal attempt, or the critic\'s call and its retry. A judge call that gave the verdict names it.' },
+    tip: 'The step of the workflow file the call belongs to, and which call of it: the n-th llm() call of a harness run, a session\'s call (a resumed session is the next one), a judge attempt. A judge call shows the conclusion of its review.' },
   { key: 'model', label: 'Model', tight: true, value: (c) => c.model,
     cell: (c) => h('div', null, h('div', null, (c.model || '-') + (c.effort ? ` · ${c.effort}` : '')),
-      h('div', { class: 'tiny muted' }, [studentName(c.student), c.provider, c.goal ? 'goal session' : ''].filter(Boolean).join(' · '))),
+      h('div', { class: 'tiny muted' }, [baseModelWords(c.student), c.provider, c.goal ? 'goal session' : ''].filter(Boolean).join(' · '))),
     tip: 'Model and effort of the call, which base model it was, and the provider that received it.' },
-  { key: 'iteration', label: 'Round', num: true, value: (c) => c.iteration || 0,
-    cell: (c) => (otherRun(c) ? h('div', null, h('div', null, c.iteration || '-'), h('div', { class: 'tiny muted' }, otherRun(c))) : c.iteration || '-'),
-    hint: (c) => (otherRun(c) ? 'This call belongs to another run that shares the memory folder, not to the run of the selected workflow file.' : null),
-    tip: 'Round of the run. A call of another run in the same memory folder names that run.' },
-  { key: 'harness', label: 'Harness', tight: true, value: (c) => c.harness, cell: (c) => h('div', null, h('span', { class: 'mono small' }, c.harness), c.role ? h('div', { class: 'tiny muted' }, c.role) : null), tip: 'Harness the call was made for, and its side of the round.' },
-  { key: 'problem', label: 'Problem', tight: true, value: (c) => c.problem,
-    cell: (c) => (c.outside_round ? h('div', null, h('span', { class: 'mono small' }, fmt.short(c.problem, 26) || '-'), h('div', { class: 'tiny muted' }, 'added, outside the round'))
-      : h('span', { class: 'mono small' }, fmt.short(c.problem, 26) || '-')),
-    hint: (c) => (c.outside_round ? 'This problem was added to the problem folder after the run started and evaluated outside the round (run.py add-problems): the round\'s batch does not list it until the run is continued with it.' : null),
-    tip: 'Problem ID.' },
+  { key: 'round', label: 'Round', num: true, value: (c) => roundOf(c) || 0,
+    cell: (c) => (otherRun(c) ? h('div', null, h('div', null, roundOf(c) || '-'), h('div', { class: 'tiny muted' }, otherRun(c))) : roundOf(c) || '-'),
+    hint: (c) => (otherRun(c) === 'research' ? 'A call of a research session (run.py research), outside the rounds of the search.' : otherRun(c) ? 'This call belongs to another run, not to the run of the selected workflow file.' : null),
+    tip: 'Round of the run. A research call, or a call of another run, says so.' },
+  { key: 'problem', label: 'Problem', tight: true, value: (c) => c.problem, cell: (c) => h('span', { class: 'mono small' }, fmt.short(c.problem, 26) || '-'), tip: 'Problem ID.' },
   { key: 'status', label: 'Status', value: (c) => statusName(c.status),
     cell: (c) => [statusBadge(c.status), c.refused ? [' ', h('span', { class: 'badge bad', 'data-tip': `The provider refused the request: ${c.refused}` }, 'refused by the provider')] : null, c.unreadable ? [' ', badge('not fully readable', 'warn')] : null, c.warnings ? [' ', badge(`${c.warnings} warning${c.warnings === 1 ? '' : 's'}`, 'warn')] : null],
     hint: (c) => (c.unreadable ? 'Some files of this call do not have the shape runtime writes, so parts of this row may be blank or wrong. Open the row to see what could be read and the files themselves.'
@@ -335,7 +341,7 @@ const COLUMNS = [
   { key: 'weighted', label: 'Weighted', num: true, value: (c) => ((tokensOf(c) || {}).weighted ?? (c.status === 'running' ? -0.5 : -1)),
     cell: (c) => (tokensOf(c) ? h('strong', null, tokenCell('weighted')(c)) : tokenCell('total')(c)),
     hint: (c) => (tokensOf(c) ? tokenTip(tokensOf(c)) + ` Weighted with ${weightsSource(c)}.` : c.status === 'running' ? 'In flight: ' + liveText(c.live, c.started) : null),
-    tip: 'Weighted tokens: each kind of token counted with its weight (what the selection rule compares). A call in flight shows a lower-bound estimate.' },
+    tip: 'Weighted tokens: each kind of token counted with its weight (the base models\' price_* ratios). A call in flight shows a lower-bound estimate.' },
 ];
 
 function table(calls) {
@@ -363,8 +369,8 @@ function table(calls) {
     h('div', { class: 'pager' },
       h('span', null, plural(ordered.length, 'call') + (pages > 1 ? ` · page ${page + 1} of ${pages}` : '')),
       pages > 1 ? h('div', { class: 'row' },
-        named(button({ label: 'Previous', small: true, disabled: page === 0 ? 'This is the first page.' : false, tip: 'Show the previous 100 calls.', onClick: () => { page -= 1; drawBody(); } }), 'page-previous'),
-        named(button({ label: 'Next', small: true, disabled: page >= pages - 1 ? 'This is the last page.' : false, tip: 'Show the next 100 calls.', onClick: () => { page += 1; drawBody(); } }), 'page-next')) : null));
+        named('page-previous', button({ label: 'Previous', small: true, disabled: page === 0 ? 'This is the first page.' : false, tip: 'Show the previous 100 calls.', onClick: () => { page -= 1; drawBody(); } })),
+        named('page-next', button({ label: 'Next', small: true, disabled: page >= pages - 1 ? 'This is the last page.' : false, tip: 'Show the next 100 calls.', onClick: () => { page += 1; drawBody(); } }))) : null));
 }
 
 async function exportLedger(format, content) {
@@ -387,13 +393,13 @@ async function exportLedger(format, content) {
   } catch (error) { reportError(error); }
 }
 
-// "This run" for a workflow whose run has not started: nothing, with the way to what the memory folder holds.
+// "This run" for a workflow whose run has not started: nothing, with the way to the other calls on record.
 function notStarted() {
   const others = data.calls.length;
   return emptyState('This run has not started',
-    others ? `Nothing is recorded for this run yet. ${plural(others, 'call')} of other runs and single solves ${others === 1 ? 'is' : 'are'} on record: choose "Everything in memory" to see ${others === 1 ? 'it' : 'them'}.`
-      : 'Nothing is recorded for this run yet, and the memory folder holds no call either.',
-    others ? button({ label: 'Show everything in memory', icon: 'ledger', tip: 'Switch Scope to "Everything in memory": every call of every run in this memory folder, plus single solves and judge runs.',
+    others ? `Nothing is recorded for this run yet. ${plural(others, 'call')} of research sessions or other runs ${others === 1 ? 'is' : 'are'} on record: choose "Everything" to see ${others === 1 ? 'it' : 'them'}.`
+      : 'Nothing is recorded for this run yet, and no research session has made a call either.',
+    others ? button({ label: 'Show everything', icon: 'ledger', tip: 'Switch Scope to "Everything": every call the UI finds, research sessions included.',
       onClick: () => { filters.scope = 'all'; page = 0; draw(); } }) : null);
 }
 
@@ -426,20 +432,20 @@ function draw() {
       h('summary', { style: { cursor: 'pointer', fontWeight: '650' } }, 'What this ledger records, and what it cannot'),
       h('div', { class: 'stack', style: { marginTop: '10px' } },
         h('ul', { style: { margin: '0', paddingLeft: '1.2em' } },
-          h('li', null, h('strong', null, 'Recorded in full: '), 'for every call (a proposer session, each llm() call of a harness on either base model, each call of the judge\'s critic): the exact prompt piped to the CLI; the role, model, effort and tools it ran with and the sandbox it ran in (which folders it could read and write, and whether it had the network); '
+          h('li', null, h('strong', null, 'Recorded in full: '), 'for every call (a proposer or researcher session, each llm() call of a harness on either base model, each call of the judge): the exact prompt piped to the CLI, the text of the workflow file it was made from and the values it was filled with; the model, effort and tools it ran with and the sandbox it ran in (which folders it could read and write, and whether it had the network); '
             + 'the complete event stream of the session, with every tool call, the result of every tool that ran on this computer (which is what was returned to the model), web searches, reasoning summaries and errors; the final reply; errors and sandbox denials that did not fail the call; and the token usage the CLI reported.'),
           h('li', null, h('strong', null, 'Recorded in part: '), 'hosted web search runs on the provider\'s side, so the event stream holds the queries but, unless the CLI reports them, not the pages and snippets the model was given. '
             + 'A call that failed or was stopped before runtime wrote its usage shows the tokens found in its event stream, marked as such; a session cut off before the CLI printed its totals shows a lower bound.'),
           h('li', null, h('strong', null, 'Not recorded: '), 'the system prompt, tool definitions and environment context that the Codex and Claude Code CLIs add to each request themselves. They never appear on disk. They are included in the token counts, which is why input tokens far exceed the prompt size.'),
-          h('li', null, h('strong', null, 'Weighted tokens: '), 'each call\'s tokens with every kind counted at its weight, as the run itself counts them when it compares harnesses: the token weights of each base model in the workflow, run.py\'s defaults where no base model runs the model. '
+          h('li', null, h('strong', null, 'Weighted tokens: '), 'each call\'s tokens with every kind counted at its weight: the token weights of each base model in the workflow file, the defaults of its backend where no base model runs the model. '
             + 'A call still running shows a lower-bound estimate from its event stream until the CLI reports its exact tokens.'),
-          h('li', null, h('strong', null, 'Where the data comes from: '), 'the folders runtime.py writes for every call: proposer and base model calls in the memory folder, the judge\'s calls in the run folder, where the proposer cannot read them. The UI reads them back, so it also shows runs it did not start.')),
-        h('p', { class: 'small muted' }, 'Memory folder: ', h('span', { class: 'mono' }, data.memory_dir || 'not set')))),
+          h('li', null, h('strong', null, 'Where the data comes from: '), 'the call folders (call-NNN/) the runner writes in the records: the run\'s rounds/ for the proposer and the base models, its private/ for the judge (which no model can read), and each research session\'s folder for the researcher. The UI reads them back, so it also shows runs it did not start.')),
+        h('p', { class: 'small muted' }, 'Records: ', h('span', { class: 'mono' }, data.records || 'not set')))),
     h('div', { class: 'spread' }, filterRow(),
       h('div', { class: 'row' },
         button({ label: 'Export with content', icon: 'download', tip: 'Write the filtered calls to a JSONL file with what was sent and received for each: the prompt, the settings and sandbox, the tool results returned to the model during the session, and the reply. The CLIs\' own system prompts are never written to disk, so they are not in the file.', onClick: () => exportLedger('jsonl', true) }),
         button({ label: 'Export CSV', icon: 'table', tip: 'Write the filtered calls to a CSV file with times, models, tokens by kind and weighted tokens, without the text.', onClick: () => exportLedger('csv', false) }),
-        named(button({ label: 'Refresh', icon: 'refresh', tip: 'Read the call records from disk again.', onClick: () => load(true) }), 'refresh')))));
+        named('refresh', button({ label: 'Refresh', icon: 'refresh', tip: 'Read the call records from disk again.', onClick: () => load(true) }))))));
   drawBody();
 }
 
@@ -450,13 +456,13 @@ async function fetchLedger(mine) {
     // An answer for a workflow that is no longer selected, or one a newer request replaced, is dropped.
     if (!root || flight !== mine || config !== configPath()) return;
     lastLoad = Date.now();
-    const signature = JSON.stringify([next.calls, next.current_run, next.memory_dir, next.students, next.runs]);
+    const signature = JSON.stringify([next.calls, next.current_run, next.records, next.students, next.runs]);
     const fresh = root.first || signature !== shown;
     data = next;
     shown = signature;
     if (!fresh) return;
     // The filter menus list what exists; rebuild them when that changes, but never under the user's cursor.
-    const menus = JSON.stringify(MENUS.map((key) => [...new Set(data.calls.map((call) => call[key]))].sort()));
+    const menus = JSON.stringify(MENUS.map((key) => [...new Set(data.calls.map((call) => (key === 'role' ? roleKey(call) : key === 'round' ? roundOf(call) : call[key])))].sort()));
     const busy = root.head.contains(document.activeElement);
     if (root.first || (menus !== root.menus && !busy)) { root.first = false; root.menus = menus; draw(); } else drawBody();
   } catch (error) {
@@ -481,7 +487,7 @@ function load(force) {
     if (force) again = true;  // Asked for while one is in flight: it runs afterwards instead of being skipped.
     return flight.done;
   }
-  if (!force && Date.now() - lastLoad < (isLive() || sideJobs.size ? 4000 : 60000)) return Promise.resolve();
+  if (!force && Date.now() - lastLoad < (isLive() || researchJobs.size ? 4000 : 60000)) return Promise.resolve();
   again = false;
   const mine = { config };
   flight = mine;  // A request still in flight for another workflow is left to finish; its answer is dropped.
@@ -489,23 +495,20 @@ function load(force) {
   return mine.done;
 }
 
-// Single solves and judge runs started from Solve one write into the ledger too.
+// A research session writes into the ledger too, while the search may be paused.
 function running() {
   const jobs = (store.run && store.run.running) || [];
-  return new Set(jobs.filter((job) => job.kind === 'solve' || job.kind === 'judge').map((job) => job.id));
+  return new Set(jobs.filter((job) => job.kind === 'research').map((job) => job.id));
 }
 
 export async function render(container, params) {
   filters = defaults(params);
-  // A harness, a problem and "the round of harness N" each name one thing in the memory folder, whichever run made
-  // it, so those links look at everything. A round number only means something inside one run: it stays on this run.
-  if (params.harness || params.problem || params.comparison) filters.scope = 'all';
   page = 0;
   data = null;
   shown = '';
   lastLoad = 0;
   wasLive = isLive();
-  sideJobs = running();
+  researchJobs = running();
   root = { head: h('div', { class: 'stack' }), body: h('div', { class: 'stack' }), first: true };
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'LLM ledger'),
@@ -526,7 +529,7 @@ export function update(topic) {
     page = 0;
     root.first = true;
     wasLive = false;
-    sideJobs = new Set();
+    researchJobs = new Set();
     // The filters in the address named harnesses and problems of the previous workflow.
     if (location.hash.startsWith('#/ledger?')) history.replaceState(null, '', '#/ledger');
     draw();
@@ -536,14 +539,13 @@ export function update(topic) {
   if (topic !== 'state') return;
   const live = isLive();
   const jobs = running();
-  // One more read when the search stops, or when a single solve or judge run ends: the calls that finished in the
+  // One more read when the search stops, or when a research session ends: the calls that finished in the
   // last seconds are counted, and nothing is left on screen as "Running".
-  const ended = (wasLive && !live) || [...sideJobs].some((id) => !jobs.has(id));
+  const ended = (wasLive && !live) || [...researchJobs].some((id) => !jobs.has(id));
   wasLive = live;
-  sideJobs = jobs;
+  researchJobs = jobs;
   if (ended) load(true);
-  else load(false);  // Throttled in load(): every 4 s while something runs, else once a minute, which also
-  // catches a solve or judge job that started and ended between two polls.
+  else load(false);  // Throttled in load(): every 4 s while something runs, else once a minute.
 }
 
 export function dispose() {

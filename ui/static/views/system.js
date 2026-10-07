@@ -2,7 +2,8 @@
 
 import { get, post } from '../api.js';
 import { h, button, badge, note, replace, fmt, kv, confirmAction, reportError, toast, spinner, preserve } from '../ui.js';
-import { store, refreshDoctor, refreshPlan, refreshState, pausingOf, forceStopQuestion } from '../store.js';
+import { store, refreshDoctor, refreshPlan, refreshState, pausingOf } from '../store.js';
+import { forceStopQuestion } from '../actions.js';
 import { pickPath } from './picker.js';
 
 let root = null;
@@ -44,11 +45,11 @@ function drawInterpreters() {
       h('td', null, probe.version || '-'), h('td', null, moduleCell(probe, 'yaml')), h('td', null, moduleCell(probe, 'pytest')),
       h('td', null, probe.usable ? badge('ready', 'good', 'check') : h('span', { class: 'small' }, badge('not usable', 'bad'), ' ', problem)),
       h('td', null, button({ label: 'Use', small: true, disabled: current && doctor.chosen ? 'Already selected.' : false,
-        tip: probe.usable ? 'Launch run.py and the judge with this interpreter from now on.' : 'Select this interpreter anyway. run.py will fail until its problem is fixed.', onClick: () => choose(probe.python) })));
+        tip: probe.usable ? 'Launch run.py with this interpreter from now on.' : 'Select this interpreter anyway. run.py will fail until its problem is fixed.', onClick: () => choose(probe.python) })));
   });
   const fix = doctor.runner ? `${doctor.runner} -m pip install -r requirements.txt` : 'python3.11 -m pip install -r requirements.txt';
   replace(root.python,
-    doctor.ready ? note('good', h('strong', null, 'Ready. '), `run.py and the judge start with ${doctor.runner}.`)
+    doctor.ready ? note('good', h('strong', null, 'Ready. '), `run.py starts with ${doctor.runner}.`)
       : note('bad', h('strong', null, 'No interpreter can run run.py yet. '), 'It needs Python 3.11 or newer with PyYAML. ',
         'The simplest fix is the button below: it creates a private environment inside this repository and leaves your other Python installations alone.'),
     h('div', { class: 'table-wrap' }, h('table', null,
@@ -100,12 +101,12 @@ function drawTools() {
     h('div', { class: 'table-wrap' }, h('table', null,
       h('thead', null, h('tr', null, h('th', null, 'Program'), h('th', null, 'Status'), h('th', null, 'Version'), h('th', null, 'Location'), h('th', null, 'Used for'))),
       h('tbody', null,
-        tool('codex', 'The proposer when its backend is codex, the judge (codex backend), the base model when its backend is codex, and the OS sandboxes (search.sandbox). Sign in with "codex login". '
+        tool('codex', 'Every models entry whose backend is codex (in the shipped files the judge and the base model, goal sessions included), and the OS sandboxes (runner.sandbox). Sign in with "codex login". '
           + 'Which models it can use depends on the version and the account: ~/.codex/models_cache.json lists the ones the CLI knows.'),
-        tool('claude', 'The proposer or a base model when its backend is claude (Claude Code). Sign in by running "claude" once. '
+        tool('claude', 'Every models entry whose backend is claude (in the shipped files the proposer, the researcher and the second base model). Sign in by running "claude" once. '
           + 'A new Claude model can need a newer Claude Code (the provider then refuses the request): update it with "claude update".'),
         tool('pdftotext', 'Only if the papers folder contains PDFs.'),
-        tool('git', 'Only for "changed since last commit" and "Restore committed" on the prompt files.')))),
+        tool('git', 'Not needed to run anything; shown for the version only.')))),
     note('info', 'Being on PATH is all that is checked here. Whether you are signed in and whether your account can use the configured models is only known when a real call is made; "Check setup" does not test it either.'),
     kv([
       ['OPENAI_API_KEY', doctor.environment.OPENAI_API_KEY ? 'set in the environment the UI was started from' : 'not set (not needed: every model runs through the codex and claude CLIs)'],
@@ -224,7 +225,7 @@ function drawTable(page) {
         h('td', null, h('div', { class: 'row' },
           focus('output-' + job.id, button({ label: 'Output', small: true, kind: 'ghost', icon: 'eye', tip: 'Show what this job printed.', onClick: () => showOutput(job.id) })),
           job.status === 'running' ? focus('stop-' + job.id, button({ label: 'Stop', small: true, kind: 'danger', icon: 'stop',
-            tip: ['search', 'resume', 'add_problems', 'demo', 'research'].includes(job.kind)
+            tip: ['search', 'demo', 'research'].includes(job.kind)
               ? 'Pause this job: interrupt it once and let it save everything and exit by itself. Nothing is killed unless you ask for it later (Force stop).'
               : 'Interrupt this job and terminate every process it started.',
             onClick: async () => { try { await post('/api/job/stop', { id: job.id }); toast('Stopping…'); refreshState(); loadJobs(); } catch (error) { reportError(error); } } })) : null,
@@ -244,7 +245,7 @@ function pauseState(job) {
 
 // The one way the UI kills a search: this click, and the confirmation that follows it. Nothing is done before.
 async function forceStop(job, asked) {
-  const what = { add_problems: 'evaluation of the added problems', research: 'research' }[job.kind] || 'search';
+  const what = { research: 'research' }[job.kind] || 'search';
   const question = forceStopQuestion(what, 'run.py', job, asked);
   if (!(await confirmAction(question))) return;
   try {
@@ -275,17 +276,17 @@ export async function render(container) {
       h('p', null, 'What the runner needs on this computer, and what the UI has started. Nothing on this page calls a model.'))),
     h('div', { class: 'stack' },
       h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Python for run.py'),
-        h('p', null, 'The UI itself runs on almost any Python. run.py and the judge need 3.11 or newer with the packages in requirements.txt, so they are launched with the interpreter chosen here.'))), root.python),
+        h('p', null, 'The UI itself runs on almost any Python. run.py needs 3.11 or newer with the packages in requirements.txt, so it is launched with the interpreter chosen here.'))), root.python),
       h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Command-line tools'), h('p', null, 'The model CLIs the runner launches.'))), root.tools),
       h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Offline tests'),
         h('p', null, 'The repository\'s own test suites. They use fake model processes and never contact a provider.'))),
       h('div', { class: 'actions' },
-        h('div', { class: 'action' }, button({ label: 'Run runner tests', icon: 'play', tip: 'Run "python -B -m unittest discover -s tests -v" with the selected interpreter. No model calls.', onClick: () => startTests('tests') }),
-          h('small', null, 'run.py, runtime.py, storage.py and research.py, about a minute.')),
-        h('div', { class: 'action' }, button({ label: 'Run UI tests', icon: 'play', tip: 'Run "python -B -m unittest discover -s tests -v" in ui/ with the selected interpreter, with a state folder of its own. No model calls.', onClick: () => startTests('ui-tests') }),
+        h('div', { class: 'action' }, button({ label: 'Run runner tests', icon: 'play', tip: 'Run the unit tests of the runner (the tests/ folder) with the selected interpreter. No model calls.', onClick: () => startTests('tests') }),
+          h('small', null, 'run.py, the engine, the steps, the workflow file\'s reader, runtime.py and goal.py, with fake CLIs.')),
+        h('div', { class: 'action' }, button({ label: 'Run UI tests', icon: 'play', tip: 'Run the unit tests of this web UI (ui/tests/) with the selected interpreter, with a state folder of its own. No model calls.', onClick: () => startTests('ui-tests') }),
           h('small', null, 'This web UI: server, pages\' data, jobs and the offline demo.')))),
       h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Background jobs'),
-        h('p', null, 'Everything started from this UI. A running search keeps its place here even if you reload the page.'))), h('div', { class: 'stack' }, root.jobs, root.output))));
+        h('p', null, 'Everything started from this UI. A running search or research keeps its place here even if you reload the page; Stop pauses a search or a research with one interrupt.'))), h('div', { class: 'stack' }, root.jobs, root.output))));
   drawAll();
   loadJobs();
   if (!store.doctor) refreshDoctor().then(drawAll).catch(reportError);

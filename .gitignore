@@ -27,17 +27,13 @@ node_modules/
 !/README.md
 !/pyproject.toml
 !/requirements.txt
-# The runner and its helpers (every top-level Python module).
-!/*.py
 
-# --- The judge's code and prompts ------------------------------------------------------------
-!/judge/README.md
-!/judge/*.py
-!/judge/schema.json
-!/judge/prompts/*.md
+# --- The runner: the command line, the engine and every module they use -------------------------
+!/runner/*.py
 
-# --- The proposer's prompts ---------------------------------------------------------------------
+# --- The prompts: long texts that the workflow files refer to (proposer, researcher, judge) ------
 !/prompts/*.md
+!/prompts/*.json
 
 # --- Workflow files: the shipped ones only (workflow.local.yaml is yours and stays out) ----------
 !/workflows/workflow.yaml

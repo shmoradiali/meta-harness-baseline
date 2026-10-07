@@ -1,10 +1,12 @@
 """Offline stand-in for `codex exec` as the judge. Never imports or calls a model service.
 
 Judge command: [sys.executable, "-B", "<abs path>/tests/fake_codex_judge.py", "--fake-judge=MODE"].
-It reads the prompt (judge/prompts/critic_input.md filled in) from stdin, accepts and ignores every
-other flag, writes its final message to the --output-last-message (or -o) path and prints
-`codex exec --json` events: thread.started, turn.started, a reasoning item, an agent_message item
-and turn.completed with usage. The proof it fixes or copies is read from the prompt.
+It reads the prompt (the judge's prompt, prompts/judge.md filled in; v1's judge/prompts/
+critic_input.md gave the same text) from stdin, accepts and ignores every other flag, writes its
+final message to the --output-last-message (or -o) path and prints `codex exec --json` events:
+thread.started, turn.started, a reasoning item, an agent_message item and turn.completed with
+usage. The proof it fixes or copies is read from the prompt. tests/fake_codex.py hands it every
+call that has --output-schema, so a workflow whose models all run fake_codex.py has a judge.
 
 --fake-judge=MODE (default pass):
   pass        {"verdict": "pass", "edits": "none"}                          -> PASS, score 1
@@ -77,7 +79,7 @@ output = output_path()
 if option("fake-echo"):
     Path(option("fake-echo")).write_text(prompt, encoding="utf-8")
 
-# The reviewed proof sits between these two lines of critic_input.md; a retry prompt repeats it.
+# The reviewed proof sits between these two lines of the judge's prompt; a retry prompt repeats it.
 original = prompt.split("\n\nSTRUCTURED OUTPUT RECOVERY RETRY\n", 1)[0]
 start = original.find("SUBMITTED TEXT:\n")
 end = original.rfind("\n\nDECISION: ")

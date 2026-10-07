@@ -1,14 +1,15 @@
 // One model call in full. It opens on the exchange: the exact text sent to the model and the exact message that came
-// back, one above the other, with nothing parsed, highlighted or relabelled. The rest is on tabs of its own: what
-// happened during the session (Timeline, Goal details), the tokens it used, the sandbox it ran in, its settings and the
-// files it left. Opened from the LLM ledger and from any page that names a call by its ledger id:
-// m:<harness>/proposal-001, m:<harness>/<problem folder>/<evaluation folder>/solver-001/call-002 or
-// …/judge-001/attempt-1, and s:… or u:… for single solves and judge runs.
+// back, one above the other, with nothing parsed, highlighted or relabelled; for a call made from a text of the workflow
+// file, which text and the values it was filled with; for a resumed session, a link to the call it resumed. The rest is
+// on tabs of its own: what happened during the session (Timeline, Goal details), the tokens it used, the sandbox it ran
+// in, its settings and the files it left. Opened from the LLM ledger and from any page that names a call by its id:
+// run:<path in the records folder> (run:rounds/02/proposal/call-001,
+// run:rounds/01/evaluation/problem_07/solver-001/call-001, run:private/rounds/01/evaluation/problem_07/judge-001/call-001)
+// or research:<session>/<path> (research:20261007-101500/find_papers/call-002); imported records keep v1's folder names.
 
 import { get } from '../api.js';
-import {
-  h, button, badge, note, replace, fmt, tabs, kv, codeBlock, jsonBlock, document_, openDialog, reportError, spinner, emptyState, preserve,
-} from '../ui.js';
+import { h, button, badge, note, replace, fmt, tabs, kv, openDialog, reportError, spinner, emptyState, preserve, named } from '../ui.js';
+import { codeBlock, jsonBlock, document_ } from '../text.js';
 import { configPath, callNotes } from '../store.js';
 import { KINDS, tokensOf, liveText, weightsText, withoutMoney, limitsText } from '../usage.js';
 
@@ -27,40 +28,45 @@ export function statusBadge(status) {
   return badge(statusName(status), (STATUS[status] || [''])[0]);
 }
 
-// The records name the base model's role "student"; the pages say "base model". The researcher (Start research) runs
-// with the proposer's settings, so its request.json says "proposer"; the ledger's row says "researcher".
-const ROLE = { proposer: 'Proposer', student: 'Base model', judge: 'Judge', researcher: 'Researcher' };
+// Who a call is for. A v2 call names its models entry (request.json model_name: proposer, judge, researcher, ...) and its
+// kind (ask, or base_model for the calls a harness makes with llm()); the records of v1 name a role instead, and call the
+// base model's role "student", which the pages say as "base model".
+const ROLE = { proposer: 'Proposer', researcher: 'Researcher', judge: 'Judge', base_model: 'Base model', second_base_model: 'Second base model', student: 'Base model' };
 
-export function roleName(kind) {
-  return ROLE[kind] || kind;
+// The key a call is grouped by: base_model for every llm() call of a harness, else its models entry or v1 role.
+export function roleKey(record) {
+  if (!record) return '';
+  if (record.kind === 'base_model' || record.kind === 'student' || record.role === 'student') return 'base_model';
+  return record.model_name || (record.kind !== 'ask' ? record.kind : '') || record.role || '';
 }
 
-// Who a call was sent to, in the words of the two blocks of the exchange.
-const RECEIVER = { proposer: 'the proposer', student: 'the base model', judge: 'the judge', researcher: 'the researcher' };
+// A role in words: from a key ('proposer') or a call record.
+export function roleName(value) {
+  const key = typeof value === 'string' ? value : roleKey(value);
+  if (ROLE[key]) return ROLE[key];
+  return key ? key.replace(/_/g, ' ').replace(/^./, (first) => first.toUpperCase()) : 'Model';
+}
 
-// Which of the workflow's base models made a call: target is the first, target2 the second.
-export function studentName(number) {
+// Which of the workflow's base models made a call: the number the records give (1 is the first base model, 2 the second).
+export function baseModelWords(number) {
   return number === 1 ? 'first base model' : number === 2 ? 'second base model' : '';
 }
 
-// 'solver-001/call-006' -> 'call 6'; 'judge-001/attempt-2' -> 'critic retry'.
+// Which call of its step this is: 'solver-001/call-006' -> 'call 6'; 'judge-001/call-002' -> 'judge attempt 2';
+// v1's 'judge-001/attempt-2' -> 'judge attempt 2'; a session step's 'call-002' -> 'call 2'.
 export function stepName(call) {
   const sub = String(call.sub || '');
   let match = sub.match(/^solver-(\d+)\/call-(\d+)$/);
   if (match) return `call ${Number(match[2])}` + (Number(match[1]) > 1 ? `, harness run ${Number(match[1])}` : '');
+  match = sub.match(/^judge-(\d+)\/call-(\d+)$/);
+  if (match) return (Number(match[2]) > 1 ? `judge attempt ${Number(match[2])}` : 'judge call') + (Number(match[1]) > 1 ? `, review ${Number(match[1])}` : '');
   match = sub.match(/^proposal-(\d+)$/);
   if (match) return `proposal attempt ${Number(match[1])}`;
   match = sub.match(/^(?:judge-(\d+)\/)?attempt-(\d+)$/);
-  if (match) return (Number(match[2]) > 1 ? 'critic retry' : 'critic call') + (match[1] && Number(match[1]) > 1 ? `, judge run ${Number(match[1])}` : '');
+  if (match) return (Number(match[2]) > 1 ? `judge attempt ${Number(match[2])}` : 'judge call') + (match[1] && Number(match[1]) > 1 ? `, review ${Number(match[1])}` : '');
   match = sub.match(/^call-(\d+)$/);
   if (match) return `call ${Number(match[1])}`;
   return sub;
-}
-
-// A stable name on a control lets ui.preserve() put keyboard focus back on it after its section was redrawn.
-export function named(element, name) {
-  if (element && !element.dataset.focus) element.dataset.focus = name;
-  return element;
 }
 
 // The judge's categories, in words that never rely on colour.
@@ -82,7 +88,7 @@ export function weightsSource(call) {
 }
 
 // How far the token figures of a call can be trusted, in a few words; '' when they are the recorded totals.
-export function usageMark(call) {
+function usageMark(call) {
   if (!call.usage) return '';
   if (call.usage_lower_bound) return 'lower bound';
   return call.usage_partial ? 'read from the event stream' : '';
@@ -93,17 +99,30 @@ function routeName(call) {
   return [call.provider, call.via].filter(Boolean).join(' · ');
 }
 
+// The round of a call; the records of v1 call it the iteration.
+export function roundOf(call) {
+  return call.round !== undefined && call.round !== null ? call.round : call.iteration;
+}
+
 function where(record) {
+  const round = roundOf(record);
   return [
-    record.iteration ? `round ${record.iteration}` : null,
-    record.harness, record.role || null, record.problem || null, stepName(record),
+    round ? `round ${round}` : record.records === 'research' ? 'research' : null,
+    record.step || record.harness || null, record.problem || null, stepName(record),
   ].filter(Boolean).join(' · ');
+}
+
+// The id of another call of the same step (`call-001` next to this one), or an id as given.
+function siblingId(record, name) {
+  const text = String(name || '');
+  if (/^(run|research|m|s|u):/.test(text)) return text;
+  return String(record.id || '').replace(/[^/]+$/, text);
 }
 
 // The CLI that carried a call, as the exchange names it.
 const cliName = (record) => (record.backend === 'claude' ? 'Claude Code' : 'Codex');
 
-export async function showFile(path, name) {
+async function showFile(path, name) {
   try {
     const data = await get('/api/file', { path });
     const language = name.endsWith('.json') ? 'json' : name.endsWith('.py') ? 'python' : '';
@@ -143,7 +162,7 @@ function headerView(record, detail) {
       record.goal ? badge('goal session', 'info') : null,
       routeName(record) ? badge(routeName(record), record.fake ? 'info' : '') : null,
       record.model ? badge(record.model + (record.effort ? ' · ' + record.effort : '')) : null,
-      studentName(record.student) ? badge(studentName(record.student)) : null,
+      baseModelWords(record.student) ? badge(baseModelWords(record.student)) : null,
       record.verdict ? badge(VERDICTS[record.verdict] || record.verdict, record.verdict === 'REJECT' ? 'warn' : 'good') : null,
       record.warnings ? badge(`${record.warnings} warning${record.warnings === 1 ? '' : 's'}`, 'warn', 'alert') : null),
     kv([
@@ -187,18 +206,63 @@ function exchangeView(record, detail) {
       detail.stderr && record.status === 'error' ? h('details', null, h('summary', null, `Standard error (${fmt.bytes(detail.stderr_bytes)})`),
         codeBlock(detail.stderr, { wrap: true, label: 'stderr.txt' })) : null);
   }
+  const request = detail.request && typeof detail.request === 'object' ? detail.request : {};
   return h('div', { class: 'stack exchange' },
     h('section', { class: 'stack sent' },
-      h('h3', null, `Sent to ${RECEIVER[record.kind] || 'the model'}`),
+      h('h3', null, `Sent to the ${roleName(record).toLowerCase()}`),
       h('p', { class: 'small muted' }, `The exact text piped to the ${cli} CLI`),
+      request.resumed_from ? resumedNote(record, request.resumed_from) : null,
       detail.prompt_truncated ? note('warn', `Showing the first ${fmt.bytes(prompt.length)} of ${fmt.bytes(detail.prompt_bytes)}. Open prompt.txt under Files for the rest.`) : null,
       document_(prompt, { raw: true, label: 'prompt.txt', name: 'prompt.txt' }),
-      detail.prompt_sha256 ? h('p', { class: 'tiny muted mono' }, 'sha256 ', detail.prompt_sha256) : null),
+      detail.prompt_sha256 ? h('p', { class: 'tiny muted mono' }, 'sha256 ', detail.prompt_sha256) : null,
+      request.template ? templateView(request) : null,
+      detail.goal && (detail.goal.turn_inputs || []).length ? turnInputs(detail.goal.turn_inputs) : null),
     h('section', { class: 'stack received' },
       h('h3', null, `Returned by the ${cli} CLI`),
       h('p', { class: 'small muted' }, 'The final message of the CLI, exactly as returned'),
       answer,
       reasoning));
+}
+
+// "Resumed the session of call-001": a call that went on with a saved session (resume_session: true).
+function resumedNote(record, from) {
+  const id = siblingId(record, from);
+  return note('info', h('strong', null, `Resumed the session of ${String(from).split('/').pop()}. `),
+    'The CLI went on with the saved session: this prompt is the continue text of the step, and the model also had everything that session held.',
+    h('div', { class: 'row' }, named('resumed-from', button({ label: `Open ${String(from).split('/').pop()}`, icon: 'ledger', small: true, tip: 'Open the call whose session this one resumed.', onClick: () => openCall(id) }))));
+}
+
+// "Made from texts.<name>": the template of the workflow file and the values it was filled with (request.json).
+function templateView(request) {
+  const values = request.values && typeof request.values === 'object' ? Object.entries(request.values) : [];
+  return h('details', { class: 'template' },
+    h('summary', null, `Made from ${request.template}`, values.length ? ` with ${values.length} value${values.length === 1 ? '' : 's'}` : ''),
+    h('p', { class: 'small muted' }, 'Each {name} of the text was replaced once by its value, left to right; nothing else was added. A long value is shown with its first 2,000 characters (request.json keeps them with their sha256).'),
+    request.template_sha256 ? h('p', { class: 'tiny muted mono' }, 'template sha256 ', request.template_sha256) : null,
+    values.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'dense' },
+      h('thead', null, h('tr', null, h('th', null, 'Placeholder'), h('th', null, 'Value'))),
+      h('tbody', null, values.map(([key, value]) => h('tr', null, h('td', { class: 'mono small' }, `{${key}}`),
+        h('td', null, valueCell(value))))))) : null);
+}
+
+// One value of request.json: plain, or {text (the first 2,000 characters), characters, sha256} for a long text.
+function valueCell(value) {
+  const long = value && typeof value === 'object' && typeof value.text === 'string';
+  const shown = long ? value.text : typeof value === 'string' ? value : JSON.stringify(value);
+  const cut = long && Number(value.characters) > value.text.length;
+  return h('div', null,
+    h('pre', { class: 'code wrap', style: { maxHeight: '160px', margin: '0' } }, shown),
+    long && (cut || value.sha256) ? h('div', { class: 'tiny muted mono' }, [cut ? `first ${fmt.int(value.text.length)} of ${fmt.int(value.characters)} characters` : '', value.sha256 ? `sha256 ${value.sha256}` : ''].filter(Boolean).join(' · ')) : null);
+}
+
+// A goal session's turns: what each turn was given, in full (turns.jsonl), next to the prompt.
+function turnInputs(turns) {
+  return h('details', { class: 'turns' },
+    h('summary', null, `What each turn of the goal session was given (${turns.length})`),
+    turns.map((turn) => h('div', { class: 'stack', style: { gap: '4px', marginTop: '8px' } },
+      h('div', { class: 'small' }, h('strong', null, `Turn ${turn.turn}`), turn.trigger === 'auto' ? ' · continued by Codex on its own' : turn.trigger === 'explicit' ? ' · started by run.py' : '',
+        turn.at ? ` · ${fmt.time(turn.at)}` : ''),
+      document_(turn.text || '', { raw: true, label: `turn ${turn.turn}` }))));
 }
 
 // ------------------------------------------------------------------ the timeline
@@ -249,7 +313,7 @@ function timelineView(record, detail) {
   };
   const bar = h('div', { class: 'row' });
   const drawBar = () => preserve(bar, () => replace(bar, filters.map(([id, label, tip]) =>
-    named(button({ label, small: true, tip, pressed: filter === id, onClick: () => { filter = id; drawBar(); draw(); } }), 'show-' + id))));
+    named('show-' + id, button({ label, small: true, tip, pressed: filter === id, onClick: () => { filter = id; drawBar(); draw(); } })))));
   const footer = h('div', { class: 'pager' });
   const load = async (offset) => {
     const data = await get('/api/call/timeline', { config: configPath(), id: record.id, offset });
@@ -257,7 +321,7 @@ function timelineView(record, detail) {
     total = data.total;
     draw();
     preserve(footer, () => replace(footer, entries.length < total
-      ? named(button({ label: `Load more (${fmt.int(total - entries.length)} left)`, tip: 'Load the next events of this session.', onClick: () => load(entries.length).catch(reportError) }), 'more')
+      ? named('more', button({ label: `Load more (${fmt.int(total - entries.length)} left)`, tip: 'Load the next events of this session.', onClick: () => load(entries.length).catch(reportError) }))
       : h('span', { class: 'small muted' }, `${fmt.int(total)} events`)));
   };
   drawBar();
@@ -318,7 +382,7 @@ function goalView(record, detail) {
 // ------------------------------------------------------------------ tokens
 // A call's tokens by kind (the inclusive counts the CLI reported, split into what they hold) and its weighted
 // tokens; for a call in flight, the live figure from its event stream.
-export function usageTable(record) {
+function usageTable(record) {
   const tokens = tokensOf(record);
   if (!tokens) {
     if (record.status === 'running') {
@@ -355,7 +419,7 @@ function weightsView(record) {
   return h('div', { class: 'stack' },
     h('h3', null, 'Weighted tokens'),
     tokensOf(record) ? note('info', h('strong', null, `${fmt.int(tokensOf(record).weighted)} weighted tokens${record.usage_lower_bound ? ' at least' : ''}: `),
-      'each kind of token counted with its weight, as the selection rule counts them.') : null,
+      'each kind of token counted with its weight (the base models\' price_* ratios of the workflow file).') : null,
     h('p', { class: 'small' }, 'Weights: ', weightsText(record.weights), '.'),
     h('p', { class: 'small muted' }, source, ' Only the ratios matter: what one cached, cache-write or output token counts against one fresh input token.'));
 }
@@ -387,22 +451,31 @@ function accessView(access) {
       : null);
 }
 
-// What the judge concluded, for a critic call.
+// What the judge concluded, for a judge call. For a v2 call that is the problem's verdict.json: the figures after the
+// workflow's rules (the verdict step); the judge's own answer is shown apart, as given. A v1 record (and an imported
+// round) holds the conclusion in the judge's result.json, which is read as it is.
 function judgeView(judge, record) {
   if (!judge) return null;
   const failed = judge.failed_attempts || [];
   const decided = judge.attempts !== null && judge.attempts !== undefined;
+  const answer = judge.answer && typeof judge.answer === 'object' ? judge.answer : null;
   return h('div', { class: 'card stack' },
     h('h3', null, 'What the judge concluded'),
     judge.category
       ? kv([
         ['Verdict', VERDICTS[judge.category] || judge.category],
-        ['Given by', decided ? `attempt ${judge.attempts}` + (record.attempt === judge.attempts ? ' (this call)' : ' (another call of this judge run)') : null],
+        ['Given by', decided ? `attempt ${judge.attempts}` + (record.attempt === judge.attempts ? ' (this call)' : ' (another call of this review)') : null],
         ['Score', judge.score],
-        ['Fixes', judge.edits === 'applied' ? 'the judge applied fixes to the proof' : judge.edits ? 'none' : null],
+        ['Fixes', judge.edits === 'applied' ? 'the judge\'s repaired proof is used' : judge.edits ? 'none' : null],
         ['Bugs found', judge.bugs || null],
+        ['From', answer ? h('span', { class: 'mono small' }, judge.verdict_file || 'verdict.json') : null],
       ])
       : note(judge.error ? 'bad' : 'info', judge.error ? `The judge failed: ${judge.error}` : 'The judge has not concluded yet.'),
+    answer ? h('div', { class: 'stack' },
+      h('h3', null, 'The judge\'s answer, before the workflow\'s rules'),
+      h('p', { class: 'small muted' }, 'As the judge gave it (its review\'s result.json). The verdict step of the workflow file makes it consistent: the conclusion above is what counts.'),
+      kv([['Verdict', answer.verdict], ['Edits', answer.edits], ['Bugs', answer.bugs || null],
+        ['Solution', answer.solution ? `${fmt.int(String(answer.solution).length)} characters` : null]])) : null,
     failed.length ? h('div', null, h('strong', null, 'Answers it could not use: '),
       failed.map((item) => h('div', { class: 'small' }, `attempt ${item.attempt}: ${item.error}`))) : null,
     h('p', { class: 'tiny muted mono' }, judge.folder));
@@ -433,11 +506,11 @@ function settingsView(record, detail) {
   const launch = detail.launch && typeof detail.launch === 'object' ? detail.launch : null;
   return h('div', { class: 'stack' },
     kv([
-      ['Role', record.kind === 'researcher' ? 'Researcher (Start research), with the proposer\'s settings and confinement'
-        : settings.role ? roleName(settings.role) : roleName(record.kind)],
+      ['Role', `${roleName(record)}${record.kind === 'base_model' ? ': a call a harness made with llm()' : record.kind === 'ask' ? ': a session of an ask step' : ''}`],
+      ['Step', record.step || null],
       ['Model', settings.model || record.model || null],
       ['Effort', effort ? effort + (configured ? ` (chosen for this call by the harness; the base model's setting is ${configured})` : '') : null],
-      ['Base model', studentName(record.student) || null],
+      ['Base model', baseModelWords(record.student) || null],
       ['CLI', record.via || null],
       ['Reasoning summary', settings.reasoning_summary || null],
       ['Tools', settings.tools && settings.tools.length ? settings.tools.join(', ') : 'none'],
@@ -452,7 +525,7 @@ function settingsView(record, detail) {
       ['Folder', h('span', { class: 'mono small' }, record.path)],
     ]),
     episodeView(episode),
-    record.kind === 'judge' ? judgeView(detail.judge, record) : null,
+    detail.judge ? judgeView(detail.judge, record) : null,
     launch ? h('div', { class: 'stack' },
       codeBlock((launch.command || []).join('\n'), { wrap: true, label: 'command line, one argument per line' }),
       kv([['Working directory', h('span', { class: 'mono small' }, launch.cwd)], ['Timeout', launch.timeout_seconds ? fmt.seconds(launch.timeout_seconds) : 'none']])) : null,
@@ -530,7 +603,7 @@ export async function openCall(id) {
   const record = detail.record || {};
   const files = detail.files || [];
   const warnings = detail.warnings && typeof detail.warnings === 'object' ? detail.warnings : null;
-  panel.dialog.querySelector('h2').textContent = `${roleName(record.kind)} call`;
+  panel.dialog.querySelector('h2').textContent = `${roleName(record)} call`;
   let tab = 'exchange';
   const content = h('div');
   const tabBox = h('div');

@@ -1,0 +1,1482 @@
+"""The seven step kinds of a workflow file (SPEC_v2 2.6 and 5.5).
+
+engine.py walks a flow and, for every step whose work is not done yet, calls
+KINDS[kind](step, context): `step` is the step as written in the YAML file, `context` says where
+it runs (the records folder, its place, the names its formulas see). A kind returns the step's
+outputs (a dict that the step's marker keeps) or raises:
+
+  Blocked                the step cannot run at all (no harness.py, no items, a failed session):
+                         the flow pauses with the reason, and Continue runs the step again
+  FormulaError           a formula could not be worked out: the same
+  runtime.Interruption   Pause, a usage limit, an outage: the flow pauses, Continue goes on
+
+The kinds:
+  copy         copy a folder into the step's records
+  for_each     run a list of inner steps for every item of a list, `parallel` at a time
+  run_harness  run a harness on one input; its llm() reaches the named base models
+  ask          one session of a model with a prompt from the YAML's texts
+  compute      named values from formulas
+  choose       pick one round by ordered figures, and copy one of its folders
+  trash        move a folder's contents to the macOS Trash (trash.py)
+
+Nothing here knows a particular workflow: no word of proposer, judge, problem or category.
+"""
+
+import ast
+import fnmatch
+import hashlib
+import json
+import os
+import shutil
+import threading
+import time
+import traceback
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from dataclasses import dataclass, field
+from functools import cmp_to_key
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import engine
+import goal
+import runtime
+import trash
+from workflow import SKIPPED, FormulaError, formula, item_folder_name, render
+
+ULTRACODE_LINE = "ultracode"  # U2: the first line of a prompt that opens Claude Code's sub-agents
+HARNESS_FILES = (".md", ".txt")  # what may sit next to harness.py in a harness folder
+
+
+class Blocked(Exception):
+    """A step that cannot run at all. `message` says what it needs and what Continue does; `items`
+    lists the items of a for_each that could not finish ({step, item, message} each)."""
+
+    def __init__(self, message, items=()):
+        super().__init__(message)
+        self.message = message
+        self.items = list(items)
+
+
+@dataclass
+class Context:
+    """Where a step runs and what its formulas see (SPEC_v2 3.3). engine.py makes one for every
+    node-level step; for_each makes one for every inner step of every item."""
+
+    workflow: Any  # workflow.Workflow
+    flow: str
+    records: Path
+    place: Any  # engine.Place
+    names: Dict[str, Any]  # the flow's variables
+    outputs: Dict[str, Any]  # this round's step outputs (SKIPPED for skipped ones)
+    item: Any = None
+    item_name: Optional[str] = None  # the for_each's `as`
+    item_folder: Optional[Path] = None
+    cancel_event: Optional[threading.Event] = None
+    # Beyond the contract of SPEC_v2 14.2 (all with defaults):
+    node: Optional[str] = None  # the node the step runs in
+    step_name: Optional[str] = None  # the node-level step's name (an inner step has an `id`)
+    item_id: Optional[str] = None  # the item's id, for warnings
+    item_outputs: Dict[str, Any] = field(default_factory=dict)  # the item's earlier inner steps
+    warnings: List[str] = field(default_factory=list)  # the warnings this step recorded
+    shared: Dict[str, Any] = field(default_factory=dict)  # one per walk: what was warned already
+
+    def scope(self, step, own=None):
+        """The names a formula of `step` sees, the innermost first (SPEC_v2 3.3): the step's own
+        outputs (own, in set/save/must_exist), the item's earlier inner steps, the item itself,
+        this round's earlier steps, the flow's variables, the file's sections and `step`."""
+        names = {"step": step}
+        names.update(self.workflow.sections)
+        names.update(self.names)
+        names.update(self.outputs)
+        if self.item_name:
+            names[self.item_name] = self.item
+        names.update(self.item_outputs)
+        if own is not None:
+            names[own_name(step, self)] = own  # proposal.workspace ...
+            names.update(own)  # ... and the outputs by their own names, which win: step verdict's `verdict`
+        return names
+
+    def warn(self, text, **where):
+        """A warning of this step: printed, kept in the records folder's warnings.jsonl."""
+        self.warnings.append(text)
+        engine.warn(
+            self.records,
+            text,
+            source=where.pop("source", "step"),
+            where=where.pop("where", ""),
+            round=self.place.round if self.place is not None else None,
+            node=self.node,
+            step=self.step_name,
+            item=self.item_id,
+            **where,
+        )
+
+    def warn_once(self, key, text, **where):
+        """The same warning only once per walk (a harness that 20 problems run, for example)."""
+        lock = self.shared.setdefault("lock", threading.Lock())
+        with lock:
+            warned = self.shared.setdefault("warned", set())
+            if key in warned:
+                return
+            warned.add(key)
+        self.warn(text, **where)
+
+
+def own_name(step, context):
+    """The name a step's outputs go by: an inner step's id, else the node-level step's name."""
+    return step.get("id") or context.step_name
+
+
+# --- Small helpers --------------------------------------------------------------------------------
+
+
+def as_path(workflow, value, what="a path"):
+    """A value used as a path (SPEC_v2 2.1): `~` expanded, a relative path taken from the folder
+    of the YAML file, then resolved (links followed)."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        raise Blocked(f"{what} is empty: a path is needed")
+    if not isinstance(value, (str, Path)):
+        raise Blocked(f"{what} is not a path: {value!r}")
+    path = Path(os.path.expanduser(str(value)))
+    if not path.is_absolute():
+        path = Path(os.path.abspath(workflow.path)).parent / path
+    return path.resolve()
+
+
+def read_json_file(path):
+    """A JSON file's value, or None when it is missing or unreadable."""
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def write_text(path, text):
+    """A text file written exactly (no line-end translation), atomically."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    with open(temporary, "w", encoding="utf-8", newline="") as stream:
+        stream.write(text)
+    temporary.replace(path)
+
+
+def sha256_text(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def numbered(parent, name):
+    """The folders <name>-NNN in parent, in order (call-001, solver-002, judge-001, ...)."""
+    found = []
+    if parent.is_dir():
+        for path in parent.iterdir():
+            prefix, _, number = path.name.rpartition("-")
+            if prefix == name and number.isdigit() and path.is_dir():
+                found.append((int(number), path))
+    return [path for _, path in sorted(found)]
+
+
+def next_number(parent, name):
+    """NNN of the next free <name>-NNN in parent: "001", "002", ..."""
+    tries = numbered(parent, name)
+    last = int(tries[-1].name.rpartition("-")[2]) if tries else 0
+    return f"{last + 1:03d}"
+
+
+def next_folder(parent, name):
+    """The next free <name>-NNN in parent (not created)."""
+    return parent / f"{name}-{next_number(parent, name)}"
+
+
+def file_hashes(folder):
+    """sha256 of every regular file of a folder, by its relative name."""
+    hashes = {}
+    for current, folders, names in os.walk(folder):
+        folders.sort()
+        for name in sorted(names):
+            path = Path(current) / name
+            if path.is_file() and not path.is_symlink():
+                relative = path.relative_to(folder).as_posix()
+                hashes[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return dict(sorted(hashes.items()))
+
+
+def save_files(step, folder, names):
+    """The step's `save`: each file written in `folder` from its formula (SPEC_v2 2.6). A text
+    goes in as it is (an empty text, or none, writes no file); anything else as JSON."""
+    for file_name, value_formula in (step.get("save") or {}).items():
+        value = formula(value_formula, names)
+        if value is None or (isinstance(value, str) and value == ""):
+            continue
+        path = folder / file_name
+        if isinstance(value, str):
+            write_text(path, value)
+        else:
+            runtime.write_json(path, value)
+
+
+def private_path(records, path):
+    """The same place under <records>/private/, which no model may read (SPEC_v2 2.6 `private`)."""
+    relative = Path(path).relative_to(records)
+    if relative.parts[:1] == ("private",):
+        return Path(path)
+    return records / "private" / relative
+
+
+def make_access(read, write, network):
+    return runtime.Access(
+        read=tuple(str(path) for path in read),
+        write=tuple(str(path) for path in write),
+        network=bool(network),
+    )
+
+
+def cancelled(context):
+    """Whether the step was asked to stop (Pause, or a for_each that cancels its items)."""
+    stopped = context.cancel_event is not None and context.cancel_event.is_set()
+    return stopped or runtime.INTERRUPT.is_set()
+
+
+# --- copy ---------------------------------------------------------------------------------------
+
+
+def copy(step, context):
+    """Copy a folder into the step's records, through <folder>.partial/ and one rename (SPEC_v2
+    2.6.1). Outputs: folder (the copy), from (the source), files (relative name -> sha256)."""
+    scope = context.scope(step)
+    source = as_path(context.workflow, formula(step.get("from"), scope), f"from: {step.get('from')}")
+    if context.item_folder is not None:
+        target = context.place.folder / own_name(step, context)
+    else:
+        target = context.place.folder
+    return copy_folder(source, target, step.get("only"), context, step.get("from"))
+
+
+def copy_folder(source, target, only, context, label):
+    if target.is_dir():
+        # Found whole from an earlier start (it ended between the rename and the marker): kept.
+        return {"folder": str(target), "from": str(source), "files": file_hashes(target)}
+    if not source.is_dir():
+        raise Blocked(f"{label} names {source}, which does not exist (or is not a folder)")
+    partial = target.with_name(target.name + ".partial")
+    if partial.exists():
+        shutil.rmtree(partial)  # an interrupted copy of our own: it is made again
+    partial.mkdir(parents=True)
+    for current, folders, names in os.walk(source):
+        here = Path(current)
+        kept = []
+        for name in sorted(folders):
+            path = here / name
+            if name.startswith(".") or name == "__pycache__":
+                continue
+            if path.is_symlink():
+                context.warn(f"{path} is a link: it is not copied")
+                continue
+            kept.append(name)
+        folders[:] = kept
+        for name in sorted(names):
+            path = here / name
+            relative = path.relative_to(source).as_posix()
+            if name.startswith("."):
+                continue
+            if only and not any(fnmatch.fnmatch(relative, pattern) for pattern in only):
+                continue
+            if path.is_symlink():
+                context.warn(f"{path} is a link: it is not copied")
+                continue
+            if not path.is_file():
+                continue
+            (partial / relative).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, partial / relative)
+    partial.rename(target)
+    return {"folder": str(target), "from": str(source), "files": file_hashes(target)}
+
+
+# --- for_each -----------------------------------------------------------------------------------
+
+
+def for_each(step, context):
+    """Run the inner steps `do` for every item of `items`, `parallel` at a time (SPEC_v2 2.6.2,
+    5.4). An item whose marker exists is done. An item that cannot finish writes failed.json and
+    does not stop the others; when every item has ended, the step pauses the flow with the list
+    (Blocked), or raises Interruption when a pause came. Outputs: the `summary` values."""
+    folder = context.place.folder
+    folder.mkdir(parents=True, exist_ok=True)
+    as_name = step.get("as") or "item"
+    items = for_each_items(step, context, folder, as_name)
+    entries = item_entries(items, as_name, context)
+    outcomes = run_items(step, context, entries, as_name)
+    interrupted = [entry for entry, (state, _) in zip(entries, outcomes) if state == "interrupted"]
+    failed = [(entry, why) for entry, (state, why) in zip(entries, outcomes) if state == "failed"]
+    if interrupted:
+        reason = runtime.INTERRUPT.reason() or {"kind": "stopped", "detail": ""}
+        raise runtime.Interruption(reason["kind"], reason["detail"])
+    if failed:
+        listed = "; ".join(f"{entry[2]} ({why})" for entry, why in failed)
+        raise Blocked(
+            f"{len(failed)} of {len(entries)} items of step {context.step_name} could not finish: "
+            f"{listed}. Continue runs only those again.",
+            items=[{"step": context.step_name, "item": entry[2], "message": why} for entry, why in failed],
+        )
+    names = [item_names(context, folder, entry, as_name, step) for entry in entries]
+    return aggregate(step.get("summary") or {}, names)
+
+
+def for_each_items(step, context, folder, as_name):
+    """The list of items: items.json when the step started before, else worked out now and kept
+    in items.json (and compared with the latest earlier round's list)."""
+    path = folder / "items.json"
+    items = read_json_file(path)
+    if isinstance(items, list) and items:
+        return items
+    notes = []
+    items = formula(step.get("items"), context.scope(step), notes)
+    for note in notes:
+        context.warn(note.text, where=getattr(note, "where", "") or "")
+    if not isinstance(items, list):
+        raise Blocked(f"items: {step.get('items')} is not a list")
+    if not items:
+        raise Blocked(f"no items: {step.get('items')} found none")
+    runtime.write_json(path, items)
+    warn_changed_items(step, context, items, as_name)
+    return items
+
+
+def warn_changed_items(step, context, items, as_name):
+    """One warning when the items differ from the same step's items.json of the latest earlier
+    round that has one (SPEC_v2 5.4 point 2): ids added, removed, and changed (by sha256)."""
+    current = context.place.round
+    if current is None:
+        return
+    earlier = None
+    for found in sorted(engine.round_folders(context.records), reverse=True):
+        if found >= current:
+            continue
+        place = engine.step_place(
+            context.records,
+            context.workflow.flows[context.flow],
+            {engine.round_variable(context.workflow.flows[context.flow]): found},
+            context.step_name,
+            1,
+            step,
+        )
+        earlier = read_json_file(place.folder / "items.json")
+        if isinstance(earlier, list):
+            break
+        earlier = None
+    if earlier is None:
+        return
+
+    def keyed(listed):
+        return {
+            item["id"]: item.get("sha256", json.dumps(item, sort_keys=True))
+            for item in listed
+            if isinstance(item, dict) and "id" in item
+        }
+
+    old, new = keyed(earlier), keyed(items)
+    added = [key for key in new if key not in old]
+    removed = [key for key in old if key not in new]
+    changed = [key for key in new if key in old and new[key] != old[key]]
+    if added or removed or changed:
+        parts = [
+            f"{label} {', '.join(map(str, keys))}"
+            for label, keys in (("added", added), ("removed", removed), ("changed", changed))
+            if keys
+        ]
+        context.warn(f"the {as_name}s changed since round {found}: " + "; ".join(parts))
+
+
+def item_entries(items, as_name, context):
+    """(item, folder name, id) for every item; a folder name that another item has already
+    (case aside) is left out, with a warning."""
+    entries, seen = [], {}
+    for position, item in enumerate(items, 1):
+        name = item_folder_name(as_name, item, position)
+        item_id = item["id"] if isinstance(item, dict) and "id" in item else f"{position:03d}"
+        if name.lower() in seen:
+            context.warn(
+                f"{as_name} {item_id} would have the folder {name}, which {as_name} "
+                f"{seen[name.lower()]} has (case aside): it is left out"
+            )
+            continue
+        seen[name.lower()] = item_id
+        entries.append((item, name, str(item_id)))
+    return entries
+
+
+def run_items(step, context, entries, as_name):
+    """Run the items without a marker in a pool of `parallel` threads, in list order. Returns one
+    (state, why) per entry: done, failed or interrupted. A pause starts no new item; the running
+    ones get runner.retries.pause_grace_seconds to save themselves, then they are cancelled."""
+    folder = context.place.folder
+    outcomes = [("done", None)] * len(entries)
+    todo = [
+        index
+        for index, (_, name, _) in enumerate(entries)
+        if not (folder / f"{name}.json").is_file()
+    ]
+    if not todo:
+        return outcomes
+    parallel = formula(step.get("parallel", 1), context.scope(step))
+    workers = len(todo) if not parallel else max(1, min(int(parallel), len(todo)))
+    grace = float(engine.runner_value(context.workflow, "retries", "pause_grace_seconds"))
+    cancel = threading.Event()
+    pool = ThreadPoolExecutor(max_workers=workers)
+    pending, waiting, asked = {}, iter(todo), None
+    try:
+        while True:
+            while not runtime.INTERRUPT.is_set() and len(pending) < workers:
+                index = next(waiting, None)
+                if index is None:
+                    break
+                future = pool.submit(run_item, step, context, entries[index], as_name, cancel)
+                pending[future] = index
+            if not pending:
+                break
+            done, _ = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
+            if runtime.INTERRUPT.is_set():
+                if asked is None:
+                    asked = time.monotonic()
+                    runtime.note(f"  Pausing: {len(pending)} running item(s) are saving their state")
+                if time.monotonic() - asked > grace and not cancel.is_set():
+                    runtime.note(
+                        f"  {len(pending)} item(s) did not stop in {grace:g} s: they are cancelled "
+                        "and run again on Continue"
+                    )
+                    cancel.set()
+            for future in done:
+                outcomes[pending.pop(future)] = future.result()
+        # Items that never started because of a pause count as interrupted.
+        for index in todo:
+            if outcomes[index] == ("done", None) and not (folder / f"{entries[index][1]}.json").is_file():
+                outcomes[index] = ("interrupted", "not started")
+    except BaseException:
+        cancel.set()
+        raise
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+    return outcomes
+
+
+def run_item(step, context, entry, as_name, cancel):
+    """One item: its inner steps in order, then its markers (the private one, then the item's:
+    the commit point). Returns (state, why); never raises but for a second Ctrl+C."""
+    item, name, item_id = entry
+    folder = context.place.folder / name
+    marker = context.place.folder / f"{name}.json"
+    if cancel.is_set() or runtime.INTERRUPT.is_set():
+        return ("interrupted", "not started")
+    inner_name = None
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "failed.json").unlink(missing_ok=True)  # an earlier failure that is tried again
+        started = engine.now()
+        item_outputs, skipped, private = {}, [], []
+        for inner in step.get("do") or []:
+            inner_name = inner.get("id")
+            hidden = bool(inner.get("private"))
+            place = engine.Place(
+                folder=private_path(context.records, folder) if hidden else folder,
+                marker=marker,
+                private=hidden,
+                round=context.place.round,
+                visit=context.place.visit,
+            )
+            inner_context = Context(
+                workflow=context.workflow,
+                flow=context.flow,
+                records=context.records,
+                place=place,
+                names=context.names,
+                outputs=context.outputs,
+                item=item,
+                item_name=as_name,
+                item_folder=folder,
+                cancel_event=cancel,
+                node=context.node,
+                step_name=context.step_name,
+                item_id=item_id,
+                item_outputs=dict(item_outputs),
+                warnings=context.warnings,
+                shared=context.shared,
+            )
+            if "if" in inner and not formula(inner["if"], inner_context.scope(inner)):
+                item_outputs[inner_name] = SKIPPED
+                skipped.append(inner_name)
+                continue
+            if inner.get("kind") == "compute":
+                values = compute_values(inner, inner_context)
+                result = kept_outputs(inner, values)
+                own = values
+            else:
+                kind = KINDS.get(inner.get("kind"))
+                if kind is None or inner.get("kind") in ("for_each", "choose", "trash"):
+                    raise Blocked(f"inner step {inner_name}: kind {inner.get('kind')} cannot run in a for_each")
+                result = kind(inner, inner_context)
+                own = result
+            item_outputs[inner_name] = result
+            if hidden:
+                private.append(inner_name)
+            save_files(inner, place.folder, inner_context.scope(inner, own=own))
+        public = {
+            key: value
+            for key, value in item_outputs.items()
+            if key not in private and value is not SKIPPED
+        }
+        if private:
+            engine.write_marker(
+                private_path(context.records, marker),
+                {
+                    "status": "done",
+                    "id": item_id,
+                    "outputs": {key: item_outputs[key] for key in private},
+                },
+            )
+        engine.write_marker(
+            marker,
+            {
+                "status": "done",
+                "id": item_id,
+                "started": started,
+                "ended": engine.now(),
+                "skipped": skipped,
+                "private": private,
+                "outputs": public,
+            },
+        )
+        return ("done", None)
+    except runtime.Interruption as stop:
+        runtime.INTERRUPT.request(stop.kind, stop.detail)
+        return ("interrupted", str(stop))
+    except Exception as error:  # noqa: BLE001 -- one item's failure must not stop the others
+        if cancel.is_set() or runtime.INTERRUPT.is_set():
+            return ("interrupted", str(error))
+        if isinstance(error, Blocked):
+            why = error.message
+        elif isinstance(error, (FormulaError, runtime.InfrastructureError)):
+            why = str(error)
+        else:
+            why = f"{type(error).__name__}: {error}"  # a bug: failed.json keeps the traceback
+        if inner_name:
+            why = f"{inner_name}: {why}"
+        record = {"step": inner_name, "error": why, "at": engine.now()}
+        if not isinstance(error, (Blocked, FormulaError, runtime.InfrastructureError)):
+            record["traceback"] = traceback.format_exc()
+        try:
+            runtime.write_json(folder / "failed.json", record)
+        except OSError:
+            pass
+        runtime.note(f"  {as_name} {item_id} could not finish: {why}")
+        return ("failed", f"{why} (see {folder / 'failed.json'})")
+
+
+def item_names(context, folder, entry, as_name, step):
+    """One finished item's names for the summary: the item under `as`, and its inner steps'
+    outputs from its markers, private ones included (a skipped step is SKIPPED)."""
+    item, name, _ = entry
+    marker = engine.read_marker(folder / f"{name}.json") or {}
+    hidden = engine.read_marker(private_path(context.records, folder / f"{name}.json")) or {}
+    names = {as_name: item}
+    names.update(marker.get("outputs") or {})
+    names.update(hidden.get("outputs") or {})
+    for skipped in marker.get("skipped") or []:
+        names[skipped] = SKIPPED
+    return names
+
+
+def aggregate(summary, items):
+    """The `summary` of a for_each (SPEC_v2 2.6.2) over its items' names ({as name: item, step
+    id: outputs, ...}). Each line has one of count (the items for which the formula holds), sum,
+    mean, max, min, and optionally where (only the items for which it holds). A value that is
+    none is left out; a sum of nothing is 0, a mean, max or min of nothing is none; sums and
+    means are rounded to 3 decimals. The import of a v1 run uses this same function."""
+    result = {}
+    for name, rule in summary.items():
+        how = next((key for key in ("count", "sum", "mean", "max", "min") if key in rule), None)
+        if how is None:
+            raise FormulaError(f"summary {name}: it needs one of count, sum, mean, max, min")
+        values = []
+        for names in items:
+            if "where" in rule and not formula(rule["where"], names):
+                continue
+            value = formula(rule[how], names)
+            if value is None:
+                continue
+            if how == "count":
+                if value:
+                    values.append(1)
+            else:
+                values.append(value)
+        if how == "count":
+            result[name] = len(values)
+        elif how == "sum":
+            result[name] = round(sum(values), 3) if values else 0
+        elif how == "mean":
+            result[name] = round(sum(values) / len(values), 3) if values else None
+        elif how == "max":
+            result[name] = max(values) if values else None
+        else:
+            result[name] = min(values) if values else None
+    return result
+
+
+# --- run_harness --------------------------------------------------------------------------------
+
+
+def run_harness(step, context):
+    """Run a harness on one input with llm() reaching the step's base models within its limits
+    (SPEC_v2 2.6.3, 5.5.2): the episode of runtime.run_harness in a try folder <id>-NNN. A
+    finished try is reused; an unfinished one is resumed when its work folder is still there."""
+    workflow = context.workflow
+    scope = context.scope(step)
+    harness = as_path(workflow, formula(step.get("harness"), scope), f"harness: {step.get('harness')}")
+    problem = formula(step.get("problem"), scope)
+    if not isinstance(problem, str):
+        raise Blocked(f"problem: {step.get('problem')} is not a text")
+    limits = formula(step.get("limits"), scope)
+    if not isinstance(limits, dict):
+        raise Blocked(f"limits: {step.get('limits')} is not a mapping")
+    models = []
+    for model_name in step.get("models") or []:
+        model = workflow.models.get(model_name)
+        if not isinstance(model, dict):
+            raise Blocked(f"models: {model_name} is not under models:")
+        models.append({**model, "name": model_name})
+    if not models:
+        raise Blocked("models: a run_harness step needs one base model or more")
+    if not (harness / "harness.py").is_file():
+        raise Blocked(f"{harness} has no harness.py")
+    check_harness(harness, context)
+    goal_texts = make_goal_texts(step, context, scope)
+    records = context.records
+    sandbox_root = records / "sandbox"
+    parent, name = context.place.folder, own_name(step, context)
+    folder, state = harness_try(parent, name, sandbox_root, context)
+    if state == "finished":
+        record = read_json_file(folder / "result.json")
+    else:
+        record = runtime.run_harness(
+            harness / "harness.py",  # the episode copies its folder (the bundle) and runs it
+            problem,
+            models,
+            limits,
+            folder,
+            sandbox_root=sandbox_root,
+            sandbox=bool(engine.runner_value(workflow, "sandbox")),
+            goal_texts=goal_texts,
+            cancel_event=context.cancel_event,
+            deny_read=base_model_hidden(context),
+            resume=state == "resume",
+        )
+    status = record.get("status")
+    if status == "paused":
+        pause = record.get("pause") or {}
+        raise runtime.Interruption(pause.get("kind", "stopped"), pause.get("detail", ""))
+    if status not in ("ok", "limit", "candidate_error"):
+        raise Blocked(
+            f"the harness run in {folder} ended with {status}: {record.get('error')}; Continue "
+            "starts a new try"
+        )
+    if state != "finished":
+        for text in record.get("warnings") or []:
+            # The same words from every episode (a disabled sandbox) are recorded once per walk.
+            context.warn_once(("episode", text), f"{folder.name}: {text}", where=str(folder))
+    output = ""
+    if status == "ok":
+        with open(folder / "proof.md", encoding="utf-8", newline=None) as stream:
+            output = stream.read()  # line ends made LF
+    return {
+        "status": status,
+        "output": output,
+        "calls": record.get("calls", 0),
+        "seconds": record.get("seconds", 0),
+        "paused_seconds": record.get("paused_seconds", 0),
+        "waits": record.get("waits") or [],
+        "tokens": record.get("tokens") or {},
+        "memory_peak_mb": record.get("memory_peak_mb"),
+        "memory": record.get("memory"),
+        "usage": record.get("usage") or {},
+        "limit": record.get("limit"),
+        "limit_value": record.get("limit_value"),
+        "used": record.get("used"),
+        "error": record.get("error"),
+        "folder": str(folder),
+    }
+
+
+def harness_try(parent, name, sandbox_root, context):
+    """The try folder of a run_harness step (SPEC_v2 5.5.2 point 1) and what to do with it:
+    "finished" (its result.json says ok, limit or candidate_error), "resume" (unfinished, and its
+    work folder is still in the sandbox) or "new"."""
+    tries = numbered(parent, name)
+    if tries:
+        latest = tries[-1]
+        result = read_json_file(latest / "result.json")
+        if isinstance(result, dict) and result.get("status") in ("ok", "limit", "candidate_error"):
+            return latest, "finished"
+        state = read_json_file(latest / runtime.STATE_FILE)
+        if result is None and isinstance(state, dict) and state.get("status") in ("running", "paused"):
+            if runtime.work_folder(state, sandbox_root) is not None:
+                return latest, "resume"
+            context.warn(
+                f"{latest} did not end, but its work folder is gone, so it cannot be continued; "
+                "a new try starts",
+                where=str(latest),
+            )
+    folder = next_folder(parent, name)
+    folder.mkdir(parents=True)
+    return folder, "new"
+
+
+def make_goal_texts(step, context, scope):
+    """The texts and numbers of a goal session: the step's goal_session and runner.goal_sessions
+    (SPEC_v2 2.6.3). None when the step has no goal_session."""
+    session = step.get("goal_session")
+    if not session:
+        return None
+    workflow = context.workflow
+    fields = {
+        "objective_max_chars": int(engine.runner_value(workflow, "goal_sessions", "objective_max_chars")),
+        "long_prompt_objective": formula(session.get("long_prompt_objective"), scope),
+        "resume": formula(session.get("resume"), scope),
+        "resume_long_prompt": formula(session.get("resume_long_prompt"), scope),
+        "continue_text": formula(session.get("continue"), scope),
+        "idle_restart_seconds": float(engine.runner_value(workflow, "goal_sessions", "idle_restart_seconds")),
+    }
+    return goal.GoalTexts(**fields)
+
+
+def check_harness(harness, context):
+    """Warnings, never a refusal (SPEC_v2 5.5.2 point 5): a file of the frozen copy that changed
+    since it was copied, and a harness that breaks its contract. Once per harness per walk."""
+    marker = engine.read_marker(harness.with_name(harness.name + ".json"))
+    recorded = ((marker or {}).get("outputs") or {}).get("files")
+    if isinstance(recorded, dict):
+        current = file_hashes(harness)
+        changed = sorted(
+            name for name in set(recorded) | set(current) if recorded.get(name) != current.get(name)
+        )
+        if changed:
+            context.warn_once(
+                ("changed", str(harness), tuple(changed)),
+                f"files of {harness} changed since they were copied: {', '.join(changed)}; the "
+                "harness runs as it is now",
+                where=str(harness),
+            )
+    problems = []
+    for name in file_hashes(harness):
+        if name == "harness.py":
+            continue
+        if Path(name).suffix.lower() not in HARNESS_FILES:
+            problems.append(f"{name} is neither harness.py nor a .md or .txt file")
+            continue
+        try:
+            (harness / name).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            problems.append(f"{name} is not UTF-8 text")
+    try:
+        tree = ast.parse((harness / "harness.py").read_text(encoding="utf-8"))
+        solve = next(
+            (node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "solve"),
+            None,
+        )
+        arguments = solve.args if solve is not None else None
+        if (
+            solve is None
+            or len(arguments.posonlyargs) + len(arguments.args) != 2
+            or arguments.vararg
+            or arguments.kwarg
+            or arguments.kwonlyargs
+        ):
+            problems.append("harness.py has no top-level def solve(problem, llm) with two arguments")
+    except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as error:
+        problems.append(f"harness.py cannot be read as Python: {error}")
+    if problems:
+        context.warn_once(
+            ("contract", str(harness)),
+            f"the harness in {harness} breaks its contract ({'; '.join(problems)}); it runs anyway",
+            where=str(harness),
+        )
+
+
+def base_model_hidden(context):
+    """What a base model's CLI must not read, by name (SPEC_v2 5.9): every folder of `folders`,
+    the records folder, the YAML file and runner.never_readable. runtime adds the repository and
+    the sandbox, and opens the way to the episode's working folder."""
+    workflow = context.workflow
+    hidden = [Path(str(path)) for path in (workflow.folders or {}).values() if path]
+    hidden.append(context.records)
+    hidden += yaml_paths(workflow)
+    hidden += never_readable(workflow)
+    return list(dict.fromkeys(hidden))
+
+
+# --- ask ------------------------------------------------------------------------------------------
+
+
+@dataclass
+class AskPlan:
+    """An ask step with every formula worked out (SPEC_v2 5.5.4 point 1): a mistake in one of them
+    blocks the step before any model call."""
+
+    name: str  # the step's name (an inner step's id)
+    model_name: str  # its models entry
+    model: dict
+    folder: Path  # the step's folder, or an inner step's try folder <id>-NNN/
+    inner: bool
+    workspace: Path  # the session's working folder
+    values: dict  # the placeholders' values (inputs.json; request.json)
+    template_name: Optional[str]  # the prompt as the step writes it: texts.proposer_prompt
+    template: str  # the prompt's text before its placeholders are filled
+    prompt: str  # the rendered prompt
+    continuing: str  # the rendered continue_prompt, sent when a kept session is resumed
+    must_exist: list
+    reads: list
+    writes: list
+    hidden: list  # what the session may not read (hidden_paths)
+    schema: Optional[dict]  # the answer's JSON schema, or None
+    attempts: int
+    retry_template: Optional[str]
+    previous_rules: dict  # retry_previous: when_empty, max_chars, cut
+    tools: bool
+    ultracode: bool
+    network: bool
+    resume_session: bool
+    move_aside: list
+    saved: Optional[dict]  # session.json of a kept session that Continue resumes, or None
+
+    @property
+    def claude(self):
+        return self.model.get("backend") == "claude"
+
+
+def ask(step, context):
+    """One session of a model (SPEC_v2 2.6.4, 5.5.4): a single call (with a JSON schema and
+    attempts) or an agent with tools and folders. Node-level: its calls are call-NNN/ in the
+    step's folder. Inner: in a try folder <id>-NNN/ of the item, whose result.json a Continue of
+    the item reuses."""
+    name = own_name(step, context)
+    model_name = step.get("model")
+    model = context.workflow.models.get(model_name) if isinstance(model_name, str) else None
+    if not isinstance(model, dict):
+        raise Blocked(f"step {name}: model {model_name!r} is not under models:")
+    if context.item_folder is not None:
+        folder, finished = ask_try(context.place.folder, name, step, context)
+        if finished is not None:
+            return finished
+    else:
+        folder = context.place.folder
+    folder.mkdir(parents=True, exist_ok=True)
+    plan = ask_plan(step, context, name, folder, model_name, model)
+    get_ready(plan, context)
+    answer = ask_until_answered(plan, context)
+    return ask_outputs(plan, step, answer)
+
+
+def ask_plan(step, context, name, folder, model_name, model):
+    """The step's formulas, worked out: its working folder, values, prompts, paths and schema."""
+    workflow, scope = context.workflow, context.scope(step)
+    workspace = ask_workspace(step, context, folder, scope)
+    values = {key: formula(value, scope) for key, value in (step.get("values") or {}).items()}
+    template = formula(step.get("prompt"), scope)
+    if not isinstance(template, str):
+        raise Blocked(f"step {name}: prompt: {step.get('prompt')} is not a text")
+    prompt = render(template, values)
+    continuing = prompt
+    if step.get("continue_prompt") is not None:
+        continuing = render(formula(step["continue_prompt"], scope), values)
+    own = {"workspace": str(workspace), "folder": str(folder)}  # what must_exist may read
+    must_exist = [
+        as_path(workflow, formula(path, context.scope(step, own=own)), f"must_exist: {path}")
+        for path in step.get("must_exist") or []
+    ]
+    reads = [as_path(workflow, formula(path, scope), f"reads: {path}") for path in step.get("reads") or []]
+    writes = [as_path(workflow, formula(path, scope), f"writes: {path}") for path in step.get("writes") or []]
+    schema = None
+    if step.get("schema") is not None:
+        schema = formula(step["schema"], scope)
+        if isinstance(schema, str):
+            try:
+                schema = json.loads(schema)
+            except ValueError as error:
+                raise Blocked(f"step {name}: schema is not JSON: {error}") from error
+    attempts = max(1, int(formula(step.get("attempts", 1), scope) or 1))
+    retry_template, previous_rules = None, {}
+    if attempts > 1:
+        if step.get("retry_prompt") is None:
+            raise Blocked(f"step {name}: attempts is {attempts}, but there is no retry_prompt")
+        retry_template = formula(step["retry_prompt"], scope)
+        previous_rules = formula(step.get("retry_previous") or {}, scope)
+    resume_session = bool(step.get("resume_session", False))
+    saved = read_json_file(folder / "session.json") if resume_session else None
+    return AskPlan(
+        name=name,
+        model_name=model_name,
+        model=model,
+        folder=folder,
+        inner=context.item_folder is not None,
+        workspace=workspace,
+        values=values,
+        template_name=step.get("prompt") if isinstance(step.get("prompt"), str) else None,
+        template=template,
+        prompt=prompt,
+        continuing=continuing,
+        must_exist=must_exist,
+        reads=reads,
+        writes=writes,
+        hidden=hidden_paths(context, reads, writes, workspace),
+        schema=schema,
+        attempts=attempts,
+        retry_template=retry_template,
+        previous_rules=previous_rules,
+        tools=bool(step.get("tools", False)),
+        ultracode=bool(step.get("ultracode", False)),
+        network=bool(step.get("network", False)),
+        resume_session=resume_session,
+        move_aside=list(step.get("move_aside") or []),
+        saved=saved if isinstance(saved, dict) and saved.get("id") else None,
+    )
+
+
+def get_ready(plan, context):
+    """Before the session: a path a Claude rule cannot name blocks (row 74 of SPEC_v2 7.2); the
+    folders are made; a new session's move_aside names go aside; inputs.json; the warning about
+    other flows that use the same folders (8.6)."""
+    if plan.claude:
+        for path in [*plan.reads, *plan.writes, plan.workspace, *plan.hidden]:
+            if "(" in str(path) or ")" in str(path):
+                raise Blocked(
+                    f"step {plan.name}: the folder name {path} holds a parenthesis, which would end a "
+                    "Claude Code permission rule early; rename it and Continue"
+                )
+    plan.workspace.mkdir(parents=True, exist_ok=True)
+    for path in plan.writes:
+        if path.exists() and not path.is_dir():
+            raise Blocked(f"step {plan.name}: writes: {path} is not a folder")
+        path.mkdir(parents=True, exist_ok=True)  # a folder the session writes (papers/) may not exist yet
+    if plan.tools and plan.saved is None:
+        set_aside(plan.workspace, plan.move_aside, plan.folder / f"set-aside-{next_number(plan.folder, 'call')}")
+    if plan.tools:
+        runtime.write_json(plan.workspace / "inputs.json", {"step": plan.name, "values": plan.values})
+    if plan.schema is not None:
+        runtime.write_json(plan.folder / "schema.json", plan.schema)
+    if not plan.inner:
+        for text in engine.running_elsewhere_warnings(context.workflow, context.flow, context.records, plan.name):
+            context.warn(text, source="flow")
+
+
+def ask_until_answered(plan, context):
+    """The session (SPEC_v2 5.5.4 points 2-4): one answer asked for at most `attempts` times,
+    each attempt in a new call folder. With a schema, an answer that cannot be decoded or checked
+    gets the next attempt with retry_prompt; so does a call that failed. A kept session is resumed
+    with continue_prompt; when the CLI no longer has it, a new session gets the full prompt.
+    Returns {text, fields, attempt, failures, call, session}; every attempt failed: Blocked."""
+    resuming = plan.saved is not None
+    session = plan.saved["id"] if resuming else None
+    text, failures, attempt = "", [], 0
+    while attempt < plan.attempts:
+        attempt += 1
+        stop_if_cancelled(context)
+        call = plan.folder / f"call-{next_number(plan.folder, 'call')}"
+        call.mkdir(parents=True)
+        if attempt == 1:
+            sent = plan.continuing if resuming else plan.prompt
+        else:
+            sent = retry_text(plan, text)
+        try:
+            reply = ask_once(plan, context, call, sent, session if resuming else None, resume=resuming and attempt == 1)
+        except runtime.InfrastructureError as error:
+            stop_if_cancelled(context)
+            if resuming and attempt == 1 and isinstance(error, runtime.SessionMissing):
+                context.warn(
+                    f"step {plan.name}: the CLI no longer has the session {session} (see {call}): a new "
+                    "session starts with the full prompt",
+                    source="call",
+                    where=str(call),
+                )
+                resuming, attempt = False, 0
+                if plan.tools:
+                    set_aside(plan.workspace, plan.move_aside, plan.folder / f"set-aside-{next_number(plan.folder, 'call')}")
+                continue
+            text = ""
+            failures.append({"attempt": attempt, "error": str(error)})
+            continue
+        text = reply.get("text") or ""  # (the CLI's findings reach warnings.jsonl through runtime.WARN)
+        if plan.resume_session and reply.get("session_id"):
+            session = reply["session_id"]
+        answer = {"text": text, "fields": None, "attempt": attempt, "failures": failures, "call": call,
+                  "session": session if plan.resume_session else None}
+        if plan.schema is None:
+            return answer  # (an empty text is not a failure here; runtime has warned about it)
+        try:
+            answer["fields"] = check_answer(decode_answer(text), plan.schema)
+        except (TypeError, ValueError) as error:
+            failures.append({"attempt": attempt, "error": str(error)})
+            continue
+        return answer
+    message = "; ".join(f"attempt {failure['attempt']}: {failure['error']}" for failure in failures)
+    runtime.write_json(
+        plan.folder / "error.json",
+        {"type": "InfrastructureError", "error": message, "failed_attempts": failures},
+    )
+    raise Blocked(f"every attempt of step {plan.name} failed (see {plan.folder / 'error.json'}): {message}")
+
+
+def retry_text(plan, previous):
+    """The prompt of attempt 2 and later (SPEC_v2 4.3): retry_prompt with {prompt} (attempt 1's,
+    exactly), {schema} (on one line, keys sorted) and {previous} (the earlier answer)."""
+    rules = plan.previous_rules
+    return render(
+        plan.retry_template,
+        {
+            "prompt": plan.prompt,
+            "schema": json.dumps(plan.schema, ensure_ascii=False, sort_keys=True) if plan.schema is not None else "",
+            "previous": previous_text(
+                previous, rules.get("when_empty", ""), int(rules.get("max_chars", 12000)), rules.get("cut", "")
+            ),
+        },
+    )
+
+
+def ask_once(plan, context, call, text, session_id, resume):
+    """One CLI call in the call folder: the line `ultracode` first when the step asks for it
+    (U2; Claude only), the schema file next to it, and the Session that says what it may do."""
+    sent = f"{ULTRACODE_LINE}\n\n{text}" if plan.ultracode and plan.claude else text
+    schema_file = None
+    if plan.schema is not None:
+        schema_file = call / "schema.json"
+        runtime.write_json(schema_file, plan.schema)
+    resumed_from = None
+    if resume and plan.saved.get("call"):
+        resumed_from = relative_to(plan.folder / plan.saved["call"], context.records)
+    session = runtime.Session(
+        kind="ask",
+        step=relative_to(plan.folder, context.records),
+        model_name=plan.model_name,
+        tools=plan.tools,
+        ultracode=plan.ultracode and plan.claude,
+        access=make_access(plan.reads, plan.writes, plan.network),
+        hidden=tuple(str(path) for path in plan.hidden),
+        profile=f"mh_{plan.model_name}",
+        schema=schema_file,
+        session_id=session_id,
+        resume=resume,
+        keep=plan.resume_session,
+        resumed_from=resumed_from,
+        record={
+            "template": plan.template_name,
+            "template_sha256": sha256_text(plan.template),
+            "values": {key: shown_value(value) for key, value in plan.values.items()},
+        },
+    )
+
+    def retry_hook(failed):
+        """Before a retry of a call that failed for a passing reason: what the failed attempt
+        wrote of the move_aside names goes with its records (call-NNN/failed-NN/)."""
+        set_aside(plan.workspace, plan.move_aside, Path(failed))
+
+    def remember(found):
+        """session.json: the kept session's id, as soon as the CLI has it (Claude: before it
+        starts), so that even a Force stop leaves it for Continue to resume."""
+        runtime.write_json(
+            plan.folder / "session.json",
+            {"backend": plan.model.get("backend"), "id": found, "created": engine.now(), "call": call.name},
+        )
+
+    return runtime.ask_call(
+        plan.model,
+        sent,
+        call,
+        plan.workspace,
+        session,
+        output_schema=schema_file if not plan.claude else None,
+        cancel_event=context.cancel_event,
+        on_retry=retry_hook,
+        on_session=remember if plan.resume_session and not resume else None,
+    )
+
+
+def ask_outputs(plan, step, answer):
+    """After the session (SPEC_v2 5.5.4 point 5): every must_exist path must exist (else
+    Blocked); keep copies names into the step's folder; an inner step's try writes result.json."""
+    missing = [path for path in plan.must_exist if not os.path.lexists(path)]
+    if missing:
+        then = "Continue resumes the session" if plan.resume_session else "Continue runs the step again"
+        raise Blocked(f"the session ended without {missing[0]} (see {answer['call']}); {then}")
+    for entry in step.get("keep") or []:
+        keep_entry(plan.workspace / entry, plan.folder / entry)
+    outputs = {"text": "" if plan.schema is not None else answer["text"]}
+    outputs.update(answer["fields"] or {})
+    outputs.update(
+        attempts=answer["attempt"],
+        failed_attempts=answer["failures"],
+        workspace=str(plan.workspace),
+        folder=str(plan.folder),
+        calls=len(numbered(plan.folder, "call")),
+        session=answer["session"],
+        model=plan.model.get("model"),
+        effort=plan.model.get("effort"),
+    )
+    if plan.inner:
+        result = dict(answer["fields"] or {})
+        if plan.schema is None:
+            result["text"] = answer["text"]
+        result.update(
+            attempts=answer["attempt"],
+            failed_attempts=answer["failures"],
+            model=plan.model.get("model"),
+            effort=plan.model.get("effort"),
+        )
+        runtime.write_json(plan.folder / "result.json", result)
+    return outputs
+
+
+def stop_if_cancelled(context):
+    """A step asked to stop (Pause, or a for_each that cancels its items) starts no call."""
+    if cancelled(context):
+        runtime.INTERRUPT.check()
+        raise runtime.InfrastructureError("Evaluation cancelled")
+
+
+def ask_workspace(step, context, folder, scope):
+    if step.get("workspace") is None:
+        return folder / "workspace"
+    return as_path(context.workflow, formula(step["workspace"], scope), f"workspace: {step['workspace']}")
+
+
+def ask_try(parent, name, step, context):
+    """The try folder of an inner ask step: the latest <id>-NNN with a result.json is reused (its
+    outputs are returned), else a new one is made."""
+    tries = numbered(parent, name)
+    if tries:
+        result = read_json_file(tries[-1] / "result.json")
+        if isinstance(result, dict):
+            folder = tries[-1]
+            outputs = {"text": result.get("text", "")}
+            outputs.update({key: value for key, value in result.items() if key != "text"})
+            outputs.update(
+                workspace=str(ask_workspace(step, context, folder, context.scope(step))),
+                folder=str(folder),
+                calls=len(numbered(folder, "call")),
+                session=None,
+            )
+            return folder, outputs
+    folder = next_folder(parent, name)
+    folder.mkdir(parents=True)
+    return folder, None
+
+
+def set_aside(workspace, names, target):
+    """move_aside: the names go from the working folder into `target`, made only when something
+    moves: <step folder>/set-aside-NNN/ before a new session (NNN: the call about to start), or a
+    failed attempt's call-NNN/failed-NN/ before its retry. Nothing is made in their place."""
+    for entry in names:
+        source = workspace / entry
+        if os.path.lexists(source):
+            target.mkdir(parents=True, exist_ok=True)
+            os.rename(source, target / entry)
+
+
+def keep_entry(source, target):
+    """`keep`: a file or folder of the working folder copied into the step's folder."""
+    if not os.path.lexists(source):
+        return
+    if source.is_dir() and not source.is_symlink():
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__"))
+    elif source.is_file():
+        shutil.copy2(source, target)
+
+
+def relative_to(path, records):
+    try:
+        return Path(path).relative_to(records).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def shown_value(value):
+    """A value as request.json keeps it (SPEC_v2 4.1: how the prompt was made): a text cut to its
+    first 2,000 characters, with its length and sha256; anything else as it is."""
+    if isinstance(value, str):
+        return {"text": value[:2000], "characters": len(value), "sha256": sha256_text(value)}
+    return value
+
+
+def decode_answer(text):
+    """The JSON object of an answer (SPEC_v2 4.4, critic.py:96-125): the whole text; else, fenced
+    with ``` on its first and last lines, the inside; else the last complete {...} object in it.
+    Raises ValueError or TypeError."""
+    value = (text or "").strip()
+    if not value:
+        raise ValueError("The model completed without a final structured response.")
+    if value.startswith("```") and value.endswith("```"):
+        lines = value.splitlines()
+        if len(lines) >= 3:
+            value = "\n".join(lines[1:-1]).strip()
+    try:
+        result = json.loads(value)
+    except json.JSONDecodeError:
+        pass
+    else:
+        if not isinstance(result, dict):
+            raise TypeError("The model returned a structured value that is not an object.")
+        return result
+    decoder, objects, offset = json.JSONDecoder(), [], 0
+    while True:
+        start = value.find("{", offset)
+        if start < 0:
+            break
+        try:
+            candidate, length = decoder.raw_decode(value[start:])
+        except json.JSONDecodeError:
+            offset = start + 1
+            continue
+        if isinstance(candidate, dict):
+            objects.append(candidate)
+        offset = start + max(length, 1)
+    if objects:
+        return objects[-1]
+    raise ValueError("The model returned malformed structured JSON.")
+
+
+SCHEMA_TYPES = {
+    "string": lambda value: isinstance(value, str),
+    "number": lambda value: isinstance(value, (int, float)) and not isinstance(value, bool),
+    "integer": lambda value: isinstance(value, int) and not isinstance(value, bool),
+    "boolean": lambda value: isinstance(value, bool),
+}
+
+
+def check_answer(answer, schema):
+    """Hold an answer to a JSON schema of the subset of SPEC_v2 4.4 (critic.py:128-141,
+    generalized): an object; properties of type string, number, integer or boolean, each with an
+    optional enum; required; additionalProperties: false. Raises ValueError or TypeError."""
+    if not isinstance(answer, dict):
+        raise TypeError("The model returned a structured value that is not an object.")
+    properties = schema.get("properties") or {}
+    if schema.get("additionalProperties") is False:
+        extra = sorted(set(answer) - set(properties))
+        if extra:
+            raise ValueError(f"Structured output contains unsupported properties: {extra}")
+    for name in schema.get("required") or []:
+        if name not in answer:
+            raise ValueError(f"Structured output field $.{name} is missing")
+    for name, rule in properties.items():
+        if name not in answer:
+            continue
+        kind = rule.get("type")
+        if kind in SCHEMA_TYPES and not SCHEMA_TYPES[kind](answer[name]):
+            raise TypeError(f"Structured output field $.{name} is not a {kind}")
+        if "enum" in rule and answer[name] not in rule["enum"]:
+            raise ValueError(f"Structured output field $.{name} is not one of {rule['enum']}")
+    return answer
+
+
+def previous_text(raw, when_empty, max_chars, cut):
+    """{previous} of a retry prompt (SPEC_v2 4.3, critic.py:64-82): the previous answer without
+    outer blank space; when_empty when there is none; when longer than max_chars, its first and
+    last max_chars // 2 characters joined by cut."""
+    previous = (raw or "").strip()
+    if not previous:
+        return when_empty
+    if len(previous) > max_chars:
+        half = max_chars // 2
+        return previous[:half] + cut + previous[-half:]
+    return previous
+
+
+# --- compute --------------------------------------------------------------------------------------
+
+
+def compute_values(step, context):
+    """Every name of a compute step, worked out in order; each formula sees the names above it."""
+    names = context.scope(step)
+    values = {}
+    for name, text in (step.get("compute") or {}).items():
+        values[name] = names[name] = formula(text, names)
+    return values
+
+
+def kept_outputs(step, values):
+    """The compute step's outputs: the names of `outputs` (every name when it is not given)."""
+    keep = step.get("outputs")
+    if keep is None:
+        return dict(values)
+    return {name: values[name] for name in keep if name in values}
+
+
+def compute(step, context):
+    """Named values from formulas (SPEC_v2 2.6.5): pure, worked out at every visit."""
+    return kept_outputs(step, compute_values(step, context))
+
+
+# --- choose ---------------------------------------------------------------------------------------
+
+
+def choose(step, context):
+    """Pick one round by ordered figures (SPEC_v2 2.6.6, 5.5.5): one candidate per round in which
+    the step `candidates` finished (its outputs and `round`); the first figure on which two
+    differ decides (a missing figure last); equal on every figure: the later round. The chosen
+    round's folder of the step `copy` is copied into this step's folder."""
+    flow = context.workflow.flows[context.flow]
+    counter = engine.round_variable(flow)
+    if not counter:
+        raise Blocked(f"step {context.step_name}: choose needs a flow with rounds (a node with new_round)")
+    wanted = step.get("candidates")
+    order = step.get("order") or []
+    candidates = []
+    for number in engine.round_folders(context.records):
+        if context.place.round is not None and number > context.place.round:
+            continue
+        found = engine.last_done(context.records, flow, counter, number, wanted, context.workflow)
+        if found is not None:
+            marker, _ = found
+            candidates.append({**(marker.get("outputs") or {}), "round": number})
+    if not candidates:
+        raise Blocked(f"nothing to choose from: step {wanted} finished in no round")
+
+    def compare(first, second):
+        for rule in order:
+            how, name = next(iter(rule.items()))
+            one, other = first.get(name), second.get(name)
+            if one == other:
+                continue
+            if one is None:
+                return 1
+            if other is None:
+                return -1
+            better = one > other if how == "most" else one < other
+            return -1 if better else 1
+        return second["round"] - first["round"]
+
+    ranking = sorted(candidates, key=cmp_to_key(compare))
+    chosen = ranking[0]
+    result = {"round": chosen["round"], "folder": None, "files": {}, "ranking": ranking}
+    if step.get("copy"):
+        found = engine.last_done(
+            context.records, flow, counter, chosen["round"], step["copy"], context.workflow
+        )
+        if found is None:
+            raise Blocked(f"step {step['copy']} has no finished folder in round {chosen['round']}")
+        _, source = found
+        copied = copy_folder(source, context.place.folder, None, context, f"copy: {step['copy']}")
+        result.update(folder=copied["folder"], files=copied["files"])
+    return result
+
+
+# --- trash ----------------------------------------------------------------------------------------
+
+
+def trash_step(step, context):
+    """Move a folder's contents to the macOS Trash (SPEC_v2 2.6.7, 8.2): never a delete. When the
+    Trash refuses, the staged folder stays next to the folder, with a warning, and the flow goes
+    on. Outputs: moved (names), trash_name, in_trash."""
+    scope = context.scope(step)
+    folder = as_path(context.workflow, formula(step.get("folder"), scope), f"folder: {step.get('folder')}")
+    context.place.folder.mkdir(parents=True, exist_ok=True)
+    result = trash.move_to_trash(folder, list(step.get("keep") or []), context.place.folder / "staged.json")
+    if result["error"]:
+        staged = folder.parent / result["trash_name"]
+        context.warn(
+            f"could not move {staged} to the Trash ({result['error']}): it stays there; move it "
+            "to the Trash yourself",
+            where=str(staged),
+        )
+    elif result["moved"]:
+        runtime.note(f"Moved to the Trash, in the folder {result['trash_name']!r}: {', '.join(result['moved'])}")
+    else:
+        runtime.note(f"Nothing to move to the Trash: {folder} holds nothing but {list(step.get('keep') or [])}")
+    return {"moved": result["moved"], "trash_name": result["trash_name"], "in_trash": result["in_trash"]}
+
+
+KINDS = {
+    "copy": copy,
+    "for_each": for_each,
+    "run_harness": run_harness,
+    "ask": ask,
+    "compute": compute,
+    "choose": choose,
+    "trash": trash_step,
+}
+
+
+# --- What a session may not read (SPEC_v2 5.9) ----------------------------------------------------
+
+REPOSITORY = Path(__file__).resolve().parent.parent  # the repository folder (runtime.ROOT)
+
+
+def yaml_paths(workflow):
+    """The workflow file as given and as resolved, and the files its texts are read from (the
+    judge's prompt among them: prompts/ inside the repository is hidden anyway, but a workflow
+    file elsewhere may name prompt files elsewhere)."""
+    given = Path(os.path.abspath(getattr(workflow, "given", None) or workflow.path))
+    files = [Path(path) for path in (getattr(workflow, "text_files", None) or {}).values()]
+    return list(dict.fromkeys([given, Path(workflow.path).resolve(), *files]))
+
+
+def never_readable(workflow):
+    return [
+        Path(os.path.expanduser(str(path)))
+        for path in engine.runner_value(workflow, "never_readable") or []
+        if path
+    ]
+
+
+def hidden_paths(context, reads, writes, workspace):
+    """Every path the session may not read (SPEC_v2 5.9), recursive:
+    (a) inside the repository, everything off the way to the granted folders (reads, writes, the
+        working folder): in every folder on the way down to one of them, each entry that does not
+        lead to one is hidden; at the top, runner.repository_readable is excepted;
+    (b) the private/ and sandbox/ folders of the records folder and of every folder next to it,
+        and the judge/ folder of a v1 run next to it;
+    (c) the workflow file, as given and as resolved, and the prompt files its texts name;
+    (d) every folder of `folders` the step neither reads nor writes;
+    (e) runner.never_readable.
+    A hidden folder that holds a granted folder is opened the same way, level by level."""
+    workflow = context.workflow
+    granted = [Path(path).resolve() for path in [*reads, *writes, workspace]]
+    repository = REPOSITORY.resolve()
+    readable = set(engine.runner_value(workflow, "repository_readable") or [])
+    candidates = [repository]
+    records = Path(context.records).resolve()
+    neighbours = [records]
+    if records.parent.is_dir():
+        neighbours += [path for path in sorted(records.parent.iterdir()) if path.is_dir()]
+    for folder in neighbours:
+        for name in ("private", "sandbox", "judge"):
+            path = folder / name
+            if folder == records and name != "judge" or path.exists():
+                candidates.append(path)
+    candidates += yaml_paths(workflow)
+    used = {path for path in granted}
+    for path in (workflow.folders or {}).values():
+        if path and Path(str(path)).resolve() not in used:
+            candidates.append(Path(str(path)).resolve())
+    candidates += never_readable(workflow)
+    hidden = []
+    for path in candidates:
+        hidden += opened(path, granted, readable if path == repository else set())
+    return sorted(set(hidden))
+
+
+def opened(path, granted, readable):
+    """`path` hidden, or, when it holds granted folders, its entries that lead to none of them,
+    level by level (runtime.hidden_paths's rule, applied to every granted folder)."""
+    path = Path(path)
+    inside = [folder for folder in granted if folder == path or path in folder.parents]
+    if not inside:
+        return [path]
+    if any(folder == path for folder in inside):
+        return []  # the granted folder itself: everything in it may be read
+    hidden = []
+    try:
+        entries = sorted(path.iterdir())
+    except OSError:
+        return []
+    for entry in entries:
+        if entry.name in readable:
+            continue
+        hidden += opened(entry, inside, set())
+    return hidden

@@ -1,1 +1,711 @@
-{"state": {"now": 1791061488.3597848, "live": false, "job": {"id": "20261003-230230-resume-53bb", "kind": "resume", "title": "Continue run2", "argv": ["/Users/yonggangjiang/meta-harness-baseline/.venv/bin/python", "-B", "run.py", "search", "--config", "/r/e2e/workflow4.yaml", "--resume"], "command_line": "/Users/yonggangjiang/meta-harness-baseline/.venv/bin/python -B run.py search --config /r/e2e/workflow4.yaml --resume", "cwd": "/Users/yonggangjiang/meta-harness-baseline", "key": "memory:inode:16777230:196858654", "started_at": 1791061350.395807, "ended_at": 1791061353.9983108, "status": "finished", "exit_code": 0, "stop_requested": false, "strays": [], "config": "/r/e2e/workflow4.yaml", "run_dir": "/r/e2e/run2", "memory_dir": "/r/e2e/memory2", "pid": 17230, "process_started": "Sat Oct 3 21:02:30 2026", "orphans": [], "descendants": 0}, "running": [], "external": [], "run": {"dir": "/r/e2e/run2", "name": "run2", "exists": true, "folder_exists": true, "id": "9a7d85ee7ae1426897866419900181ff", "config": {"benchmark": {"path": "/r/e2e/jobs", "batch_size": 0, "seed": 42, "id_column": "id", "problem_column": "problem_statement"}, "search": {"run_dir": "/r/e2e/run2", "seed_harness": "/Users/yonggangjiang/meta-harness-baseline/seeds/tcs_prover", "reevaluate_incumbent": false, "cost_scope": "solved", "cost_margin": 0.1, "time_margin": 0.1, "sandbox": false, "iterations": 4, "evaluation_workers": 6}, "storage": {"memory_dir": "/r/e2e/memory2", "answers_dir": "/r/e2e/answers"}, "target": {"backend": "codex", "command": ["/opt/local/Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11", "-B", "/Users/yonggangjiang/meta-harness-baseline/tests/fake_codex.py", "--fake-sleep=1"], "model": "gpt-6.1-sol", "effort": "max", "timeout_seconds": 60, "tools": true, "web_search": "live", "compact_tokens": 150000, "price_input": 10.0, "price_cached_input": 1.0, "price_cache_write": 12.5, "price_output": 50.0, "reasoning_summary": "auto", "windows_sandbox": "unelevated"}, "target2": {"backend": "claude", "command": ["/opt/local/Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11", "-B", "/Users/yonggangjiang/meta-harness-baseline/tests/fake_claude.py"], "model": "claude-opus-5-5", "effort": "max", "timeout_seconds": 60, "tools": true, "shell": false, "web_search": "live", "price_input": 10.0, "price_cached_input": 0.25, "price_cache_write": 12.5, "price_output": 50.0, "reasoning_summary": "auto"}, "limits": {"max_calls": 14, "problem_timeout_seconds": 300, "max_parallel_calls": 2}, "judge": {"command": ["/opt/local/Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11", "-B", "/Users/yonggangjiang/meta-harness-baseline/tests/fake_codex_judge.py", "--fake-judge=pass"], "model": "gpt-6.1-sol", "effort": "max", "timeout_seconds": 60, "web_search": "live", "reasoning_summary": "auto"}, "proposer": {"backend": "claude", "command": ["/opt/local/Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11", "-B", "/Users/yonggangjiang/meta-harness-baseline/tests/fake_claude.py", "--fake-mode=tools"], "model": "claude-opus-5-5", "effort": "max", "ultracode": false, "timeout_seconds": 120, "papers_dir": "/r/e2e/papers", "web_search": "live", "network": true, "reasoning_summary": "auto"}}, "paused": null, "stop_after": null, "lock_pid": 17230, "started_at": 1791061350.7106245, "iterations": 4, "memory_dir": "/r/e2e/memory2", "seed_harness": "/Users/yonggangjiang/meta-harness-baseline/seeds/tcs_prover", "reevaluate_incumbent": false, "rounds": [{"iteration": 1, "state": "complete", "harness": "harness1", "incumbent": null, "has_source": true, "missing": false, "seeded": true, "seed": "/Users/yonggangjiang/meta-harness-baseline/seeds/tcs_prover", "dir": "/r/e2e/memory2/harness1", "batch": [{"id": "01_det_par_reach", "statement": "Problem 1 (01_det_par_reach): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 96, "source": "01_det_par_reach"}, {"id": "02_steiner_lower", "statement": "Problem 2 (02_steiner_lower): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 96, "source": "02_steiner_lower"}, {"id": "03_dirmincut", "statement": "Problem 3 (03_dirmincut): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 92, "source": "03_dirmincut"}, {"id": "04_stream_MCF_lower", "statement": "Problem 4 (04_stream_MCF_lower): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 99, "source": "04_stream_MCF_lower"}, {"id": "05_ran_par_reach", "statement": "Problem 5 (05_ran_par_reach): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 96, "source": "05_ran_par_reach"}, {"id": "06_det_VC", "statement": "Problem 6 (06_det_VC): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 89, "source": "06_det_VC"}], "sampled_at": 1791059896.8728573, "frozen": true, "files": ["harness.py", "README.md", "author.md", "compaction.md", "continuation.md", "repair.md", "subagent.md"], "rationale": true, "result": {"iteration": 1, "harness": "harness1", "seeded": true, "status": "complete", "incumbent": null, "winner": 1, "incumbent_harness": null, "winner_harness": "harness1", "challenger_scores": {"problems": 6, "solved": 6, "pass": 6, "pass_with_fix": 0, "reject": 0, "harness_failures": 0, "mean_score": 1.0, "seconds": 84.255, "seconds_solved": 84.255, "calls": 72, "mean_calls": 12.0}, "incumbent_scores": null, "mean_difference": null, "decision": {"winner": "challenger", "rule": "first", "reason": "First valid harness of the run (solved 6 of 6 problems); it becomes the incumbent."}, "challenger_evaluations": {"01_det_par_reach": "harness1/problem_01_det_par_reach/evaluation_harness1_challenger", "02_steiner_lower": "harness1/problem_02_steiner_lower/evaluation_harness1_challenger", "03_dirmincut": "harness1/problem_03_dirmincut/evaluation_harness1_challenger", "04_stream_MCF_lower": "harness1/problem_04_stream_MCF_lower/evaluation_harness1_challenger", "05_ran_par_reach": "harness1/problem_05_ran_par_reach/evaluation_harness1_challenger", "06_det_VC": "harness1/problem_06_det_VC/evaluation_harness1_challenger"}, "incumbent_evaluations": {}}, "decision": {"winner": "challenger", "rule": "first", "reason": "First valid harness of the run (solved 6 of 6 problems); it becomes the incumbent."}, "proposals": [], "cells": {"challenger": [{"problem": "01_det_par_reach", "role": "challenger", "harness": "harness1", "dir": "/r/e2e/memory2/harness1/problem_01_det_par_reach/evaluation_harness1_challenger", "state": "scored", "calls": 12, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 14.246, "models": {"gpt-6.1-sol": {"calls": 12, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 12030, "cached_input": 36090, "cache_write": 0, "output": 361, "reasoning": 601, "total": 49082, "weighted": 20449.0}, "memory_peak_mb": null}, {"problem": "02_steiner_lower", "role": "challenger", "harness": "harness1", "dir": "/r/e2e/memory2/harness1/problem_02_steiner_lower/evaluation_harness1_challenger", "state": "scored", "calls": 12, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 13.889, "models": {"gpt-6.1-sol": {"calls": 12, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 12030, "cached_input": 36090, "cache_write": 0, "output": 361, "reasoning": 601, "total": 49082, "weighted": 20449.0}, "memory_peak_mb": null}, {"problem": "03_dirmincut", "role": "challenger", "harness": "harness1", "dir": "/r/e2e/memory2/harness1/problem_03_dirmincut/evaluation_harness1_challenger", "state": "scored", "calls": 12, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 13.977, "models": {"gpt-6.1-sol": {"calls": 12, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 12030, "cached_input": 36090, "cache_write": 0, "output": 361, "reasoning": 601, "total": 49082, "weighted": 20449.0}, "memory_peak_mb": null}, {"problem": "04_stream_MCF_lower", "role": "challenger", "harness": "harness1", "dir": "/r/e2e/memory2/harness1/problem_04_stream_MCF_lower/evaluation_harness1_challenger", "state": "scored", "calls": 12, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 13.919, "models": {"gpt-6.1-sol": {"calls": 12, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 12030, "cached_input": 36090, "cache_write": 0, "output": 361, "reasoning": 601, "total": 49082, "weighted": 20449.0}, "memory_peak_mb": null}, {"problem": "05_ran_par_reach", "role": "challenger", "harness": "harness1", "dir": "/r/e2e/memory2/harness1/problem_05_ran_par_reach/evaluation_harness1_challenger", "state": "scored", "calls": 12, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 14.266, "models": {"gpt-6.1-sol": {"calls": 12, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 12030, "cached_input": 36090, "cache_write": 0, "output": 361, "reasoning": 601, "total": 49082, "weighted": 20449.0}, "memory_peak_mb": null}, {"problem": "06_det_VC", "role": "challenger", "harness": "harness1", "dir": "/r/e2e/memory2/harness1/problem_06_det_VC/evaluation_harness1_challenger", "state": "scored", "calls": 12, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 13.958, "models": {"gpt-6.1-sol": {"calls": 12, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 12030, "cached_input": 36090, "cache_write": 0, "output": 361, "reasoning": 601, "total": 49082, "weighted": 20449.0}, "memory_peak_mb": null}], "incumbent": []}, "scored": 6, "evaluations": 6, "reused": 0, "totals": {"challenger": {"problems": 6, "solved": 6, "pass": 6, "pass_with_fix": 0, "reject": 0, "harness_failures": 0, "seconds": 84.255, "seconds_solved": 84.255, "calls": 72, "scored": 6, "recorded": true}}, "finished_at": 1791059911.2932727}, {"iteration": 2, "state": "complete", "harness": "harness2", "incumbent": "harness1", "has_source": true, "missing": false, "seeded": false, "seed": null, "dir": "/r/e2e/memory2/harness2", "batch": [{"id": "01_det_par_reach", "statement": "Problem 1 (01_det_par_reach): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 96, "source": "01_det_par_reach"}, {"id": "02_steiner_lower", "statement": "Problem 2 (02_steiner_lower): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 96, "source": "02_steiner_lower"}, {"id": "03_dirmincut", "statement": "Problem 3 (03_dirmincut): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 92, "source": "03_dirmincut"}, {"id": "04_stream_MCF_lower", "statement": "Problem 4 (04_stream_MCF_lower): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 99, "source": "04_stream_MCF_lower"}, {"id": "05_ran_par_reach", "statement": "Problem 5 (05_ran_par_reach): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 96, "source": "05_ran_par_reach"}, {"id": "06_det_VC", "statement": "Problem 6 (06_det_VC): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 89, "source": "06_det_VC"}], "sampled_at": 1791061321.8477304, "frozen": true, "files": ["harness.py"], "rationale": true, "result": {"iteration": 2, "harness": "harness2", "seeded": false, "status": "complete", "incumbent": 1, "winner": 2, "incumbent_harness": "harness1", "winner_harness": "harness2", "challenger_scores": {"problems": 6, "solved": 6, "pass": 6, "pass_with_fix": 0, "reject": 0, "harness_failures": 0, "mean_score": 1.0, "seconds": 15.942, "seconds_solved": 15.942, "calls": 12, "mean_calls": 2.0}, "incumbent_scores": {"problems": 6, "solved": 6, "pass": 6, "pass_with_fix": 0, "reject": 0, "harness_failures": 0, "mean_score": 1.0, "seconds": 84.255, "seconds_solved": 84.255, "calls": 72, "mean_calls": 12.0}, "mean_difference": 0.0, "decision": {"winner": "challenger", "rule": "cost", "reason": "Both solved 6 of 6 problems; the challenger's cost was $0.2406 and the incumbent's $1.4436 on the problems each solved, more than 10% lower, so the challenger wins."}, "challenger_evaluations": {"01_det_par_reach": "harness2/problem_01_det_par_reach/evaluation_harness2_challenger", "02_steiner_lower": "harness2/problem_02_steiner_lower/evaluation_harness2_challenger", "03_dirmincut": "harness2/problem_03_dirmincut/evaluation_harness2_challenger", "04_stream_MCF_lower": "harness2/problem_04_stream_MCF_lower/evaluation_harness2_challenger", "05_ran_par_reach": "harness2/problem_05_ran_par_reach/evaluation_harness2_challenger", "06_det_VC": "harness2/problem_06_det_VC/evaluation_harness2_challenger"}, "incumbent_evaluations": {"01_det_par_reach": "harness1/problem_01_det_par_reach/evaluation_harness1_challenger", "02_steiner_lower": "harness1/problem_02_steiner_lower/evaluation_harness1_challenger", "03_dirmincut": "harness1/problem_03_dirmincut/evaluation_harness1_challenger", "04_stream_MCF_lower": "harness1/problem_04_stream_MCF_lower/evaluation_harness1_challenger", "05_ran_par_reach": "harness1/problem_05_ran_par_reach/evaluation_harness1_challenger", "06_det_VC": "harness1/problem_06_det_VC/evaluation_harness1_challenger"}}, "decision": {"winner": "challenger", "rule": "cost", "reason": "Both solved 6 of 6 problems; the challenger's cost was $0.2406 and the incumbent's $1.4436 on the problems each solved, more than 10% lower, so the challenger wins."}, "proposals": [{"name": "proposal-001", "id": "m:harness2/proposal-001", "state": "ok", "started": 1791061321.8581827, "seconds": 0.13942849996965379, "error": null, "research": true}], "cells": {"challenger": [{"problem": "01_det_par_reach", "role": "challenger", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_01_det_par_reach/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.537, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "02_steiner_lower", "role": "challenger", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_02_steiner_lower/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.695, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "03_dirmincut", "role": "challenger", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_03_dirmincut/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.699, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "04_stream_MCF_lower", "role": "challenger", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_04_stream_MCF_lower/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.65, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "05_ran_par_reach", "role": "challenger", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_05_ran_par_reach/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.67, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "06_det_VC", "role": "challenger", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_06_det_VC/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.691, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}], "incumbent": [{"problem": "01_det_par_reach", "role": "incumbent", "harness": "harness1", "dir": "/r/e2e/memory2/harness1/problem_01_det_par_reach/evaluation_harness1_challenger", "state": "scored", "calls": 12, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 14.246, "models": {"gpt-6.1-sol": {"calls": 12, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness1", "role": "challenger"}, "tokens": {"fresh_input": 12030, "cached_input": 36090, "cache_write": 0, "output": 361, "reasoning": 601, "total": 49082, "weighted": 20449.0}, "memory_peak_mb": null}, {"problem": "02_steiner_lower", "role": "incumbent", "harness": "harness1", "dir": "/r/e2e/memory2/harness1/problem_02_steiner_lower/evaluation_harness1_challenger", "state": "scored", "calls": 12, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 13.889, "models": {"gpt-6.1-sol": {"calls": 12, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness1", "role": "challenger"}, "tokens": {"fresh_input": 12030, "cached_input": 36090, "cache_write": 0, "output": 361, "reasoning": 601, "total": 49082, "weighted": 20449.0}, "memory_peak_mb": null}, {"problem": "03_dirmincut", "role": "incumbent", "harness": "harness1", "dir": "/r/e2e/memory2/harness1/problem_03_dirmincut/evaluation_harness1_challenger", "state": "scored", "calls": 12, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 13.977, "models": {"gpt-6.1-sol": {"calls": 12, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness1", "role": "challenger"}, "tokens": {"fresh_input": 12030, "cached_input": 36090, "cache_write": 0, "output": 361, "reasoning": 601, "total": 49082, "weighted": 20449.0}, "memory_peak_mb": null}, {"problem": "04_stream_MCF_lower", "role": "incumbent", "harness": "harness1", "dir": "/r/e2e/memory2/harness1/problem_04_stream_MCF_lower/evaluation_harness1_challenger", "state": "scored", "calls": 12, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 13.919, "models": {"gpt-6.1-sol": {"calls": 12, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness1", "role": "challenger"}, "tokens": {"fresh_input": 12030, "cached_input": 36090, "cache_write": 0, "output": 361, "reasoning": 601, "total": 49082, "weighted": 20449.0}, "memory_peak_mb": null}, {"problem": "05_ran_par_reach", "role": "incumbent", "harness": "harness1", "dir": "/r/e2e/memory2/harness1/problem_05_ran_par_reach/evaluation_harness1_challenger", "state": "scored", "calls": 12, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 14.266, "models": {"gpt-6.1-sol": {"calls": 12, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness1", "role": "challenger"}, "tokens": {"fresh_input": 12030, "cached_input": 36090, "cache_write": 0, "output": 361, "reasoning": 601, "total": 49082, "weighted": 20449.0}, "memory_peak_mb": null}, {"problem": "06_det_VC", "role": "incumbent", "harness": "harness1", "dir": "/r/e2e/memory2/harness1/problem_06_det_VC/evaluation_harness1_challenger", "state": "scored", "calls": 12, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 13.958, "models": {"gpt-6.1-sol": {"calls": 12, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness1", "role": "challenger"}, "tokens": {"fresh_input": 12030, "cached_input": 36090, "cache_write": 0, "output": 361, "reasoning": 601, "total": 49082, "weighted": 20449.0}, "memory_peak_mb": null}]}, "scored": 12, "evaluations": 12, "reused": 6, "totals": {"challenger": {"problems": 6, "solved": 6, "pass": 6, "pass_with_fix": 0, "reject": 0, "harness_failures": 0, "seconds": 15.942, "seconds_solved": 15.942, "calls": 12, "scored": 6, "recorded": true}, "incumbent": {"problems": 6, "solved": 6, "pass": 6, "pass_with_fix": 0, "reject": 0, "harness_failures": 0, "seconds": 84.255, "seconds_solved": 84.255, "calls": 72, "scored": 6, "recorded": true}}, "finished_at": 1791061324.8875751}, {"iteration": 3, "state": "complete", "harness": "harness3", "incumbent": "harness2", "has_source": true, "missing": false, "seeded": false, "seed": null, "dir": "/r/e2e/memory2/harness3", "batch": [{"id": "01_det_par_reach", "statement": "Problem 1 (01_det_par_reach): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 96, "source": "01_det_par_reach"}, {"id": "02_steiner_lower", "statement": "Problem 2 (02_steiner_lower): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 96, "source": "02_steiner_lower"}, {"id": "03_dirmincut", "statement": "Problem 3 (03_dirmincut): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 92, "source": "03_dirmincut"}, {"id": "04_stream_MCF_lower", "statement": "Problem 4 (04_stream_MCF_lower): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 99, "source": "04_stream_MCF_lower"}, {"id": "05_ran_par_reach", "statement": "Problem 5 (05_ran_par_reach): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 96, "source": "05_ran_par_reach"}, {"id": "06_det_VC", "statement": "Problem 6 (06_det_VC): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 89, "source": "06_det_VC"}], "sampled_at": 1791061336.3619547, "frozen": true, "files": ["harness.py"], "rationale": true, "result": {"iteration": 3, "harness": "harness3", "seeded": false, "status": "complete", "incumbent": 2, "winner": 2, "incumbent_harness": "harness2", "winner_harness": "harness2", "challenger_scores": {"problems": 6, "solved": 6, "pass": 6, "pass_with_fix": 0, "reject": 0, "harness_failures": 0, "mean_score": 1.0, "seconds": 15.136, "seconds_solved": 15.136, "calls": 12, "mean_calls": 2.0}, "incumbent_scores": {"problems": 6, "solved": 6, "pass": 6, "pass_with_fix": 0, "reject": 0, "harness_failures": 0, "mean_score": 1.0, "seconds": 15.942, "seconds_solved": 15.942, "calls": 12, "mean_calls": 2.0}, "mean_difference": 0.0, "decision": {"winner": "incumbent", "rule": "tie", "reason": "Both solved 6 of 6 problems; the challenger's cost $0.2406 against $0.2406 and time 15.1 s against 15.9 s on the problems each solved are within the 10% cost and 10% time margins, so the incumbent stays."}, "challenger_evaluations": {"01_det_par_reach": "harness3/problem_01_det_par_reach/evaluation_harness3_challenger", "02_steiner_lower": "harness3/problem_02_steiner_lower/evaluation_harness3_challenger", "03_dirmincut": "harness3/problem_03_dirmincut/evaluation_harness3_challenger", "04_stream_MCF_lower": "harness3/problem_04_stream_MCF_lower/evaluation_harness3_challenger", "05_ran_par_reach": "harness3/problem_05_ran_par_reach/evaluation_harness3_challenger", "06_det_VC": "harness3/problem_06_det_VC/evaluation_harness3_challenger"}, "incumbent_evaluations": {"01_det_par_reach": "harness2/problem_01_det_par_reach/evaluation_harness2_challenger", "02_steiner_lower": "harness2/problem_02_steiner_lower/evaluation_harness2_challenger", "03_dirmincut": "harness2/problem_03_dirmincut/evaluation_harness2_challenger", "04_stream_MCF_lower": "harness2/problem_04_stream_MCF_lower/evaluation_harness2_challenger", "05_ran_par_reach": "harness2/problem_05_ran_par_reach/evaluation_harness2_challenger", "06_det_VC": "harness2/problem_06_det_VC/evaluation_harness2_challenger"}}, "decision": {"winner": "incumbent", "rule": "tie", "reason": "Both solved 6 of 6 problems; the challenger's cost $0.2406 against $0.2406 and time 15.1 s against 15.9 s on the problems each solved are within the 10% cost and 10% time margins, so the incumbent stays."}, "proposals": [{"name": "proposal-001", "id": "m:harness3/proposal-001", "state": "ok", "started": 1791061336.3740547, "seconds": 0.09712975000729784, "error": null, "research": true}], "cells": {"challenger": [{"problem": "01_det_par_reach", "role": "challenger", "harness": "harness3", "dir": "/r/e2e/memory2/harness3/problem_01_det_par_reach/evaluation_harness3_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.53, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "02_steiner_lower", "role": "challenger", "harness": "harness3", "dir": "/r/e2e/memory2/harness3/problem_02_steiner_lower/evaluation_harness3_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.501, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "03_dirmincut", "role": "challenger", "harness": "harness3", "dir": "/r/e2e/memory2/harness3/problem_03_dirmincut/evaluation_harness3_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.528, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "04_stream_MCF_lower", "role": "challenger", "harness": "harness3", "dir": "/r/e2e/memory2/harness3/problem_04_stream_MCF_lower/evaluation_harness3_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.528, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "05_ran_par_reach", "role": "challenger", "harness": "harness3", "dir": "/r/e2e/memory2/harness3/problem_05_ran_par_reach/evaluation_harness3_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.566, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "06_det_VC", "role": "challenger", "harness": "harness3", "dir": "/r/e2e/memory2/harness3/problem_06_det_VC/evaluation_harness3_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.483, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}], "incumbent": [{"problem": "01_det_par_reach", "role": "incumbent", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_01_det_par_reach/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.537, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness2", "role": "challenger"}, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "02_steiner_lower", "role": "incumbent", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_02_steiner_lower/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.695, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness2", "role": "challenger"}, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "03_dirmincut", "role": "incumbent", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_03_dirmincut/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.699, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness2", "role": "challenger"}, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "04_stream_MCF_lower", "role": "incumbent", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_04_stream_MCF_lower/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.65, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness2", "role": "challenger"}, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "05_ran_par_reach", "role": "incumbent", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_05_ran_par_reach/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.67, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness2", "role": "challenger"}, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "06_det_VC", "role": "incumbent", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_06_det_VC/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.691, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness2", "role": "challenger"}, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}]}, "scored": 12, "evaluations": 12, "reused": 6, "totals": {"challenger": {"problems": 6, "solved": 6, "pass": 6, "pass_with_fix": 0, "reject": 0, "harness_failures": 0, "seconds": 15.136, "seconds_solved": 15.136, "calls": 12, "scored": 6, "recorded": true}, "incumbent": {"problems": 6, "solved": 6, "pass": 6, "pass_with_fix": 0, "reject": 0, "harness_failures": 0, "seconds": 15.942, "seconds_solved": 15.942, "calls": 12, "scored": 6, "recorded": true}}, "finished_at": 1791061339.279659}, {"iteration": 4, "state": "complete", "harness": "harness4", "incumbent": "harness2", "has_source": true, "missing": false, "seeded": false, "seed": null, "dir": "/r/e2e/memory2/harness4", "batch": [{"id": "01_det_par_reach", "statement": "Problem 1 (01_det_par_reach): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 96, "source": "01_det_par_reach"}, {"id": "02_steiner_lower", "statement": "Problem 2 (02_steiner_lower): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 96, "source": "02_steiner_lower"}, {"id": "03_dirmincut", "statement": "Problem 3 (03_dirmincut): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 92, "source": "03_dirmincut"}, {"id": "04_stream_MCF_lower", "statement": "Problem 4 (04_stream_MCF_lower): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 99, "source": "04_stream_MCF_lower"}, {"id": "05_ran_par_reach", "statement": "Problem 5 (05_ran_par_reach): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 96, "source": "05_ran_par_reach"}, {"id": "06_det_VC", "statement": "Problem 6 (06_det_VC): prove that every tree on n >= 1 vertices has exactly n - 1 edges.\n", "length": 89, "source": "06_det_VC"}], "sampled_at": 1791061350.7208707, "frozen": true, "files": ["harness.py"], "rationale": true, "result": {"iteration": 4, "harness": "harness4", "seeded": false, "status": "complete", "incumbent": 2, "winner": 2, "incumbent_harness": "harness2", "winner_harness": "harness2", "challenger_scores": {"problems": 6, "solved": 6, "pass": 6, "pass_with_fix": 0, "reject": 0, "harness_failures": 0, "mean_score": 1.0, "seconds": 16.229, "seconds_solved": 16.229, "calls": 12, "mean_calls": 2.0}, "incumbent_scores": {"problems": 6, "solved": 6, "pass": 6, "pass_with_fix": 0, "reject": 0, "harness_failures": 0, "mean_score": 1.0, "seconds": 15.942, "seconds_solved": 15.942, "calls": 12, "mean_calls": 2.0}, "mean_difference": 0.0, "decision": {"winner": "incumbent", "rule": "tie", "reason": "Both solved 6 of 6 problems; the challenger's cost $0.2406 against $0.2406 and time 16.2 s against 15.9 s on the problems each solved are within the 10% cost and 10% time margins, so the incumbent stays."}, "challenger_evaluations": {"01_det_par_reach": "harness4/problem_01_det_par_reach/evaluation_harness4_challenger", "02_steiner_lower": "harness4/problem_02_steiner_lower/evaluation_harness4_challenger", "03_dirmincut": "harness4/problem_03_dirmincut/evaluation_harness4_challenger", "04_stream_MCF_lower": "harness4/problem_04_stream_MCF_lower/evaluation_harness4_challenger", "05_ran_par_reach": "harness4/problem_05_ran_par_reach/evaluation_harness4_challenger", "06_det_VC": "harness4/problem_06_det_VC/evaluation_harness4_challenger"}, "incumbent_evaluations": {"01_det_par_reach": "harness2/problem_01_det_par_reach/evaluation_harness2_challenger", "02_steiner_lower": "harness2/problem_02_steiner_lower/evaluation_harness2_challenger", "03_dirmincut": "harness2/problem_03_dirmincut/evaluation_harness2_challenger", "04_stream_MCF_lower": "harness2/problem_04_stream_MCF_lower/evaluation_harness2_challenger", "05_ran_par_reach": "harness2/problem_05_ran_par_reach/evaluation_harness2_challenger", "06_det_VC": "harness2/problem_06_det_VC/evaluation_harness2_challenger"}}, "decision": {"winner": "incumbent", "rule": "tie", "reason": "Both solved 6 of 6 problems; the challenger's cost $0.2406 against $0.2406 and time 16.2 s against 15.9 s on the problems each solved are within the 10% cost and 10% time margins, so the incumbent stays."}, "proposals": [{"name": "proposal-001", "id": "m:harness4/proposal-001", "state": "ok", "started": 1791061350.7380178, "seconds": 0.10635050002019852, "error": null, "research": true}], "cells": {"challenger": [{"problem": "01_det_par_reach", "role": "challenger", "harness": "harness4", "dir": "/r/e2e/memory2/harness4/problem_01_det_par_reach/evaluation_harness4_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.752, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "02_steiner_lower", "role": "challenger", "harness": "harness4", "dir": "/r/e2e/memory2/harness4/problem_02_steiner_lower/evaluation_harness4_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.598, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "03_dirmincut", "role": "challenger", "harness": "harness4", "dir": "/r/e2e/memory2/harness4/problem_03_dirmincut/evaluation_harness4_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.792, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "04_stream_MCF_lower", "role": "challenger", "harness": "harness4", "dir": "/r/e2e/memory2/harness4/problem_04_stream_MCF_lower/evaluation_harness4_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.678, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "05_ran_par_reach", "role": "challenger", "harness": "harness4", "dir": "/r/e2e/memory2/harness4/problem_05_ran_par_reach/evaluation_harness4_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.714, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "06_det_VC", "role": "challenger", "harness": "harness4", "dir": "/r/e2e/memory2/harness4/problem_06_det_VC/evaluation_harness4_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.695, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}], "incumbent": [{"problem": "01_det_par_reach", "role": "incumbent", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_01_det_par_reach/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.537, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness2", "role": "challenger"}, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "02_steiner_lower", "role": "incumbent", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_02_steiner_lower/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.695, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness2", "role": "challenger"}, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "03_dirmincut", "role": "incumbent", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_03_dirmincut/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.699, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness2", "role": "challenger"}, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "04_stream_MCF_lower", "role": "incumbent", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_04_stream_MCF_lower/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.65, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness2", "role": "challenger"}, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "05_ran_par_reach", "role": "incumbent", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_05_ran_par_reach/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.67, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness2", "role": "challenger"}, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}, {"problem": "06_det_VC", "role": "incumbent", "harness": "harness2", "dir": "/r/e2e/memory2/harness2/problem_06_det_VC/evaluation_harness2_challenger", "state": "scored", "calls": 2, "solver_attempts": 1, "judge_runs": 1, "judge_attempts": 1, "seconds": 2.691, "models": {"gpt-6.1-sol": {"calls": 2, "tokens": null}, "claude-opus-5-5": {"calls": 0, "tokens": null}}, "score": 1, "category": "PASS", "error": null, "reused": true, "reused_from": {"harness": "harness2", "role": "challenger"}, "tokens": {"fresh_input": 2005, "cached_input": 6014, "cache_write": 0, "output": 60, "reasoning": 100, "total": 8179, "weighted": 3406.4}, "memory_peak_mb": null}]}, "scored": 12, "evaluations": 12, "reused": 6, "totals": {"challenger": {"problems": 6, "solved": 6, "pass": 6, "pass_with_fix": 0, "reject": 0, "harness_failures": 0, "seconds": 16.229, "seconds_solved": 16.229, "calls": 12, "scored": 6, "recorded": true}, "incumbent": {"problems": 6, "solved": 6, "pass": 6, "pass_with_fix": 0, "reject": 0, "harness_failures": 0, "seconds": 15.942, "seconds_solved": 15.942, "calls": 12, "scored": 6, "recorded": true}}, "finished_at": 1791061353.8150728}], "incumbent": "harness2", "current": {"round": 4, "stage": "done"}, "completed_rounds": 4, "best": {"harness": "harness2", "iteration": 2, "selected_after_round": 4, "dir": "/r/e2e/run2/best", "files": ["harness.py"]}}, "memory_harnesses": 4, "config_modified": 1791059896.5978777, "stand_ins": {"proposer": true, "target": true, "target2": true, "judge": true}}, "plan": {"ok": true, "python": "/Users/yonggangjiang/meta-harness-baseline/.venv/bin/python", "config": {"benchmark": {"path": "/r/e2e/jobs", "batch_size": 0, "seed": 42, "id_column": "id", "problem_column": "problem_statement"}, "search": {"iterations": 3, "run_dir": "/r/e2e/run2", "evaluation_workers": 6, "seed_harness": "/Users/yonggangjiang/meta-harness-baseline/seeds/tcs_prover", "reevaluate_incumbent": false, "cost_scope": "solved", "cost_margin": 0.1, "time_margin": 0.1, "sandbox": false}, "storage": {"memory_dir": "/r/e2e/memory2", "answers_dir": "/r/e2e/answers"}, "proposer": {"backend": "claude", "command": ["/opt/local/Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11", "-B", "/Users/yonggangjiang/meta-harness-baseline/tests/fake_claude.py", "--fake-mode=tools"], "model": "claude-opus-5-5", "effort": "max", "ultracode": false, "timeout_seconds": 120, "papers_dir": "/r/e2e/papers", "web_search": "live", "network": true, "reasoning_summary": "auto"}, "target": {"backend": "codex", "command": ["/opt/local/Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11", "-B", "/Users/yonggangjiang/meta-harness-baseline/tests/fake_codex.py", "--fake-sleep=1"], "model": "gpt-6.1-sol", "effort": "max", "timeout_seconds": 60, "tools": true, "web_search": "live", "compact_tokens": 150000, "price_input": 10.0, "price_cached_input": 1.0, "price_cache_write": 12.5, "price_output": 50.0, "reasoning_summary": "auto", "windows_sandbox": "unelevated"}, "target2": {"backend": "claude", "command": ["/opt/local/Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11", "-B", "/Users/yonggangjiang/meta-harness-baseline/tests/fake_claude.py"], "model": "claude-opus-5-5", "effort": "max", "timeout_seconds": 60, "tools": true, "shell": false, "web_search": "live", "price_input": 10.0, "price_cached_input": 0.25, "price_cache_write": 12.5, "price_output": 50.0, "reasoning_summary": "auto"}, "limits": {"max_calls": 14, "problem_timeout_seconds": 300, "max_parallel_calls": 2}, "judge": {"command": ["/opt/local/Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11", "-B", "/Users/yonggangjiang/meta-harness-baseline/tests/fake_codex_judge.py", "--fake-judge=pass"], "model": "gpt-6.1-sol", "effort": "max", "timeout_seconds": 60, "web_search": "live", "reasoning_summary": "auto"}}, "benchmark": {"path": "/r/e2e/jobs", "kind": "folder"}, "description": "whole set each round", "problems": {"count": 6, "ids": ["01_det_par_reach", "02_steiner_lower", "03_dirmincut", "04_stream_MCF_lower", "05_ran_par_reach", "06_det_VC"], "files": {"01_det_par_reach": "01_det_par_reach", "02_steiner_lower": "02_steiner_lower", "03_dirmincut": "03_dirmincut", "04_stream_MCF_lower": "04_stream_MCF_lower", "05_ran_par_reach": "05_ran_par_reach", "06_det_VC": "06_det_VC"}}, "batches": [["01_det_par_reach", "02_steiner_lower", "03_dirmincut", "04_stream_MCF_lower", "05_ran_par_reach", "06_det_VC"], ["01_det_par_reach", "02_steiner_lower", "03_dirmincut", "04_stream_MCF_lower", "05_ran_par_reach", "06_det_VC"], ["01_det_par_reach", "02_steiner_lower", "03_dirmincut", "04_stream_MCF_lower", "05_ran_par_reach", "06_det_VC"]], "proposer": {"name": "claude-opus-5-5", "backend": "claude", "effort": "max", "ultracode": false, "web_search": "live", "network": true, "timeout_seconds": 120}, "students": [{"name": "gpt-6.1-sol", "backend": "codex", "effort": "max", "efforts": ["low", "medium", "high", "xhigh", "max"], "tools": true, "shell": true, "web_search": "live", "timeout_seconds": 60, "prices": {"input": 10.0, "cached_input": 1.0, "cache_write": 12.5, "output": 50.0}}, {"name": "claude-opus-5-5", "backend": "claude", "effort": "max", "efforts": ["low", "medium", "high", "xhigh", "max"], "tools": true, "shell": false, "web_search": "live", "timeout_seconds": 60, "prices": {"input": 10.0, "cached_input": 0.25, "cache_write": 12.5, "output": 50.0}}], "seed": {"path": "/Users/yonggangjiang/meta-harness-baseline/seeds/tcs_prover", "folder": "/Users/yonggangjiang/meta-harness-baseline/seeds/tcs_prover", "files": ["README.md", "author.md", "compaction.md", "continuation.md", "harness.py", "repair.md", "subagent.md"]}, "sandbox": {"enabled": false, "available": true}, "selection": "Each round evaluates the challenger on the problem set (whole set each round); the incumbent's earlier evaluations of the same problems are reused. The challenger replaces the incumbent if it solves more problems (judge pass, with or without fixes); with equally many solved (more than zero), if its cost on the problems each solved is more than 10% lower; with cost within that margin, if its time is more than 10% lower. Otherwise the incumbent stays. See rounds.json; no held-out evaluation.", "preflight": {"ok": true}, "resume": {"run_exists": true, "run_dir_empty": false, "can_resume": true, "differences": [], "parts": [], "runner_only": false, "stop_after": null, "paused": null, "soft_changes": ["search.iterations: 4 -> 3"]}, "runner": "/Users/yonggangjiang/meta-harness-baseline/.venv/bin/python"}, "context": {"path": "/r/e2e/workflow2.yaml", "label": "runs/e2e-20261003-223739/workflow2.yaml", "text": "workflow:\n- sample\n- propose\n- evaluate\n- select\nbenchmark:\n  path: jobs\n  batch_size: 0\n  seed: 42\nsearch:\n  iterations: 3\n  run_dir: run2\n  evaluation_workers: 6\n  seed_harness: /Users/yonggangjiang/meta-harness-baseline/seeds/tcs_prover\n  reevaluate_incumbent: false\n  cost_scope: solved\n  cost_margin: 0.1\n  time_margin: 0.1\n  sandbox: false\nstorage:\n  memory_dir: memory2\n  answers_dir: answers\nproposer:\n  backend: claude\n  command:\n  - /Users/yonggangjiang/meta-harness-baseline/.venv/bin/python\n  - -B\n  - /Users/yonggangjiang/meta-harness-baseline/tests/fake_claude.py\n  - --fake-mode=tools\n  model: claude-opus-5-5\n  effort: max\n  ultracode: false\n  timeout_seconds: 120\n  papers_dir: papers\n  web_search: live\n  network: true\ntarget:\n  backend: codex\n  command:\n  - /Users/yonggangjiang/meta-harness-baseline/.venv/bin/python\n  - -B\n  - /Users/yonggangjiang/meta-harness-baseline/tests/fake_codex.py\n  - --fake-sleep=1\n  model: gpt-6.1-sol\n  effort: max\n  timeout_seconds: 60\n  tools: true\n  web_search: live\n  compact_tokens: 150000\n  price_input: 10.0\n  price_cached_input: 1.0\n  price_cache_write: 12.5\n  price_output: 50.0\ntarget2:\n  backend: claude\n  command:\n  - /Users/yonggangjiang/meta-harness-baseline/.venv/bin/python\n  - -B\n  - /Users/yonggangjiang/meta-harness-baseline/tests/fake_claude.py\n  model: claude-opus-5-5\n  effort: max\n  timeout_seconds: 60\n  tools: true\n  shell: false\n  web_search: live\n  price_input: 10.0\n  price_cached_input: 0.25\n  price_cache_write: 12.5\n  price_output: 50.0\nlimits:\n  max_calls: 14\n  problem_timeout_seconds: 300\n  max_parallel_calls: 2\njudge:\n  command:\n  - /Users/yonggangjiang/meta-harness-baseline/.venv/bin/python\n  - -B\n  - /Users/yonggangjiang/meta-harness-baseline/tests/fake_codex_judge.py\n  - --fake-judge=pass\n  model: gpt-6.1-sol\n  effort: max\n  timeout_seconds: 60\n  web_search: live\n", "error": "", "form": {"benchmark": {"path": "jobs", "id_column": "id", "problem_column": "problem_statement", "batch_size": 0, "seed": 42}, "search": {"iterations": 3, "run_dir": "run2", "evaluation_workers": 6, "seed_harness": "/Users/yonggangjiang/meta-harness-baseline/seeds/tcs_prover", "reevaluate_incumbent": false, "cost_scope": "solved", "cost_margin": 0.1, "time_margin": 0.1, "sandbox": false}, "storage": {"memory_dir": "memory2", "answers_dir": "answers"}, "proposer": {"backend": "claude", "command": ["/Users/yonggangjiang/meta-harness-baseline/.venv/bin/python", "-B", "/Users/yonggangjiang/meta-harness-baseline/tests/fake_claude.py", "--fake-mode=tools"], "model": "claude-opus-5-5", "effort": "max", "ultracode": false, "reasoning_summary": "auto", "timeout_seconds": 120, "windows_sandbox": "unelevated", "papers_dir": "papers", "web_search": "live", "network": true}, "target": {"backend": "codex", "command": ["/Users/yonggangjiang/meta-harness-baseline/.venv/bin/python", "-B", "/Users/yonggangjiang/meta-harness-baseline/tests/fake_codex.py", "--fake-sleep=1"], "model": "gpt-6.1-sol", "effort": "max", "reasoning_summary": "auto", "timeout_seconds": 60, "windows_sandbox": "unelevated", "tools": true, "shell": false, "web_search": "live", "compact_tokens": 150000, "price_input": 10.0, "price_cached_input": 1.0, "price_cache_write": 12.5, "price_output": 50.0}, "target2": {"backend": "claude", "command": ["/Users/yonggangjiang/meta-harness-baseline/.venv/bin/python", "-B", "/Users/yonggangjiang/meta-harness-baseline/tests/fake_claude.py"], "model": "claude-opus-5-5", "effort": "max", "reasoning_summary": "auto", "timeout_seconds": 60, "windows_sandbox": "unelevated", "tools": true, "shell": false, "web_search": "live", "compact_tokens": 150000, "price_input": 10.0, "price_cached_input": 0.25, "price_cache_write": 12.5, "price_output": 50.0}, "limits": {"max_calls": 14, "problem_timeout_seconds": 300, "max_parallel_calls": 2}, "judge": {"command": ["/Users/yonggangjiang/meta-harness-baseline/.venv/bin/python", "-B", "/Users/yonggangjiang/meta-harness-baseline/tests/fake_codex_judge.py", "--fake-judge=pass"], "model": "gpt-6.1-sol", "effort": "max", "reasoning_summary": "auto", "timeout_seconds": 60, "web_search": "live"}, "_unknown": [], "_workflow_ok": true}, "paths": {"benchmark": "/r/e2e/jobs", "run_dir": "/r/e2e/run2", "seed_harness": "/Users/yonggangjiang/meta-harness-baseline/seeds/tcs_prover", "memory_dir": "/r/e2e/memory2", "answers_dir": "/r/e2e/answers", "papers_dir": "/r/e2e/papers"}, "iterations": 3, "template": false, "read_only": "", "target2_on": true, "stand_ins": {"proposer": true, "target": true, "target2": true, "judge": true}, "demo": true, "modified": 1791059896.5978777, "benchmark_kind": "folder"}}
+{
+  "about": "the same search finished its 3 rounds: Final evaluate chose the harness to hand over. The problem folder changed after round 1 (a new problem nonregular-language, a changed statement tree-edges). /api/state, /api/plan, /api/rounds",
+  "state": {
+    "now": 1791411994.3653572,
+    "live": false,
+    "job": null,
+    "running": [],
+    "external": [],
+    "run": {
+      "exists": true,
+      "format": 2,
+      "folder": "/r/mh/main/run",
+      "flow": "search",
+      "now": {
+        "state": "finished",
+        "at": "2026-10-08T00:26:34+02:00",
+        "flow": "search",
+        "round": 3,
+        "variables": {
+          "rounds": 3,
+          "round": 3,
+          "seed_harness": "/r/mh/seeds/goal",
+          "harness_to_evaluate": "/r/mh/main/run/workspace/src"
+        }
+      },
+      "after_round": 3,
+      "rounds": [
+        {
+          "round": 1,
+          "steps": {
+            "use_seed": "01/use_seed",
+            "harness": "01/harness",
+            "evaluation": "01/evaluation"
+          },
+          "summary": {
+            "evaluation": {
+              "problems": 3,
+              "solved": 3,
+              "pass": 2,
+              "pass_with_fix": 1,
+              "reject": 0,
+              "harness_failures": 0,
+              "limit_exceeded": 0,
+              "tokens_total": 275625,
+              "tokens_weighted": 227587.5,
+              "tokens_total_solved": 275625,
+              "tokens_weighted_solved": 227587.5,
+              "seconds": 1.396,
+              "seconds_solved": 1.396,
+              "memory_peak_mb": 10.6,
+              "memory_peak_mb_max": 13.7,
+              "calls": 3
+            }
+          },
+          "set": {
+            "harness_to_evaluate": "/r/mh/main/run/rounds/01/use_seed"
+          }
+        },
+        {
+          "round": 2,
+          "steps": {
+            "proposal": "02/proposal",
+            "harness": "02/harness",
+            "evaluation": "02/evaluation"
+          },
+          "summary": {
+            "evaluation": {
+              "problems": 4,
+              "solved": 1,
+              "pass": 0,
+              "pass_with_fix": 1,
+              "reject": 3,
+              "harness_failures": 0,
+              "limit_exceeded": 0,
+              "tokens_total": 7822,
+              "tokens_weighted": 30611.7,
+              "tokens_total_solved": 1953,
+              "tokens_weighted_solved": 7651.9,
+              "seconds": 1.012,
+              "seconds_solved": 0.253,
+              "memory_peak_mb": 4.9,
+              "memory_peak_mb_max": 19.1,
+              "calls": 4
+            }
+          },
+          "set": {
+            "harness_to_evaluate": "/r/mh/main/run/workspace/src"
+          }
+        },
+        {
+          "round": 3,
+          "steps": {
+            "proposal": "03/proposal",
+            "harness": "03/harness",
+            "evaluation": "03/evaluation",
+            "handover": "03/handover"
+          },
+          "summary": {
+            "evaluation": {
+              "problems": 4,
+              "solved": 4,
+              "pass": 3,
+              "pass_with_fix": 1,
+              "reject": 0,
+              "harness_failures": 0,
+              "limit_exceeded": 0,
+              "tokens_total": 29955,
+              "tokens_weighted": 77376.5,
+              "tokens_total_solved": 29955,
+              "tokens_weighted_solved": 77376.5,
+              "seconds": 2.206,
+              "seconds_solved": 2.206,
+              "memory_peak_mb": 10.35,
+              "memory_peak_mb_max": 19.2,
+              "calls": 12
+            }
+          },
+          "set": {
+            "harness_to_evaluate": "/r/mh/main/run/workspace/src"
+          }
+        }
+      ],
+      "handover": {
+        "round": 3,
+        "in_round": 3,
+        "folder": "/r/mh/main/run/rounds/03/handover",
+        "ranking": [
+          {
+            "problems": 4,
+            "solved": 4,
+            "pass": 3,
+            "pass_with_fix": 1,
+            "reject": 0,
+            "harness_failures": 0,
+            "limit_exceeded": 0,
+            "tokens_total": 29955,
+            "tokens_weighted": 77376.5,
+            "tokens_total_solved": 29955,
+            "tokens_weighted_solved": 77376.5,
+            "seconds": 2.206,
+            "seconds_solved": 2.206,
+            "memory_peak_mb": 10.35,
+            "memory_peak_mb_max": 19.2,
+            "calls": 12,
+            "round": 3
+          },
+          {
+            "problems": 3,
+            "solved": 3,
+            "pass": 2,
+            "pass_with_fix": 1,
+            "reject": 0,
+            "harness_failures": 0,
+            "limit_exceeded": 0,
+            "tokens_total": 275625,
+            "tokens_weighted": 227587.5,
+            "tokens_total_solved": 275625,
+            "tokens_weighted_solved": 227587.5,
+            "seconds": 1.396,
+            "seconds_solved": 1.396,
+            "memory_peak_mb": 10.6,
+            "memory_peak_mb_max": 13.7,
+            "calls": 3,
+            "round": 1
+          },
+          {
+            "problems": 4,
+            "solved": 1,
+            "pass": 0,
+            "pass_with_fix": 1,
+            "reject": 3,
+            "harness_failures": 0,
+            "limit_exceeded": 0,
+            "tokens_total": 7822,
+            "tokens_weighted": 30611.7,
+            "tokens_total_solved": 1953,
+            "tokens_weighted_solved": 7651.9,
+            "seconds": 1.012,
+            "seconds_solved": 0.253,
+            "memory_peak_mb": 4.9,
+            "memory_peak_mb_max": 19.1,
+            "calls": 4,
+            "round": 2
+          }
+        ]
+      },
+      "warnings": {
+        "count": 5,
+        "newest": [
+          {
+            "at": "2026-10-08T00:26:31+02:00",
+            "source": "step",
+            "where": "/r/mh/main/run/rounds/02/evaluation/problem_nonregular-language/solver-001",
+            "line": null,
+            "round": 2,
+            "node": "evaluate",
+            "step": "evaluation",
+            "item": "nonregular-language",
+            "text": "solver-001: OS sandbox disabled (runner.sandbox: false)"
+          },
+          {
+            "at": "2026-10-08T00:26:31+02:00",
+            "source": "step",
+            "where": "",
+            "line": null,
+            "round": 2,
+            "node": "evaluate",
+            "step": "evaluation",
+            "item": null,
+            "text": "the problems changed since round 1: added nonregular-language; changed tree-edges"
+          },
+          {
+            "at": "2026-10-08T00:26:31+02:00",
+            "source": "file",
+            "where": "runner.sandbox",
+            "line": 823,
+            "round": null,
+            "node": null,
+            "step": null,
+            "item": null,
+            "text": "runner.sandbox is false: harness runs and Codex calls have no OS sandbox"
+          },
+          {
+            "at": "2026-10-08T00:26:29+02:00",
+            "source": "step",
+            "where": "/r/mh/main/run/rounds/01/evaluation/problem_tournament-path/solver-001",
+            "line": null,
+            "round": 1,
+            "node": "evaluate",
+            "step": "evaluation",
+            "item": "tournament-path",
+            "text": "solver-001: OS sandbox disabled (runner.sandbox: false)"
+          },
+          {
+            "at": "2026-10-08T00:26:29+02:00",
+            "source": "file",
+            "where": "runner.sandbox",
+            "line": 823,
+            "round": null,
+            "node": null,
+            "step": null,
+            "item": null,
+            "text": "runner.sandbox is false: harness runs and Codex calls have no OS sandbox"
+          }
+        ]
+      },
+      "pausing": null,
+      "pause_after": null,
+      "old_format_next_to_it": null,
+      "lock_pid": null
+    },
+    "pause_late_after_seconds": 150.0,
+    "research": {
+      "papers": {
+        "folder": "/r/mh/main/papers",
+        "items": 0,
+        "bytes": 0,
+        "names": []
+      },
+      "session": null,
+      "sessions": []
+    },
+    "research_job": null,
+    "external_research": [],
+    "config_modified": 1791411988.6999524,
+    "stand_ins": {
+      "proposer": true,
+      "researcher": true,
+      "base_model": true,
+      "second_base_model": true,
+      "judge": true
+    }
+  },
+  "plan": {
+    "ok": true,
+    "error": null,
+    "workflow": "/r/mh/main/workflow.yaml",
+    "version": 2,
+    "warnings": [
+      {
+        "text": "runner.sandbox is false: harness runs and Codex calls have no OS sandbox",
+        "where": "runner.sandbox",
+        "line": 823
+      }
+    ],
+    "changed_since_last_start": [],
+    "flows": {
+      "search": {
+        "records": "/r/mh/main/run",
+        "new_folder_each_start": false,
+        "state": {
+          "state": "finished",
+          "at": "2026-10-08T00:26:34+02:00",
+          "flow": "search",
+          "round": 3,
+          "variables": {
+            "rounds": 3,
+            "round": 3,
+            "seed_harness": "/r/mh/seeds/goal",
+            "harness_to_evaluate": "/r/mh/main/run/workspace/src"
+          }
+        },
+        "format": 2,
+        "rounds": 3,
+        "next": null,
+        "walk": [
+          [
+            "propose",
+            1
+          ],
+          [
+            "evaluate",
+            1
+          ],
+          [
+            "propose",
+            2
+          ],
+          [
+            "evaluate",
+            2
+          ],
+          [
+            "propose",
+            3
+          ],
+          [
+            "evaluate",
+            3
+          ],
+          [
+            "final_evaluate",
+            3
+          ]
+        ],
+        "summary": "Propose and Evaluate for rounds 1-2, then Propose, Evaluate and Final evaluate for round 3",
+        "status": "/r/mh/main/run: finished (round 3 of 3)",
+        "changed_since_last_start": [],
+        "sessions": [],
+        "old_format_next_to_it": null,
+        "items": {
+          "evaluation": {
+            "count": 4,
+            "formula": "problems_in(folders.problems)",
+            "folder": "/r/mh/main/jobs"
+          }
+        }
+      },
+      "research": {
+        "records": "/r/mh/main/research",
+        "new_folder_each_start": true,
+        "state": null,
+        "format": null,
+        "rounds": null,
+        "next": null,
+        "walk": [
+          [
+            "research",
+            null
+          ]
+        ],
+        "summary": "Research",
+        "status": "/r/mh/main/research: no unfinished session; `run.py research` starts a new one",
+        "changed_since_last_start": [],
+        "sessions": [],
+        "old_format_next_to_it": null,
+        "items": {}
+      }
+    },
+    "problems": {
+      "count": 4,
+      "folder": "/r/mh/main/jobs"
+    },
+    "calls": {
+      "per_round": [
+        {
+          "step": "proposal",
+          "model": "proposer",
+          "count": 1,
+          "what": "session"
+        },
+        {
+          "step": "evaluation.solver",
+          "models": [
+            "base_model",
+            "second_base_model"
+          ],
+          "count": 4,
+          "what": "harness run"
+        },
+        {
+          "step": "evaluation.judge",
+          "model": "judge",
+          "count": 8,
+          "what": "call",
+          "up_to": true,
+          "per_item": 2
+        }
+      ]
+    },
+    "defaults": [
+      "models.base_model.env = {}",
+      "models.judge.env = {}",
+      "models.judge.windows_sandbox = unelevated",
+      "flows.search.new_folder_each_start = false",
+      "steps.use_seed.private = false",
+      "steps.use_seed.only = every file",
+      "steps.proposal.private = false",
+      "steps.proposal.schema = none",
+      "steps.proposal.attempts = 1",
+      "steps.proposal.retry_prompt = none",
+      "steps.proposal.retry_previous = none",
+      "steps.proposal.continue_prompt = the prompt",
+      "steps.harness.private = false",
+      "steps.harness.only = every file",
+      "steps.evaluation.private = false",
+      "steps.evaluation.do.solver.private = false",
+      "steps.evaluation.do.judge.ultracode = false",
+      "steps.evaluation.do.judge.network = false",
+      "steps.evaluation.do.judge.workspace = <step folder>/workspace",
+      "steps.evaluation.do.judge.reads = []",
+      "steps.evaluation.do.judge.writes = []",
+      "steps.evaluation.do.judge.move_aside = []",
+      "steps.evaluation.do.judge.must_exist = []",
+      "steps.evaluation.do.judge.keep = []",
+      "steps.evaluation.do.judge.resume_session = false",
+      "steps.evaluation.do.judge.continue_prompt = the prompt",
+      "steps.evaluation.do.verdict.private = false",
+      "steps.evaluation.do.result.private = false",
+      "steps.evaluation.do.result.outputs = every name it computes",
+      "steps.handover.private = false",
+      "steps.clear_papers.private = false",
+      "steps.find_papers.private = false",
+      "steps.find_papers.workspace = <step folder>/workspace",
+      "steps.find_papers.move_aside = []",
+      "steps.find_papers.keep = []",
+      "steps.find_papers.schema = none",
+      "steps.find_papers.attempts = 1",
+      "steps.find_papers.retry_prompt = none",
+      "steps.find_papers.retry_previous = none"
+    ],
+    "runner": "/r/mh/.venv/bin/python"
+  },
+  "rounds": {
+    "flow": "search",
+    "records": "/r/mh/main/run",
+    "rounds_folder": "/r/mh/main/run/rounds",
+    "written": "2026-10-08T00:26:34+02:00",
+    "state": {
+      "state": "finished",
+      "at": "2026-10-08T00:26:34+02:00",
+      "flow": "search",
+      "round": 3,
+      "variables": {
+        "rounds": 3,
+        "round": 3,
+        "seed_harness": "/r/mh/seeds/goal",
+        "harness_to_evaluate": "/r/mh/main/run/workspace/src"
+      },
+      "next": null
+    },
+    "rounds": [
+      {
+        "round": 1,
+        "steps": {
+          "use_seed": "01/use_seed",
+          "harness": "01/harness",
+          "evaluation": "01/evaluation"
+        },
+        "summary": {
+          "evaluation": {
+            "problems": 3,
+            "solved": 3,
+            "pass": 2,
+            "pass_with_fix": 1,
+            "reject": 0,
+            "harness_failures": 0,
+            "limit_exceeded": 0,
+            "tokens_total": 275625,
+            "tokens_weighted": 227587.5,
+            "tokens_total_solved": 275625,
+            "tokens_weighted_solved": 227587.5,
+            "seconds": 1.396,
+            "seconds_solved": 1.396,
+            "memory_peak_mb": 10.6,
+            "memory_peak_mb_max": 13.7,
+            "calls": 3
+          }
+        },
+        "set": {
+          "harness_to_evaluate": "/r/mh/main/run/rounds/01/use_seed"
+        }
+      },
+      {
+        "round": 2,
+        "steps": {
+          "proposal": "02/proposal",
+          "harness": "02/harness",
+          "evaluation": "02/evaluation"
+        },
+        "summary": {
+          "evaluation": {
+            "problems": 4,
+            "solved": 1,
+            "pass": 0,
+            "pass_with_fix": 1,
+            "reject": 3,
+            "harness_failures": 0,
+            "limit_exceeded": 0,
+            "tokens_total": 7822,
+            "tokens_weighted": 30611.7,
+            "tokens_total_solved": 1953,
+            "tokens_weighted_solved": 7651.9,
+            "seconds": 1.012,
+            "seconds_solved": 0.253,
+            "memory_peak_mb": 4.9,
+            "memory_peak_mb_max": 19.1,
+            "calls": 4
+          }
+        },
+        "set": {
+          "harness_to_evaluate": "/r/mh/main/run/workspace/src"
+        }
+      },
+      {
+        "round": 3,
+        "steps": {
+          "proposal": "03/proposal",
+          "harness": "03/harness",
+          "evaluation": "03/evaluation",
+          "handover": "03/handover"
+        },
+        "summary": {
+          "evaluation": {
+            "problems": 4,
+            "solved": 4,
+            "pass": 3,
+            "pass_with_fix": 1,
+            "reject": 0,
+            "harness_failures": 0,
+            "limit_exceeded": 0,
+            "tokens_total": 29955,
+            "tokens_weighted": 77376.5,
+            "tokens_total_solved": 29955,
+            "tokens_weighted_solved": 77376.5,
+            "seconds": 2.206,
+            "seconds_solved": 2.206,
+            "memory_peak_mb": 10.35,
+            "memory_peak_mb_max": 19.2,
+            "calls": 12
+          }
+        },
+        "set": {
+          "harness_to_evaluate": "/r/mh/main/run/workspace/src"
+        }
+      }
+    ],
+    "tables": {
+      "evaluation": {
+        "columns": [
+          "category",
+          "tokens_weighted",
+          "seconds"
+        ],
+        "as": "problem",
+        "items": {
+          "pigeonhole-divisors": {
+            "1": {
+              "folder": "01/evaluation/problem_pigeonhole-divisors",
+              "sha256": "75acf75c775e86fde57b03652429f82ab9eef7d98f865769ec4610ccafb6ebc1",
+              "category": "PASS_WITH_FIX",
+              "tokens_weighted": 119212.5,
+              "seconds": 0.581
+            },
+            "2": {
+              "folder": "02/evaluation/problem_pigeonhole-divisors",
+              "sha256": "75acf75c775e86fde57b03652429f82ab9eef7d98f865769ec4610ccafb6ebc1",
+              "category": "REJECT",
+              "tokens_weighted": 7651.8,
+              "seconds": 0.282
+            },
+            "3": {
+              "folder": "03/evaluation/problem_pigeonhole-divisors",
+              "sha256": "75acf75c775e86fde57b03652429f82ab9eef7d98f865769ec4610ccafb6ebc1",
+              "category": "PASS_WITH_FIX",
+              "tokens_weighted": 19338.6,
+              "seconds": 0.525
+            }
+          },
+          "tournament-path": {
+            "1": {
+              "folder": "01/evaluation/problem_tournament-path",
+              "sha256": "0869fea2f6310f74fa580aaac4eaabe1fdb324e15c1b76877847657dab6d220d",
+              "category": "PASS",
+              "tokens_weighted": 32512.5,
+              "seconds": 0.258,
+              "warnings": 1
+            },
+            "2": {
+              "folder": "02/evaluation/problem_tournament-path",
+              "sha256": "0869fea2f6310f74fa580aaac4eaabe1fdb324e15c1b76877847657dab6d220d",
+              "category": "PASS_WITH_FIX",
+              "tokens_weighted": 7651.9,
+              "seconds": 0.253
+            },
+            "3": {
+              "folder": "03/evaluation/problem_tournament-path",
+              "sha256": "0869fea2f6310f74fa580aaac4eaabe1fdb324e15c1b76877847657dab6d220d",
+              "category": "PASS",
+              "tokens_weighted": 19339.7,
+              "seconds": 0.523
+            }
+          },
+          "tree-edges": {
+            "1": {
+              "folder": "01/evaluation/problem_tree-edges",
+              "sha256": "47617f05b4575443be3e27aefafa9e9ed667193e2b2b2765616ba8e29e6ea962",
+              "category": "PASS",
+              "tokens_weighted": 75862.5,
+              "seconds": 0.557
+            },
+            "2": {
+              "folder": "02/evaluation/problem_tree-edges",
+              "sha256": "c29d6f70b9b7b38fd1b72e730d50bf2fb2d10e751eb55167d9e80183ab5f9e66",
+              "text_changed": true,
+              "category": "REJECT",
+              "tokens_weighted": 7658.4,
+              "seconds": 0.255
+            },
+            "3": {
+              "folder": "03/evaluation/problem_tree-edges",
+              "sha256": "c29d6f70b9b7b38fd1b72e730d50bf2fb2d10e751eb55167d9e80183ab5f9e66",
+              "text_changed": true,
+              "category": "PASS",
+              "tokens_weighted": 19371.0,
+              "seconds": 0.569
+            }
+          },
+          "nonregular-language": {
+            "2": {
+              "folder": "02/evaluation/problem_nonregular-language",
+              "sha256": "ab4264ab33670687a28a06f18ae774d6d67317b7a6bd32c2e81fa6c06f738f31",
+              "category": "REJECT",
+              "tokens_weighted": 7649.6,
+              "seconds": 0.222,
+              "warnings": 1
+            },
+            "3": {
+              "folder": "03/evaluation/problem_nonregular-language",
+              "sha256": "ab4264ab33670687a28a06f18ae774d6d67317b7a6bd32c2e81fa6c06f738f31",
+              "category": "PASS",
+              "tokens_weighted": 19327.2,
+              "seconds": 0.589
+            }
+          }
+        }
+      }
+    },
+    "other": {
+      "use_seed": {
+        "1": {
+          "folder": "01/use_seed",
+          "from": "/r/mh/seeds/goal"
+        }
+      },
+      "harness": {
+        "1": {
+          "folder": "01/harness",
+          "from": "01/use_seed"
+        },
+        "2": {
+          "folder": "02/harness",
+          "from": "/r/mh/main/run/workspace/src"
+        },
+        "3": {
+          "folder": "03/harness",
+          "from": "/r/mh/main/run/workspace/src"
+        }
+      },
+      "proposal": {
+        "2": {
+          "text": "Wrote src/ (harness.py, prove.md) and rationale.md for round 2.",
+          "attempts": 1,
+          "workspace": "/r/mh/main/run/workspace",
+          "folder": "02/proposal",
+          "calls": 1,
+          "model": "claude-opus-5-5",
+          "effort": "max"
+        },
+        "3": {
+          "text": "Wrote src/ (check.md, draft.md, harness.py, revise.md) and rationale.md for round 3.",
+          "attempts": 1,
+          "workspace": "/r/mh/main/run/workspace",
+          "folder": "03/proposal",
+          "calls": 1,
+          "model": "claude-opus-5-5",
+          "effort": "max"
+        }
+      },
+      "handover": {
+        "3": {
+          "round": 3,
+          "folder": "03/handover"
+        }
+      }
+    },
+    "warnings": 5,
+    "exists": true,
+    "live": null
+  }
+}

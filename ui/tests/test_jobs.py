@@ -142,8 +142,10 @@ def free_port():
 class Scratch(unittest.TestCase):
     def setUp(self):
         holder = tempfile.TemporaryDirectory(prefix="mh-ui-jobs-")
+        self.addCleanup(self.sweep, holder)  # Runs after the folder is removed.
         self.addCleanup(holder.cleanup)
         self.root = Path(holder.name).resolve()
+        self.used_a_manager = False
         self.marker = self.root / "sessions.txt"
         self.addCleanup(self.reap)
         for name, text in SCRIPTS.items():
@@ -161,7 +163,15 @@ class Scratch(unittest.TestCase):
     def manager(self, name="jobs"):
         manager = jobs.Jobs(self.root / name)
         self.addCleanup(manager.shutdown)
+        self.used_a_manager = True
         return manager
+
+    def sweep(self, holder):
+        """A thread of a manager that was shut down (the one that waits for a process, the monitor) may save a
+        record one more time as the folder goes, and that makes the folder again: remove what it made."""
+        if self.used_a_manager:
+            time.sleep(0.25)  # A little more than one poll of the monitor, which the tests set to 0.2 s.
+        shutil.rmtree(holder.name, ignore_errors=True)
 
     def abandon(self, manager):
         """As if the UI process that owned this manager were gone: it does nothing any more."""
@@ -380,11 +390,11 @@ class StartTests(Scratch):
         self.assertEqual(self.record(manager, job["id"])["process_started"], started)
         self.assertEqual(started, jobs.fresh_table()[job["pid"]]["started"])
 
-    def test_the_evaluation_of_added_problems_is_a_long_job_that_keeps_the_mac_awake(self):
-        self.assertIn("add_problems", jobs.AWAKE_KINDS)
+    def test_a_search_is_a_long_job_that_keeps_the_mac_awake(self):
+        self.assertIn("search", jobs.AWAKE_KINDS)
         manager = self.manager()
         with mock.patch.object(jobs, "keep_awake", return_value=4242) as helper:
-            job = manager.start("add_problems", SLEEP, title="t", cwd=self.root)
+            job = manager.start("search", SLEEP, title="t", cwd=self.root)
             short = manager.start("check", SLEEP, title="t", cwd=self.root)
         self.assertEqual(job["caffeinate_pid"], 4242)
         helper.assert_called_once_with(job["pid"])
@@ -612,7 +622,7 @@ class PauseTests(Scratch):
         lists it (the page offers to stop it) and does nothing by itself."""
         self.patch(jobs, "PAUSE_GRACE_SECONDS", 30.0)
         manager = self.manager()
-        job = manager.start("resume", self.pauser("leave", 0.3), title="t", cwd=self.root)
+        job = manager.start("search", self.pauser("leave", 0.3), title="t", cwd=self.root)
         self.ready(manager, job)
         self.until(lambda: manager.get(job["id"])["descendants"] >= 1, "the session to be seen")
         self.assertEqual(len(self.live_sessions()), 1)
@@ -625,19 +635,36 @@ class PauseTests(Scratch):
         cleaned = manager.kill_strays(job["id"])  # The user's click.
         self.assertEqual((cleaned["strays"], self.live_sessions()), ([], []))
 
-    def test_the_add_problems_job_the_demo_and_a_research_are_paused_too(self):
-        self.assertEqual(
-            sorted(jobs.PAUSING_KINDS), ["add_problems", "demo", "research", "resume", "search"]
-        )
+    def test_the_demo_and_a_research_are_paused_too(self):
+        self.assertEqual(sorted(jobs.PAUSING_KINDS), ["demo", "research", "search"])
         self.patch(jobs, "PAUSE_GRACE_SECONDS", 30.0)
         manager = self.manager()
-        for kind in ("add_problems", "demo", "research"):
+        for kind in ("demo", "research"):
             job = manager.start(kind, self.pauser("clean", 0.5), title=kind, cwd=self.root)
             self.ready(manager, job)
             manager.stop(job["id"])
             self.assertGreater(manager.get(job["id"])["pausing_until"], time.time() + 20)
             self.assertEqual(self.wait_for(manager, job["id"], ("stopped",))["exit_code"], 0)
             (self.root / "interrupts.txt").unlink()
+
+    def test_a_job_records_how_long_its_pause_may_take_by_the_workflow_file(self):
+        """The page calls a pause late after runner.retries.pause_grace_seconds plus a minute, the
+        number the job was started with (meta), not the UI's default."""
+        manager = self.manager()
+        job = manager.start(
+            "search",
+            self.pauser("clean", 0.5),
+            title="t",
+            cwd=self.root,
+            meta={"pause_late_after_seconds": 321.0},
+        )
+        self.ready(manager, job)
+        before = time.time()
+        manager.stop(job["id"])
+        asked = manager.get(job["id"])
+        self.assertAlmostEqual(asked["pausing_until"] - asked["interrupted_at"], 321.0)
+        self.assertGreaterEqual(asked["interrupted_at"], before - 1)
+        self.wait_for(manager, job["id"], ("stopped",))
 
     def test_a_search_that_does_not_pause_is_never_frozen_or_killed_by_the_ui(self):
         """The usual time to pause passes, and then three times that: the job is still stopping,
@@ -668,7 +695,7 @@ class PauseTests(Scratch):
 
     def test_a_research_that_does_not_pause_is_ended_only_by_force_stop_and_says_how_to_go_on(self):
         """Pause is one SIGINT; only the click on Force stop kills a research, and its note says
-        what a research does after that (start again), not what a search does (Continue)."""
+        that Continue research resumes the session (its id was saved before the CLI started)."""
         self.patch(jobs, "PAUSE_GRACE_SECONDS", 1.0)
         manager = self.manager()
         job = manager.start("research", self.deaf(), title="t", cwd=self.root)
@@ -683,8 +710,7 @@ class PauseTests(Scratch):
         manager.force_stop(job["id"])
         stopped = self.wait_for(manager, job["id"], ("stopped",))
         self.assertEqual((stopped["forced"], stopped["note"]), (True, jobs.FORCED_RESEARCH))
-        self.assertIn("Start research again", stopped["note"])
-        self.assertNotIn("Continue", stopped["note"])
+        self.assertIn("Continue research resumes the session", stopped["note"])
         self.assertFalse(jobs.alive(job["pid"]))
         self.assertEqual(self.live_sessions(), [])
 
@@ -1031,33 +1057,32 @@ class OutsideSearchTests(Scratch):
         ):
             self.assertFalse(jobs.SEARCH.search(command), command)
 
-    def test_which_command_lines_are_an_add_problems_process(self):
+    def test_which_command_lines_are_a_research(self):
         framework = (
             "/opt/homebrew/Cellar/python@3.11/3.11.5/Frameworks/Python.framework/Versions/3.11/"
             "Resources/Python.app/Contents/MacOS/Python"
         )
         for command in (
-            "/usr/bin/python3.11 -B run.py add-problems --config a.yaml",
-            "python run.py add-problems",
-            framework + " -B run.py add-problems --config workflows/workflow.local.yaml",
-            "/Users/me/my projects/mh/.venv/bin/python -B run.py add-problems --config x.yaml",
-            "python3 -X dev -u /Users/me/my projects/mh/run.py add-problems",
+            "/usr/bin/python3.11 -B run.py research --config a.yaml",
+            "python run.py research",
+            framework + " -B runner/run.py research --config workflows/workflow.local.yaml --new",
+            "/Users/me/my projects/mh/.venv/bin/python -B /Users/me/my projects/mh/runner/run.py research --config x.yaml",
+            "python3 -X dev -u /Users/me/my projects/mh/run.py research",
         ):
-            self.assertTrue(jobs.ADDING.search(command), command)
+            self.assertTrue(jobs.RESEARCH.search(command), command)
             self.assertFalse(jobs.SEARCH.search(command), command)  # It is not a search.
         for command in (
-            "grep run.py add-problems",
-            "python run.py search --resume --accept-new-problems",
+            "grep run.py research",
+            "python run.py search --pause-after 2",
             "python run.py check --config a.yaml",
-            "python judge/run.py judge --problem p.md",
-            "python dry_run.py add-problems",
-            "python other.py /x/run.py add-problems",
-            "/usr/bin/time /usr/bin/python run.py add-problems",
-            "caffeinate -i python run.py add-problems",
-            "/bin/sh -c python run.py add-problems",
-            "python run.py add-problemsx",
+            "python dry_run.py research",
+            "python other.py /x/run.py research",
+            "/usr/bin/time /usr/bin/python run.py research",
+            "caffeinate -i python run.py research",
+            "/bin/sh -c python run.py research",
+            "python run.py researchx",
         ):
-            self.assertFalse(jobs.ADDING.search(command), command)
+            self.assertFalse(jobs.RESEARCH.search(command), command)
 
     def test_the_config_option_is_read_as_run_py_reads_it(self):
         for text, rest in (
@@ -1095,11 +1120,15 @@ class OutsideSearchTests(Scratch):
         self.assertTrue(jobs.same_workflow(entry(str(self.root / "link.yaml")), here))
         gone = self.root / "project" / "deleted.yaml"
         self.assertTrue(jobs.same_workflow(entry("deleted.yaml", str(here.parent)), gone))
-        # Without --config run.py uses workflows/workflow.yaml next to itself.
+        # Without --config run.py uses the repository's workflows/workflow.yaml: next to run.py (an older
+        # layout), or next to the runner/ folder run.py is in.
         checkout = self.root / "checkout"
         default = write(checkout / "workflows" / "workflow.yaml")
         write(checkout / "run.py")
+        write(checkout / "runner" / "run.py")
         self.assertTrue(jobs.same_workflow(entry("", str(checkout)), default))
+        in_runner = entry("", "/", command=f"python {checkout}/runner/run.py search")
+        self.assertTrue(jobs.same_workflow(in_runner, default))
         self.assertFalse(jobs.same_workflow(entry("", str(checkout)), here))
         self.assertFalse(jobs.same_workflow(entry("", str(here.parent)), here))
         self.assertFalse(jobs.same_workflow(entry(""), default))
@@ -1154,12 +1183,12 @@ class OutsideSearchTests(Scratch):
         manager.stop_external(ours["pid"], jobs.fresh_table()[ours["pid"]]["started"])
         self.assertEqual(self.wait_for(manager, ours["id"], ("stopped",))["stop_requested"], True)
 
-    def test_an_add_problems_process_of_a_terminal_is_listed_apart_from_the_searches(self):
+    def test_a_research_of_a_terminal_is_listed_apart_from_the_searches(self):
         folder = self.root / "term dir"
         shutil.copytree(self.root, folder, ignore=shutil.ignore_patterns("term dir", "jobs"))
         workflow = write(folder / "my flows" / "w.yaml")
         same_name = write(self.root / "elsewhere" / "w.yaml")
-        argv = [sys.executable, "-B", "run.py", "add-problems", "--config", "my flows/w.yaml"]
+        argv = [sys.executable, "-B", "run.py", "research", "--config", "my flows/w.yaml"]
         outside = subprocess.Popen(
             typed([*argv, str(self.marker)]),
             cwd=folder,
@@ -1169,9 +1198,9 @@ class OutsideSearchTests(Scratch):
         self.addCleanup(outside.wait)
         self.addCleanup(outside.kill)
         manager = self.manager()
-        ours = manager.start("add_problems", [*argv, "--resume"], title="t", cwd=folder)
+        ours = manager.start("research", [*argv, "--new"], title="t", cwd=folder)
 
-        def listed(found=manager.external_added):
+        def listed(found=manager.external_research):
             return [e for e in found() if e["pid"] in (outside.pid, ours["pid"])]
 
         found = self.until(listed, "the process to show in the process list")
@@ -1182,10 +1211,10 @@ class OutsideSearchTests(Scratch):
         self.assertEqual(entry["started"], jobs.fresh_table()[outside.pid]["started"])
         self.assertTrue(jobs.same_workflow(entry, workflow))
         self.assertFalse(jobs.same_workflow(entry, same_name))
-        # Without --config it names the workflow next to its run.py, as a search does.
-        nameless = dict(entry, config="", command=f"python {folder}/run.py add-problems", cwd="/")
+        # Without --config it names the repository's workflow, as a search does.
+        nameless = dict(entry, config="", command=f"python {folder}/run.py research", cwd="/")
         self.assertTrue(jobs.same_workflow(nameless, write(folder / "workflows" / "workflow.yaml")))
-        # An evaluation is not a search, and a search is not an evaluation.
+        # A research is not a search, and a search is not a research.
         self.assertEqual(listed(manager.external_searches), [])
         self.until(self.sessions, "the process to start its session")
         with mock.patch.object(jobs, "_list_processes", return_value=None):
@@ -1202,7 +1231,7 @@ class OutsideSearchTests(Scratch):
         manager.stop_external(ours["pid"], jobs.fresh_table()[ours["pid"]]["started"])
         self.assertEqual(self.wait_for(manager, ours["id"], ("stopped",))["stop_requested"], True)
 
-    def test_a_process_that_is_neither_search_nor_add_problems_is_never_stopped(self):
+    def test_a_process_that_is_neither_search_nor_research_is_never_stopped(self):
         manager = self.manager()
         sleeper = subprocess.Popen(SLEEP, start_new_session=True)
         self.addCleanup(sleeper.wait)
@@ -1249,96 +1278,74 @@ class FolderKeyTests(Scratch):
 
     def test_a_key_made_before_the_folder_existed_still_matches_afterwards(self):
         folder = self.root / "memory"
-        before = "memory:" + jobs.folder_key(folder)
-        self.assertTrue(jobs.same_key(before, "memory:" + str(folder)))
+        before = "run:" + jobs.folder_key(folder)
+        self.assertTrue(jobs.same_key(before, "run:" + str(folder)))
         folder.mkdir()  # run.py creates the memory folder when the search starts.
-        after = "memory:" + jobs.folder_key(folder)
+        after = "run:" + jobs.folder_key(folder)
         self.assertNotEqual(before, after)
         self.assertTrue(jobs.same_key(before, after))
-        self.assertTrue(jobs.same_key(before, "memory:" + str(self.root / "x" / ".." / "memory")))
-        self.assertFalse(jobs.same_key(before, "memory:" + jobs.folder_key(self.root / "memory2")))
+        self.assertTrue(jobs.same_key(before, "run:" + str(self.root / "x" / ".." / "memory")))
+        self.assertFalse(jobs.same_key(before, "run:" + jobs.folder_key(self.root / "memory2")))
         self.assertFalse(jobs.same_key(before, "other:" + jobs.folder_key(folder)))
-        self.assertTrue(jobs.same_key("memory:m", "memory:m"))
-        self.assertFalse(jobs.same_key("memory:m", "memory:n"))
+        self.assertTrue(jobs.same_key("run:m", "run:m"))
+        self.assertFalse(jobs.same_key("run:m", "run:n"))
         self.assertFalse(jobs.same_key(None, None))
 
-    def test_one_search_per_memory_folder_whatever_the_spelling(self):
+    def test_one_search_per_records_folder_whatever_the_spelling(self):
         manager = self.manager()
         folder = self.root / "Shared-Memory"
         manager.start(
-            "search", SLEEP, title="first", cwd=self.root, key="memory:" + jobs.folder_key(folder)
+            "search", SLEEP, title="first", cwd=self.root, key="run:" + jobs.folder_key(folder)
         )
         folder.mkdir()
         spellings = [str(folder), str(self.root / "x" / ".." / "Shared-Memory")]
         if jobs._ignores_case(str(self.root)):
             spellings.append(str(self.root / "shared-memory"))
         for spelling in spellings:
-            for key in ("memory:" + spelling, "memory:" + jobs.folder_key(spelling)):
+            for key in ("run:" + spelling, "run:" + jobs.folder_key(spelling)):
                 with self.assertRaisesRegex(ValueError, "same folders"):
                     manager.start("search", SLEEP, title="second", cwd=self.root, key=key)
         manager.start(
-            "search", SLEEP, title="third", cwd=self.root, key="memory:" + str(self.root / "else")
+            "search", SLEEP, title="third", cwd=self.root, key="run:" + str(self.root / "else")
         )
 
-    def test_an_evaluation_of_added_problems_runs_beside_a_search_but_not_beside_another_one(self):
+    def test_a_research_runs_beside_a_search_and_a_job_with_a_key_of_its_own_is_free_of_the_others(self):
+        """A key says what a job writes to; only a job with the same key (the same folder, however it
+        is spelled) is refused. A research has none: its session folders are new ones, and run.py's
+        own lock stops two processes in one folder."""
         manager = self.manager()
-        run_dir, memory = self.root / "run", self.root / "memory"
-        run_dir.mkdir()
-        memory.mkdir()
+        records = self.root / "run"
+        records.mkdir()
         search = manager.start(
-            "search", SLEEP, title="search", cwd=self.root, key="memory:" + jobs.folder_key(memory)
+            "search", SLEEP, title="search", cwd=self.root, key="run:" + jobs.folder_key(records)
         )
-        key = "added:" + jobs.folder_key(run_dir)
-        evaluation = manager.start("add_problems", SLEEP, title="first", cwd=self.root, key=key)
-        self.assertEqual(
-            (manager.get(search["id"])["status"], manager.get(evaluation["id"])["status"]),
-            ("running", "running"),
-        )
-        only = "evaluation of added problems may run in a run folder"
-        with self.assertRaisesRegex(ValueError, only):
-            manager.start("add_problems", SLEEP, title="second", cwd=self.root, key=key)
-        # However the run folder is spelled.
-        spelled = "added:" + str(self.root / "x" / ".." / "run")
+        research = manager.start("research", SLEEP, title="first", cwd=self.root)
+        again = manager.start("research", SLEEP, title="second", cwd=self.root)
+        statuses = [manager.get(job["id"])["status"] for job in (search, research, again)]
+        self.assertEqual(statuses, ["running", "running", "running"])
+        with self.assertRaisesRegex(ValueError, "search may write to a records folder"):
+            manager.start(
+                "search", SLEEP, title="third", cwd=self.root, key="run:" + str(records)
+            )
         with self.assertRaisesRegex(ValueError, "same folders"):
-            manager.start("add_problems", SLEEP, title="second", cwd=self.root, key=spelled)
-        # The label keeps the two kinds apart even when a run folder and a memory folder were one folder.
-        self.assertFalse(jobs.same_key(key, "memory:" + jobs.folder_key(run_dir)))
-        self.assertFalse(jobs.same_key("added:" + str(run_dir), "memory:" + str(run_dir)))
-        # Another run folder is free; so is a search on the memory folder once its job has ended.
+            manager.start(
+                "demo",
+                SLEEP,
+                title="demo",
+                cwd=self.root,
+                key="run:" + str(self.root / "x" / ".." / "run"),
+            )
         other = self.root / "run2"
         other.mkdir()
-        third = "added:" + jobs.folder_key(other)
-        manager.start("add_problems", SLEEP, title="third", cwd=self.root, key=third)
-        manager.stop(search["id"])
-        self.wait_for(manager, search["id"], ("stopped",))
-        manager.start(
-            "search", SLEEP, title="again", cwd=self.root, key="memory:" + jobs.folder_key(memory)
+        manager.start("search", SLEEP, title="fourth", cwd=self.root, key="run:" + str(other))
+        keyed = manager.start(
+            "research", SLEEP, title="keyed", cwd=self.root, key="papers:" + str(self.root)
         )
-
-    def test_one_research_per_papers_folder_and_it_runs_beside_a_search(self):
-        """Two researches on one papers folder would move each other's papers to the Trash; a
-        search has a key of its own, so a research beside it is never refused for it."""
-        manager = self.manager()
-        papers, memory = self.root / "papers", self.root / "memory"
-        papers.mkdir()
-        memory.mkdir()
-        search = manager.start(
-            "search", SLEEP, title="search", cwd=self.root, key="memory:" + jobs.folder_key(memory)
-        )
-        key = "papers:" + jobs.folder_key(papers)
-        research = manager.start("research", SLEEP, title="first", cwd=self.root, key=key)
-        self.assertEqual(
-            (manager.get(search["id"])["status"], manager.get(research["id"])["status"]),
-            ("running", "running"),
-        )
-        spelled = "papers:" + str(self.root / "x" / ".." / "papers")
-        only = "only one research may write to a papers folder"
-        for again in (key, spelled):
-            with self.assertRaisesRegex(ValueError, only):
-                manager.start("research", SLEEP, title="second", cwd=self.root, key=again)
-        other = self.root / "papers2"
-        other.mkdir()
-        manager.start("research", SLEEP, title="third", cwd=self.root, key="papers:" + str(other))
+        with self.assertRaisesRegex(ValueError, "research may rebuild a papers folder"):
+            manager.start(
+                "research", SLEEP, title="again", cwd=self.root, key="papers:" + str(self.root)
+            )
+        self.assertEqual(manager.get(keyed["id"])["status"], "running")
 
 
 class Output:

@@ -1,15 +1,19 @@
-"""runtime.py: Codex flags per role, event tolerance, usage and cost, and harness episodes.
+"""runtime.py: Codex calls per session, event tolerance, usage and cost, harness episodes, the
+runner settings (configure) and the golden argv of every call path.
 
 Offline: every model call goes to tests/fake_codex.py or tests/fake_claude.py. Episodes use the real
-`codex sandbox` when codex is on PATH (no model call) and run unsandboxed otherwise.
+`codex sandbox` when codex is on PATH (no model call) and run unsandboxed otherwise. The helpers
+at the top (Folder, codex_student, claude_student, fast_retries, ...) are shared by other suites.
 """
 
 import _thread
+import ast
 import contextlib
 import hashlib
 import io
 import json
 import os
+import shutil
 import signal
 import sys
 import tempfile
@@ -21,6 +25,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import goal
 import runtime
 
 HERE = Path(__file__).resolve().parent
@@ -36,9 +41,29 @@ CLAUDE_PRICES = {**PRICES, "price_cached_input": 0.25}
 CODEX_COST = 0.02005  # fake_codex.USAGE at PRICES
 CLAUDE_COST = 0.0321  # fake_claude.COST, reported by the (fake) CLI
 CLAUDE_TOKEN_COST = 0.02525  # fake_claude.USAGE at CLAUDE_PRICES
+# The goal session texts of the shipped workflow files (the step solver's goal_session and
+# runner.goal_sessions): v1's texts, which runs/tcs round 1 was run with.
+GOAL_TEXTS = goal.GoalTexts(
+    objective_max_chars=3900,
+    long_prompt_objective=(
+        "Complete the task described in the first message of this thread. When it is complete, "
+        "mark the goal complete and give the full result as the final message of that same turn."
+    ),
+    resume=(
+        "This session was interrupted and resumed. Continue working toward the goal; "
+        "your files are in the working folder."
+    ),
+    resume_long_prompt=(
+        "This session was interrupted and resumed. Continue working toward the goal; "
+        "your files are in the working folder.\n\n{prompt}"
+    ),
+    continue_text="Continue working toward the goal. Do not stop until the solution is complete.",
+    idle_restart_seconds=120,
+)
 
 
 def codex_student(mode="ok", *extra, name="fake-codex"):
+    """An offline Codex base model (tests/fake_codex.py with --fake-mode=mode and `extra`)."""
     return {
         "backend": "codex",
         "command": [sys.executable, "-B", str(FAKE_CODEX), f"--fake-mode={mode}", *extra],
@@ -55,6 +80,7 @@ def codex_student(mode="ok", *extra, name="fake-codex"):
 
 
 def claude_student(mode="ok", *extra, name="fake-claude"):
+    """An offline Claude Code base model (tests/fake_claude.py)."""
     return {
         "backend": "claude",
         "command": [sys.executable, "-B", str(FAKE_CLAUDE), f"--fake-mode={mode}", *extra],
@@ -67,6 +93,20 @@ def claude_student(mode="ok", *extra, name="fake-claude"):
         "web_search": "live",
         **CLAUDE_PRICES,
     }
+
+
+def base_session(work, **changes):
+    """The Session of a base model call in the working folder `work`, as an episode builds it."""
+    fields = {"kind": "base_model", "model_name": "base model"}
+    fields["access"] = runtime.Access(write=(Path(work),))
+    return runtime.Session(**{**fields, **changes})
+
+
+def ask_session(name="judge", **changes):
+    """The Session of a call of an ask step to the models entry `name` (profile mh_<name>)."""
+    fields = {"kind": "ask", "step": f"rounds/01/{name}", "model_name": name}
+    fields["profile"] = f"mh_{name}"
+    return runtime.Session(**{**fields, **changes})
 
 
 def overrides(command):
@@ -113,6 +153,15 @@ def fast_retries(case, delays=(0, 0), window=None):
     case.addCleanup(runtime.INTERRUPT.clear)
 
 
+def caught_warnings(case):
+    """What runtime.WARN receives during one test: a list of (text, where)."""
+    seen = []
+    patcher = patch.object(runtime, "WARN", lambda text, where: seen.append((text, where)))
+    patcher.start()
+    case.addCleanup(patcher.stop)
+    return seen
+
+
 class Folder(unittest.TestCase):
     """A fresh temporary folder per test, and a helper that runs one harness episode."""
 
@@ -131,7 +180,13 @@ class Folder(unittest.TestCase):
         return path
 
     def harness(self, source, students=None, *, problem="Prove that 1 + 1 = 2.", **settings):
-        options = {key: settings.pop(key) for key in list(settings) if key not in LIMITS}
+        """One episode of `source` with these base models (default: one fake Codex), the limits
+        of LIMITS changed by `settings`, and the shipped goal texts (GOAL_TEXTS)."""
+        # (max_calls is a key of v1's limits: given, it is passed on and runtime ignores it.)
+        options = {
+            key: settings.pop(key) for key in list(settings) if key not in (*LIMITS, "max_calls")
+        }
+        options.setdefault("goal_texts", GOAL_TEXTS)
         source = self.file("bundle/harness.py", textwrap.dedent(source))
         return runtime.run_harness(
             source,
@@ -173,7 +228,6 @@ class Folder(unittest.TestCase):
 
 
 LIMITS = {
-    "max_calls": 0,
     "problem_timeout_seconds": 60,
     "problem_token_limit": 0,
     "max_parallel_calls": 2,
@@ -186,30 +240,36 @@ class CodexCallTests(Folder):
         self.work = self.root / "work"
         self.work.mkdir()
 
-    def call(self, model, name="call", **options):
-        return runtime.codex_call(model, "Fake task", self.root / name, self.work, **options)
+    def call(self, model, name="call", session=None, **options):
+        session = session or base_session(self.work)
+        reply = runtime.codex_once(
+            model, "Fake task", self.root / name, self.work, session, **options
+        )
+        return reply["text"]
 
     def command(self, name="call"):
         return runtime.read_json(self.root / name / "launch.json")["command"]
 
-    def test_profile_flags_per_role(self):
+    def test_profile_flags_per_session(self):
         memory, answers, papers = self.root / "memory", self.root / "answers", self.root / "papers"
         memory.mkdir()
         answers.mkdir()
         schema = self.file("schema.json", '{"type": "object"}')
         cases = {
-            "student": runtime.Access(write=(self.work,)),
-            "proposer": runtime.Access(read=(memory, answers), write=(papers,), network=True),
-            "judge": runtime.Access(),
+            "base_model": base_session(self.work),
+            "proposer": ask_session(
+                "proposer",
+                tools=True,
+                access=runtime.Access(read=(memory, answers), write=(papers,), network=True),
+            ),
+            "judge": ask_session("judge", schema=schema),
         }
-        for role, access in cases.items():
-            with self.subTest(role=role):
-                options = {"output_schema": schema} if role == "judge" else {}
-                self.call(codex_student(), role, role=role, access=access, **options)
-                # The base model's profile is named for what a person calls it (the role is
-                # "student" in the records); the others are mh_<role>.
-                command = self.command(role)
-                name = "mh_base_model" if role == "student" else f"mh_{role}"
+        for name, session in cases.items():
+            with self.subTest(session=name):
+                self.call(codex_student(), name, session)
+                # A base model's profile is mh_base_model; an ask session's mh_<model name>.
+                command = self.command(name)
+                profile = "mh_base_model" if name == "base_model" else f"mh_{name}"
                 values = overrides(command)
                 for flag in ("--ephemeral", "--ignore-user-config", "--ignore-rules", "--json"):
                     self.assertIn(flag, command)
@@ -219,6 +279,7 @@ class CodexCallTests(Folder):
                 self.assertEqual(command[command.index("--cd") + 1], str(self.work))
                 self.assertEqual(command[-1], "-")
                 self.assertNotIn("--sandbox", command)
+                self.assertNotIn("resume", command)
                 for key, value in runtime.CODEX_TRIMS.items():
                     self.assertEqual(values[key], value, key)
                 self.assertFalse(values["agents.enabled"])
@@ -229,15 +290,15 @@ class CodexCallTests(Folder):
                 self.assertEqual(values["model_reasoning_summary"], "auto")
                 self.assertEqual(values["model_auto_compact_token_limit"], 150000)
                 self.assertEqual(values["web_search"], "live")
-                self.assertEqual(values["features.shell_tool"], role != "judge")
-                self.assertEqual(values["default_permissions"], name)
-                table = values[f"permissions.{name}.filesystem"]
+                self.assertEqual(values["features.shell_tool"], name != "judge")
+                self.assertEqual(values["default_permissions"], profile)
+                table = values[f"permissions.{profile}.filesystem"]
                 self.assertEqual(table[":minimal"], "read")
-                workspace = "read" if role == "judge" else "write"
+                workspace = "read" if name == "judge" else "write"
                 self.assertEqual(table[":workspace_roots"], {".": workspace})
-                for path in access.read:
+                for path in session.access.read:
                     self.assertEqual(table[str(runtime.real(path))], "read")
-                for path in access.write:
+                for path in session.access.write:
                     self.assertEqual(table[str(runtime.real(path))], "write")
                     self.assertTrue(path.is_dir())  # Write folders are created.
                 self.assertEqual(table[str(runtime.real(sys.base_prefix))], "read")
@@ -245,18 +306,22 @@ class CodexCallTests(Folder):
                     if Path(root).exists():
                         self.assertEqual(table[str(runtime.real(root))], "read")
                 self.assertEqual(
-                    values.get(f"permissions.{name}.network"),
-                    {"enabled": True} if role == "proposer" else None,
+                    values.get(f"permissions.{profile}.network"),
+                    {"enabled": True} if name == "proposer" else None,
                 )
                 self.assertNotIn("sandbox_workspace_write.network_access", values)
-                request = runtime.read_json(self.root / role / "request.json")
-                self.assertEqual(request["role"], role)
+                request = runtime.read_json(self.root / name / "request.json")
+                self.assertEqual(request["kind"], session.kind)
+                self.assertEqual(
+                    (request["model_name"], request["step"]), (session.model_name, session.step)
+                )
+                self.assertNotIn("role", request)
                 self.assertEqual(request["backend"], "codex")
-                self.assertEqual(request["proposer"], role == "proposer")
                 self.assertEqual(request["access"]["sandbox"], "permission_profile")
-                self.assertEqual(request["access"]["profile"], name)
+                self.assertEqual(request["access"]["profile"], profile)
                 self.assertEqual(request["access"]["filesystem"], table)
-                self.assertEqual(request["access"]["network"], role == "proposer")
+                self.assertEqual(request["access"]["network"], name == "proposer")
+                self.assertEqual(request["session"], {"id": None, "resume": False, "kept": False})
         judge = self.command("judge")
         self.assertEqual(judge[judge.index("--output-schema") + 1], str(schema))
 
@@ -266,7 +331,7 @@ class CodexCallTests(Folder):
         link = self.root / "link"
         link.symlink_to(odd)
         access = runtime.Access(read=(link, self.root / "missing"), write=(self.root / "new",))
-        self.call(codex_student(), access=access)
+        self.call(codex_student(), session=base_session(self.work, access=access))
         table = overrides(self.command())["permissions.mh_base_model.filesystem"]
         self.assertEqual(table[str(odd)], "read")
         self.assertNotIn(str(link), table)
@@ -275,12 +340,13 @@ class CodexCallTests(Folder):
 
     def test_disabled_paths_grant_nothing_and_relative_paths_are_refused(self):
         access = runtime.Access(read=("", Path("")), write=("",))
-        self.call(codex_student(), access=access)
+        self.call(codex_student(), session=base_session(self.work, access=access))
         table = overrides(self.command())["permissions.mh_base_model.filesystem"]
         self.assertNotIn(str(Path.cwd()), table)
         self.assertNotIn(str(runtime.ROOT), table)
         with self.assertRaisesRegex(ValueError, "absolute"):
-            self.call(codex_student(), "relative", access=runtime.Access(read=("memory",)))
+            relative = base_session(self.work, access=runtime.Access(read=("memory",)))
+            self.call(codex_student(), "relative", relative)
 
     def test_codex_install_folders_are_readable(self):
         # A PATH entry that links into a package through another link, like ~/.local/bin/codex.
@@ -303,30 +369,43 @@ class CodexCallTests(Folder):
     def test_legacy_flags_without_a_profile(self):
         papers = self.root / "papers"
         cases = (
-            ("student", None, "workspace-write", False),
-            ("proposer", runtime.Access(write=(papers,), network=True), "workspace-write", True),
-            ("judge", None, "read-only", False),
+            ("base_model", base_session(self.work), "workspace-write", False),
+            (
+                "proposer",
+                ask_session(
+                    "proposer", tools=True, access=runtime.Access(write=(papers,), network=True)
+                ),
+                "workspace-write",
+                True,
+            ),
+            ("judge", ask_session("judge"), "read-only", False),
         )
-        for role, access, mode, network in cases:
-            with self.subTest(role=role):
-                self.call(codex_student(), role, role=role, access=access, sandbox=False)
-                command = self.command(role)
+        for name, session, mode, network in cases:
+            with self.subTest(session=name):
+                self.call(codex_student(), name, session, sandbox=False)
+                command = self.command(name)
                 values = overrides(command)
                 self.assertEqual(command[command.index("--sandbox") + 1], mode)
                 self.assertEqual(values["sandbox_workspace_write.network_access"], network)
                 self.assertFalse(any(key.startswith("permissions.") for key in values))
                 self.assertNotIn("default_permissions", values)
-                request = runtime.read_json(self.root / role / "request.json")
+                request = runtime.read_json(self.root / name / "request.json")
                 self.assertEqual(request["access"]["sandbox"], mode)
         proposer = overrides(self.command("proposer"))
         self.assertEqual(proposer["sandbox_workspace_write.writable_roots"], [str(papers)])
-        # Without an Access the call is unsandboxed by profile even when sandbox is on.
-        self.call(codex_student(), "plain")
-        self.assertIn("--sandbox", self.command("plain"))
+
+    def test_an_ask_session_follows_runner_sandbox(self):
+        # runtime.SANDBOX is runner.sandbox (configure): an ask session's call without its own
+        # `sandbox` takes it.
+        with patch.object(runtime, "SANDBOX", False):
+            self.call(codex_student(), "off", ask_session("judge"))
+        self.assertIn("--sandbox", self.command("off"))
+        self.call(codex_student(), "on", ask_session("judge"))
+        self.assertNotIn("--sandbox", self.command("on"))
 
     def test_tools_off_compaction_off_and_effort(self):
         student = {**codex_student(), "tools": False, "compact_tokens": 0, "effort": "low"}
-        self.call(student, access=runtime.Access(write=(self.work,)))
+        self.call(student)
         values = overrides(self.command())
         self.assertFalse(values["features.shell_tool"])
         self.assertNotIn("model_auto_compact_token_limit", values)
@@ -335,11 +414,16 @@ class CodexCallTests(Folder):
         legacy = self.command("legacy")
         self.assertEqual(legacy[legacy.index("--sandbox") + 1], "read-only")
 
-    def test_unknown_role_is_refused(self):
-        with self.assertRaises(ValueError):
-            self.call(codex_student(), role="critic")
+    def test_an_unknown_backend_fails_for_good(self):
+        model = {**codex_student(), "backend": "llama"}
+        with self.assertRaisesRegex(runtime.PermanentError, "Unknown backend") as caught:
+            runtime.call_once(model, "P", self.root / "x", self.work, ask_session())
+        self.assertFalse(runtime.retryable(caught.exception))
+        with self.assertRaisesRegex(runtime.PermanentError, "Unknown backend"):
+            runtime.base_call(model, "P", self.root / "y", self.work, base_session(self.work))
 
-    def test_error_events_and_items_are_warnings(self):
+    def test_error_events_and_items_are_warnings_of_the_call_only(self):
+        seen = caught_warnings(self)
         for mode, kind in (("error-event", "error"), ("error-item", "error")):
             with self.subTest(mode=mode):
                 self.assertEqual(self.call(codex_student(mode), mode), "fake proof 1")
@@ -348,33 +432,39 @@ class CodexCallTests(Folder):
                 self.assertEqual(len(warnings["errors"]), 1)
                 self.assertEqual(warnings["errors"][0]["type"], kind)
                 self.assertFalse((self.root / mode / "error.json").exists())
+        # Codex's notices that it retries by itself are no cause for a warning of the flow.
+        self.assertEqual(seen, [])
 
-    def test_todo_list_is_allowed_and_tools_follow_the_role(self):
+    def test_a_tool_the_session_was_not_given_is_a_warning_and_the_answer_is_used(self):
+        """SPEC 7.2 row 60: Codex's unexpected tool items are warnings, for every session."""
+        seen = caught_warnings(self)
         self.assertEqual(self.call(codex_student("todo"), "todo"), "fake proof 1")
         self.assertFalse((self.root / "todo" / "warnings.json").exists())
-        self.assertEqual(self.call(codex_student("tools"), "student"), "fake proof 2")
-        self.call(codex_student("tools"), "proposer", role="proposer")
-        for name, model, role in (
-            ("judge", codex_student("tools"), "judge"),
-            ("no-tools", {**codex_student("tools"), "tools": False}, "student"),
-            ("no-web", {**codex_student("tools"), "web_search": "disabled"}, "student"),
-        ):
-            with (
-                self.subTest(name=name),
-                self.assertRaisesRegex(runtime.InfrastructureError, "unexpected tool"),
-            ):
-                self.call(model, name, role=role)
+        self.assertEqual(self.call(codex_student("tools"), "base"), "fake proof 2")
+        self.assertFalse((self.root / "base" / "warnings.json").exists())
+        cases = (
+            ("judge", codex_student("tools"), ask_session("judge"), "command_execution"),
+            ("no-tools", {**codex_student("tools"), "tools": False}, None, "command_execution"),
+            ("no-web", {**codex_student("tools"), "web_search": "disabled"}, None, "web_search"),
+            ("collab", codex_student("collab"), None, "collab_tool_call"),
+            ("mcp", codex_student("mcp"), None, "mcp_tool_call"),
+        )
+        for name, model, session, kind in cases:
+            with self.subTest(name=name):
+                self.assertTrue(self.call(model, name, session).startswith("fake proof"))
+                warnings = runtime.read_json(self.root / name / "warnings.json")
+                self.assertIn(kind, warnings["unexpected_tools"])
+                self.assertFalse((self.root / name / "error.json").exists())
+                where = {"source": "call", "where": str(self.root / name)}
+                self.assertIn(where, [found for _, found in seen])
+        self.assertTrue(all("unexpected_tools" in text for text, _ in seen))
 
-    def test_fatal_outcomes(self):
+    def test_failures_that_end_the_call(self):
         for mode, message in (
-            ("collab", "unexpected tool"),
-            ("mcp", "unexpected tool"),
             ("failed", "did not complete"),
             ("no_completion", "did not complete"),
             ("exit", "exited 7"),
             ("malformed", "Malformed"),
-            ("no_response", "no final response"),
-            ("empty_response", "no final response"),
         ):
             with self.subTest(mode=mode):
                 with self.assertRaisesRegex(runtime.InfrastructureError, message):
@@ -382,12 +472,35 @@ class CodexCallTests(Folder):
                 self.assertTrue((self.root / mode / "error.json").is_file())
                 self.assertTrue((self.root / mode / "reasoning.json").is_file())
 
-    def test_policy_denials_are_warnings_for_every_role(self):
-        for role in ("student", "proposer", "judge"):
-            with self.subTest(role=role):
+    def test_an_empty_final_message(self):
+        """SPEC 7.2 row 61: a base model's call without a final message fails (the episode tries
+        it again); an ask session's gives an empty answer, with a warning, and no stand-in text."""
+        seen = caught_warnings(self)
+        for mode in ("no_response", "empty_response"):
+            with self.subTest(mode=mode):
+                with self.assertRaisesRegex(runtime.InfrastructureError, "no final response"):
+                    self.call(codex_student(mode), mode)
+                self.assertTrue(runtime.retryable(self.raised(codex_student(mode), mode + "-2")))
+                reply = runtime.codex_once(
+                    codex_student(mode), "P", self.root / f"{mode}-ask", self.work, ask_session()
+                )
+                self.assertEqual(reply["text"], "")
+                self.assertIs(reply["warnings"]["empty_final_response"], True)
+        self.assertEqual(len(seen), 2)
+
+    def raised(self, model, name):
+        try:
+            self.call(model, name)
+        except runtime.InfrastructureError as error:
+            return error
+        self.fail("the call did not fail")
+
+    def test_policy_denials_are_warnings_for_every_session(self):
+        for name, session in (("base", None), ("judge", ask_session("judge"))):
+            with self.subTest(session=name):
                 with patch("sys.stderr"):
-                    self.call(codex_student("policy"), role, role=role)
-                warnings = runtime.read_json(self.root / role / "warnings.json")
+                    self.call(codex_student("policy"), name, session)
+                warnings = runtime.read_json(self.root / name / "warnings.json")
                 self.assertEqual(len(warnings["policy_denials"]), 1)
 
     def test_cancel_event_stops_a_running_call(self):
@@ -403,6 +516,66 @@ class CodexCallTests(Folder):
         (record,) = self.recorded()
         self.assertTrue(gone([record["pid"], record["child"]]))
 
+    def test_a_kept_session_reports_its_thread_and_can_be_resumed(self):
+        heard = []
+        kept = ask_session("researcher", tools=True, keep=True)
+        reply = runtime.codex_once(
+            codex_student(), "first", self.root / "kept", self.work, kept, on_session=heard.append
+        )
+        command = self.command("kept")
+        self.assertNotIn("--ephemeral", command)
+        self.assertNotIn("resume", command)
+        thread = reply["session_id"]
+        self.assertTrue(thread)
+        self.assertEqual(heard, [thread])  # as soon as Codex printed it
+        request = runtime.read_json(self.root / "kept" / "request.json")
+        self.assertEqual(request["session"], {"id": None, "resume": False, "kept": True})
+        # Continue: `codex exec ... resume <id> -`, the same thread.
+        resumed = runtime.replace(kept, session_id=thread, resume=True, resumed_from="call-001")
+        reply = runtime.codex_once(
+            codex_student(), "go on", self.root / "resumed", self.work, resumed
+        )
+        command = self.command("resumed")
+        self.assertEqual(command[-3:], ["resume", thread, "-"])
+        self.assertNotIn("--ephemeral", command)
+        self.assertEqual(reply["session_id"], thread)
+        sessions = runtime.read_json(self.work / "fake-sessions.json")
+        self.assertEqual(
+            [(s["session_id"], s["resumed"]) for s in sessions], [(thread, False), (thread, True)]
+        )
+        request = runtime.read_json(self.root / "resumed" / "request.json")
+        self.assertEqual(request["resumed_from"], "call-001")
+        self.assertEqual(request["session"], {"id": thread, "resume": True, "kept": True})
+        # A thread Codex no longer has: SessionMissing, which no retry can fix.
+        gone_thread = runtime.replace(kept, session_id="no-such-thread", resume=True)
+        with self.assertRaises(runtime.SessionMissing) as caught:
+            runtime.codex_once(codex_student(), "x", self.root / "gone", self.work, gone_thread)
+        self.assertIn("no rollout found", str(caught.exception))
+        self.assertFalse(runtime.retryable(caught.exception))
+        # resume without a thread id: fails at once, nothing is run.
+        no_id = runtime.replace(kept, resume=True)
+        with self.assertRaises(runtime.InfrastructureError) as caught:
+            runtime.codex_once(codex_student(), "x", self.root / "no-id", self.work, no_id)
+        self.assertIn("needs its thread id", str(caught.exception))
+        self.assertFalse(runtime.retryable(caught.exception))
+        self.assertFalse((self.root / "no-id" / "launch.json").exists())
+
+    def test_the_models_env_reaches_the_codex_process_and_its_record(self):
+        captured = {}
+
+        def execute(command, directory, **kwargs):
+            captured.update(kwargs)
+            raise runtime.InfrastructureError("not run")
+
+        model = {**codex_student(), "env": {"CODEX_X": 1}}
+        with patch.object(runtime, "execute", side_effect=execute), self.assertRaises(
+            runtime.InfrastructureError
+        ):
+            self.call(model, "env")
+        self.assertEqual(captured["env"], {"CODEX_X": "1"})
+        request = runtime.read_json(self.root / "env" / "request.json")
+        self.assertEqual(request["environment"], {"CODEX_X": "1"})
+
 
 class UsageTests(Folder):
     def setUp(self):
@@ -410,8 +583,16 @@ class UsageTests(Folder):
         self.work = self.root / "work"
         self.work.mkdir()
 
+    def codex(self, model, name="call"):
+        session = base_session(self.work)
+        return runtime.codex_once(model, "Task", self.root / name, self.work, session)["text"]
+
+    def claude(self, model, name="call"):
+        session = base_session(self.work)
+        return runtime.claude_once(model, "Task", self.root / name, self.work, session)["text"]
+
     def test_codex_counts_are_inclusive(self):
-        runtime.codex_call(codex_student(), "Task", self.root / "call", self.work)
+        self.codex(codex_student())
         usage = runtime.usage_of(self.root / "call")
         self.assertEqual(
             usage,
@@ -432,13 +613,12 @@ class UsageTests(Folder):
     def test_codex_price_arithmetic(self):
         usage = {"input_tokens": 3_000_000, "cached_input_tokens": 1_000_000}
         usage.update(cache_write_input_tokens=500_000, output_tokens=200_000)
-        student = codex_student("ok", f"--fake-usage={json.dumps(usage)}")
-        runtime.codex_call(student, "Task", self.root / "call", self.work)
+        self.codex(codex_student("ok", f"--fake-usage={json.dumps(usage)}"))
         # 1.5M fresh * 10 + 1M cached * 1 + 0.5M written * 12.5 + 0.2M out * 50
         self.assertAlmostEqual(runtime.cost_of(self.root / "call", PRICES), 15 + 1 + 6.25 + 10)
 
     def test_claude_counts_are_additive_and_reported_cost_wins(self):
-        runtime.claude_call(claude_student(), "Task", self.root / "call", self.work)
+        self.claude(claude_student())
         usage = runtime.usage_of(self.root / "call")
         self.assertEqual(usage["backend"], "claude")
         self.assertEqual(usage["model"], "fake-claude")
@@ -449,19 +629,107 @@ class UsageTests(Folder):
         self.assertEqual(usage["reported_cost_usd"], CLAUDE_COST)
         self.assertNotIn("partial", usage)
         self.assertAlmostEqual(runtime.cost_of(self.root / "call", CLAUDE_PRICES), CLAUDE_COST)
-        runtime.claude_call(
-            claude_student("ok", "--fake-no-cost"), "Task", self.root / "priced", self.work
-        )
+        self.claude(claude_student("ok", "--fake-no-cost"), "priced")
         self.assertIsNone(runtime.usage_of(self.root / "priced")["reported_cost_usd"])
         self.assertAlmostEqual(
             runtime.cost_of(self.root / "priced", CLAUDE_PRICES), CLAUDE_TOKEN_COST
         )
 
+    def test_claude_totals_are_the_sessions_not_the_main_conversations(self):
+        """A Claude Code result's `usage` counts the main conversation of the turn that ended; the
+        process's totals over every model (sub-agents, workflow agents, the web search model) are
+        its modelUsage. The numbers are those of the last result of the research session of
+        2026-10-07 17:49 (ultracode): 67,000 output tokens in `usage`, 2.15 million in
+        modelUsage."""
+        result = {
+            "usage": {
+                "input_tokens": 32,
+                "cache_creation_input_tokens": 137715,
+                "cache_read_input_tokens": 5613011,
+                "output_tokens": 66957,
+                "output_tokens_details": {"thinking_tokens": 46895},
+            },
+            "modelUsage": {
+                "claude-haiku-4-5-20251001": {
+                    "inputTokens": 13277442,
+                    "outputTokens": 401104,
+                    "cacheReadInputTokens": 0,
+                    "cacheCreationInputTokens": 0,
+                    "webSearchRequests": 306,
+                    "thinkingTokens": 0,
+                },
+                "claude-opus-5-5": {
+                    "inputTokens": 2504,
+                    "outputTokens": 1752164,
+                    "cacheReadInputTokens": 196264946,
+                    "cacheCreationInputTokens": 5681141,
+                    "webSearchRequests": 0,
+                    "thinkingTokens": 1093902,
+                },
+            },
+            "total_cost_usd": 122.38655920000012,
+            "num_turns": 16,
+        }
+        record = runtime.claude_totals(result)
+        self.assertEqual(
+            record["usage"],
+            {
+                "input_tokens": 13279946,
+                "cache_creation_input_tokens": 5681141,
+                "cache_read_input_tokens": 196264946,
+                "output_tokens": 2153268,
+                "output_tokens_details": {"thinking_tokens": 1093902},
+            },
+        )
+        self.assertEqual(record["reported_usage"], result["usage"])
+        self.assertEqual(
+            (record["modelUsage"], record["total_cost_usd"], record["num_turns"]),
+            (result["modelUsage"], result["total_cost_usd"], 16),
+        )
+        # What usage_of makes of it: input is the sum, thinking is the reasoning part of output.
+        call = self.root / "research"
+        runtime.write_json(call / "request.json", {"backend": "claude", "model": {"model": "m"}})
+        runtime.write_json(call / "usage.json", [record])
+        usage = runtime.usage_of(call)
+        self.assertEqual(
+            [usage[key] for key in ("input", "cached", "cache_write", "output", "reasoning")],
+            [13279946 + 196264946 + 5681141, 196264946, 5681141, 2153268, 1093902],
+        )
+        # A session without sub-agents (or a CLI without modelUsage): the record is as reported.
+        main = {"inputTokens": 1, "outputTokens": 2, "cacheReadInputTokens": 0}
+        plain = {"usage": {"input_tokens": 1, "output_tokens": 2}, "modelUsage": {"m": main}}
+        self.assertEqual(runtime.claude_totals(plain)["usage"], plain["usage"])
+        self.assertNotIn("reported_usage", runtime.claude_totals(plain))
+        only = runtime.claude_totals({"usage": {"output_tokens": 5}})
+        self.assertEqual(only["usage"], {"output_tokens": 5})
+        self.assertEqual(runtime.claude_totals({})["usage"], {})
+
+    def test_a_calls_usage_includes_the_other_models_of_its_session(self):
+        self.claude(claude_student("ok", "--fake-side-model"))
+        records = runtime.read_json(self.root / "call" / "usage.json")
+        self.assertEqual(records[0]["reported_usage"]["input_tokens"], 100)
+        usage = runtime.usage_of(self.root / "call")
+        # input 5,100 fresh (100 + the side model's 5,000) + 2,000 read + 300 written; output 1,100.
+        self.assertEqual(
+            [usage[key] for key in ("input", "cached", "cache_write", "output", "reasoning")],
+            [7400, 2000, 300, 1100, 0],
+        )
+        self.assertEqual(usage["reported_cost_usd"], CLAUDE_COST + 0.01)
+        # The same in an episode: its tokens (and so the token limit) count them, weighed with the
+        # base model's own prices.
+        result = self.harness(
+            "def solve(p, llm):\n    return llm(p)\n",
+            [claude_student("ok", "--fake-side-model")],
+        )
+        self.assertEqual(result["status"], "ok", result)
+        self.assertEqual(result["usage"]["fake-claude"]["input"], 7400)
+        self.assertEqual(result["tokens"]["fresh_input"], 5100)
+        self.assertEqual(result["tokens"]["output"], 1100)
+        self.assertEqual(result["tokens"]["weighted"], 5100 + 2000 * 0.025 + 300 * 1.25 + 1100 * 5)
+
     def test_interrupted_calls_fall_back_to_the_event_stream(self):
         with self.assertRaises(runtime.InfrastructureError):
-            runtime.claude_call(
-                claude_student("missing_result"), "Task", self.root / "claude", self.work
-            )
+            self.claude(claude_student("missing_result"), "claude")
         usage = runtime.usage_of(self.root / "claude")
         self.assertTrue(usage["partial"])
         self.assertEqual([usage["input"], usage["cached"], usage["output"]], [2400, 2000, 400])
@@ -469,22 +737,12 @@ class UsageTests(Folder):
             runtime.cost_of(self.root / "claude", CLAUDE_PRICES), CLAUDE_TOKEN_COST
         )
         with self.assertRaises(runtime.InfrastructureError):
-            runtime.claude_call(
-                {**claude_student("slow"), "timeout_seconds": 1},
-                "Task",
-                self.root / "slow",
-                self.work,
-            )
+            self.claude({**claude_student("slow"), "timeout_seconds": 1}, "slow")
         usage = runtime.usage_of(self.root / "slow")
         self.assertTrue(usage["partial"])
         self.assertEqual([usage["input"], usage["output"]], [2400, 1])
         with self.assertRaises(runtime.InfrastructureError):
-            runtime.codex_call(
-                {**codex_student("slow"), "timeout_seconds": 1},
-                "Task",
-                self.root / "codex",
-                self.work,
-            )
+            self.codex({**codex_student("slow"), "timeout_seconds": 1}, "codex")
         usage = runtime.usage_of(self.root / "codex")
         self.assertTrue(usage["partial"])
         self.assertEqual(usage["input"] + usage["output"], 0)
@@ -507,14 +765,14 @@ class UsageTests(Folder):
 
 
 class EpisodeTests(Folder):
-    def test_two_models_effort_override_and_result_fields(self):
+    def test_two_models_every_call_with_its_models_settings_and_the_result_fields(self):
         result = self.harness(
             """
             def solve(problem, llm):
                 print("models", llm.models)
                 first = llm(problem)
-                second = llm(problem, model="fake-claude", effort="low")
-                third = llm("again", effort="medium")
+                second = llm(problem, model="fake-claude")
+                third = llm("again", "fake-codex")
                 open("notes.md", "w").write("trajectory notes")
                 return "\\n".join([repr(llm.models), first, second, third])
             """,
@@ -545,12 +803,19 @@ class EpisodeTests(Folder):
             runtime.read_json(self.solver(f"call-00{n}", "request.json")) for n in (1, 2, 3)
         ]
         self.assertEqual([r["backend"] for r in requests], ["codex", "claude", "codex"])
-        self.assertEqual([r["model"]["effort"] for r in requests], ["max", "low", "medium"])
-        self.assertTrue(all(r["role"] == "student" for r in requests))
+        # A call has no effort of its own: each runs with its model's settings.
+        self.assertEqual([r["model"]["effort"] for r in requests], ["max", "max", "max"])
+        self.assertEqual([r["kind"] for r in requests], ["base_model"] * 3)
+        self.assertEqual(
+            [r["step"] for r in requests], [f"solver-001/call-00{n}" for n in (1, 2, 3)]
+        )
+        self.assertEqual(
+            [r["model_name"] for r in requests], ["fake-codex", "fake-claude", "fake-codex"]
+        )
         claude_command = runtime.read_json(self.solver("call-002", "launch.json"))["command"]
-        self.assertEqual(claude_command[claude_command.index("--effort") + 1], "low")
+        self.assertEqual(claude_command[claude_command.index("--effort") + 1], "max")
         third = overrides(runtime.read_json(self.solver("call-003", "launch.json"))["command"])
-        self.assertEqual(third["model_reasoning_effort"], "medium")
+        self.assertEqual(third["model_reasoning_effort"], "max")
         self.assertEqual(self.solver("call-003", "prompt.txt").read_text(), "again")
         # Every call shares the episode's working folder, which is copied as the trajectory.
         cwd = runtime.read_json(self.solver("call-001", "launch.json"))["cwd"]
@@ -563,7 +828,10 @@ class EpisodeTests(Folder):
             "models ['fake-codex', 'fake-claude']", self.solver("harness.log").read_text()
         )
         launch = runtime.read_json(self.solver("launch.json"))
-        self.assertEqual(launch["limits"]["max_parallel_calls"], 2)
+        self.assertEqual(
+            launch["limits"],
+            {"problem_timeout_seconds": 60, "problem_token_limit": 0, "max_parallel_calls": 2},
+        )
         self.assertEqual([s["model"] for s in launch["students"]], ["fake-codex", "fake-claude"])
         self.assertEqual(list((self.root / "sandbox").iterdir()), [])  # The episode is removed.
 
@@ -582,11 +850,11 @@ class EpisodeTests(Folder):
                 errors = []
                 for arguments in (
                     {"prompt": "x", "model": "unknown-model"},
-                    {"prompt": "x", "effort": "ultra"},
-                    {"prompt": "x", "model": "fake-claude", "effort": "minimal"},
+                    {"prompt": "x", "model": 3},
                     {"prompt": "   "},
                     {"prompt": 7},
-                    {"prompt": "x", "effort": 3},
+                    {"prompt": "x", "goal": "yes"},
+                    {"prompt": "x", "model": "fake-claude", "goal": True},
                 ):
                     try:
                         llm(**arguments)
@@ -600,32 +868,62 @@ class EpisodeTests(Folder):
         errors = self.solver("proof.md").read_text().splitlines()
         self.assertEqual(len(errors), 6)
         self.assertIn("Unknown model 'unknown-model'", errors[0])
-        self.assertIn("Unknown effort 'ultra' for codex", errors[1])
-        self.assertIn("Unknown effort 'minimal' for claude", errors[2])
+        self.assertIn("llm model must be a string or None", errors[1])
+        self.assertIn("nonempty string prompt", errors[2])
+        self.assertIn("nonempty string prompt", errors[3])
+        self.assertIn("llm goal must be True or False", errors[4])
+        self.assertIn(runtime.GOAL_NEEDS_CODEX, errors[5])
         self.assertEqual(result["calls"], 0)
         self.assertFalse(list(self.root.joinpath("solver-001").glob("call-*")))
 
-    def test_call_limit_counts_both_models_and_reaches_the_harness(self):
+    def test_llm_has_no_effort_and_no_other_argument(self):
+        """llm(prompt, model=None, goal=False): an effort (or anything else) is a TypeError like
+        any wrong argument, raised in the harness before the controller hears of the call."""
+        result = self.harness(
+            """
+            import inspect
+
+            def solve(problem, llm):
+                shown = [str(inspect.signature(llm))]
+                for arguments in ({"effort": "low"}, {"max_calls": 3}, {"model": None, "n": 1}):
+                    try:
+                        llm(problem, **arguments)
+                    except TypeError as error:
+                        shown.append(str(error))
+                shown.append(repr(llm.models))
+                return "\\n".join(shown)
+            """,
+            [codex_student(), claude_student()],
+        )
+        self.assertEqual(result["status"], "ok", result)
+        shown = self.solver("proof.md").read_text().splitlines()
+        self.assertEqual(shown[0], "(prompt, model=None, goal=False)")
+        for line, name in zip(shown[1:4], ("effort", "max_calls", "n")):
+            self.assertIn(f"unexpected keyword argument '{name}'", line)
+        self.assertEqual(shown[4], "['fake-codex', 'fake-claude']")
+        self.assertEqual(result["calls"], 0)
+        self.assertFalse(list(self.root.joinpath("solver-001").glob("call-*")))
+
+    def test_there_is_no_limit_on_the_number_of_calls(self):
+        """The user's decision (SPEC_v2_UPDATES U10 a): no max_calls. A key of that name in the
+        limits is not looked at, and no call is ever refused for how many were made."""
         result = self.harness(
             """
             def solve(problem, llm):
-                answers = [llm(problem), llm(problem, model="fake-claude"), llm(problem)]
-                try:
-                    llm(problem, model="fake-claude")
-                except RuntimeError as error:
-                    answers.append(str(error))
+                answers = []
+                for number in range(12):
+                    model = "fake-claude" if number % 4 == 3 else None
+                    answers.append(llm(problem, model=model))
                 return "\\n".join(answers)
             """,
             [codex_student(), claude_student()],
-            max_calls=3,
+            max_calls=3,  # an old key: ignored
         )
-        self.assertEqual(result["status"], "ok")
-        self.assertEqual(result["calls"], 3)
-        self.assertEqual(
-            self.solver("proof.md").read_text().splitlines()[-1], "Target call limit exceeded"
-        )
-        self.assertFalse(self.solver("call-004").exists())
-        self.assertEqual(result["usage"]["fake-claude"]["calls"], 1)
+        self.assertEqual(result["status"], "ok", result)
+        self.assertEqual(result["calls"], 12)
+        self.assertEqual(len(self.solver("proof.md").read_text().splitlines()), 12)
+        self.assertEqual(result["usage"]["fake-claude"]["calls"], 3)
+        self.assertNotIn("max_calls", runtime.read_json(self.solver("launch.json"))["limits"])
 
     def test_parallel_calls_are_capped(self):
         record = f"--fake-record={self.records}"
@@ -650,11 +948,58 @@ class EpisodeTests(Folder):
         )
         self.assertEqual(result["status"], "ok", result)
         self.assertEqual(result["calls"], 5)
+        self.assertEqual(self.most_alive(), 2)
+
+    def most_alive(self, count=5):
+        """The most fake CLI processes alive at once, of `count` that were recorded."""
         intervals = sorted((r["start"], r["end"]) for r in self.recorded())
-        self.assertEqual(len(intervals), 5)
+        self.assertEqual(len(intervals), count)
         # The most processes alive at once is reached at some process's start.
-        most = max(sum(s <= start < e for s, e in intervals) for start, _ in intervals)
-        self.assertEqual(most, 2)
+        return max(sum(s <= start < e for s, e in intervals) for start, _ in intervals)
+
+    def test_zero_parallel_calls_means_no_cap_and_a_missing_key_means_two(self):
+        record = f"--fake-record={self.records}"
+        source = """
+            import threading
+
+            def solve(problem, llm):
+                answers = []
+                threads = [
+                    threading.Thread(target=lambda: answers.append(llm(problem)))
+                    for _ in range(5)
+                ]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join()
+                return " ".join(sorted(answers))
+            """
+        result = self.harness(
+            source, [codex_student("ok", "--fake-sleep=4", record)], max_parallel_calls=0
+        )
+        self.assertEqual((result["status"], result["calls"]), ("ok", 5), result)
+        self.assertEqual(self.most_alive(), 5)
+        launched = runtime.read_json(self.solver("launch.json"))
+        self.assertEqual(launched["limits"]["max_parallel_calls"], 0)
+        # The limits of a mapping without the key: two at a time (SPEC 2.4).
+        for old in self.records.glob("*.json"):
+            old.unlink()
+        source = self.file("bundle/harness.py", textwrap.dedent(source))
+        limits = {"problem_timeout_seconds": 60}
+        result = runtime.run_harness(
+            source,
+            "P",
+            [codex_student("ok", "--fake-sleep=0.6", record)],
+            limits,
+            self.root / "solver-002",
+            sandbox_root=self.root / "sandbox",
+        )
+        self.assertEqual((result["status"], result["calls"]), ("ok", 5), result)
+        self.assertEqual(self.most_alive(), 2)
+        self.assertEqual(runtime.parallel_calls({}), 2)
+        self.assertEqual(runtime.parallel_calls({"max_parallel_calls": 7}), 7)
+        self.assertIsNone(runtime.parallel_calls({"max_parallel_calls": 0}))
+        self.assertEqual(runtime.parallel_calls({"max_parallel_calls": "many"}), 2)
 
     def test_failed_call_poisons_later_calls(self):
         result = self.harness(
@@ -689,7 +1034,6 @@ class EpisodeTests(Folder):
                 return first + " | " + second
             """,
             [codex_student("fail-then-ok")],
-            max_calls=2,  # Retries do not count: two llm() calls, three started calls.
         )
         self.assertEqual(result["status"], "ok")
         self.assertEqual(self.solver("proof.md").read_text(), "fake proof 1 | fake proof 2")
@@ -847,10 +1191,18 @@ class EpisodeTests(Folder):
             folder = self.file("call/stdout.jsonl", "\n".join(map(json.dumps, events)) + "\n")
             return runtime.client_rejection(folder.parent), runtime.final_error(folder.parent)
 
-        notice = {"type": "error", "message": "Reconnecting... 1/5 (unexpected status 404 Not Found)"}
-        failed = {"type": "turn.failed", "error": {"message": "stream disconnected before completion"}}
+        notice = {
+            "type": "error",
+            "message": "Reconnecting... 1/5 (unexpected status 404 Not Found)",
+        }
+        failed = {
+            "type": "turn.failed",
+            "error": {"message": "stream disconnected before completion"},
+        }
         self.assertEqual(runtime.stream_status(notice["message"]), 404)  # it does name one
-        self.assertEqual(ended(notice, failed), (None, (None, "stream disconnected before completion")))
+        self.assertEqual(
+            ended(notice, failed), (None, (None, "stream disconnected before completion"))
+        )
         self.assertEqual(ended(notice), (None, None))  # only notices: nothing ended the call yet
         body = json.dumps({"type": "error", "status": 400, "error": {"message": "bad model"}})
         refused = {"type": "turn.failed", "error": {"message": body}}
@@ -866,27 +1218,19 @@ class EpisodeTests(Folder):
             f"InfrastructureError: Codex failed: other: Overloaded (HTTP 529); see {self.root / 'call'}",  # fmt: skip
         )
 
-    def test_retries_wait_and_do_not_count_against_max_calls(self):
+    def test_retries_wait_and_the_harness_sees_one_call(self):
         started = time.monotonic()
         with patch.object(runtime, "RETRY_DELAYS", (0.4, 0.8)):
             result = self.harness(
                 """
                 def solve(problem, llm):
-                    proof = llm(problem)
-                    try:
-                        llm(problem)
-                    except RuntimeError as error:
-                        return proof + " / " + str(error)
-                    return "the second call should have been refused"
+                    return llm(problem)
                 """,
                 [codex_student("fail-then-ok", "--fake-failures=2")],
-                max_calls=1,
             )
         self.assertGreaterEqual(time.monotonic() - started, 1.2)
         self.assertEqual(result["status"], "ok")
-        self.assertEqual(
-            self.solver("proof.md").read_text(), "fake proof 1 / Target call limit exceeded"
-        )
+        self.assertEqual(self.solver("proof.md").read_text(), "fake proof 1")
         self.assertEqual(result["calls"], 3)
         self.assertEqual(sorted(p.name for p in self.solver().glob("call-*")), [
             "call-001", "call-002", "call-003"])  # fmt: skip
@@ -898,7 +1242,6 @@ class EpisodeTests(Folder):
         result = self.harness(
             "def solve(p, llm):\n    return llm(p)\n",
             [codex_student("fail-then-ok", "--fake-failures=8")],
-            max_calls=1,
         )
         self.assertEqual((result["status"], result["calls"]), ("ok", 9), result)
         self.assertEqual(self.solver("proof.md").read_text(), "fake proof 1")
@@ -924,9 +1267,7 @@ class EpisodeTests(Folder):
         state = runtime.read_json(self.solver("state.json"))
         self.assertEqual(state["status"], "paused")
         self.assertEqual(state["pause"], pause)
-        self.assertEqual(
-            [call["state"] for call in state["calls"]], ["replaced"] * 3 + ["running"]
-        )
+        self.assertEqual([call["state"] for call in state["calls"]], ["replaced"] * 3 + ["running"])
         self.assertTrue(Path(state["work"]).is_dir())
         self.assertEqual(len(list((self.root / "sandbox").iterdir())), 1)
         self.assertFalse(self.solver("work").exists())  # Copied only when the episode ends.
@@ -1149,26 +1490,32 @@ class EpisodeTests(Folder):
             runtime.failure_text(OSError("disk full"), folder), f"OSError: disk full; see {folder}"
         )
 
-    def test_timeouts_cancels_and_policy_errors_are_not_retried(self):
+    def test_timeouts_cancels_and_validation_errors_are_not_retried(self):
         result = self.harness(
             "def solve(p, llm):\n    return llm(p)\n",
             [{**codex_student("slow"), "timeout_seconds": 0.5}],
         )
         self.assertEqual((result["status"], result["calls"]), ("infrastructure_error", 1))
         self.assertIn("TimeoutExpired", result["error"])
+        # An unexpected tool is a warning now (SPEC 7.2 row 60): the answer is used.
+        seen = caught_warnings(self)
         result = self.harness(
             "def solve(p, llm):\n    return llm(p)\n", [codex_student("mcp")], name="policy"
         )
-        self.assertEqual((result["status"], result["calls"]), ("infrastructure_error", 1))
-        self.assertIn("unexpected tool", result["error"])
+        self.assertEqual((result["status"], result["calls"]), ("ok", 1))
+        self.assertEqual(len(seen), 1)
+        self.assertIn("unexpected_tools", seen[0][0])
         wrapped = runtime.InfrastructureError("InfrastructureError: Process exited 7; see x")
         self.assertTrue(runtime.retryable(wrapped))
         for cause in (
             runtime.InfrastructureError("Evaluation cancelled"),
             runtime.subprocess.TimeoutExpired(["codex"], 5),
-            runtime.InfrastructureError("Codex used an unexpected tool; inspect stdout.jsonl"),
-            runtime.InfrastructureError("Claude Code tools were denied by policy"),
-            ValueError("Claude Code requires a Claude model; choose target.model"),
+            runtime.PermanentError("Unknown backend: 'x'"),
+            runtime.InfrastructureError("a folder name may not contain parentheses: /a (b)"),
+            runtime.InfrastructureError(
+                "Choose models.base_model.model for Claude Code before running"
+            ),
+            runtime.InfrastructureError("x (the provider refused the request: no such model)"),
         ):
             with self.subTest(cause=str(cause)):
                 try:
@@ -1506,9 +1853,1354 @@ class EpisodeTests(Folder):
                 self.assertEqual(result["status"], "candidate_error")
                 self.assertIn("died without a result", result["error"])
 
-    def test_students_need_distinct_names(self):
-        with self.assertRaisesRegex(ValueError, "one or more base models with distinct"):
-            self.harness("def solve(p, llm):\n    return 'x'\n", [codex_student(), codex_student()])
+    def test_two_base_models_with_one_name_are_a_warning_and_the_first_wins(self):
+        """SPEC 7.2 row 63: llm(model=...) reaches the first of them."""
+        first, second = codex_student(), {**claude_student(), "model": "fake-codex"}
+        result = self.harness(
+            "def solve(p, llm):\n    return llm(p, model='fake-codex')\n", [first, second]
+        )
+        self.assertEqual(result["status"], "ok", result)
+        self.assertEqual(self.solver("proof.md").read_text(), "fake proof 1")  # Codex: the first
+        self.assertEqual(
+            runtime.read_json(self.solver("call-001", "request.json"))["backend"], "codex"
+        )
+        (text,) = [w for w in result["warnings"] if w.startswith("Two base models")]
+        self.assertIn("Two base models of this step are both 'fake-codex'", text)
+        other = self.file("other/harness.py", "def solve(p, llm):\n    return 'x'\n")
+        with self.assertRaisesRegex(ValueError, "one or more base models"):
+            runtime.run_harness(
+                other, "P", [], LIMITS, self.solver(name="none"), sandbox_root=self.root / "sandbox"
+            )
+        nameless = {k: v for k, v in codex_student().items() if k != "model"}
+        with self.assertRaisesRegex(ValueError, r"Choose models\.second\.model"):
+            runtime.run_harness(
+                other,
+                "P",
+                [{**nameless, "name": "second"}],
+                LIMITS,
+                self.solver(name="nameless"),
+                sandbox_root=self.root / "sandbox",
+            )
+
+    def test_a_goal_call_without_goal_texts_fails_for_good(self):
+        """A step with no goal_session (no goal texts) cannot make a goal call: the call fails for
+        good (the problem cannot finish, and the flow pauses with the reason)."""
+        result = self.harness("def solve(p, llm):\n    return llm(p, goal=True)\n", goal_texts=None)
+        self.assertEqual((result["status"], result["calls"]), ("infrastructure_error", 1), result)
+        self.assertIn("needs the goal session texts of its step", result["error"])
+        error = runtime.read_json(self.solver("call-001", "error.json"))
+        self.assertEqual(error["type"], "PermanentError")
+
+
+class ReplayTests(Folder):
+    """After a pause the harness runs again from the top, and each call it made before is answered
+    from the journal by (model, goal, prompt) alone: a call has no effort of its own
+    (SPEC_v2_UPDATES U10 b), so none is in the key, and a journal entry of an older record that
+    has one matches all the same."""
+
+    SOURCE = """
+        def solve(problem, llm):
+            with open("runs.txt", "a") as log:
+                log.write("run\\n")
+            first = llm("Solve: " + problem)
+            second = llm("Check: " + first, model="fake-claude")
+            return first + " | " + second
+    """
+
+    def paused(self):
+        """An episode paused at the usage limit of its second call (the Claude one)."""
+        models = [codex_student(), claude_student("ok", "--fake-limits=1")]
+        result = self.harness(self.SOURCE, models)
+        self.assertEqual((result["status"], result["pause"]["kind"]), ("paused", "usage_limit"))
+        return models
+
+    def resumed(self, models, source=None):
+        runtime.INTERRUPT.clear()  # what a flow does when it ends: the next one starts clean
+        return self.harness(source or self.SOURCE, models, resume=True)
+
+    def test_a_pause_keeps_the_journal_without_an_effort_and_the_resume_replays_it(self):
+        models = self.paused()
+        state = runtime.read_json(self.solver("state.json"))
+        self.assertEqual([call["state"] for call in state["calls"]], ["done", "running"])
+        first, second = state["calls"]
+        self.assertEqual(
+            first,
+            {
+                "number": 1,
+                "dir": "call-001",
+                "model": "fake-codex",
+                "goal": False,
+                "prompt_sha256": runtime.prompt_hash("Solve: Prove that 1 + 1 = 2."),
+                "state": "done",
+                "thread_id": None,
+                "usage": first["usage"],
+            },
+        )
+        self.assertEqual((second["model"], second["goal"]), ("fake-claude", False))
+        self.assertNotIn("effort", second)
+        result = self.resumed(models)
+        self.assertEqual(result["status"], "ok", result)
+        # The first call was not made again (the counter of both stand-ins would say so).
+        self.assertEqual(self.solver("proof.md").read_text(), "fake proof 1 | fake Claude proof 2")
+        self.assertEqual(result["calls"], 3)
+        self.assertEqual(
+            sorted(path.name for path in self.solver().glob("call-*")),
+            ["call-001", "call-002", "call-003"],
+        )  # no folder for the replayed call
+        state = runtime.read_json(self.solver("state.json"))
+        self.assertEqual([call["state"] for call in state["calls"]], ["done", "replaced", "done"])
+        self.assertEqual(state["calls"][2]["resumed_from"], "call-002")
+        self.assertEqual(self.solver("work", "runs.txt").read_text(), "run\nrun\n")
+        self.assertEqual(result["usage"]["fake-codex"]["calls"], 1)
+
+    def test_an_older_journals_effort_is_not_part_of_the_key(self):
+        models = self.paused()
+        state = runtime.read_json(self.solver("state.json"))
+        for call in state["calls"]:
+            call["effort"] = "low"  # what the journals of v1 (and round 01's records) hold
+        runtime.write_json(self.solver("state.json"), state)
+        result = self.resumed(models)
+        self.assertEqual(result["status"], "ok", result)
+        self.assertEqual(self.solver("proof.md").read_text(), "fake proof 1 | fake Claude proof 2")
+        self.assertFalse([w for w in result["warnings"] if "not one of the calls" in w])
+
+    def test_a_call_that_is_not_one_of_the_recorded_calls_is_new_and_a_warning(self):
+        models = self.paused()
+        asked = 'llm("Check: " + first, model="fake-claude")'
+        other = self.SOURCE.replace(asked, 'llm("Check: " + first)')
+        result = self.resumed(models, other)  # the second call now goes to the default model
+        self.assertEqual(result["status"], "ok", result)
+        (text,) = [w for w in result["warnings"] if "not one of the calls" in w]
+        self.assertIn("The harness's call to fake-codex is not one of the calls recorded", text)
+        self.assertNotIn("effort", text)
+        # The first call was still replayed; the new second call is the codex stand-in's.
+        self.assertEqual(self.solver("proof.md").read_text(), "fake proof 1 | fake proof 2")
+
+
+# The runner section of the shipped workflow files (workflows/*.yaml, `runner`): v1's constants.
+SHIPPED_RETRIES = {
+    "waits_seconds": [30, 60, 120, 300],
+    "give_up_after_seconds": 900,
+    "silent_start_seconds": 120,
+    "pause_grace_seconds": 90,
+}
+SHIPPED_CODEX_SETTINGS = {
+    "agents.enabled": False,
+    "features.multi_agent": False,
+    "features.hooks": False,
+    "features.memories": False,
+    "features.apps": False,
+    "features.plugins": False,
+    "features.remote_plugin": False,
+    "features.skill_mcp_dependency_install": False,
+    "features.tool_suggest": False,
+    "features.image_generation": False,
+    "features.view_image": False,
+    "personality": "none",
+    "skills.include_instructions": False,
+    "tools.update_plan.enabled": False,
+}
+SHIPPED_NETWORK_SITES = [
+    "arxiv.org",
+    "github.com",
+    "githubusercontent.com",
+    "openreview.net",
+    "aclanthology.org",
+    "semanticscholar.org",
+    "huggingface.co",
+    "doi.org",
+    "pypi.org",
+    "pythonhosted.org",
+]
+SHIPPED_CLAUDE_ENV = {
+    "CLAUDE_CODE_MAX_RETRIES": "15",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": "2000",
+}
+# The variables a Claude Code call may get: none may come from the shell that runs the tests.
+CLAUDE_VARIABLES = (
+    *SHIPPED_CLAUDE_ENV,
+    "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB",
+    "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS",
+)
+SETTING_NAMES = (
+    "RETRY_DELAYS",
+    "TRANSIENT_WINDOW_SECONDS",
+    "STARTUP_WATCHDOG",
+    "CODEX_TRIMS",
+    "NETWORK_SITES",
+    "CLAUDE_ENV",
+    "COPY_LIMIT",
+    "SANDBOX",
+)
+
+
+def keep_runner_settings(case):
+    """Put runtime's runner settings back as they were when the test ends."""
+    saved = {name: getattr(runtime, name) for name in SETTING_NAMES}
+    case.addCleanup(lambda: [setattr(runtime, name, value) for name, value in saved.items()])
+
+
+class RunnerSettingsTests(unittest.TestCase):
+    """configure() takes the workflow file's runner section; WARN and digest."""
+
+    def test_configure_sets_every_runner_value(self):
+        keep_runner_settings(self)
+        retries = {"waits_seconds": [1, 2], "give_up_after_seconds": 5, "silent_start_seconds": 7}
+        runtime.configure(
+            {**retries, "pause_grace_seconds": 90},  # the engine's: not runtime's
+            {"features.apps": False},
+            ["example.org"],
+            {"X_VARIABLE": 1},
+            0.5,
+            sandbox=False,
+        )
+        self.assertEqual(runtime.RETRY_DELAYS, (1, 2))
+        self.assertEqual(runtime.TRANSIENT_WINDOW_SECONDS, 5)
+        self.assertEqual(runtime.STARTUP_WATCHDOG, 7)
+        self.assertEqual(runtime.CODEX_TRIMS, {"features.apps": False})
+        self.assertEqual(runtime.NETWORK_SITES, ["example.org"])
+        self.assertEqual(runtime.CLAUDE_ENV, {"X_VARIABLE": "1"})
+        self.assertEqual(runtime.COPY_LIMIT, 512 * 1024)
+        self.assertFalse(runtime.SANDBOX)
+        runtime.configure({}, {}, [], {}, 20)  # a missing retries key keeps its value
+        self.assertEqual((runtime.RETRY_DELAYS, runtime.STARTUP_WATCHDOG), ((1, 2), 7))
+        self.assertEqual((runtime.CODEX_TRIMS, runtime.CLAUDE_ENV), ({}, {}))
+        self.assertTrue(runtime.SANDBOX)
+        # The waits: the last repeats while the window allows it; with none, nothing is tried again
+        # (the first failure is an outage), instead of tries without any wait that never end.
+        runtime.configure({"waits_seconds": [1, 2], "give_up_after_seconds": 5}, {}, [], {}, 20)
+        self.assertEqual([runtime.retry_delay(n) for n in (1, 2, 3)], [1, 2, 2])
+        self.assertIsNone(runtime.retry_delay(3, waited=4))
+        runtime.configure({"waits_seconds": []}, {}, [], {}, 20)
+        self.assertIsNone(runtime.retry_delay(1))
+
+    def test_the_defaults_are_the_shipped_runner_section(self):
+        """What a call gets when configure() was never called (a test, a script): the values of
+        the shipped files' runner section, which are v1's. Read from the module's source, because
+        other tests patch the live values."""
+        text = Path(runtime.__file__).read_text(encoding="utf-8")
+        self.assertIn("\nRETRY_DELAYS = (30, 60, 120, 300)\n", text)
+        self.assertIn("\nTRANSIENT_WINDOW_SECONDS = 900\n", text)
+        self.assertIn("\nSTARTUP_WATCHDOG = 120\n", text)
+        self.assertIn("\nCOPY_LIMIT = 20 * 1024 * 1024\n", text)
+        self.assertIn("\nSANDBOX = True\n", text)
+        defaults = {}
+        for node in ast.parse(text).body:
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+                if node.targets[0].id in ("CODEX_TRIMS", "NETWORK_SITES", "CLAUDE_ENV"):
+                    defaults[node.targets[0].id] = ast.literal_eval(node.value)
+        self.assertEqual(defaults["CODEX_TRIMS"], SHIPPED_CODEX_SETTINGS)
+        self.assertEqual(defaults["NETWORK_SITES"], SHIPPED_NETWORK_SITES)
+        self.assertEqual(defaults["CLAUDE_ENV"], SHIPPED_CLAUDE_ENV)
+        self.assertNotIn("USAGE_LIMIT_POLL", text)  # the usage limit is not polled any more
+
+    def test_the_shipped_runner_section_is_v1s_constants(self):
+        """SHIPPED_* (the shipped files' runner section, which these tests configure) equal v1's
+        constants (tests/fixtures/v1/runner_constants.json, WP1)."""
+        fixture = HERE / "fixtures" / "v1" / "runner_constants.json"
+        if not fixture.is_file():
+            self.skipTest("the fixture of v1's runner constants is not there")
+        v1 = json.loads(fixture.read_text(encoding="utf-8"))
+        self.assertEqual(SHIPPED_RETRIES["waits_seconds"], v1["RETRY_DELAYS"])
+        self.assertEqual(SHIPPED_RETRIES["give_up_after_seconds"], v1["TRANSIENT_WINDOW_SECONDS"])
+        self.assertEqual(SHIPPED_RETRIES["silent_start_seconds"], v1["STARTUP_WATCHDOG"])
+        self.assertEqual(SHIPPED_RETRIES["pause_grace_seconds"], v1["PAUSE_GRACE_SECONDS"])
+        self.assertEqual(SHIPPED_CODEX_SETTINGS, v1["CODEX_TRIMS"])
+        self.assertEqual(SHIPPED_NETWORK_SITES, v1["PROPOSER_HOSTS"])
+        searches = {"CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": v1["WEB_SEARCHES_PER_SESSION"]}
+        self.assertEqual(SHIPPED_CLAUDE_ENV, {**v1["CLAUDE_ENVIRONMENT"], **searches})
+        self.assertEqual(20 * 1024 * 1024, v1["COPY_LIMIT"])
+
+    def test_the_copy_limit_reaches_the_episode(self):
+        keep_runner_settings(self)
+        with tempfile.TemporaryDirectory(prefix="mh-copy-") as folder:
+            source, target = Path(folder) / "work", Path(folder) / "copy"
+            source.mkdir()
+            (source / "small.txt").write_bytes(b"x" * 1000)
+            (source / "big.bin").write_bytes(b"x" * 300_000)
+            runtime.configure({}, {}, [], {}, 0.25)  # 262,144 bytes
+            self.assertEqual(runtime.copy_files(source, target), ["big.bin"])
+            self.assertEqual(sorted(p.name for p in target.iterdir()), ["small.txt"])
+
+    def test_warn_prints_until_the_engine_replaces_it(self):
+        with contextlib.redirect_stderr(io.StringIO()) as log:
+            runtime.warn("something odd", {"source": "call", "where": "/x/call-001"})
+        self.assertEqual(log.getvalue(), "Warning: something odd\n")
+        seen = caught_warnings(self)
+        runtime.warn("again", {"source": "call", "where": "/x"})
+        self.assertEqual(seen, [("again", {"source": "call", "where": "/x"})])
+
+    def test_a_warn_that_fails_does_not_stop_the_caller(self):
+        def broken(text, where):
+            raise OSError("the disk is full")
+
+        with patch.object(runtime, "WARN", broken):
+            with contextlib.redirect_stderr(io.StringIO()) as log:
+                runtime.warn("still said", {})
+        self.assertEqual(log.getvalue(), "Warning: still said\n")
+
+    def test_digest_is_the_sha256_of_a_files_bytes(self):
+        with tempfile.TemporaryDirectory(prefix="mh-digest-") as folder:
+            path = Path(folder) / "f.md"
+            path.write_bytes(b"\xef\xbb\xbfline\r\n")
+            self.assertEqual(runtime.digest(path), hashlib.sha256(path.read_bytes()).hexdigest())
+            self.assertEqual(runtime.digest(str(path)), runtime.digest(path))
+
+
+class Stop(Exception):
+    """Ends a call where it would start its CLI (the golden tests run nothing)."""
+
+
+def canonical(command, root, names=None, drop=()):
+    """A command made comparable across machines and folders: `names` maps machine paths to
+    placeholders (the scratch root to "$S", ...), Claude's --settings and every -c value are
+    parsed, a permission profile's table names "$BASE" instead of the machine's tool folders
+    (runtime.base_roots), and the paths in `drop` are left out of every list. (The golden data
+    below was made with this same function from the capture of v1's commands.)"""
+    names = {str(root): "$S", **(names or {})}
+    base = {str(path) for path in runtime.base_roots("codex")}
+    drop = {str(path) for path in drop}
+
+    def plain(value):
+        if isinstance(value, str):
+            for path, name in names.items():
+                value = value.replace(path, name)
+            return value
+        if isinstance(value, list):
+            return [plain(item) for item in value if not (isinstance(item, str) and item in drop)]
+        if isinstance(value, dict):
+            return {plain(key): plain(item) for key, item in value.items()}
+        return value
+
+    def table(entries):
+        kept = {key: value for key, value in entries.items() if key not in base}
+        return {"$BASE": "read", **kept} if len(kept) < len(entries) else kept
+
+    out, index = [], 0
+    while index < len(command):
+        argument = command[index]
+        if argument == "--settings":
+            out += [argument, plain(json.loads(command[index + 1]))]
+            index += 2
+        elif argument == "-c":
+            key, _, value = command[index + 1].partition("=")
+            parsed = tomllib.loads(f"v = {value}")["v"]
+            if key.endswith(".filesystem"):
+                parsed = table(parsed)
+            out += ["-c", plain(key), plain(parsed)]
+            index += 2
+        else:
+            out.append(plain(argument))
+            index += 1
+    return out
+
+
+# The models of the capture: the shipped workflow's base models, judge and proposer (researcher).
+TARGET = {
+    "backend": "codex",
+    "command": ["codex"],
+    "model": "gpt-6.1-sol",
+    "effort": "max",
+    "reasoning_summary": "auto",
+    "timeout_seconds": 0,
+    "windows_sandbox": "unelevated",
+    "tools": True,
+    "web_search": "live",
+    "compact_tokens": 150000,
+    "price_input": 2,
+    "price_cached_input": 0.1,
+    "price_cache_write": 2.5,
+    "price_output": 10,
+}
+TARGET2 = {
+    "backend": "claude",
+    "command": ["claude"],
+    "model": "claude-opus-5-5",
+    "effort": "high",
+    "reasoning_summary": "auto",
+    "timeout_seconds": 0,
+    "tools": True,
+    "shell": False,
+    "web_search": "live",
+    "price_input": 4,
+    "price_cached_input": 0.2,
+    "price_cache_write": 5,
+    "price_output": 20,
+}
+JUDGE = {
+    "backend": "codex",
+    "command": ["codex"],
+    "model": "gpt-6-astra",
+    "effort": "max",
+    "reasoning_summary": "auto",
+    "timeout_seconds": 3600,
+    "web_search": "live",
+}
+PROPOSER = {
+    "backend": "claude",
+    "command": ["claude"],
+    "model": "claude-opus-5-5",
+    "effort": "max",
+    "reasoning_summary": "auto",
+    "timeout_seconds": 0,
+    "web_search": "live",
+    "env": {"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"},
+}
+
+
+class GoldenArgvTests(unittest.TestCase):
+    """The command, settings and environment of every call path, against v1's: recaptured from
+    the unmodified v1 runtime.py when WP3 started (2026-10-07, SPEC_v2 13.2, with
+    map/runtime-argv/capture.py extended to the researcher, the legacy flags and a Claude base
+    model with a shell). For the same settings they are the same, apart from the differences each
+    test names. Nothing is run: execute is patched."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="mh-argv-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        for name in ("work", "memory", "answers", "jobs", "papers", "judgefolder", "judge-scratch"):
+            (self.root / name).mkdir()
+        home = self.root / "codex-home"
+        home.mkdir()
+        (home / "config.toml").write_text(
+            '[mcp_servers.node_repl]\ncommand = "x"\n[mcp_servers."computer-use"]\ncommand = "y"\n'
+        )
+        environment = patch.dict(os.environ, {"CODEX_HOME": str(home)})
+        environment.start()
+        self.addCleanup(environment.stop)
+        for name in CLAUDE_VARIABLES:
+            os.environ.pop(name, None)
+        keep_runner_settings(self)
+        runtime.configure(
+            SHIPPED_RETRIES,
+            SHIPPED_CODEX_SETTINGS,
+            SHIPPED_NETWORK_SITES,
+            SHIPPED_CLAUDE_ENV,
+            20,
+            sandbox=True,
+        )
+        self.reads = tuple(self.root / name for name in ("memory", "answers", "jobs", "papers"))
+
+    def run_call(self, function):
+        """The command and environment a call would start its CLI with."""
+        captured = {}
+
+        def execute(command, directory, **kwargs):
+            captured.update(command=command, env=kwargs.get("env"))
+            raise Stop()
+
+        with (
+            patch.object(runtime, "execute", side_effect=execute),
+            contextlib.redirect_stderr(io.StringIO()),  # the reasoning report of a call not run
+            self.assertRaises((Stop, runtime.InfrastructureError)),
+        ):
+            function()
+        return captured
+
+    def canonical(self, command, drop=()):
+        return canonical(command, self.root, drop=drop)
+
+    def check(self, name, captured):
+        self.assertEqual(self.canonical(captured["command"]), GOLDEN[name]["command"])
+        self.assertEqual(captured["env"], GOLDEN[name].get("env"))
+
+    def test_codex_exec_of_a_base_model(self):
+        work = self.root / "work"
+        call = lambda: runtime.codex_once(  # noqa: E731
+            TARGET, "PROMPT", self.root / "base-codex", work, base_session(work), sandbox=True
+        )
+        self.check("base-codex", self.run_call(call))
+
+    def test_codex_exec_of_a_base_model_without_the_os_sandbox(self):
+        work = self.root / "work"
+        call = lambda: runtime.codex_once(  # noqa: E731
+            TARGET,
+            "PROMPT",
+            self.root / "base-codex-legacy",
+            work,
+            base_session(work),
+            sandbox=False,
+        )
+        self.check("base-codex-legacy", self.run_call(call))
+
+    def test_codex_exec_of_the_judge(self):
+        session = ask_session("judge", schema=self.root / "schema.json")
+        call = lambda: runtime.codex_once(  # noqa: E731
+            JUDGE, "PROMPT", self.root / "judge-codex", self.root / "judge-scratch", session
+        )
+        self.check("judge-codex", self.run_call(call))
+
+    def test_codex_exec_of_a_codex_proposer(self):
+        access = runtime.Access(read=self.reads, network=True)
+        session = ask_session("proposer", tools=True, access=access)
+        model = {**PROPOSER, "backend": "codex", "command": ["codex"], "model": "gpt-6.1-sol"}
+        del model["env"]
+        call = lambda: runtime.codex_once(  # noqa: E731
+            model, "PROMPT", self.root / "proposer-codex", self.root / "ws", session
+        )
+        self.check("proposer-codex", self.run_call(call))
+
+    def test_claude_base_model(self):
+        """With and without ultracode (SPEC_v2_UPDATES U10 c), and with a shell. A model with
+        ultracode, as the shipped second_base_model is, differs from one without by the keyword
+        in the prompt (not in the command), --forward-subagent-text, the sub-agent tools and
+        enableWorkflows; its env, from the YAML, has the background wait ceiling at 0, which v1
+        forced in code."""
+        work = self.root / "work"
+        hidden = (self.root / "memory", self.root / "answers")
+        waiting = {"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"}
+        for name, model in (
+            ("base-claude", TARGET2),
+            ("base-claude-shell", {**TARGET2, "shell": True}),
+            ("base-claude-ultracode", {**TARGET2, "ultracode": True, "env": waiting}),
+            (
+                "base-claude-ultracode-shell",
+                {**TARGET2, "shell": True, "ultracode": True, "env": waiting},
+            ),
+        ):
+            with self.subTest(name):
+                session = base_session(work, hidden=hidden)
+                call = lambda: runtime.claude_once(  # noqa: E731
+                    model, "PROMPT", self.root / name, work, session
+                )
+                self.check(name, self.run_call(call))
+
+    def test_the_prompt_a_claude_base_model_with_ultracode_is_sent(self):
+        """The keyword and a blank line before the harness's prompt, in the call's prompt.txt (the
+        command line has no prompt: it comes through stdin)."""
+        work = self.root / "work"
+        sent = {}
+
+        def execute(command, directory, **kwargs):
+            sent["stdin"] = kwargs["stdin"]
+            raise Stop()
+
+        for ultracode, expected in ((True, "ultracode\n\nPROMPT"), (False, "PROMPT")):
+            with self.subTest(ultracode=ultracode):
+                model = {**TARGET2, "ultracode": ultracode}
+                with (
+                    patch.object(runtime, "execute", side_effect=execute),
+                    contextlib.redirect_stderr(io.StringIO()),
+                    self.assertRaises(Stop),
+                ):
+                    runtime.base_call(
+                        model, "PROMPT", self.root / f"sent-{ultracode}", work, base_session(work)
+                    )
+                self.assertEqual(sent["stdin"], expected)
+                prompt = (self.root / f"sent-{ultracode}" / "prompt.txt").read_text()
+                self.assertEqual(prompt, expected)
+
+    def test_claude_proposer(self):
+        """The same, but for one difference: v1 also denied the machine's credential folders by
+        code (CREDENTIAL_PATHS); v2 has them from runner.never_readable, in the step's hidden list
+        (SPEC 5.9 e), so here, with only the judge's folder hidden, they are not denied."""
+        access = runtime.Access(read=self.reads, network=True)
+        hidden = (self.root / "judgefolder",)
+        session = ask_session("proposer", tools=True, ultracode=True, access=access, hidden=hidden)
+        call = lambda: runtime.claude_once(  # noqa: E731
+            PROPOSER,
+            "ultracode\n\nPROMPT",
+            self.root / "proposer-claude",
+            self.root / "ws2",
+            session,
+        )
+        self.check("proposer-claude", self.run_call(call))
+        # With runner.never_readable in the hidden list, the existing credentials are denied as
+        # v1 denied them, and get permission rules as well.
+        credentials = [Path(path).expanduser() for path in ("~/.ssh", "~/.claude.json", "~/.aws")]
+        session = runtime.replace(session, hidden=(*hidden, *credentials))
+        call = lambda: runtime.claude_once(  # noqa: E731
+            PROPOSER, "P", self.root / "proposer-claude-2", self.root / "ws2", session
+        )
+        command = self.run_call(call)["command"]
+        settings = json.loads(command[command.index("--settings") + 1])
+        deny_read = settings["sandbox"]["filesystem"]["denyRead"]
+        for path in credentials:
+            self.assertEqual(str(path) in deny_read, path.exists())
+            self.assertIn(f"Read(/{path}/**)", settings["permissions"]["deny"])
+
+    def test_claude_researcher(self):
+        """The same; a kept session (the research step's resume_session: true) has --session-id,
+        and its Continue --resume, where v1 had --no-session-persistence: v1 could not continue a
+        research session at all."""
+        access = runtime.Access(write=(self.root / "papers",), network=True)
+        hidden = (self.root / "judgefolder",)
+        session = ask_session(
+            "researcher", tools=True, ultracode=True, access=access, hidden=hidden
+        )
+        call = lambda: runtime.claude_once(  # noqa: E731
+            PROPOSER,
+            "ultracode\n\nPROMPT",
+            self.root / "researcher-claude",
+            self.root / "ws3",
+            session,
+        )
+        self.check("researcher-claude", self.run_call(call))
+        golden = GOLDEN["researcher-claude"]["command"]
+        position = golden.index("--no-session-persistence")
+        for flag, changes in (
+            ("--session-id", {"session_id": "11111111-1111-4111-8111-111111111111"}),
+            ("--resume", {"session_id": "11111111-1111-4111-8111-111111111111", "resume": True}),
+        ):
+            with self.subTest(flag):
+                kept = runtime.replace(session, **changes)
+                call = lambda: runtime.claude_once(  # noqa: E731
+                    PROPOSER, "P", self.root / f"kept{flag}", self.root / "ws3", kept
+                )
+                command = self.canonical(self.run_call(call)["command"])
+                expected = [
+                    *golden[:position],
+                    flag,
+                    changes["session_id"],
+                    *golden[position + 1 :],
+                ]
+                self.assertEqual(command, expected)
+
+    def test_goal_session_app_server_and_thread_config(self):
+        """The same; the thread's agents table now comes from runner.codex_settings alone (the
+        shipped list has agents.enabled false, as v1 forced it): without it there is no table."""
+        work = self.root / "work"
+        setup = goal.make_setup(TARGET, work, runtime.Access(write=(work,)), True)
+        golden = GOLDEN["goal-appserver"]
+        self.assertEqual(self.canonical(setup.command), golden["command"])
+        self.assertEqual(goal.thread_config(setup.overrides), golden["thread_config"])
+        self.assertEqual(setup.sandbox_param, golden["sandbox_param"])
+        without = {k: v for k, v in setup.overrides.items() if not k.startswith("agents.")}
+        self.assertNotIn("agents", goal.thread_config(without))
+
+    @unittest.skipUnless(runtime.sandbox_available(), "needs codex on PATH (and not Windows)")
+    def test_harness_launch(self):
+        episode = self.root / "episode"
+        (episode / "bundle").mkdir(parents=True)
+        (episode / "boot.py").write_text("")
+        harness = episode / "bundle" / "harness.py"
+        command = runtime.harness_command(
+            "PYTHON", episode / "boot.py", harness, self.root / "work", True
+        )
+        codex = shutil.which("codex")
+        got = canonical(command, self.root, names={codex: "$CODEX"})
+        places = {"BOOT": "$S/episode/boot.py", "HARNESS": "$S/episode/bundle/harness.py"}
+        golden = [
+            places.get(part, part) if isinstance(part, str) else part
+            for part in GOLDEN["harness-launch"]["command"]
+        ]
+        self.assertEqual(got, golden)
+        unsandboxed = runtime.harness_command("PYTHON", "BOOT", "HARNESS", self.root, False)
+        self.assertEqual(unsandboxed, ["PYTHON", "-I", "-B", "-X", "utf8", "BOOT", "HARNESS"])
+
+
+# v1's commands (canonical forms, see canonical()): captured from the unmodified v1 runtime.py of
+# the development copy on 2026-10-07 (sha256 3e18349c...), credential folders left out.
+GOLDEN = json.loads(
+    r"""
+{
+ "base-codex": {
+  "command": [
+   "codex",
+   "exec",
+   "--ephemeral",
+   "--ignore-user-config",
+   "--ignore-rules",
+   "--skip-git-repo-check",
+   "--json",
+   "--color",
+   "never",
+   "--model",
+   "gpt-6.1-sol",
+   "--cd",
+   "$S/work",
+   "--output-last-message",
+   "$S/base-codex/response.txt",
+   "-c",
+   "approval_policy",
+   "never",
+   "-c",
+   "history.persistence",
+   "none",
+   "-c",
+   "check_for_update_on_startup",
+   false,
+   "-c",
+   "features.shell_tool",
+   true,
+   "-c",
+   "agents.enabled",
+   false,
+   "-c",
+   "features.multi_agent",
+   false,
+   "-c",
+   "features.hooks",
+   false,
+   "-c",
+   "features.memories",
+   false,
+   "-c",
+   "features.apps",
+   false,
+   "-c",
+   "features.plugins",
+   false,
+   "-c",
+   "features.remote_plugin",
+   false,
+   "-c",
+   "features.skill_mcp_dependency_install",
+   false,
+   "-c",
+   "features.tool_suggest",
+   false,
+   "-c",
+   "features.image_generation",
+   false,
+   "-c",
+   "features.view_image",
+   false,
+   "-c",
+   "personality",
+   "none",
+   "-c",
+   "skills.include_instructions",
+   false,
+   "-c",
+   "tools.update_plan.enabled",
+   false,
+   "-c",
+   "web_search",
+   "live",
+   "-c",
+   "model_reasoning_effort",
+   "max",
+   "-c",
+   "model_reasoning_summary",
+   "auto",
+   "-c",
+   "hide_agent_reasoning",
+   false,
+   "-c",
+   "model_auto_compact_token_limit",
+   150000,
+   "-c",
+   "permissions.mh_base_model.filesystem",
+   {"$BASE": "read", ":minimal": "read", "$S/work": "write", ":workspace_roots": {".": "write"}},
+   "-c",
+   "default_permissions",
+   "mh_base_model",
+   "-"
+  ]
+ },
+ "base-codex-legacy": {
+  "command": [
+   "codex",
+   "exec",
+   "--ephemeral",
+   "--ignore-user-config",
+   "--ignore-rules",
+   "--skip-git-repo-check",
+   "--json",
+   "--color",
+   "never",
+   "--sandbox",
+   "workspace-write",
+   "--model",
+   "gpt-6.1-sol",
+   "--cd",
+   "$S/work",
+   "--output-last-message",
+   "$S/base-codex-legacy/response.txt",
+   "-c",
+   "approval_policy",
+   "never",
+   "-c",
+   "history.persistence",
+   "none",
+   "-c",
+   "check_for_update_on_startup",
+   false,
+   "-c",
+   "features.shell_tool",
+   true,
+   "-c",
+   "agents.enabled",
+   false,
+   "-c",
+   "features.multi_agent",
+   false,
+   "-c",
+   "features.hooks",
+   false,
+   "-c",
+   "features.memories",
+   false,
+   "-c",
+   "features.apps",
+   false,
+   "-c",
+   "features.plugins",
+   false,
+   "-c",
+   "features.remote_plugin",
+   false,
+   "-c",
+   "features.skill_mcp_dependency_install",
+   false,
+   "-c",
+   "features.tool_suggest",
+   false,
+   "-c",
+   "features.image_generation",
+   false,
+   "-c",
+   "features.view_image",
+   false,
+   "-c",
+   "personality",
+   "none",
+   "-c",
+   "skills.include_instructions",
+   false,
+   "-c",
+   "tools.update_plan.enabled",
+   false,
+   "-c",
+   "web_search",
+   "live",
+   "-c",
+   "model_reasoning_effort",
+   "max",
+   "-c",
+   "model_reasoning_summary",
+   "auto",
+   "-c",
+   "hide_agent_reasoning",
+   false,
+   "-c",
+   "model_auto_compact_token_limit",
+   150000,
+   "-c",
+   "sandbox_workspace_write.network_access",
+   false,
+   "-"
+  ]
+ },
+ "judge-codex": {
+  "command": [
+   "codex",
+   "exec",
+   "--ephemeral",
+   "--ignore-user-config",
+   "--ignore-rules",
+   "--skip-git-repo-check",
+   "--json",
+   "--color",
+   "never",
+   "--model",
+   "gpt-6-astra",
+   "--cd",
+   "$S/judge-scratch",
+   "--output-last-message",
+   "$S/judge-codex/response.txt",
+   "--output-schema",
+   "$S/schema.json",
+   "-c",
+   "approval_policy",
+   "never",
+   "-c",
+   "history.persistence",
+   "none",
+   "-c",
+   "check_for_update_on_startup",
+   false,
+   "-c",
+   "features.shell_tool",
+   false,
+   "-c",
+   "agents.enabled",
+   false,
+   "-c",
+   "features.multi_agent",
+   false,
+   "-c",
+   "features.hooks",
+   false,
+   "-c",
+   "features.memories",
+   false,
+   "-c",
+   "features.apps",
+   false,
+   "-c",
+   "features.plugins",
+   false,
+   "-c",
+   "features.remote_plugin",
+   false,
+   "-c",
+   "features.skill_mcp_dependency_install",
+   false,
+   "-c",
+   "features.tool_suggest",
+   false,
+   "-c",
+   "features.image_generation",
+   false,
+   "-c",
+   "features.view_image",
+   false,
+   "-c",
+   "personality",
+   "none",
+   "-c",
+   "skills.include_instructions",
+   false,
+   "-c",
+   "tools.update_plan.enabled",
+   false,
+   "-c",
+   "web_search",
+   "live",
+   "-c",
+   "model_reasoning_effort",
+   "max",
+   "-c",
+   "model_reasoning_summary",
+   "auto",
+   "-c",
+   "hide_agent_reasoning",
+   false,
+   "-c",
+   "permissions.mh_judge.filesystem",
+   {"$BASE": "read", ":minimal": "read", ":workspace_roots": {".": "read"}},
+   "-c",
+   "default_permissions",
+   "mh_judge",
+   "-"
+  ]
+ },
+ "proposer-codex": {
+  "command": [
+   "codex",
+   "exec",
+   "--ephemeral",
+   "--ignore-user-config",
+   "--ignore-rules",
+   "--skip-git-repo-check",
+   "--json",
+   "--color",
+   "never",
+   "--model",
+   "gpt-6.1-sol",
+   "--cd",
+   "$S/ws",
+   "--output-last-message",
+   "$S/proposer-codex/response.txt",
+   "-c",
+   "approval_policy",
+   "never",
+   "-c",
+   "history.persistence",
+   "none",
+   "-c",
+   "check_for_update_on_startup",
+   false,
+   "-c",
+   "features.shell_tool",
+   true,
+   "-c",
+   "agents.enabled",
+   false,
+   "-c",
+   "features.multi_agent",
+   false,
+   "-c",
+   "features.hooks",
+   false,
+   "-c",
+   "features.memories",
+   false,
+   "-c",
+   "features.apps",
+   false,
+   "-c",
+   "features.plugins",
+   false,
+   "-c",
+   "features.remote_plugin",
+   false,
+   "-c",
+   "features.skill_mcp_dependency_install",
+   false,
+   "-c",
+   "features.tool_suggest",
+   false,
+   "-c",
+   "features.image_generation",
+   false,
+   "-c",
+   "features.view_image",
+   false,
+   "-c",
+   "personality",
+   "none",
+   "-c",
+   "skills.include_instructions",
+   false,
+   "-c",
+   "tools.update_plan.enabled",
+   false,
+   "-c",
+   "web_search",
+   "live",
+   "-c",
+   "model_reasoning_effort",
+   "max",
+   "-c",
+   "model_reasoning_summary",
+   "auto",
+   "-c",
+   "hide_agent_reasoning",
+   false,
+   "-c",
+   "permissions.mh_proposer.filesystem",
+   {"$BASE": "read", ":minimal": "read", "$S/memory": "read", "$S/answers": "read", "$S/jobs": "read", "$S/papers": "read", ":workspace_roots": {".": "write"}},
+   "-c",
+   "permissions.mh_proposer.network",
+   {"enabled": true},
+   "-c",
+   "default_permissions",
+   "mh_proposer",
+   "-"
+  ]
+ },
+ "base-claude": {
+  "command": [
+   "claude",
+   "--print",
+   "--output-format",
+   "stream-json",
+   "--verbose",
+   "--include-partial-messages",
+   "--no-session-persistence",
+   "--safe-mode",
+   "--restricted",
+   "--setting-sources",
+   "",
+   "--settings",
+   {"disableAllHooks": true, "autoMemoryEnabled": false, "disableClaudeAiConnectors": true, "permissions": {"defaultMode": "dontAsk", "allow": ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch"], "deny": ["mcp__*", "Skill", "PowerShell", "WebFetch", "Agent", "Task"]}, "sandbox": {"enabled": false, "failIfUnavailable": false, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false, "excludedCommands": [], "network": {"allowedDomains": [], "deniedDomains": ["*"], "allowAllUnixSockets": false, "allowUnixSockets": [], "allowLocalBinding": false}}},
+   "--strict-mcp-config",
+   "--mcp-config",
+   "{\"mcpServers\":{}}",
+   "--disable-slash-commands",
+   "--no-chrome",
+   "--permission-mode",
+   "dontAsk",
+   "--permission-prompts",
+   "none",
+   "--tools",
+   "Read,Write,Edit,Glob,Grep,WebSearch",
+   "--model",
+   "claude-opus-5-5",
+   "--effort",
+   "high"
+  ],
+  "env": {"CLAUDE_CODE_MAX_RETRIES": "15", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": "2000"}
+ },
+ "base-claude-shell": {
+  "command": [
+   "claude",
+   "--print",
+   "--output-format",
+   "stream-json",
+   "--verbose",
+   "--include-partial-messages",
+   "--no-session-persistence",
+   "--safe-mode",
+   "--restricted",
+   "--setting-sources",
+   "",
+   "--settings",
+   {"disableAllHooks": true, "autoMemoryEnabled": false, "disableClaudeAiConnectors": true, "permissions": {"defaultMode": "dontAsk", "allow": ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch"], "deny": ["mcp__*", "Skill", "PowerShell", "WebFetch", "Agent", "Task", "Read(/$S/answers)", "Read(/$S/answers/**)", "Read(/$S/memory)", "Read(/$S/memory/**)"]}, "sandbox": {"enabled": true, "failIfUnavailable": true, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false, "excludedCommands": [], "network": {"allowedDomains": [], "deniedDomains": ["*"], "allowAllUnixSockets": false, "allowUnixSockets": [], "allowLocalBinding": false}}},
+   "--strict-mcp-config",
+   "--mcp-config",
+   "{\"mcpServers\":{}}",
+   "--disable-slash-commands",
+   "--no-chrome",
+   "--permission-mode",
+   "dontAsk",
+   "--permission-prompts",
+   "none",
+   "--tools",
+   "Read,Write,Edit,Glob,Grep,Bash,WebSearch",
+   "--model",
+   "claude-opus-5-5",
+   "--effort",
+   "high"
+  ],
+  "env": {"CLAUDE_CODE_MAX_RETRIES": "15", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": "2000"}
+ },
+ "base-claude-ultracode": {
+  "command": [
+   "claude",
+   "--print",
+   "--output-format",
+   "stream-json",
+   "--verbose",
+   "--include-partial-messages",
+   "--no-session-persistence",
+   "--safe-mode",
+   "--restricted",
+   "--forward-subagent-text",
+   "--setting-sources",
+   "",
+   "--settings",
+   {"disableAllHooks": true, "autoMemoryEnabled": false, "disableClaudeAiConnectors": true, "permissions": {"defaultMode": "dontAsk", "allow": ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "Agent", "Workflow", "TaskOutput", "TaskStop", "ToolSearch"], "deny": ["mcp__*", "Skill", "PowerShell", "WebFetch"]}, "sandbox": {"enabled": false, "failIfUnavailable": false, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false, "excludedCommands": [], "network": {"allowedDomains": [], "deniedDomains": ["*"], "allowAllUnixSockets": false, "allowUnixSockets": [], "allowLocalBinding": false}}, "enableWorkflows": true},
+   "--strict-mcp-config",
+   "--mcp-config",
+   "{\"mcpServers\":{}}",
+   "--disable-slash-commands",
+   "--no-chrome",
+   "--permission-mode",
+   "dontAsk",
+   "--permission-prompts",
+   "none",
+   "--tools",
+   "Read,Write,Edit,Glob,Grep,WebSearch,Agent,Workflow,TaskOutput,TaskStop,ToolSearch",
+   "--model",
+   "claude-opus-5-5",
+   "--effort",
+   "high"
+  ],
+  "env": {"CLAUDE_CODE_MAX_RETRIES": "15", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": "2000", "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"}
+ },
+ "base-claude-ultracode-shell": {
+  "command": [
+   "claude",
+   "--print",
+   "--output-format",
+   "stream-json",
+   "--verbose",
+   "--include-partial-messages",
+   "--no-session-persistence",
+   "--safe-mode",
+   "--restricted",
+   "--forward-subagent-text",
+   "--setting-sources",
+   "",
+   "--settings",
+   {"disableAllHooks": true, "autoMemoryEnabled": false, "disableClaudeAiConnectors": true, "permissions": {"defaultMode": "dontAsk", "allow": ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "Agent", "Workflow", "TaskOutput", "TaskStop", "ToolSearch"], "deny": ["mcp__*", "Skill", "PowerShell", "WebFetch", "Read(/$S/answers)", "Read(/$S/answers/**)", "Read(/$S/memory)", "Read(/$S/memory/**)"]}, "sandbox": {"enabled": true, "failIfUnavailable": true, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false, "excludedCommands": [], "network": {"allowedDomains": [], "deniedDomains": ["*"], "allowAllUnixSockets": false, "allowUnixSockets": [], "allowLocalBinding": false}}, "enableWorkflows": true},
+   "--strict-mcp-config",
+   "--mcp-config",
+   "{\"mcpServers\":{}}",
+   "--disable-slash-commands",
+   "--no-chrome",
+   "--permission-mode",
+   "dontAsk",
+   "--permission-prompts",
+   "none",
+   "--tools",
+   "Read,Write,Edit,Glob,Grep,Bash,WebSearch,Agent,Workflow,TaskOutput,TaskStop,ToolSearch",
+   "--model",
+   "claude-opus-5-5",
+   "--effort",
+   "high"
+  ],
+  "env": {"CLAUDE_CODE_MAX_RETRIES": "15", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": "2000", "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"}
+ },
+ "proposer-claude": {
+  "command": [
+   "claude",
+   "--print",
+   "--output-format",
+   "stream-json",
+   "--verbose",
+   "--include-partial-messages",
+   "--no-session-persistence",
+   "--safe-mode",
+   "--restricted",
+   "--add-dir",
+   "$S/memory",
+   "$S/answers",
+   "$S/jobs",
+   "$S/papers",
+   "--forward-subagent-text",
+   "--setting-sources",
+   "",
+   "--settings",
+   {"disableAllHooks": true, "autoMemoryEnabled": false, "disableClaudeAiConnectors": true, "permissions": {"defaultMode": "dontAsk", "allow": ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebSearch", "WebFetch(domain:*)", "Agent", "Workflow", "TaskOutput", "TaskStop", "ToolSearch"], "deny": ["mcp__*", "Skill", "PowerShell", "Read(/$S/judgefolder)", "Read(/$S/judgefolder/**)", "Edit(/$S/judgefolder)", "Edit(/$S/judgefolder/**)", "Edit(/$S/memory)", "Edit(/$S/memory/**)", "Edit(/$S/answers)", "Edit(/$S/answers/**)", "Edit(/$S/jobs)", "Edit(/$S/jobs/**)", "Edit(/$S/papers)", "Edit(/$S/papers/**)"]}, "sandbox": {"enabled": true, "failIfUnavailable": true, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false, "excludedCommands": [], "filesystem": {"denyRead": ["$S/judgefolder"], "denyWrite": ["$S/judgefolder", "$S/memory", "$S/answers", "$S/jobs", "$S/papers"], "allowWrite": []}, "network": {"allowedDomains": ["arxiv.org", "github.com", "githubusercontent.com", "openreview.net", "aclanthology.org", "semanticscholar.org", "huggingface.co", "doi.org", "pypi.org", "pythonhosted.org"], "allowAllUnixSockets": false, "allowUnixSockets": [], "allowLocalBinding": false}}, "enableWorkflows": true},
+   "--strict-mcp-config",
+   "--mcp-config",
+   "{\"mcpServers\":{}}",
+   "--disable-slash-commands",
+   "--no-chrome",
+   "--permission-mode",
+   "dontAsk",
+   "--permission-prompts",
+   "none",
+   "--tools",
+   "Read,Write,Edit,Glob,Grep,Bash,WebSearch,WebFetch,Agent,Workflow,TaskOutput,TaskStop,ToolSearch",
+   "--model",
+   "claude-opus-5-5",
+   "--effort",
+   "max"
+  ],
+  "env": {"CLAUDE_CODE_MAX_RETRIES": "15", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1", "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": "2000", "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"}
+ },
+ "researcher-claude": {
+  "command": [
+   "claude",
+   "--print",
+   "--output-format",
+   "stream-json",
+   "--verbose",
+   "--include-partial-messages",
+   "--no-session-persistence",
+   "--safe-mode",
+   "--restricted",
+   "--add-dir",
+   "$S/papers",
+   "--forward-subagent-text",
+   "--setting-sources",
+   "",
+   "--settings",
+   {"disableAllHooks": true, "autoMemoryEnabled": false, "disableClaudeAiConnectors": true, "permissions": {"defaultMode": "dontAsk", "allow": ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebSearch", "WebFetch(domain:*)", "Agent", "Workflow", "TaskOutput", "TaskStop", "ToolSearch"], "deny": ["mcp__*", "Skill", "PowerShell", "Read(/$S/judgefolder)", "Read(/$S/judgefolder/**)", "Edit(/$S/judgefolder)", "Edit(/$S/judgefolder/**)"]}, "sandbox": {"enabled": true, "failIfUnavailable": true, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false, "excludedCommands": [], "filesystem": {"denyRead": ["$S/judgefolder"], "denyWrite": ["$S/judgefolder"], "allowWrite": ["$S/papers"]}, "network": {"allowedDomains": ["arxiv.org", "github.com", "githubusercontent.com", "openreview.net", "aclanthology.org", "semanticscholar.org", "huggingface.co", "doi.org", "pypi.org", "pythonhosted.org"], "allowAllUnixSockets": false, "allowUnixSockets": [], "allowLocalBinding": false}}, "enableWorkflows": true},
+   "--strict-mcp-config",
+   "--mcp-config",
+   "{\"mcpServers\":{}}",
+   "--disable-slash-commands",
+   "--no-chrome",
+   "--permission-mode",
+   "dontAsk",
+   "--permission-prompts",
+   "none",
+   "--tools",
+   "Read,Write,Edit,Glob,Grep,Bash,WebSearch,WebFetch,Agent,Workflow,TaskOutput,TaskStop,ToolSearch",
+   "--model",
+   "claude-opus-5-5",
+   "--effort",
+   "max"
+  ],
+  "env": {"CLAUDE_CODE_MAX_RETRIES": "15", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1", "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": "2000", "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"}
+ },
+ "goal-appserver": {
+  "command": [
+   "codex",
+   "app-server",
+   "-c",
+   "approval_policy",
+   "never",
+   "-c",
+   "check_for_update_on_startup",
+   false,
+   "-c",
+   "features.shell_tool",
+   true,
+   "-c",
+   "agents.enabled",
+   false,
+   "-c",
+   "features.multi_agent",
+   false,
+   "-c",
+   "features.hooks",
+   false,
+   "-c",
+   "features.memories",
+   false,
+   "-c",
+   "features.apps",
+   false,
+   "-c",
+   "features.plugins",
+   false,
+   "-c",
+   "features.remote_plugin",
+   false,
+   "-c",
+   "features.skill_mcp_dependency_install",
+   false,
+   "-c",
+   "features.tool_suggest",
+   false,
+   "-c",
+   "features.image_generation",
+   false,
+   "-c",
+   "features.view_image",
+   false,
+   "-c",
+   "personality",
+   "none",
+   "-c",
+   "skills.include_instructions",
+   false,
+   "-c",
+   "tools.update_plan.enabled",
+   false,
+   "-c",
+   "notify",
+   [],
+   "-c",
+   "web_search",
+   "live",
+   "-c",
+   "model_reasoning_effort",
+   "max",
+   "-c",
+   "model_reasoning_summary",
+   "auto",
+   "-c",
+   "hide_agent_reasoning",
+   false,
+   "-c",
+   "model_auto_compact_token_limit",
+   150000,
+   "-c",
+   "permissions.mh_base_model.filesystem",
+   {"$BASE": "read", ":minimal": "read", "$S/work": "write", ":workspace_roots": {".": "write"}},
+   "-c",
+   "default_permissions",
+   "mh_base_model",
+   "-c",
+   "mcp_servers.computer-use.enabled",
+   false,
+   "-c",
+   "mcp_servers.node_repl.enabled",
+   false,
+   "--enable",
+   "goals"
+  ],
+  "thread_config": {"model_reasoning_effort": "max", "model_reasoning_summary": "auto", "web_search": "live", "features": {"shell_tool": true, "multi_agent": false, "hooks": false, "memories": false, "apps": false, "plugins": false, "remote_plugin": false, "skill_mcp_dependency_install": false, "tool_suggest": false, "image_generation": false, "view_image": false, "goals": true}, "agents": {"enabled": false}, "notify": [], "include_apps_instructions": false, "model_auto_compact_token_limit": 150000},
+  "sandbox_param": {"permissions": "mh_base_model"}
+ },
+ "harness-launch": {
+  "command": [
+   "$CODEX",
+   "sandbox",
+   "-P",
+   "mh_harness",
+   "-C",
+   "$S/work",
+   "-c",
+   "permissions.mh_harness.filesystem",
+   {"$BASE": "read", ":minimal": "read", "$S/episode/bundle": "read", "$S/episode/boot.py": "read", "$S/work": "write"},
+   "-c",
+   "default_permissions",
+   "mh_harness",
+   "--",
+   "PYTHON",
+   "-I",
+   "-B",
+   "-X",
+   "utf8",
+   "BOOT",
+   "HARNESS"
+  ]
+ }
+}
+"""
+)
 
 
 if __name__ == "__main__":

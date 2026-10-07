@@ -1,5 +1,6 @@
 """The OS sandboxes for real: `codex sandbox` around harness code, and the permission profiles
-codex_call builds, rendered by `codex debug prompt-input`. Neither makes a model call.
+runtime.codex_once builds for each kind of session, rendered by `codex debug prompt-input`.
+Neither makes a model call.
 
 Skipped when codex is not on PATH (or on Windows). The folders live under ROOT/runs/, inside the
 home directory: macOS lets every process read and write /private/tmp, so a test there would
@@ -16,7 +17,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from test_runtime import codex_student, fast_retries, overrides
+from test_runtime import ask_session, base_session, codex_student, fast_retries, overrides
 
 import runtime
 
@@ -102,7 +103,7 @@ class SandboxTests(unittest.TestCase):
                 "sibling_folder": str(secret),
                 "memory_file": str(memory / "rationale.md"),
                 "frozen_source": str(bundle / "harness.py"),
-                "runtime_source": str(runtime.ROOT / "runtime.py"),
+                "runtime_source": str(Path(runtime.__file__).resolve()),  # runner/runtime.py
                 "other_episode": str(other),
                 "own_prompt_file": "BUNDLE/prompt.md",
             },
@@ -131,7 +132,7 @@ class SandboxTests(unittest.TestCase):
                 bundle / "harness.py",
                 "Prove the sandbox holds.",
                 [codex_student()],
-                {"max_calls": 0, "problem_timeout_seconds": 120, "max_parallel_calls": 1},
+                {"problem_timeout_seconds": 120, "max_parallel_calls": 1},
                 solver,
                 sandbox_root=sandbox_root,
             )
@@ -170,7 +171,7 @@ class SandboxTests(unittest.TestCase):
                 bundle / "harness.py",
                 "P",
                 [codex_student()],
-                {"max_calls": 0, "problem_timeout_seconds": 60, "max_parallel_calls": 1},
+                {"problem_timeout_seconds": 60, "max_parallel_calls": 1},
                 self.root / "solver-001",
                 sandbox_root=self.folder("sandbox"),
             )
@@ -179,22 +180,26 @@ class SandboxTests(unittest.TestCase):
         log = (self.root / "solver-001" / "harness.log").read_text()
         self.assertIn("Operation not permitted", log)
 
-    def test_codex_accepts_each_role_profile(self):
-        """The exact -c flags codex_call builds, rendered without a model call."""
-        memory, answers, jobs = (self.folder(name) for name in ("memory", "answers", "jobs"))
+    def test_codex_accepts_each_sessions_profile(self):
+        """The exact -c flags runtime.codex_once builds, rendered without a model call."""
+        rounds, answers, jobs = (self.folder(name) for name in ("rounds", "answers", "jobs"))
         papers, work = self.folder("papers"), self.folder("work")
         cases = {
-            "student": (runtime.Access(write=(work,)), "write"),
-            # run.proposer_access: the papers library is read-only, like memory and answers.
+            "base_model": (base_session(work), "write"),
+            # steps.proposal: the rounds, the problems, the answers and the papers, read-only.
             "proposer": (
-                runtime.Access(read=(memory, answers, jobs, papers), network=True),
+                ask_session(
+                    "proposer",
+                    tools=True,
+                    access=runtime.Access(read=(rounds, answers, jobs, papers), network=True),
+                ),
                 "write",
             ),
-            "judge": (runtime.Access(), "read"),
+            "judge": (ask_session("judge"), "read"),
         }
-        for role, (access, workspace) in cases.items():
-            with self.subTest(role=role):
-                command = self.built_command(role, access, work)
+        for role, (session, workspace) in cases.items():
+            with self.subTest(session=role):
+                command = self.built_command(role, session, work)
                 flags = [command[i + 1] for i, a in enumerate(command[:-1]) if a == "-c"]
                 arguments = [part for flag in flags for part in ("-c", flag)]
                 rendered = subprocess.run(
@@ -216,7 +221,7 @@ class SandboxTests(unittest.TestCase):
                     '<permission_profile type="managed"><file_system type="restricted">', context
                 )
                 self.assertIn('<entry access="read"><special>:minimal</special></entry>', context)
-                name = "mh_base_model" if role == "student" else f"mh_{role}"
+                name = "mh_base_model" if role == "base_model" else f"mh_{role}"
                 table = overrides(command)[f"permissions.{name}.filesystem"]
                 for path, mode in table.items():
                     if not path.startswith(":"):
@@ -231,8 +236,9 @@ class SandboxTests(unittest.TestCase):
                 if role == "judge":
                     self.assertIn("`sandbox_mode` is `read-only`", permissions)
 
-    def built_command(self, role, access, work):
-        """The command codex_call builds for a real gpt-6-astra call; nothing is executed."""
+    def built_command(self, name, session, work):
+        """The command runtime.codex_once builds for a real gpt-6-astra call; nothing is
+        executed."""
         captured = {}
 
         def execute(command, directory, **kwargs):
@@ -245,9 +251,7 @@ class SandboxTests(unittest.TestCase):
             patch.object(runtime, "execute", side_effect=execute),
             self.assertRaises(runtime.InfrastructureError),
         ):
-            runtime.codex_call(
-                model, "Task", self.root / "calls" / role, work, role=role, access=access
-            )
+            runtime.codex_once(model, "Task", self.root / "calls" / name, work, session)
         return captured["command"]
 
 
