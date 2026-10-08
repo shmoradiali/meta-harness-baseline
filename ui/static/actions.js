@@ -90,49 +90,36 @@ export function startSearch() {
   return askOnce(confirmStart);
 }
 
-// ------------------------------------------------------------------ New run
-// A search goes on in the folder that folders.run names. A new run (for example after the problem set changed) is the
-// same search in a new, empty folder: this saves the new folder into the workflow file, then opens Start search. The
-// old run's records stay where they are; setting folders.run back to that folder continues it.
-function nextFolder(current) {
-  const found = current.match(/^(.*?)(\d+)$/);
-  return found ? found[1] + String(Number(found[2]) + 1) : `${current}-2`;
-}
-
-export async function newRun() {
-  if (isLive()) { toast('A search is running on this workflow file: pause it first.', 'bad'); return; }
-  if (!(await settleUnsaved('New run'))) return;
-  const section = outline() && outline().sections && outline().sections.folders;
-  const run = ((section && section.fields) || []).find((item) => item.key === 'run');
-  if (!run) { toast('This workflow file has no folders.run, the folder a search keeps its records in.', 'bad'); return; }
-  const current = String(run.value);
-  const input = h('input', { type: 'text', id: 'newRunFolder', value: nextFolder(current), spellcheck: 'false' });
-  const said = h('div');
+// ------------------------------------------------------------------ Cancel run
+// Cancel the search's run (paused, blocked or finished): its records folder is moved, whole, to
+// archive/cancelled-runs/<name>-<time>/ (nothing is deleted), and the next Start search begins a new run from round 1
+// in the same folder, for example after the problem set changed. Not while it runs: pause it first.
+export async function cancelRun() {
+  if (isLive()) { toast('The search is running: pause it first, then cancel it.', 'bad'); return; }
+  const run = runOf() || {};
+  if (!run.exists && run.format !== 1) { toast('There is no run to cancel: Start search begins a new one.', 'bad'); return; }
+  const records = folderName(run.folder) || 'the records folder';
+  const done = run.after_round || 0;
   const choice = await openDialog({
-    title: 'Start a new run',
+    title: `Cancel the run in ${records}?`,
     body: h('div', { class: 'stack' },
-      h('p', null, `The search keeps its records in folders.run, now ${current}. A new run starts from round 1 in a new folder: `
-        + 'the current run\'s records stay where they are, and setting folders.run back to that folder continues it.'),
-      h('div', { class: 'field' }, h('label', { for: 'newRunFolder' }, 'New records folder (relative to the workflow file)'), input),
-      said,
-      h('p', { class: 'small muted' }, 'This saves folders.run into the workflow file, then opens Start search, where you see what runs and can set Pause after round.')),
+      note('warn', h('strong', null, done ? `This run has finished ${plural(done, 'round')}. ` : 'This run has no finished round. '),
+        `Its records folder is moved to archive/cancelled-runs/ with the date and time in its name: nothing is deleted, but the run cannot be continued from the page any more.`),
+      h('p', null, `The next Start search then begins a new run from round 1 in ${records}, with the problems and settings as they are now.`)),
     actions: [
-      { label: 'Cancel', tip: 'Close this dialog without changing anything.', value: null },
-      { label: 'Save and start…', kind: 'primary', value: 'go', tip: 'Write the new folders.run into the workflow file, then open Start search.',
-        onClick: () => {
-          const value = input.value.trim();
-          const problem = !value ? 'Name a folder.' : value === current ? 'That is the current folder: choose a new one.'
-            : /[\n\r]/.test(value) ? 'A folder name cannot hold a line break.' : '';
-          if (problem) replace(said, note('bad', problem));
-          return !problem;
-        } },
+      { label: 'Keep the run', tip: 'Close this dialog without changing anything.', value: null },
+      { label: 'Cancel run', kind: 'danger', value: 'go', tip: `Move ${records} to archive/cancelled-runs/.` },
     ],
   }).closed;
   if (choice !== 'go') return;
-  if (!(await saveChanges({ 'folders.run': input.value.trim() }, 'New run'))) return;
+  try {
+    const answer = await post('/api/run/cancel', { config: configPath() });
+    toast(`The run was moved to ${answer.moved_to}. Start search begins a new run.`);
+  } catch (error) {
+    reportError(error);
+  }
   await refreshState().catch(() => {});
   await refreshPlan().catch(() => {});
-  return startSearch();
 }
 
 // The "Pause after round" field: { element, value(): null (empty), NaN (not a whole number from 1) or N }.

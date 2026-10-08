@@ -39,6 +39,11 @@ import settings
 from jobs import Jobs
 from settings import ROOT, STATE_DIR, UI_DIR
 
+try:
+    import fcntl  # the folder's lock is an flock (not on Windows)
+except ImportError:
+    fcntl = None
+
 VERSION = "2.0"
 STATIC = UI_DIR / "static"
 MIME = {
@@ -911,6 +916,35 @@ class App:
             stream.write(json.dumps({"round": wanted, "at": now_text()}) + "\n")
         os.replace(temporary, file)
         return {"round": wanted}
+
+    def post_run_cancel(self, body):
+        """Cancel the search's run: its records folder is moved, whole, to
+        archive/cancelled-runs/<folder name>-<YYYYMMDD-HHMMSS>/ (nothing is deleted), so that the next
+        Start search begins a new run from round 1 in the same folder. Not while a run.py works there:
+        the move holds the folder's lock itself, so a run.py starting meanwhile waits at the lock."""
+        context = self.context(body.get("config"))
+        run = context["paths"]["run"]
+        if not run or not os.path.isdir(run):
+            raise ApiError(404, "There is no run to cancel: its records folder does not exist.")
+        lock_path = os.path.join(run, scan.LOCK_FILE)
+        handle = open(lock_path, "a+", encoding="utf-8")  # noqa: SIM115 -- held during the move
+        try:
+            if fcntl is not None:
+                try:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    raise ApiError(409, "A run.py works in this records folder: pause it first.") from None
+            elif scan.lock_held(lock_path):
+                raise ApiError(409, "A run.py works in this records folder: pause it first.")
+            place = ROOT / "archive" / "cancelled-runs"
+            place.mkdir(parents=True, exist_ok=True)
+            target = place / f"{os.path.basename(os.path.normpath(run))}-{time.strftime('%Y%m%d-%H%M%S')}"
+            shutil.move(run, str(target))
+        finally:
+            handle.close()
+        with open(target / "cancelled.json", "w", encoding="utf-8") as stream:
+            stream.write(json.dumps({"at": now_text(), "from": run, "config": str(self.config_path(body.get("config")))}) + "\n")
+        return {"moved_to": str(target)}
 
     def diagnose(self, job, context=None):
         """Turn the end of a failed job's console into a plain explanation and a next step."""
@@ -2099,11 +2133,6 @@ class App:
         claude = [python, "-B", str(demo / "fake_claude.py")]
         loaded = settings.runner_module("workflow").load(shipped)[0]
         changes = {
-            "models.proposer.command": claude,
-            "models.researcher.command": claude,
-            "models.base_model.command": codex,
-            "models.second_base_model.command": claude,
-            "models.judge.command": codex,
             "folders.run": "run",
             "folders.problems": "jobs",
             "folders.answers": "answers",
@@ -2116,7 +2145,8 @@ class App:
             "limits.max_parallel_calls": 2,
             "runner.sandbox": bool(sandbox),
         }
-        for name in loaded.models:
+        for name, model in loaded.models.items():  # every model: the stand-in of its backend
+            changes[f"models.{name}.command"] = claude if model.get("backend") == "claude" else codex
             changes[f"models.{name}.timeout_seconds"] = 600
         for name, file in loaded.text_files.items():
             shutil.copyfile(file, base / "prompts" / file.name)
@@ -2308,6 +2338,7 @@ POST_ROUTES = {
     "/api/export": App.post_export,
     "/api/run/retry-now": App.post_retry_now,
     "/api/run/pause-after": App.post_run_pause_after,
+    "/api/run/cancel": App.post_run_cancel,
 }
 
 

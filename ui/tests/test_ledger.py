@@ -1095,22 +1095,17 @@ steps:
         self.assertEqual(ledger.price_books({}, None), {None: {}})
 
     @needs_yaml
-    def test_the_shipped_workflow_names_its_two_base_models(self):
+    def test_the_shipped_workflow_names_its_base_model(self):
         text = (ROOT / "workflows" / "workflow.yaml").read_text(encoding="utf-8")
         found = ledger.workflow_students(text)
         self.assertEqual(
             [(s["student"], s["slot"], s["model"], s["backend"]) for s in found],
-            [
-                (1, "base_model", "gpt-6.1-sol", "codex"),
-                (2, "second_base_model", "claude-opus-5-5", "claude"),
-            ],
+            [(1, "base_model", "gpt-6.1-sol", "codex")],  # one base model since 2026-10-08
         )
         self.assertEqual(
             found[0]["weights"],
             {"fresh_input": 1.0, "cached_input": 0.05, "cache_write": 1.25, "output": 5.0},
         )
-        self.assertEqual(found[1]["weights"]["output"], 5.0)
-
     def test_spend_adds_up_by_role_and_by_model(self):
         codex_call(self.proposals / "call-001", codex_events(), role="proposer", model=PROPOSER)
         codex_call(self.solver / "call-001", codex_events())
@@ -2835,7 +2830,10 @@ class RealRecordsTests(unittest.TestCase):
                           ("ask", "researcher", "find_papers"): 1})  # fmt: skip
         for row in found:
             self.assertEqual(row["status"], "ok", row["id"])
-            self.assertEqual(row["weights_source"], "workflow", row["id"])
+            # A base model's prices are in the workflow file; the proposer, researcher and judge have
+            # none since the one base model is a Codex model (2026-10-08), so they use the rate card.
+            expected = "workflow" if row["kind"] == "base_model" else ("workflow", "default")
+            self.assertIn(row["weights_source"], expected if isinstance(expected, tuple) else (expected,), row["id"])
             if row["records"] == "run":
                 self.assertEqual((row["run_id"], row["iteration"]), (run_id, row["round"]))
         for row in by_step[("base_model", "base_model", "evaluation.solver")]:
@@ -3022,7 +3020,7 @@ class RealRecordsTests(unittest.TestCase):
     def test_the_base_models_of_the_run_are_those_the_workflow_file_lists(self):
         found = ledger.workflow_students(self.text)
         self.assertEqual([(s["student"], s["slot"], s["model"], s["backend"]) for s in found],
-                         [(1, "base_model", "gpt-6.1-sol", "codex"), (2, "second_base_model", "claude-opus-5-5", "claude")])  # fmt: skip
+                         [(1, "base_model", "gpt-6.1-sol", "codex")])  # fmt: skip
         self.assertEqual(found[0]["weights"]["cached_input"], 0.05)
         row = self.row(step="evaluation.solver", round=1)
         self.assertEqual((row["weights"], row["weights_source"]), (found[0]["weights"], "workflow"))

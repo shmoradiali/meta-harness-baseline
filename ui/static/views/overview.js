@@ -9,7 +9,7 @@ import {
   oldFormatNotes, pauseWords,
 } from '../store.js';
 import {
-  mainActionOptions, newRun, runCheck, runDemo, setPauseAfter, startResearch,
+  mainActionOptions, cancelRun, runCheck, runDemo, setPauseAfter, startResearch,
 } from '../actions.js';
 import { stepOf, field, stepLine, nodeFolders, folderLabel, provisional, titleOf, walkOrder, chooseStep, chooseOrder } from '../flow.js';
 import { flowFigure, flowArrows } from '../diagram.js';
@@ -99,9 +99,9 @@ function actionBar() {
   return h('div', { class: 'actions' },
     named('main', action({ ...mainActionOptions(), explain: mainExplain(mainAction()) })),
     pauseAfterField(),
-    named('newrun', action({ label: 'New run', icon: 'play', disabled: busy,
-      tip: 'Start the search again from round 1 in a new records folder (for example after you changed the problem set). The current run\'s records stay.',
-      explain: 'Saves a new folders.run into the workflow file, then opens Start search. The current run stays in its folder and can be continued later.', onClick: newRun })),
+    runPhase() !== 'none' ? named('cancel', action({ label: 'Cancel run', icon: 'stop', kind: 'danger', disabled: busy,
+      tip: 'Move this run\'s records folder to archive/cancelled-runs/ (nothing is deleted), so that Start search begins a new run from round 1.',
+      explain: 'Ends this run for good, for example after the problem set changed: its folder goes to the archive, and the next Start begins round 1.', onClick: cancelRun })) : null,
     named('research', action({ label: 'Start research', icon: 'search',
       tip: 'Run `run.py research`: move the papers folder\'s contents to the Trash, then let the researcher collect papers for a task and write index.md. You confirm first.',
       explain: 'Rebuilds the research library (papers/) for a task: its contents go to the Trash first. A running search is warned about, not refused.', onClick: startResearch })),

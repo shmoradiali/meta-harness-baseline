@@ -1628,7 +1628,7 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(solver["state"]["calls"], 1)
         self.assertEqual(solver["tokens"], read(run / "result.json")["tokens"])
         self.assertEqual(
-            [s["model"] for s in solver["students"]], ["gpt-6.1-sol", "claude-opus-5-5"]
+            [s["model"] for s in solver["students"]], ["gpt-6.1-sol"]
         )
         self.assertEqual(sorted(solver["students"][0]), ["backend", "effort", "model"])
         self.assertEqual(solver["sandbox"], "none")

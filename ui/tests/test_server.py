@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 UI = Path(__file__).resolve().parents[1]
@@ -652,6 +653,36 @@ class PauseAfterTests(ServerCase):
 
 
 
+
+class CancelRunTests(ServerCase):
+    def test_a_paused_run_is_moved_to_the_archive_and_the_next_start_is_round_1(self):
+        config = self.config(rounds=3)
+        self.posted("/api/run/pause-after", config=str(config), round=1)
+        self.run_flow(config, "search")
+        records = self.root / "runs" / "search"
+        self.assertTrue((records / "now.json").is_file())
+        with mock.patch.object(server, "ROOT", self.root):
+            moved = Path(self.posted("/api/run/cancel", config=str(config))["moved_to"])
+        self.assertFalse(records.exists(), "the run's folder left the working tree")
+        self.assertEqual(moved.parent, self.root / "archive" / "cancelled-runs")
+        self.assertTrue(moved.name.startswith("search-"))
+        self.assertTrue((moved / "rounds" / "01").is_dir(), "everything was moved, nothing deleted")
+        note = json.loads((moved / "cancelled.json").read_text(encoding="utf-8"))
+        self.assertEqual(note["from"], str(records))
+        plan = self.ok("/api/plan", path=str(config), fresh=1)
+        self.assertEqual(plan["flows"]["search"]["next"]["round"], 1)
+
+    def test_not_while_a_run_py_holds_the_folder_and_not_without_a_run(self):
+        config = self.config()
+        records = self.root / "runs" / "search"
+        with mock.patch.object(server, "ROOT", self.root):
+            self.assertEqual(self.post("/api/run/cancel", config=str(config))[0], 404)
+            with HeldLock(records / ".lock"):
+                self.assertEqual(self.post("/api/run/cancel", config=str(config))[0], 409)
+        self.assertTrue(records.is_dir())
+        self.assertFalse((self.root / "archive" / "cancelled-runs").exists())
+
+
 class StateTests(ServerCase):
     """/api/state: where the search stands, read from the records folder and the process list."""
 
@@ -850,7 +881,7 @@ class RunPagesTests(ServerCase):
         self.assertEqual([(call["model_name"], call["records"]) for call in research], [("researcher", "research")])
         solvers = [call for call in by_id.values() if call["step"] == "evaluation.solver"]
         self.assertTrue(solvers and all(call["kind"] == "base_model" and call["student"] in (1, 2) for call in solvers))
-        self.assertEqual([entry["slot"] for entry in ledger_page["students"]], ["base_model", "second_base_model"])
+        self.assertEqual([entry["slot"] for entry in ledger_page["students"]], ["base_model"])  # one base model
         self.assertEqual(ledger_page["records"], str(self.shared / "runs" / "search"))
         self.assertFalse(ledger_page["live"])
         one = self.ok("/api/call", config=str(self.config_path), id=proposal[0]["id"])
@@ -866,7 +897,7 @@ class RunPagesTests(ServerCase):
         self.assertGreater(usage["totals"]["total"]["calls"], 0)
         self.assertEqual(usage["in_flight"], [])
         self.assertNotIn("cost", json.dumps(usage).lower().replace("cost_per", ""))
-        self.assertEqual([entry["slot"] for entry in usage["students"]], ["base_model", "second_base_model"])
+        self.assertEqual([entry["slot"] for entry in usage["students"]], ["base_model"])  # one base model
 
     def test_the_export_has_one_row_per_call_and_the_content_when_asked(self):
         for form in ("csv", "jsonl"):
