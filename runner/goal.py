@@ -96,7 +96,9 @@ ui/ledger.py read it unchanged. New events: usage.updated (what the call spent s
 turn.input (a turn's input, cut to INPUT_LIMIT characters: turns.jsonl has it whole), goal.updated,
 context.compacted, rate_limits, turn.interrupted, server.request, warning. turn.completed's usage is
 what was spent since the previous turn.completed; usage.json holds the same records plus the rest
-(what a turn that did not complete had spent).
+(what a turn that did not complete had spent). thread.started also has the model and service_tier,
+the tier the server answered for the thread ("priority" when the model's fast is true; another one
+is a warning).
 """
 
 import json
@@ -765,11 +767,27 @@ class GoalSession:
             raise PermanentError("Codex returned no thread id; inspect appserver.jsonl")
         self.thread_id = thread
         self.rollout = result["thread"].get("path")  # Codex's own record: `codex resume <id>`
-        self.stream.event("thread.started", thread_id=thread, model=self.model["model"])
+        tier = result.get("serviceTier")  # the service tier Codex runs the thread in
+        self.stream.event(
+            "thread.started", thread_id=thread, model=self.model["model"], service_tier=tier
+        )
+        self.check_tier(tier)
         self.save()
         self.call_hook(self.options.on_thread, thread)
         self.check_sandbox(result)
         self.check_mcp()
+
+    def check_tier(self, tier):
+        """fast: true asks for the service tier Fast ("priority", config_overrides and
+        thread_config); the server's answer to thread/start or thread/resume says the tier the
+        thread got. Any other tier is a warning (a Codex that renamed or dropped the tier, a model
+        that does not offer it), and the session goes on."""
+        if runtime.fast_mode(self.model) and tier != runtime.CODEX_FAST_TIER:
+            self.warn(
+                f"fast: true asked Codex for the service tier {runtime.CODEX_FAST_TIER!r} (Fast), "
+                f"but it runs this thread in {tier!r}: the session goes on without Fast",
+                find=True,
+            )
 
     def check_sandbox(self, result):
         """The session stops when the server says the thread is not under the sandbox we asked

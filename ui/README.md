@@ -118,9 +118,20 @@ resumes the same Claude session without moving anything to the Trash, **Start ne
 The Overview's research card shows the session by state (running with live counts, paused with the reason, finished
 with its sources and files against *keep top*, abandoned); the Library page shows `papers/`.
 
+The model row chooses the **Program** (Claude Code or Codex; Start saves `models.<researcher>.backend`, `command` and
+`model`) and an effort from what that program takes for that model (a Codex model's own levels from
+`~/.codex/models_cache.json`). Codex's `ultra` is its sub-agent mode: while `runner.codex_settings` switches Codex's
+sub-agents off, as the shipped files do, it runs as one session at `xhigh` or `max`, never above `max`, and the dialog
+and `run.py check` say so. **Fast mode** (`models.<researcher>.fast`) is Codex's service tier Fast, or Claude Code's
+fast mode (Opus models only; it draws on the account's usage credits, which the note on real calls then says).
+**Ultracode** (`steps.<step>.ultracode`) is offered for Claude Code only: with Codex the step keeps its value, and the
+dialog says that Codex ignores it. With Codex, Continue research resumes the Codex session (`codex exec resume`).
+
 ## Settings: edit the file, keep every byte
 
-- **Form.** One control per kind of value: dropdowns for backend, effort, reasoning summary and web search; the model
+- **Form.** One control per kind of value: dropdowns for backend, effort (the efforts of the model's program: Codex also
+  `ultra`, with a line on what it does), reasoning summary and web search; a **Fast mode** switch on every model (`fast`,
+  in the words of its program; off when the file does not say); the model
   dropdown (the Codex models this machine lists in `~/.codex/models_cache.json`, or the Claude models, and **Other…**);
   a dropdown of the `models` entries for a step's `model`; numbers, switches, folders with Browse; a base model's
   `ultracode`; a one-line field for formulas; anything it does not know is shown read-only with its line. There is no

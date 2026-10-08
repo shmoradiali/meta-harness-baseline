@@ -15,7 +15,7 @@ import { codeBlock } from '../text.js';
 import {
   store, selectConfig, reloadConfigs, reloadContext, refreshPlan, isLive, onUnsaved, configPath, configLabel, shipped, outline, modelChoices,
 } from '../store.js';
-import { flowOf, commentText, commentTitle, titleOf, BACKENDS } from '../flow.js';
+import { flowOf, commentText, commentTitle, titleOf, BACKENDS, ultraWords } from '../flow.js';
 import { plainFlowFigure } from '../diagram.js';
 import { pickPath, relativeTo } from './picker.js';
 
@@ -283,12 +283,16 @@ function stepCard(step, warnings, inner) {
 // the file has no such key: switching it on is a draft that adds `fast: true` to the entry.
 const FAST_HELP = {
   codex: 'Fast mode: Codex\'s service tier Fast, about 2x speed for more usage.',
-  claude: 'Fast mode: Claude Code\'s fast mode, for Opus models only; it uses usage faster, and stays off where the account or the model does not have it.',
+  claude: 'Fast mode: Claude Code\'s fast mode, for Opus models only; it draws on the account\'s usage credits (extra usage), and stays off where the account has them off or the model does not have it.',
 };
 
 function modelFields(model) {
-  const help = FAST_HELP[backendOf({ path: `${model.path}.fast` })] || 'Fast mode: true or false.';
-  const listed = (model.fields || []).map((item) => (item.key === 'fast' ? { ...item, help } : item));
+  const program = backendOf({ path: `${model.path}.fast` });
+  const help = FAST_HELP[program] || 'Fast mode: true or false.';
+  // A Codex model's effort says what ultra does there (ultraWords), whichever effort the file has.
+  const ultra = program === 'codex' ? ultraWords(outline(), 'codex', 'ultra') : '';
+  const listed = (model.fields || []).map((item) => (item.key === 'fast' ? { ...item, help }
+    : item.key === 'effort' && ultra ? { ...item, help: [item.help, ultra].filter(Boolean).join('\n') } : item));
   if (listed.some((item) => item.key === 'fast')) return listed;
   return [...listed, { path: `${model.path}.fast`, key: 'fast', kind: 'bool', value: false, line: null, help: `${help} Not in the file: off.` }];
 }

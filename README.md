@@ -84,7 +84,7 @@ value is hidden.
 | Section | What it holds |
 | --- | --- |
 | `folders` | names for paths: `run` (the search's records), `problems`, `answers`, `papers`, `research`. A relative path is relative to the folder of the YAML file |
-| `models` | how each model is called: `backend` (`codex` or `claude`), `command`, `model`, `effort` (`low` to `max`; Codex also `ultra`), `reasoning_summary`, `timeout_seconds`, `web_search`, `env`, `fast`. A base model also has `tools`, `shell`, `ultracode`, `compact_tokens` and the four `price_*` token weights |
+| `models` | how each model is called: `backend` (`codex` or `claude`), `command`, `model`, `effort` (`low` to `max`; Codex also `ultra`, its sub-agent mode, which runs as `xhigh` or `max` while `runner.codex_settings` switches Codex's sub-agents off, as the shipped files do), `reasoning_summary`, `timeout_seconds`, `web_search`, `env`, `fast`. A base model also has `tools`, `shell`, `ultracode`, `compact_tokens` and the four `price_*` token weights |
 | `limits` | the limits of one harness run: `problem_timeout_seconds`, `problem_token_limit`, `max_parallel_calls` (0 means no cap). There is no limit on the number of calls |
 | `flows` | the graphs: `search` and `research` |
 | `steps` | what the nodes do |
@@ -345,7 +345,9 @@ workflow. Each call keeps its exact prompt (`prompt.txt`), command (`launch.json
   Bash sandbox with its filesystem rules and its network list (`runner.network_sites` when the
   step has `network: true`, else none).
 - A model's `fast: true`: Codex gets `-c service_tier="priority"` (its Fast tier; a goal thread's
-  config too), Claude Code `"fastMode": true` in `--settings`; `request.json` records `fast`.
+  config too, and a thread that the server does not put in that tier is a warning), Claude Code
+  `"fastMode": true` in `--settings` (Opus models only; it draws on the account's usage credits,
+  extra usage, and stays off where they are off); `request.json` records `fast`.
 - A harness runs as `codex sandbox -P mh_harness -C <work> python -I -B -X utf8 boot.py harness.py`:
   it reads its bundle and writes its working folder, has no network and sees only a few variables
   of the environment.

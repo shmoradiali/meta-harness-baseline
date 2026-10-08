@@ -98,14 +98,16 @@ folders:
 #   command            the program and its first arguments; run.py adds the rest (README, "What the
 #                      runner does by itself"), and every call's launch.json holds the full command
 #   model, effort      the model; effort is low, medium, high, xhigh or max; codex also ultra (the
-#                      models that offer it)
+#                      models that offer it), Codex's sub-agent mode: while runner.codex_settings
+#                      switches its sub-agents off (as below), ultra runs as xhigh or max
 #   reasoning_summary  codex: auto, concise, detailed or none; claude: auto or none
 #   timeout_seconds    one call; 0 = no limit
 #   web_search         live or disabled: the provider's hosted web search
 #   env                environment variables given to the CLI's process (optional)
 #   fast               true: fast mode (default false). codex: the service tier Fast, about 1.5-2x
-#                      speed for more usage; claude: Claude Code's fast mode (Opus models only,
-#                      uses usage faster; off where the model or the account does not have it)
+#                      speed for more usage; claude: Claude Code's fast mode (Opus models only;
+#                      it draws on the account's usage credits, i.e. extra usage; off where the
+#                      account has them off or the model does not have it)
 # A base model (one that a harness calls with llm()) also has:
 #   tools              file tools in the episode's working folder (codex: a shell too)
 #   shell              claude only: a Bash tool as well

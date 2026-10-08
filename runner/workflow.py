@@ -44,7 +44,9 @@ ENGINE_SECTIONS = ("folders", "models", "texts", "runner")  # sections with a me
 BACKENDS = ("codex", "claude")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")  # Claude Code's --effort
 # The efforts each CLI takes: Codex also ultra (the models that offer it; ~/.codex/models_cache.json
-# lists each model's), Claude Code low to max.
+# lists each model's), Claude Code low to max. Codex's ultra is its sub-agent mode ("maximum
+# reasoning with automatic task delegation"): with its sub-agents switched off (runner.codex_settings,
+# see codex_sub_agents_off) Codex 0.160.0 sends it as xhigh (gpt-6.1-sol, gpt-6-astra) or max.
 BACKEND_EFFORTS = {"codex": EFFORTS + ("ultra",), "claude": EFFORTS}
 SUMMARIES = {"codex": ("auto", "concise", "detailed", "none"), "claude": ("auto", "none")}
 WEB_SEARCH = ("live", "disabled")
@@ -694,6 +696,24 @@ def efforts_of(backend):
                                BACKEND_EFFORTS["codex"])
 
 
+def codex_sub_agents_off(workflow):
+    """Whether runner.codex_settings switches Codex's sub-agents off: agents.enabled or
+    features.multi_agent false (the shipped files' trims), written as a dotted key or as a
+    mapping. A file without codex_settings leaves them on (Codex's own default)."""
+    settings = workflow.runner.get("codex_settings")
+    if not isinstance(settings, dict):
+        return False
+
+    def value(dotted):
+        if dotted in settings:
+            return settings[dotted]
+        head, _, rest = dotted.partition(".")
+        part = settings.get(head)
+        return part.get(rest) if isinstance(part, dict) else None
+
+    return value("agents.enabled") is False or value("features.multi_agent") is False
+
+
 def check_model(workflow, warn, name, entry, used, priced):
     where = f"models.{name}"
     for key in entry:
@@ -731,6 +751,11 @@ def check_model(workflow, warn, name, entry, used, priced):
             else:
                 warn(f"{where}.effort `{value}` is not one of {', '.join(efforts_of(backend))}: "
                      "the CLI gets it as written", f"{where}.effort")
+    if backend == "codex" and entry.get("effort") == "ultra" and codex_sub_agents_off(workflow):
+        warn(f"{where}.effort ultra is Codex's sub-agent mode (automatic task delegation), but "
+             "runner.codex_settings switches Codex's sub-agents off: Codex then runs it as one "
+             "session at xhigh or max, never above max (xhigh for gpt-6.1-sol and gpt-6-astra in "
+             "Codex 0.160.0); max gives the most reasoning here", f"{where}.effort")
     if "fast" in entry and not isinstance(entry["fast"], bool):
         warn(f"{where}.fast must be true or false: it counts as false", f"{where}.fast")
     allowed = SUMMARIES.get(backend if isinstance(backend, str) else "codex", SUMMARIES["codex"])

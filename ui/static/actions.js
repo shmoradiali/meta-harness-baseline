@@ -12,7 +12,7 @@ import {
   standIn, routeOf, offlineDemo, providerRoutes, researchInfo, researchJob, researchOutside, researchFlowName, researchStep, modelChoices,
   nextWords, callWords, oldFormatNotes, moreRoundsWords, pauseWords, mainAction, runFolderField, runsFolderOf, placeOf,
 } from './store.js';
-import { flowOf, stepOf, modelOf, field, modelsOfFlow, searchFlowName, BACKENDS } from './flow.js';
+import { flowOf, stepOf, modelOf, field, modelsOfFlow, searchFlowName, BACKENDS, ultraWords } from './flow.js';
 
 // ------------------------------------------------------------------ saving values into the workflow file
 // Where a change is written: into the workflow file, or into the prompt file that a text of it is kept in.
@@ -207,6 +207,32 @@ function runNameField(phase, run, runs, failed, onInput) {
   };
 }
 
+// The seed harness of a new run (the flow variable seed_harness): round 1's Propose copies the folder named here, or, with no
+// seed, the proposer writes the first harness from the papers and the problems. { element, problem(), changes() }.
+// null where the file has no such variable.
+function seedField(onInput) {
+  const entry = ((searchFlow() && searchFlow().fields) || []).find((item) => /\.variables\.seed_harness$/.test(item.path));
+  if (!entry) return null;
+  const current = typeof entry.value === 'string' ? entry.value.trim() : '';
+  const mode = h('select', { id: 'seedMode', style: { width: 'auto' } },
+    h('option', { value: 'seed', selected: Boolean(current) }, 'Start from a seed harness (round 1 copies it)'),
+    h('option', { value: 'none', selected: !current }, 'No seed: the proposer writes the first harness'));
+  const folder = h('input', { type: 'text', id: 'seedFolder', spellcheck: 'false', autocomplete: 'off', value: current || '../seeds/goal',
+    placeholder: 'a folder with harness.py, relative to the workflow file', style: { minWidth: '18em' } });
+  const sync = () => { folder.hidden = mode.value === 'none'; if (onInput) onInput(); };
+  mode.addEventListener('change', sync);
+  folder.addEventListener('input', sync);
+  folder.hidden = !current;
+  const value = () => (mode.value === 'none' ? '' : folder.value.trim());
+  return {
+    element: h('div', { class: 'field' }, h('label', { for: 'seedMode' }, 'Seed harness'), h('div', { class: 'row' }, mode, folder),
+      h('div', { class: 'field-help' }, `Saved as ${entry.path}. With a seed, round 1's Propose only copies it and Evaluate runs it; with none, round 1's Propose is a proposer session `
+        + 'that reads the papers and the problems and writes the first harness.')),
+    problem: () => (mode.value === 'seed' && !folder.value.trim() ? 'Seed harness: name the folder of the seed harness, or choose "No seed".' : ''),
+    changes: () => (value() !== current ? { [entry.path]: value() } : {}),
+  };
+}
+
 // The "Pause after round" field: { element, value(): null (empty), NaN (not a whole number from 1) or N }.
 function pauseField(total, done, onInput) {
   const input = h('input', { type: 'number', min: String(done + 1), step: '1', id: 'pauseAfter', placeholder: total ? `empty: run all ${total} rounds` : 'empty: run to the end',
@@ -344,6 +370,8 @@ function costNote() {
 function startProblem(ask) {
   const badName = ask.name ? ask.name.problem() : '';
   if (badName) return badName;
+  const badSeed = ask.seed ? ask.seed.problem() : '';
+  if (badSeed) return badSeed;
   const typed = ask.pause.value();
   if (Number.isNaN(typed)) return 'Pause after round: enter a whole number of rounds from 1 up, or leave it empty.';
   if (ask.more) {
@@ -357,7 +385,7 @@ function startProblem(ask) {
 // After the dialog: the new run's folder (folders.run) or the new number of rounds goes into the file first, then the job
 // starts. run.py reads the file when it starts, so it begins in the folder just saved.
 async function sendStart(path, ask) {
-  const renamed = ask.name ? ask.name.changes() : {};
+  const renamed = { ...(ask.name ? ask.name.changes() : {}), ...(ask.seed ? ask.seed.changes() : {}) };
   if (Object.keys(renamed).length && !(await saveChanges(renamed, 'Start a new run'))) return;
   if (ask.more) {
     const wanted = Number(ask.roundsInput.value);
@@ -424,6 +452,7 @@ async function confirmStart() {
   ask.name = starting ? runNameField(phase, run, runs, failed, () => { replace(said); retitle(); }) : null;
   // A run that is not continued (cancelled, or of the old format) is followed by a new run under a new name. Without a
   // folders.run the page can change there is no name field: Start then runs run.py search in the records folder as it is.
+  ask.seed = starting && (phase === 'none' || phase === 'cancelled' || phase === 'old') ? seedField(() => replace(said)) : null;
   ask.unnamed = (phase === 'cancelled' || phase === 'old') && !ask.name;
   ask.goesOn = !starting || (ask.unnamed && phase === 'cancelled');  // run.py goes on with the run in the records folder
   const fresh = !ask.goesOn && phase !== 'none';  // round 1 of a new run runs next, not the next step of the run in the folder
@@ -432,6 +461,7 @@ async function confirmStart() {
   ask.roundsInput = more ? h('input', { type: 'number', id: 'moreRounds', min: String(ask.done + 1), step: '1', value: String(Math.max(total, ask.done) + 1), style: { maxWidth: '10em' } }) : null;
   const next = nextWords(fresh);
   const lines = [phaseNote(phase, run, ask), ask.unnamed ? unnamedNote(phase, run) : null, ask.name ? ask.name.element : null,
+    ask.seed && !ask.goesOn ? ask.seed.element : null,
     next ? h('p', null, next) : null, ask.pause.element, said, ...planNotes(plan, run, fresh, fresh && Boolean(ask.name)), costNote(),
     h('p', { class: 'small muted' }, `Runs \`run.py search --config ${configLabel()}\` in the background. Pause (stop and save) pauses it at any time with everything saved; Continue goes on from there.`)];
   opened = openDialog({
@@ -682,8 +712,12 @@ function effortsFor(program, name) {
 // else the highest one offered.
 const effortIn = (list, wanted) => (list.includes(wanted) ? wanted : list.includes('max') ? 'max' : list[list.length - 1] || '');
 
-// What fast mode (models.<name>.fast) is in each program.
-const FAST_WORDS = { codex: 'service tier Fast: about 2x speed, more usage', claude: 'fast mode, Opus models only, uses usage faster' };
+// What fast mode (models.<name>.fast) is in each program. Claude Code's draws on the account's usage credits (extra usage), not on
+// the plan's own allowance (its picker: "Draws from usage credits at a higher rate").
+const FAST_WORDS = {
+  codex: 'service tier Fast: about 2x speed, more usage',
+  claude: 'fast mode, Opus models only: it draws on usage credits (extra usage) where the account has them on, else it stays off',
+};
 
 // The inputs of the dialog and the exact prompt, which the runner renders (the page never fills placeholders itself).
 function researchForm(path, step, defaults, model) {
@@ -698,12 +732,20 @@ function researchForm(path, step, defaults, model) {
   const effort = h('select', { id: 'researchEffort', style: { width: 'auto' } });
   const pickerBox = h('span');
   let picker = null;
+  // What ultra does with Codex (ultraWords), said while it is the chosen effort.
+  const effortNote = h('div', { class: 'field-help', id: 'researchEffortNote' });
+  const sayEffort = () => {
+    effortNote.textContent = ultraWords(outline(), backend.value, effort.value);
+    effortNote.hidden = !effortNote.textContent;
+  };
+  effort.addEventListener('change', sayEffort);
   // The efforts follow the program and the model (effortsFor); the chosen one stays while it is offered (effortIn).
   const fillEfforts = (wanted) => {
     const list = effortsFor(backend.value, picker ? picker.value() : '');
     const chosen = effortIn(list, wanted);
     replace(effort, list.map((name) => h('option', { value: name, selected: name === chosen }, name)));
     effort.value = chosen;
+    sayEffort();
   };
   const pickFor = (name, value) => {
     picker = modelPicker({ id: 'researchModel', names: modelChoices(name, value), value, onChange: () => fillEfforts(effort.value) });
@@ -739,7 +781,7 @@ function researchForm(path, step, defaults, model) {
   taskArea.addEventListener('input', later);
   keep.addEventListener('input', later);
   render();
-  return { taskArea, keep, backend, models, effort, fast, ultracode, promptBox, promptSize, stop: () => clearTimeout(timer) };
+  return { taskArea, keep, backend, models, effort, effortNote, fast, ultracode, promptBox, promptSize, stop: () => clearTimeout(timer) };
 }
 
 // The notes of the dialog: what goes to the archive, what else runs, what a paused session holds, the warnings.
@@ -840,11 +882,17 @@ async function confirmResearch() {
   const fastWords = h('span', { class: 'small muted' });
   const ultracodeRow = h('div', { class: 'row' }, h('label', { class: 'switch' }, form.ultracode, h('span', null, 'Ultracode')),
     h('span', { class: 'small muted' }, `sub-agents (Claude Code's Agent and Workflow tools): the line \`ultracode\` goes first in the prompt (${step.path}.ultracode)`));
+  // With Codex the step keeps its ultracode (it is not saved): Codex ignores it, and run.py check warns about it.
+  const codexUltracode = h('div', { class: 'field-help', id: 'researchCodexUltracode' },
+    `${step.path}.ultracode stays true for Claude Code; Codex ignores it, and run.py check warns about it.`);
+  const fastCredits = h('span');  // Claude Code's fast mode, in the note on real calls
   const follow = () => {
     const program = form.backend.value;
     words.textContent = wordsOf(program);
     fastWords.textContent = `${FAST_WORDS[program] || 'fast mode'} (models.${modelName}.fast)`;
     ultracodeRow.hidden = program !== 'claude';
+    codexUltracode.hidden = !(program === 'codex' && Boolean(field(step, 'ultracode')));
+    fastCredits.textContent = program === 'claude' && form.fast.checked ? ' Fast mode draws on the account\'s usage credits (extra usage).' : '';
   };
   follow();
   form.backend.addEventListener('change', () => {
@@ -856,14 +904,15 @@ async function confirmResearch() {
   const lines = [
     standIn(modelName)
       ? note('info', h('strong', null, 'Offline. '), `The ${modelName} is a local stand-in program: nothing is sent to a provider and no usage limit is used.`)
-      : note('warn', h('strong', null, 'This makes real model calls: '), `one long agent session of the ${modelName} through `, route, '. It can run for a long time, uses tokens and counts against that account\'s usage limits.'),
+      : note('warn', h('strong', null, 'This makes real model calls: '), `one long agent session of the ${modelName} through `, route, '. It can run for a long time, uses tokens and counts against that account\'s usage limits.', fastCredits),
     h('div', { class: 'field' }, h('label', { for: 'researchTask' }, 'Task'), form.taskArea,
       h('div', { class: 'field-help' }, `What the ${modelName} searches for: {task} of ${source && source.text ? source.path : 'the research prompt'}.`)),
     h('div', { class: 'field' }, h('label', { for: 'keepTop' }, 'Keep the top'), form.keep,
       h('div', { class: 'field-help' }, 'papers and open-source libraries, ranked together; only these are kept ({keep_top}).')),
     h('div', { class: 'field' }, h('label', { for: 'researchModel' }, `Model (models.${modelName})`),
       h('div', { class: 'row' }, form.backend, form.models.element, h('span', { class: 'small' }, 'effort'), form.effort), h('div', { class: 'field-help' }, words),
-      h('div', { class: 'row' }, h('label', { class: 'switch' }, form.fast, h('span', null, 'Fast mode')), fastWords), ultracodeRow),
+      form.effortNote,
+      h('div', { class: 'row' }, h('label', { class: 'switch' }, form.fast, h('span', null, 'Fast mode')), fastWords), ultracodeRow, codexUltracode),
     ...researchNotes(flow, session),
     h('details', null, h('summary', { style: { cursor: 'pointer' } }, 'The exact prompt', form.promptSize), form.promptBox),
     said,

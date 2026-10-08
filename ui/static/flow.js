@@ -1,6 +1,7 @@
 // What the selected workflow file says, read from its outline (GET /api/workflow): its flows, nodes, steps, models and
 // folders, and the same in words for the page (the diagram's boxes, the dialogs' "what runs next", the Guide). Nothing
 // here adds workflow knowledge of its own: every sentence is made of the file's own titles, kinds, models and numbers.
+// (One sentence says what a program does with a setting of the file: ultraWords, Codex's effort ultra.)
 
 export const BACKENDS = { claude: 'Claude Code', codex: 'Codex' };
 
@@ -29,6 +30,28 @@ export function stepOf(outline, name) {
 
 export function modelOf(outline, name) {
   return (outline && outline.models && outline.models[name]) || null;
+}
+
+// Whether the file's runner.codex_settings switches Codex's sub-agents off (agents.enabled or features.multi_agent false, as
+// the shipped files do; dotted keys or mappings), as run.py check reads it. Codex's effort ultra is its sub-agent mode.
+export function codexSubAgentsOff(outline) {
+  const settings = field(outline && outline.sections && outline.sections.runner, 'codex_settings');
+  if (!settings || typeof settings !== 'object') return false;
+  const value = (dotted) => {
+    if (Object.prototype.hasOwnProperty.call(settings, dotted)) return settings[dotted];
+    const [head, ...rest] = dotted.split('.');
+    return settings[head] && typeof settings[head] === 'object' ? settings[head][rest.join('.')] : undefined;
+  };
+  return value('agents.enabled') === false || value('features.multi_agent') === false;
+}
+
+// What the effort ultra does with Codex, in the words of the dialogs ('' for any other effort or program).
+export function ultraWords(outline, program, effort) {
+  if (program !== 'codex' || effort !== 'ultra') return '';
+  return codexSubAgentsOff(outline)
+    ? 'ultra is Codex\'s sub-agent mode (automatic task delegation). runner.codex_settings switches its sub-agents off, so ultra runs as '
+      + 'one session at xhigh or max, never above max: max gives the most reasoning here.'
+    : 'ultra is Codex\'s sub-agent mode (automatic task delegation): the model may start sub-agents, which use more usage.';
 }
 
 // The arrows of a node: `next` is a list of {if, go, label}; the first whose `if` holds is taken.

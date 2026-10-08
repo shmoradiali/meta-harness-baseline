@@ -1,16 +1,2 @@
-A harness for mathematical research (a program that drives large language models to write
-complete, rigorous solutions to research problems), emphasizing the following abilities:
-1. Long, persistent reasoning on hard open problems, lasting at least 12 hours.
-2. Cost optimization: fewer tokens, faster solving and small memory use, without sacrificing the
-   ability to solve problems.
-
-Informal mathematics only. The models write their proofs in natural language (English, with LaTeX
-formulas), and a model judge checks each proof. No formal proof is involved: no Lean, Coq or
-Isabelle, and no proof assistant or formal proof checker. A method that depends on formal proofs is
-relevant only for an idea that carries over to informal proofs.
-
-Strong base models. The harness drives the strongest models available for mathematical reasoning:
-OpenAI's GPT-6 (through the Codex CLI). Harness designs made for weaker math models, such as
-Gemini, may not suit them: what helps a weak model, and what only wastes a strong model's time and
-tokens, can differ. Take into account how strong the models were that a method was built and
-tested with.
+A meta-harness for long-horizon / hard task like mathematical reasoning for hard open problems. The task is that, I want to build a math reasoning harness for hard open problems with the base model being the strongest model in the world (like gpt 6 Astra), and evaluation it on a data set (like a set of open problems). I want to build in in an RSI way: start from an intial harness, it is evaluated, keep all the working trajectory, and self-evole the harness for many rounds base on historical record and evidance, with the goal of performing better at the data set, and final goal of becoming much stronger on the task (solving open prboelms for example) than the initial harness.
+The RSI framework is the goal, the specific task (solving open problem) is an example but not the goal.
