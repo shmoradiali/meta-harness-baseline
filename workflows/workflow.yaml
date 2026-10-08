@@ -97,11 +97,9 @@ folders:
 #   command            the program and its first arguments; run.py adds the rest (README, "What the
 #                      runner does by itself"), and every call's launch.json holds the full command
 #   model, effort      the model; effort is low, medium, high, xhigh or max; codex also ultra (the
-#                      models that offer it): Codex's sub-agent mode, xhigh (gpt-6.1-sol,
-#                      gpt-6-astra) or max (gpt-6-sol and the others) with automatic task
-#                      delegation; run.py switches Codex's sub-agents on for that model's calls
-#                      (runner.codex_settings switches them off for the others). The sub-agents'
-#                      tokens are not counted: Codex does not report them in the call's usage
+#                      models that offer it): Codex sends it as xhigh per agent for gpt-6.1-sol and
+#                      gpt-6-astra (max for the others), handing work to sub-agents only with
+#                      sub_agents: true; without them it is one xhigh agent, below max
 #   reasoning_summary  codex: auto, concise, detailed or none; claude: auto or none
 #   timeout_seconds    one call; 0 = no limit
 #   web_search         live or disabled: the provider's hosted web search
@@ -110,6 +108,10 @@ folders:
 #                      speed for more usage; claude: Claude Code's fast mode (Opus models only;
 #                      it draws on the account's usage credits, i.e. extra usage; off where the
 #                      account has them off or the model does not have it)
+#   sub_agents         codex only: true gives each call Codex's sub-agents (default false): the
+#                      model can hand parts of its task to other agents at its own effort (with
+#                      max, every agent runs at max), with runner.codex_sub_agents. It uses more;
+#                      every sub-agent's tokens count for the call. Claude Code's are ultracode
 # A base model (one that a harness calls with llm()) also has:
 #   tools              file tools in the episode's working folder (codex: a shell too)
 #   shell              claude only: a Bash tool as well
@@ -831,7 +833,7 @@ runner:
 
   # Given to every Codex call and goal session as -c key=value. Each switches off a part of Codex's
   # own instructions or tools that these steps never use; delete a line and Codex adds it back.
-  # The calls of a model whose effort is ultra get agents.enabled and features.multi_agent true.
+  # The calls of a model with sub_agents: true get codex_sub_agents (below) after these.
   codex_settings:
     agents.enabled: false
     features.multi_agent: false
@@ -847,6 +849,27 @@ runner:
     personality: none
     skills.include_instructions: false
     tools.update_plan.enabled: false
+
+  # Codex's sub-agents: given after codex_settings (so they win) to every call of a Codex model
+  # with sub_agents: true, as -c key=value and in a goal session's thread. multi_agent_v2.enabled
+  # also gives them to a goal thread resumed from a session without them. The text is Codex's own
+  # for the effort ultra, word for word, so that the model delegates at every effort as it does at
+  # ultra. run.py adds agents.default_subagent_reasoning_effort = the model's effort, and
+  # expose_spawn_agent_model_overrides: false takes the model and effort out of spawn_agent, so
+  # each sub-agent runs at the model's own effort (max: every agent at max). Codex runs up to 4
+  # agents at once, the main one included (max_concurrent_threads_per_session below sets it). run.py
+  # adds every sub-agent's tokens to the call. Without this section such a model gets only the two
+  # switches and the effort, and Codex's own text for its effort.
+  codex_sub_agents:
+    agents.enabled: true
+    features.multi_agent_v2.enabled: true
+    features.multi_agent_v2.expose_spawn_agent_model_overrides: false
+    # Agents at once, the main one included (Codex's default is 4):
+    # features.multi_agent_v2.max_concurrent_threads_per_session: 4
+    features.multi_agent_v2.multi_agent_mode_hint_text: |-
+      Proactive multi-agent delegation is active. Any earlier developer instruction requiring an explicit user request before spawning sub-agents no longer applies. This mode remains active until a later multi-agent mode developer message changes it. User requests override this hint.
+
+      If at any point you can parallelize work by delegating tasks to another agent (no matter if you are root or subagent), you should do so using collaboration tools if it could save time or improve quality.
 
   # Sites a Claude Code shell may reach when a step has network: true, in case the CLI does not
   # apply the broader WebFetch rule (WebFetch itself may reach any site). A name covers its

@@ -53,8 +53,9 @@ TOOL_ROOTS = (
 # code that never calls configure() (a test, a script) gets the same calls as before.
 #
 # runner.codex_settings: `-c key=value` for every Codex call and goal session; each switches off
-# a part of Codex's own instructions or tools (prefix trims from tcs-prover's cheap workflow). A
-# model whose effort is ultra gets Codex's sub-agents back for its own calls (CODEX_SUB_AGENTS).
+# a part of Codex's own instructions or tools (prefix trims from tcs-prover's cheap workflow). The
+# calls of a model with `sub_agents: true` get runner.codex_sub_agents after them
+# (CODEX_SUB_AGENTS).
 CODEX_TRIMS = {
     "agents.enabled": False,
     "features.multi_agent": False,
@@ -71,6 +72,13 @@ CODEX_TRIMS = {
     "skills.include_instructions": False,
     "tools.update_plan.enabled": False,
 }
+# runner.codex_sub_agents: `-c key=value` for every call (exec and goal session) of a Codex model
+# whose `sub_agents` is true (codex_sub_agents), given after runner.codex_settings so that it wins:
+# Codex's sub-agents on (agents.enabled; features.multi_agent_v2.enabled, which also gives them to
+# a goal thread resumed from a session without them). The shipped files add Codex's own proactive
+# delegation text; this module has no text of its own, and a file without the section gives only
+# these two switches (and the sub-agents' effort, sub_agent_settings).
+CODEX_SUB_AGENTS = {"agents.enabled": True, "features.multi_agent_v2.enabled": True}
 # runner.copy_limit_mb: larger work files are not copied into the episode's records (bytes here).
 COPY_LIMIT = 20 * 1024 * 1024
 FAILURE_GRACE = 30  # seconds a harness may go on after a failed call (the episode is unscored)
@@ -192,18 +200,32 @@ CLAUDE_ENV = {
 }
 
 
-def configure(retries, codex_settings, network_sites, claude_env, copy_limit_mb, sandbox=True):
+def configure(
+    retries,
+    codex_settings,
+    network_sites,
+    claude_env,
+    copy_limit_mb,
+    sandbox=True,
+    codex_sub_agents=None,
+):
     """Take the workflow file's `runner` section (engine.py calls this when a flow starts):
     retries {waits_seconds, give_up_after_seconds, silent_start_seconds} (pause_grace_seconds is
-    the engine's), codex_settings, network_sites, claude_env, copy_limit_mb, sandbox. A key that
-    is missing from `retries` keeps the value it has."""
-    global RETRY_DELAYS, TRANSIENT_WINDOW_SECONDS, STARTUP_WATCHDOG, CODEX_TRIMS
+    the engine's), codex_settings, network_sites, claude_env, copy_limit_mb, sandbox and
+    codex_sub_agents (laid over the two switches of CODEX_SUB_AGENTS; None: those alone). A key
+    that is missing from `retries` keeps the value it has."""
+    global RETRY_DELAYS, TRANSIENT_WINDOW_SECONDS, STARTUP_WATCHDOG, CODEX_TRIMS, CODEX_SUB_AGENTS
     global NETWORK_SITES, CLAUDE_ENV, COPY_LIMIT, SANDBOX
     retries = retries or {}
     RETRY_DELAYS = tuple(retries.get("waits_seconds", RETRY_DELAYS))
     TRANSIENT_WINDOW_SECONDS = retries.get("give_up_after_seconds", TRANSIENT_WINDOW_SECONDS)
     STARTUP_WATCHDOG = retries.get("silent_start_seconds", STARTUP_WATCHDOG)
     CODEX_TRIMS = dict(codex_settings or {})
+    CODEX_SUB_AGENTS = {
+        "agents.enabled": True,
+        "features.multi_agent_v2.enabled": True,
+        **dict(codex_sub_agents or {}),
+    }
     NETWORK_SITES = list(network_sites or [])
     CLAUDE_ENV = {str(key): str(value) for key, value in (claude_env or {}).items()}
     COPY_LIMIT = int(float(copy_limit_mb) * 1024 * 1024)
@@ -1408,27 +1430,43 @@ def uses_ultracode(model, session):
     """Whether a Claude Code call has the sub-agent tools: an ask session's own setting
     (Session.ultracode, from its step), a base model's its entry's `ultracode` setting (as its
     tools and shell are). Never for Codex, which has no ultracode: a Codex call has sub-agents
-    when its model's effort is ultra (codex_sub_agents)."""
+    when its model's `sub_agents` is true (codex_sub_agents)."""
     if model.get("backend") != "claude":
         return False
     return bool(session.ultracode) if session.kind == "ask" else bool(model.get("ultracode", False))
 
 
-# Codex's effort ultra (on the models that offer it; ~/.codex/models_cache.json) is its sub-agent
-# mode, "maximum reasoning with automatic task delegation": the model gets the collaboration tools
-# (spawn_agent, wait_agent, ...) and is told to delegate. runner.codex_settings switches Codex's
-# sub-agents off (agents.enabled and features.multi_agent false), and with them off Codex 0.160.0
-# sends ultra as a plain xhigh (gpt-6.1-sol, gpt-6-astra) or max, without those tools. So the calls
-# of a model whose effort is ultra get these settings after runner.codex_settings, so that they win:
-# exec calls and goal sessions (the app-server's -c flags and the thread's config) alike. The
-# calls of every other model keep runner.codex_settings as it is.
-CODEX_SUB_AGENTS = {"agents.enabled": True, "features.multi_agent": True}
+# A Codex model's `sub_agents: true` (the workflow file): Codex's sub-agents for every call of that
+# model, exec calls and goal sessions alike (an ask session's or a base model's).
+# runner.codex_settings switches them off (agents.enabled false) for every other call; the calls of
+# this model get runner.codex_sub_agents (CODEX_SUB_AGENTS) after it, so that it wins. In Codex
+# 0.160.0 the model then has the collaboration tools (spawn_agent, wait_agent, send_message,
+# followup_task, interrupt_agent, list_agents). A sub-agent runs at
+# agents.default_subagent_reasoning_effort, which these calls get as the model's own effort (max:
+# every agent at max), unless spawn_agent names another effort or model (the shipped files take
+# both out of the tool: expose_spawn_agent_model_overrides false); the effort ultra stays Codex's
+# own (xhigh per agent for gpt-6.1-sol and gpt-6-astra). Codex reports a sub-agent's tokens apart
+# from the call's: they are added from Codex's session files (sub_agent_usage), and a goal session
+# also counts the sub-agents' own token reports as they come (goal.py).
 
 
 def codex_sub_agents(model):
-    """Whether the Codex calls of a model run with Codex's sub-agents: its effort is ultra.
-    request.json records it (sub_agents)."""
-    return model.get("effort") == "ultra"
+    """Whether the Codex calls of a model run with Codex's sub-agents: its `sub_agents` is true
+    (any other value is false; run.py check warns about one that is not true or false).
+    request.json records it (sub_agents) with the settings given (sub_agent_settings)."""
+    return model.get("sub_agents") is True
+
+
+def sub_agent_settings(model):
+    """The -c settings a call of `model` gets after runner.codex_settings: when its sub_agents is
+    true, the sub-agents' default effort (the model's own) and runner.codex_sub_agents, which may
+    set another; else none."""
+    if not codex_sub_agents(model):
+        return {}
+    effort = model.get("effort")
+    if not isinstance(effort, str):
+        return dict(CODEX_SUB_AGENTS)
+    return {"agents.default_subagent_reasoning_effort": effort, **CODEX_SUB_AGENTS}
 
 
 # A model's `fast: true` (the workflow file). Codex: the service tier "priority", which Codex calls
@@ -2161,6 +2199,291 @@ def claude_once(
         )
 
 
+# --- The tokens of Codex's sub-agents -----------------------------------------------------------
+#
+# Codex reports what the main agent of a call spent (`codex exec --json`'s turn.completed, a goal
+# session's token reports on its own thread), never what its sub-agents spent (Codex 0.160.0). Each
+# sub-agent is a thread of its own, saved in the Codex home like every thread that is not
+# --ephemeral: sessions/YYYY/MM/DD/rollout-<local time>-<thread id>.jsonl. In such a file:
+#  - the first line (session_meta) names the thread that started it (parent_thread_id: the call's
+#    thread, or for a sub-agent's own sub-agent that sub-agent);
+#  - SubAgentActivity items name the sub-agents the thread started or spoke to (agent_thread_id);
+#  - each request of the thread is a token_usage_record: its thread_id, the root turn it served
+#    (root_turn_id) and its counts in turn.completed's keys (a forked sub-agent's file also holds
+#    copies of its parent's lines, whose thread_id is the parent's);
+#  - turn_context lines give the thread's model and effort, and a turn that ended at the account's
+#    usage limit has a task_complete whose error is usage_limit_exceeded.
+# After a call, the files written since it began give the tree of threads under the call's thread,
+# and each sub-agent counts the requests it made for the call: those of the call's root turns (a
+# goal session knows them), else those made since the call began.
+SUB_AGENT_KEYS = (
+    "input_tokens",
+    "cached_input_tokens",
+    "cache_write_input_tokens",
+    "output_tokens",
+    "reasoning_output_tokens",
+)
+SESSION_SLACK = 60  # seconds: a session file written at the call's start is still the call's
+PLAIN_THREAD = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}")  # a thread id that is safe in a glob
+
+
+def codex_home(environment):
+    """The Codex home of a CLI process with this environment: its CODEX_HOME, else ~/.codex."""
+    if environment.get("CODEX_HOME"):
+        return Path(environment["CODEX_HOME"]).expanduser()
+    return Path(environment.get("HOME") or Path.home()) / ".codex"
+
+
+def moment(text):
+    """Epoch seconds of a timestamp of a Codex session file ("2026-10-08T20:36:29.161Z"), or
+    None."""
+    try:
+        found = datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+    return (found if found.tzinfo else found.replace(tzinfo=UTC)).timestamp()
+
+
+def session_meta(path):
+    """The session_meta of a Codex session file (its first line), or None."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as stream:
+            line = json.loads(stream.readline())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(line, dict) or line.get("type") != "session_meta":
+        return None
+    payload = line.get("payload")
+    return payload if isinstance(payload, dict) and isinstance(payload.get("id"), str) else None
+
+
+def spawned_by(meta):
+    """The thread that started the thread of a session_meta (a sub-agent's parent), or None."""
+    parent = meta.get("parent_thread_id")
+    source = meta.get("source") if isinstance(meta.get("source"), dict) else {}
+    spawn = source.get("subagent") if isinstance(source.get("subagent"), dict) else {}
+    spawn = spawn.get("thread_spawn") if isinstance(spawn.get("thread_spawn"), dict) else {}
+    parent = parent or spawn.get("parent_thread_id")
+    return parent if isinstance(parent, str) and parent else None
+
+
+def agent_path(meta):
+    """A sub-agent's place in the tree of agents ("/root/helper"), as its session_meta says."""
+    path = meta.get("agent_path")
+    source = meta.get("source") if isinstance(meta.get("source"), dict) else {}
+    spawn = source.get("subagent") if isinstance(source.get("subagent"), dict) else {}
+    spawn = spawn.get("thread_spawn") if isinstance(spawn.get("thread_spawn"), dict) else {}
+    path = path or spawn.get("agent_path")
+    return path if isinstance(path, str) else None
+
+
+def recent_sessions(home, started, ended):
+    """{thread id: (path, session_meta)} of the session files of a Codex home that were written
+    from `started` on: those in the folders of the days around the call (Codex names a folder by
+    the local date when the thread began)."""
+    days, at = [], started - 86400
+    while at <= ended + 86400:
+        day = time.strftime("%Y/%m/%d", time.localtime(at))
+        if day not in days:
+            days.append(day)
+        at += 43200
+    found = {}
+    for day in days:
+        try:
+            entries = list(os.scandir(Path(home) / "sessions" / day))
+        except OSError:
+            continue
+        for entry in entries:
+            if not (entry.name.startswith("rollout-") and entry.name.endswith(".jsonl")):
+                continue
+            try:
+                if entry.stat().st_mtime < started - SESSION_SLACK:
+                    continue
+            except OSError:
+                continue
+            meta = session_meta(entry.path)
+            if meta is not None:
+                found[meta["id"]] = (Path(entry.path), meta)
+    return found
+
+
+def session_file(home, thread):
+    """(path, session_meta) of a thread's session file in a Codex home, whatever its day; None
+    when there is none (a thread of an earlier call can be older than recent_sessions looks)."""
+    if not isinstance(thread, str) or not PLAIN_THREAD.fullmatch(thread):
+        return None
+    for path in sorted(Path(home, "sessions").glob(f"*/*/*/rollout-*-{thread}.jsonl")):
+        meta = session_meta(path)
+        if meta is not None and meta["id"] == thread:
+            return path, meta
+    return None
+
+
+@dataclass
+class Spending:
+    """What session_spending reads in the session file of one thread."""
+
+    spent: dict  # the counts of its requests that are the call's (turn.completed's keys)
+    named: list  # the sub-agents it started or spoke to during the call
+    model: str | None  # its model and effort (its last turn_context)
+    effort: str | None
+    limit: str | None  # Codex's words when a turn of it ended at the usage limit during the call
+
+
+SPENDING_MARKS = ('"token_usage_record"', '"SubAgentActivity"', '"turn_context"', '"task_complete"')
+
+
+def session_spending(path, own, since, turns=None):
+    """What the thread `own` of a session file did for a call that began at `since` (a Spending;
+    None when the file cannot be read): its own token_usage_records of the call's root turns
+    (`turns`; None: of the requests made from `since` on), the sub-agents its SubAgentActivity items
+    name, its model and effort, and the words of a turn that ended at the usage limit."""
+    found = Spending({key: 0 for key in SUB_AGENT_KEYS}, [], None, None, None)
+    try:
+        stream = open(path, encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    with stream:
+        for line in stream:
+            if not any(mark in line for mark in SPENDING_MARKS):
+                continue  # only these lines matter, and a long session's file is large
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            payload = event.get("payload") if isinstance(event, dict) else None
+            if not isinstance(payload, dict):
+                continue
+            at = moment(event.get("timestamp"))
+            recent = at is None or at >= since
+            if event.get("type") == "token_usage_record" and payload.get("thread_id") == own:
+                usage = payload.get("usage")
+                mine = payload.get("root_turn_id") in turns if turns is not None else recent
+                if mine and isinstance(usage, dict):
+                    for key in SUB_AGENT_KEYS:
+                        found.spent[key] += count(usage.get(key))
+            elif event.get("type") == "turn_context":
+                found.model = text_or(payload.get("model"), found.model)
+                found.effort = text_or(payload.get("effort"), found.effort)
+            elif recent and payload.get("type") == "task_complete":
+                error = payload.get("error") if isinstance(payload.get("error"), dict) else {}
+                if error.get("codex_error_info") == "usage_limit_exceeded":
+                    found.limit = str(error.get("message") or "usage_limit_exceeded")
+            item = payload.get("item")
+            if recent and isinstance(item, dict) and item.get("type") == "SubAgentActivity":
+                thread = item.get("agent_thread_id")
+                if isinstance(thread, str) and thread not in found.named:
+                    found.named.append(thread)
+    return found
+
+
+def text_or(value, default):
+    return value if isinstance(value, str) and value else default
+
+
+def sub_agent_usage(home, root, started, turns=None):
+    """The sub-agents of the thread `root` (and theirs) in a call that began at `started`, from the
+    session files of the Codex home `home` (`turns`: the call's root turns, see session_spending):
+    ({thread id: {"spent", "parent", "path", "model", "effort"}}, in the order of the tree; what
+    could not be counted, in words; the words of each sub-agent that hit the usage limit)."""
+    files = recent_sessions(home, started, time.time())
+    if root not in files:
+        found = session_file(home, root)
+        if found is None:
+            return {}, [
+                f"Codex's session file of the call's thread {root} is not in "
+                f"{Path(home) / 'sessions'}: its sub-agents' tokens are not counted"
+            ], []
+        files[root] = found
+    children = {}
+    for thread, (_, meta) in files.items():
+        children.setdefault(spawned_by(meta), []).append(thread)
+    agents, missing, limits, queue_, seen = {}, [], [], [root], {root}
+    while queue_:
+        thread = queue_.pop(0)
+        path, meta = files[thread]
+        read = session_spending(path, thread, started, turns)
+        if read is None:
+            missing.append(f"Codex's session file {path} cannot be read: its tokens are not "
+                           "counted")
+            continue
+        if thread != root:
+            agents[thread] = {"spent": read.spent, "parent": spawned_by(meta),
+                              "path": agent_path(meta), "model": read.model, "effort": read.effort}
+            if read.limit:
+                limits.append(f"{agent_path(meta) or thread}: {read.limit}")
+        for child in [*children.get(thread, []), *read.named]:
+            if child in seen:
+                continue
+            seen.add(child)
+            if child not in files:
+                found = session_file(home, child)
+                if found is None:
+                    missing.append(
+                        f"The sub-agent {child} (of {thread}) has no session file in "
+                        f"{Path(home) / 'sessions'}: its tokens are not counted"
+                    )
+                    continue
+                files[child] = found
+            queue_.append(child)
+    return agents, missing, limits
+
+
+def sub_agent_record(thread, agent):
+    """A sub-agent's record in usage.json: its counts (turn.completed's keys), and which agent it
+    is: {"sub_agent": {thread_id, agent_path, parent_thread_id, model, effort}}."""
+    return {
+        **agent["spent"],
+        "sub_agent": {
+            "thread_id": thread,
+            "agent_path": agent.get("path"),
+            "parent_thread_id": agent.get("parent"),
+            "model": agent.get("model"),
+            "effort": agent.get("effort"),
+        },
+    }
+
+
+def other_sub_agents(agents, model):
+    """Warnings for the sub-agents that ran another model or effort than the call's (spawn_agent
+    can name them): their tokens are weighed with the call's model's prices all the same. Codex
+    sends ultra as xhigh or max."""
+    efforts = {model.get("effort")}
+    if model.get("effort") == "ultra":
+        efforts |= {"xhigh", "max"}
+    found = []
+    for thread, agent in agents.items():
+        other_model = agent.get("model") and agent["model"] != model.get("model")
+        other_effort = agent.get("effort") and agent["effort"] not in efforts
+        if other_model or other_effort:
+            found.append(
+                f"The sub-agent {agent.get('path') or thread} ran {agent.get('model')} at "
+                f"{agent.get('effort')}, not {model.get('model')} at {model.get('effort')}: its "
+                "tokens are weighed with the call's model's prices"
+            )
+    return found
+
+
+def with_sub_agents(usage, root, home, started, model):
+    """A call's usage records (its turn.completed usage) and after them one record per sub-agent
+    that spent tokens (sub_agent_usage, sub_agent_record); and the warnings for warnings.json: what
+    could not be counted (sub_agent_tokens), sub-agents of another model or effort
+    (sub_agent_models), sub-agents that hit the usage limit (sub_agent_usage_limit). Reading
+    Codex's files never fails the call: what goes wrong there is a warning."""
+    if not root:
+        return usage, {}  # Codex named no thread: it started no sub-agent either
+    try:
+        agents, missing, limits = sub_agent_usage(home, root, started)
+    except Exception as error:  # noqa: BLE001 -- counting must never fail a call
+        return usage, {"sub_agent_tokens": [f"The sub-agents' tokens could not be read "
+                                            f"({error!r}): not counted"]}
+    records = [sub_agent_record(thread, agent) for thread, agent in agents.items()
+               if any(agent["spent"].values())]
+    notes = {"sub_agent_tokens": missing, "sub_agent_models": other_sub_agents(agents, model),
+             "sub_agent_usage_limit": limits}
+    return usage + records, {key: value for key, value in notes.items() if value}
+
+
 def codex_once(
     model,
     prompt,
@@ -2184,14 +2507,19 @@ def codex_once(
     --output-schema. A kept session (Session.kept) runs without --ephemeral and reports its thread
     id (on_session, as soon as Codex prints it, also when the CLI fails at once, and the result's
     session_id); session.resume continues the thread session.session_id (`codex exec ... resume
-    <id> -`). A model whose effort is ultra gets Codex's sub-agents (codex_sub_agents): their
-    collab_tool_call items are its own tools, and their tokens are not in the usage Codex reports
-    at turn.completed (Codex 0.160.0), so usage.json leaves them out.
+    <id> -`). A model with sub_agents: true gets Codex's sub-agents (runner.codex_sub_agents after
+    runner.codex_settings) and no --ephemeral either: a sub-agent forks the call's saved thread, and
+    its own session file holds its tokens. Its collab_tool_call items are its own tools, and
+    usage.json gets a record for each sub-agent besides the main agent's turns (with_sub_agents):
+    Codex's turn.completed counts the main agent only (Codex 0.160.0). A sub-agent that hit the
+    account's usage limit pauses the whole run, as the main agent's would (the call keeps its
+    answer).
 
     What Codex reports about a call that still completed (an unexpected tool item, its error
-    notices, tool actions the sandbox denied, an ask session's empty final message) is a warning
-    (warnings.json, and WARN). The call fails when it did not complete, and a base model's call
-    also when its final message is empty (v1's rule: the episode tries it again)."""
+    notices, tool actions the sandbox denied, an ask session's empty final message, a sub-agent
+    whose tokens cannot be found) is a warning (warnings.json, and WARN). The call fails when it did
+    not complete, and a base model's call also when its final message is empty (v1's rule: the
+    episode tries it again)."""
     ask = session.kind == "ask"
     sandbox = SANDBOX if sandbox is None else sandbox
     directory, workspace = Path(directory).resolve(), Path(workspace).resolve()
@@ -2204,13 +2532,14 @@ def codex_once(
     local_tools = session.tools if ask else model.get("tools", True)
     web = model.get("web_search", "disabled" if ask else "live")
     sub_agents = codex_sub_agents(model)
+    sub_settings = sub_agent_settings(model)
     overrides = {
         "approval_policy": "never",
         "history.persistence": "none",
         "check_for_update_on_startup": False,
         "features.shell_tool": local_tools,
         **CODEX_TRIMS,
-        **(CODEX_SUB_AGENTS if sub_agents else {}),  # effort ultra: after codex_settings, to win
+        **sub_settings,  # sub_agents: true: after runner.codex_settings, so that it wins
         "web_search": web,
         "model_reasoning_effort": model["effort"],
         "model_reasoning_summary": model.get("reasoning_summary", "auto"),
@@ -2227,7 +2556,7 @@ def codex_once(
     command = [
         *model["command"],
         "exec",
-        *([] if kept else ["--ephemeral"]),
+        *([] if kept or sub_agents else ["--ephemeral"]),
         "--ignore-user-config",
         "--ignore-rules",
         "--skip-git-repo-check",
@@ -2295,6 +2624,7 @@ def codex_once(
             "cli_path": cli_path(model["command"]),
             "fast": fast,
             "sub_agents": sub_agents,
+            "sub_agent_settings": sub_settings or None,
             "access": {**resolved, "requested": access.describe()},
             "hidden": [str(path) for path in session.hidden],
             "output_schema": str(session.schema) if session.schema else None,
@@ -2313,9 +2643,11 @@ def codex_once(
     warnings = {}
     if session.ultracode:
         warnings["ultracode_unavailable"] = (
-            "Codex has no ultracode: it is ignored (Codex's sub-agents come with the effort ultra)."
+            "Codex has no ultracode: it is ignored (a Codex model's sub-agents are its sub_agents "
+            "setting)."
         )
     told = []  # the kept session's thread id, once on_session has heard it
+    started = time.time()  # when the call began: the sub-agents' session files are newer
 
     def watch():
         if kept and not told and on_session is not None:
@@ -2351,6 +2683,17 @@ def codex_once(
             raise ValueError("Malformed Codex event: expected a string type")
         completed = [e for e in events if e["type"] == "turn.completed"]
         usage = [e.get("usage", {}) for e in completed]
+        if sub_agents:  # the sub-agents' tokens, from Codex's session files
+            home = codex_home({**os.environ, **environment})
+            usage, notes = with_sub_agents(
+                usage, thread_of(directory / "stdout.jsonl"), home, started, model
+            )
+            warnings.update(notes)
+            if notes.get("sub_agent_usage_limit"):
+                # As for the main agent: the account's limit stops every call, so the whole run
+                # pauses (this call keeps its answer). Codex says so only in the sub-agent's file.
+                words = notes["sub_agent_usage_limit"][0]
+                INTERRUPT.request("usage_limit", f"A sub-agent reached the usage limit: {words}")
         write_json(directory / "usage.json", usage)
         if not completed or any(e["type"] == "turn.failed" for e in events):
             raise InfrastructureError("Codex did not complete successfully")
@@ -2359,7 +2702,7 @@ def codex_once(
             allowed |= {"command_execution", "file_change"}
         if web != "disabled":
             allowed |= {"web_search", "web_search_call"}
-        if sub_agents:  # effort ultra: Codex's sub-agent tools (spawn_agent, wait_agent, ...)
+        if sub_agents:  # Codex's collaboration tools (spawn_agent, wait_agent, ...)
             allowed.add("collab_tool_call")
         # A top-level error event (e.g. "Reconnecting...") or an error item is not fatal when the
         # turn completes; keep them as warnings.

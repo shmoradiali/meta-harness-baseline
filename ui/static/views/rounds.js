@@ -8,6 +8,7 @@ import { h, button, badge, note, replace, fmt, emptyState, spinner, preserve, op
 import { document_ } from '../text.js';
 import { store, configPath, isLive, navigate, folderName, handoverOf } from '../store.js';
 import { openEvaluation, verdict, glyph, legend } from './drawers.js';
+import { openTokens, openProposerTokens } from './tokens.js';
 
 let root = null;
 let data = null;        // /api/rounds: index.json and the live cells of the running round
@@ -76,8 +77,32 @@ function headCell(round, cells) {
     summary && summary.problems !== undefined
       ? h('div', { class: 'tiny muted' }, `${summary.solved}/${summary.problems} · ${fmt.compact(summary.tokens_weighted)} · ${fmt.seconds(summary.seconds)}`)
       : live ? h('div', { class: 'tiny muted' }, `${scored} of ${live.length} scored`) : null,
-    entry.steps && entry.steps.harness ? button({ label: 'harness', icon: 'harness', small: true, kind: 'ghost', tip: `Open round ${round}'s harness: its files, its rationale and where it came from.`,
-      onClick: () => navigate('harnesses', { round }) }) : null);
+    h('div', { class: 'row', style: { gap: '2px' } },
+      entry.steps && entry.steps.harness ? button({ label: 'harness', icon: 'harness', small: true, kind: 'ghost', tip: `Open round ${round}'s harness: its files, its rationale and where it came from.`,
+        onClick: () => navigate('harnesses', { round }) }) : null,
+      button({ label: 'tokens', icon: 'ledger', small: true, kind: 'ghost', tip: `Round ${round}'s tokens: by role (proposer, base model, judge), by problem and over time, and every call.`,
+        onClick: () => roundTokens(round, cells) })));
+}
+
+// One round's tokens in a drawer: its proposal (none in a round that copied the seed), its base model and judge calls,
+// a table by problem whose rows open that problem on its Tokens tab.
+function roundTokens(round, cells) {
+  openTokens({
+    title: `Round ${round}: tokens`,
+    scope: { round },
+    byProblem: true,
+    empty: `No model call of round ${round} is recorded yet.`,
+    problemInfo: (id) => {
+      if (!data) return {};  // The page is being read again: the categories come with it.
+      // The newest reading of the run index (the page polls it while the run is live).
+      const now = ((data.tables || {})[tableName()] || {}).items;
+      const cell = cellOf(now || cells, id, round);
+      const words = cell.kind === 'done' ? (cell.category ? verdict({ state: 'scored', category: cell.category }).label : 'done')
+        : cell.kind === 'live' ? (LIVE[cell.state] || [null, null, cell.state || ''])[2] : '';
+      return { category: words, folder: absolute(cell.folder) };
+    },
+    openProblem: (id, folder) => openEvaluation(folder, { tab: 'tokens' }),
+  });
 }
 
 function bodyCell(cells, id, round, firstSha) {
@@ -204,7 +229,9 @@ function draw() {
         h('label', { class: 'switch', tip: 'Show only the problems whose category is not the same in every round that had them.' },
           h('input', { type: 'checkbox', checked: onlyDiffer, onchange: (event) => { onlyDiffer = event.target.checked; draw(); } }), h('span', null, 'only problems that differ')),
         h('label', { class: 'switch', tip: 'Pick two rounds of one problem to see their evaluations side by side.' },
-          h('input', { type: 'checkbox', checked: comparing, id: 'compareRounds', onchange: (event) => { comparing = event.target.checked; picked = null; draw(); } }), h('span', null, 'compare two rounds'))),
+          h('input', { type: 'checkbox', checked: comparing, id: 'compareRounds', onchange: (event) => { comparing = event.target.checked; picked = null; draw(); } }), h('span', null, 'compare two rounds')),
+        button({ label: 'Proposer tokens', icon: 'ledger', small: true, tip: 'The proposer\'s tokens in every round: one bar per round, by kind of token, over time, and every call.',
+          onClick: () => openProposerTokens() })),
       h('span', { class: 'small muted' }, `${ids.length} problem${ids.length === 1 ? '' : 's'} · ${rounds.length} round${rounds.length === 1 ? '' : 's'} · ${name ? `step ${name}` : ''}`)),
     comparing ? note('info', picked ? `Round ${picked.round} of ${picked.id} is picked: pick another round of the same problem.` : 'Pick a cell, then another round of the same problem.') : null,
     h('div', { class: 'table-wrap rounds-table', 'data-keep': 'rounds-table' }, h('table', { class: 'dense' },

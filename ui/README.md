@@ -48,9 +48,9 @@ once round N's evaluation is over, before round N + 1's Propose. Any other YAML 
 | Page | What it answers |
 | --- | --- |
 | Overview | The workflow drawn from the YAML's flows, with the node that works now, the rounds strip (each round's harness, solved problems, weighted tokens and time, the handover marked), the research card, the warnings, the tokens used so far, the weekly limit, the memory (RAM), the console. **Start search**, **Continue**, **Pause (stop and save)**, **Force stop** (only after a pause that takes longer than usual), **Cancel run**, the **Pause after round** field, **Start research**, Check setup, the offline demo. |
-| Rounds | Problems × rounds: each cell holds the category, the weighted tokens and the time of that problem in that round; a click opens that problem's records (verdict, proof, the judge's fix, trajectory, calls). Two cells of a row open side by side. |
+| Rounds | Problems × rounds: each cell holds the category, the weighted tokens and the time of that problem in that round; a click opens that problem's records (verdict, proof, the judge's fix, trajectory, calls, and its **Tokens** tab). Two cells of a row open side by side. Each round's head has **tokens** (that round: its proposer, base model and judge, by problem and over time); **Proposer tokens** shows the proposer's every round. See [Token views](#token-views). |
 | History | Every run of the runs folder, newest first: its name (the current one marked), state, when it was created and last active, the rounds done and the problems solved in each. **View** shows a run's index; **Delete** moves a run to `archive/deleted-runs/`. See [Runs](#runs-names-cancel-history-delete). |
-| Harnesses | Every round's harness: files, rationale, where it came from, the proposal's call, and the changes against any other round's harness. |
+| Harnesses | Every round's harness: files, rationale, where it came from, the proposal's calls with that round's proposer tokens, and the changes against any other round's harness. |
 | LLM ledger | Every model call: the exact prompt, requested settings, the full event stream including what tools returned to the model, the reply, its tokens by kind (fresh input, cached input, cache write, visible output, reasoning) and weighted tokens, time; goal sessions with their thread, turns and goal status changes. Filter, chart, export. |
 | Library | `papers/`: `index.md` rendered, the papers with Open, the research session it came from. The proposer reads it read-only. Below it the archived libraries (`archive/papers/`), each with **Restore**. |
 | Problems | The problem folder (`jobs/`: one file per problem, `.md`, `.txt`, `.tex` or no extension) and the reference answers (`answers/<id>.md`, `.txt`, `.tex` or `answers/<id>`): add, edit, rename, delete. |
@@ -122,17 +122,23 @@ first, and `papers/.gitkeep`, which git tracks, stays as it is.
 
 The model row chooses the **Program** (Claude Code or Codex; Start saves `models.<researcher>.backend`, `command` and
 `model`) and an effort from what that program takes for that model (a Codex model's own levels from
-`~/.codex/models_cache.json`). Codex's `ultra` is its sub-agent mode: run.py switches Codex's sub-agents on for
-that model's calls. **Fast mode** (`models.<researcher>.fast`) is Codex's service tier Fast, or Claude Code's
+`~/.codex/models_cache.json`). Codex's `ultra` is xhigh per agent on gpt-6.1-sol and gpt-6-astra; it hands work to
+sub-agents only when **Sub-agents** is on, and without it is one xhigh agent, below max (a line under the effort
+says so). **Fast mode** (`models.<researcher>.fast`) is Codex's service tier Fast, or Claude Code's
 fast mode (Opus models only; it draws on the account's usage credits, which the note on real calls then says).
-**Ultracode** (`steps.<step>.ultracode`) is offered for Claude Code only: with Codex the step keeps its value, and the
-dialog says that Codex ignores it. With Codex, Continue research resumes the Codex session (`codex exec resume`).
+**Sub-agents** (`models.<researcher>.sub_agents`) is offered for Codex only: Codex's sub-agents, at the model's own
+effort (with max, every agent runs at max), with `runner.codex_sub_agents`; their tokens count for the session. Effort
+`ultra` alone never turns them on. With Claude Code the model keeps its value, and the dialog says that Claude Code
+ignores it. **Ultracode** (`steps.<step>.ultracode`) is offered for Claude Code only: with Codex, Start saves it as
+`false` (Codex ignores it, and run.py would warn about it in every session). With Codex, Continue research resumes the Codex session (`codex exec resume`).
 
 ## Settings: edit the file, keep every byte
 
 - **Form.** One control per kind of value: dropdowns for backend, effort (the efforts of the model's program: Codex also
   `ultra`, with a line on what it does), reasoning summary and web search; a **Fast mode** switch on every model (`fast`,
-  in the words of its program; off when the file does not say); the model
+  in the words of its program; off when the file does not say); a **Sub-agents** switch on every Codex model
+  (`sub_agents`, off when the file does not say; `runner.codex_sub_agents` is shown with the runner's settings, as
+  `runner.codex_settings` is); the model
   dropdown (the Codex models this machine lists in `~/.codex/models_cache.json`, or the Claude models, and **Other…**);
   a dropdown of the `models` entries for a step's `model`; numbers, switches, folders with Browse; a base model's
   `ultracode`; a one-line field for formulas; anything it does not know is shown read-only with its line. The limits are the time, the
@@ -190,6 +196,10 @@ The UI never shows money: the CLIs run on subscriptions, so a run is measured in
 - **Live.** Codex reports a call's tokens only when its turn ends. Until then the Overview and the ledger show, separately
   from the exact totals, a lower-bound estimate from the call's event stream. A goal session's server reports the thread's
   running total as it goes. `/api/usage` serves this to the Overview every ~10 s.
+- **Sub-agents.** A Codex call of a model with `sub_agents: true` has, after its own turns, one `usage.json` entry per
+  sub-agent: the usual token fields and `"sub_agent": {thread_id, agent_path, parent_thread_id, model, effort}`. They
+  count in the call's tokens and in every total (they are no turns, calls or attempts of their own); the call's Tokens
+  tab adds a short table **By agent**, the main agent first.
 - **Weekly limit.** The Codex account's weekly window, read through `codex app-server` (no model call, cached for 30 s),
   the run's history from `<records>/monitor.jsonl`, the reading before the run (`limits_baseline.json`), the points spent
   since, the pace, when the limit would be reached, and Claude Code's own 7-day utilization.
@@ -198,6 +208,35 @@ The UI never shows money: the CLIs run on subscriptions, so a run is measured in
   pauses the whole run (Pause, Continue).
 - **Memory (RAM).** The resident memory of the run's processes from `monitor.jsonl` and of each episode by role from
   `solver-NNN/resources.jsonl`.
+
+## Token views
+
+The Overview counts the whole run; the same view counts a part of it (`/api/tokens`, `ui/tokenviews.py`,
+`ui/static/views/tokens.js`): tiles by role and by base model, the **Tokens by role** bars by kind, **Tokens over time**
+(the weighted tokens used so far, one line per role and the total), and the calls in time order, each opening its call.
+The totals are the ledger's, counted exactly as the Overview counts them, so the problems of a round and its proposer add up
+to the round.
+
+- **A problem:** the evaluation's **Tokens** tab (every harness run's base model calls and every review's judge calls).
+- **A round:** **tokens** in the round's head on the Rounds page, with a table by problem whose rows open that problem on its
+  Tokens tab.
+- **The proposer:** **Proposer tokens** on the Rounds page (one bar per round), and one round's on the Harnesses page's
+  Proposal tab.
+- **The whole run:** the Overview's tokens card has the same chart over time.
+
+How the curve is made, from the finest record with times each call has:
+
+- **A goal session:** its `appserver.jsonl`, where the server reports the thread's running total
+  (`thread/tokenUsage/updated`, with the time it arrived). A resumed session goes on in the same thread, whose total goes on
+  too: a call counts what the total grew during it, as the runner counts it. Every thread of the log counts, so a
+  sub-agent's thread is in its call's curve.
+- **Claude Code:** each message's usage in `stdout.jsonl`, at the time the stream gives it. A message without a time is not drawn.
+- **Any other call** (`codex exec`, whose stream has no times): one step at its end.
+
+A finished call always ends at its exact total: when its records hold fewer tokens (a sub-agent the stream does not show),
+the rest is a step at its end; the view says so. A call still running adds what it has reported so far (a goal session's
+running total is exact); its live estimate stays apart. The view reads its figures again every ~15 s while the run is live
+and stops when it is closed.
 
 ## Pausing and continuing
 
@@ -292,6 +331,7 @@ moves what `papers/` holds into `archive/papers/` (never a delete); Restore (Lib
 | `GET /api/library`, `/api/library/file`, `/api/library/archive`, `POST /api/library/restore {config, name}` | `papers/`, one file's bytes, the archived libraries (newest first), and Restore: `{restored, archived_current_as}` |
 | `GET /api/evaluation?dir=D` | one problem of one round: solver calls, judge calls, the verdict |
 | `GET /api/ledger`, `/api/call`, `/api/call/timeline`, `/api/call/line`, `/api/usage`, `/api/memory`, `POST /api/export` | calls (the call page reads its timeline in parts) and what they used |
+| `GET /api/tokens?config=F&round=N&problem=P&dir=D&role=R&series=1&calls=1` | the tokens of a part of the run, every filter optional (`dir`: an evaluation's folder): `scope` (the filters, `words`, `calls`, `roles`, `rounds`), `totals` (as `/api/usage`'s, for those calls), `calls` (in time order: id, role, round, problem, model, status, started, ended, seconds, `tokens` by kind and weighted, `live` estimate apart, `so_far`, `unreported`, `partial`, `lower_bound`, `curve`), `series` (`roles`, `weighted` and `tokens`: points `{t, <role>, total}`), `folders` (each problem's evaluation folder), `notes`; `series=0` and `calls=0` leave those out; a filter that matches nothing gives an empty scope, with a note only when it is malformed (a round that is not a whole number, a folder that is no evaluation of this run) |
 | `POST /api/run/pause-after {config, round or null}` | writes or removes `<records>/pause-after.json` |
 | `POST /api/job/start {kind: "search", config, pause_after}` / `{kind: "research", config, new}` / `check` / `demo` / `tests` / `ui-tests` / `setup` | the argv of `runner/run.py <flow>` |
 | `POST /api/job/stop`, `/force-stop`, `/kill-strays`, `/api/external/stop`, `/force-stop` | the one SIGINT; the confirmed kill |
@@ -318,6 +358,7 @@ start the real server on a free port with its state in a temporary folder (`ui/t
 | `test_server.py` | the HTTP API: access, workflow, plan, state, pause-after, runs (Cancel, History, Delete), the library's archive and Restore, jobs, demo, run pages, outside processes |
 | `test_jobs.py`, `test_detached.py` | starting, watching, adopting, pausing and force-stopping processes (also after the UI restarts) |
 | `test_usage.py`, `test_problems.py`, `test_streams.py` | the weekly limit and memory, the problem folder, event-stream parsing |
+| `test_tokens.py` | the token views (`/api/tokens`) on a run built on disk: scoped totals, sums, the curve, resumed threads, sub-agents, the reading cache; and on a real search with Codex's sub-agents on, the ledger, `/api/usage` and `/api/tokens` counting every agent of a call |
 | `test_demo.py` | the offline demo's stand-ins run a whole search and a whole research, and their failure scenarios |
 | `test_fixtures.py`, `test_js.py`, `test_ui_wording.py` | the recorded fixtures, the JavaScript tests, the words ("base model", no money) |
 
@@ -326,6 +367,7 @@ in node with a minimal DOM and the API answers in `ui/tests/js/fixtures/`. Those
 ui/tests/record_fixtures.py` runs the demo's stand-ins through the real runner and the real server code (a search paused after round 1
 and finished, a search caught while it evaluates, a blocked one, every state of a research, a call record of the old format) and writes every
 file, with the machine's folders named `/r/mh` and `/r/home` (some seconds to a few minutes). Keep the file names and the state each says it holds.
+Two are written by hand in the server's shapes: `runs.json` and `tokens.json` (`test_tokens.py` checks the latter against a real answer).
 
 ## Files
 
@@ -336,6 +378,7 @@ ui/settings.py       the workflow file: read through runner/workflow.py, edited 
 ui/jobs.py           starting, watching, adopting and stopping processes
 ui/scan.py           the search's records folder, the research sessions and the library, read from disk
 ui/ledger.py         model-call records, token accounting, live estimates, event-stream parsing
+ui/tokenviews.py     the token views: a part of the run's calls, their totals and their tokens over time
 ui/live.py           the weekly limit (codex app-server, Claude's rate_limit_event) and memory (RAM) files
 ui/problems.py       the problem folder and the reference answers
 ui/demo/             offline stand-ins for the model CLIs and a toy problem set

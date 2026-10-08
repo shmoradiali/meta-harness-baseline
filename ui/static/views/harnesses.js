@@ -8,6 +8,7 @@ import { h, button, badge, note, replace, fmt, tabs, kv, emptyState, spinner, pr
 import { codeBlock, document_, languageOf } from '../text.js';
 import { configPath, isLive, navigate, runOf, folderName, handoverOf } from '../store.js';
 import { openCall } from './drawers.js';
+import { tokenPanel, proposerBlock } from './tokens.js';
 
 const TABS = ['code', 'rationale', 'diff', 'proposal', 'source'];
 
@@ -20,6 +21,12 @@ let tab = 'code';
 let file = 'harness.py';
 let against = null;    // the round the Changes tab compares with
 let lastLoad = 0;
+let proposerTokens = null;  // the Proposal tab's tokens of the round's proposer: { round, panel }, while that tab is shown
+
+function stopTokens() {
+  if (proposerTokens) proposerTokens.panel.stop();
+  proposerTokens = null;
+}
 
 const two = (round) => String(round).padStart(2, '0');
 
@@ -187,13 +194,18 @@ function proposalView() {
       h('span', { class: 'mono small' }, detail.seed.folder), '; the harness step froze that copy.');
   }
   if (!detail.proposal) return note('info', 'No proposal is recorded for this round.');
+  if (!proposerTokens || proposerTokens.round !== selected || !proposerTokens.panel.alive()) {
+    stopTokens();
+    proposerTokens = { round: selected, panel: tokenPanel({ round: selected, role: 'proposer' }, { empty: `No proposer call of round ${selected} is recorded yet.` }) };
+  }
   return h('div', { class: 'stack' },
     detail.calls.length ? h('div', { class: 'row' }, detail.calls.map((name) => button({ label: name, icon: 'ledger', small: true,
       tip: `Open ${name} of round ${selected}'s proposal: the exact prompt, every event of the session, its tokens and files.`,
       onClick: () => openCall(`run:${String(detail.proposal).replace(`${(runOf() || {}).folder || ''}/`, '')}/${name}`) })))
       : note('info', 'The proposal has no call folder yet.'),
     h('p', { class: 'small muted' }, 'Each call-NNN is one proposer session; a session that failed for a passing reason was tried again in the next one (what it had written of src/ and rationale.md went with its records).'),
-    h('p', { class: 'tiny muted mono' }, detail.proposal));
+    h('p', { class: 'tiny muted mono' }, detail.proposal),
+    proposerBlock(proposerTokens.panel));
 }
 
 function drawDetail() {
@@ -221,6 +233,7 @@ function drawDetail() {
     { id: 'source', label: 'Source and hashes', tip: 'harness.json: where the copy came from, and the sha256 of every file.' },
   ], tab, (next) => { tab = next; drawDetail(); }));
   let content;
+  if (tab !== 'proposal') stopTokens();  // Not shown: it reads nothing until the tab is chosen again.
   if (tab === 'code') content = codeView();
   else if (tab === 'rationale') content = detail.rationale ? document_(detail.rationale, { label: 'rationale.md', name: 'rationale.md' }) : note('info', detail.seed ? 'The seed was copied, not proposed: there is no rationale.md.' : 'No rationale.md was kept for this round.');
   else if (tab === 'diff') content = changesView(rounds);
@@ -311,6 +324,7 @@ export function update(topic) {
     detail = null;
     selected = null;
     cache = new Map();
+    stopTokens();
     replace(root.page, spinner('Reading the rounds'));
     load(true);
   } else if (topic === 'state') {
@@ -319,5 +333,6 @@ export function update(topic) {
 }
 
 export function dispose() {
+  stopTokens();
   root = null;
 }

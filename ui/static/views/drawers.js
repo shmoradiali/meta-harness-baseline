@@ -7,6 +7,7 @@ import { configPath, navigate, runOf } from '../store.js';
 import { timeChart } from '../charts.js';
 import { MEMORY_ROLES, tokenTip, limitsText, pauseReason, stoppedAtText } from '../usage.js';
 import { openCall, viewButton, roleName } from './call.js';
+import { tokenPanel } from './tokens.js';
 
 // The call dialog lives in call.js; the pages that open a call import it from here as well.
 export { openCall, roleName };
@@ -150,7 +151,10 @@ function reviewView(review, judgeDir) {
     review.attempts.filter((call) => call.error).map((call) => note('warn', `${call.name}: ${call.error}`)));
 }
 
-export async function openEvaluation(dir) {
+const EVALUATION_TABS = ['verdict', 'proof', 'problem', 'run', 'judge', 'tokens', 'memory'];
+
+// One problem of one round in full; options.tab: the tab it opens on (verdict by default).
+export async function openEvaluation(dir, options = {}) {
   const body = h('div', { class: 'stack' }, spinner('Loading the evaluation'));
   const panel = openDialog({ title: 'Evaluation', drawer: true, body });
   let detail;
@@ -167,7 +171,9 @@ export async function openEvaluation(dir) {
   const view = result ? verdict({ state: 'scored', category: result.category, score: result.score }) : null;
   const models = {};
   for (const [name, entry] of Object.entries((result && result.usage) || {})) models[name] = entry;
-  let tab = 'verdict';
+  let tab = EVALUATION_TABS.includes(options.tab) ? options.tab : 'verdict';
+  let tokenTab = null;  // the Tokens tab's view, which reads its figures again while the run is live
+  panel.closed.then(() => { if (tokenTab) tokenTab.stop(); });
   const content = h('div');
   const tabBox = h('div');
   const paint = () => {
@@ -177,9 +183,19 @@ export async function openEvaluation(dir) {
       { id: 'problem', label: 'Problem', tip: 'The problem statement given to the harness and to the judge.' },
       { id: 'run', label: 'Harness run', count: detail.solvers.length, tip: 'Every run of the harness on this problem: its base model calls, its log and the files it left (the trajectory).' },
       { id: 'judge', label: 'Judge', count: detail.judges.length, tip: 'Every review of the proof: the judge\'s calls and what each returned.' },
+      { id: 'tokens', label: 'Tokens', tip: 'The tokens of this problem in this round, by role and over time, and every call with its tokens.' },
       { id: 'memory', label: 'Memory', tip: 'The memory (RAM) of each harness run: its peak, its samples by role and who held the memory at the peak.' },
     ], tab, (next) => { tab = next; draw(); }));
-    if (tab === 'verdict') {
+    if (tab !== 'tokens' && tokenTab) {
+      tokenTab.stop();  // Not shown: it reads nothing until the tab is chosen again.
+      tokenTab = null;
+    }
+    if (tab === 'tokens') {
+      tokenTab = tokenTab || tokenPanel({ round: info.round, dir: detail.dir }, { empty: 'No model call of this evaluation is recorded yet.' });
+      replace(content, h('div', { class: 'stack' },
+        h('p', { class: 'small muted' }, 'This problem in this round: every harness run\'s base model calls and every review\'s judge calls, counted as the Overview counts the whole run.'),
+        tokenTab.element));
+    } else if (tab === 'verdict') {
       replace(content, h('div', { class: 'stack' },
         result && result.category === 'HARNESS_FAILURE'
           ? note('bad', h('strong', null, 'The harness did not return a proof: '), result.error || 'no error text recorded', '. It scored 0 without a judge call.') : null,

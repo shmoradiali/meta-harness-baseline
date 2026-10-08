@@ -12,7 +12,7 @@ import {
   standIn, routeOf, offlineDemo, providerRoutes, researchInfo, researchJob, researchOutside, researchFlowName, researchStep, modelChoices,
   nextWords, callWords, oldFormatNotes, moreRoundsWords, pauseWords, mainAction, runFolderField, runsFolderOf, placeOf,
 } from './store.js';
-import { flowOf, stepOf, modelOf, field, modelsOfFlow, searchFlowName, BACKENDS, ultraWords } from './flow.js';
+import { flowOf, stepOf, modelOf, field, modelsOfFlow, searchFlowName, BACKENDS, ultraWords, SUB_AGENTS_WORDS } from './flow.js';
 
 // ------------------------------------------------------------------ saving values into the workflow file
 // Where a change is written: into the workflow file, or into the prompt file that a text of it is kept in.
@@ -758,9 +758,12 @@ function researchForm(path, step, defaults, model) {
     fillEfforts(effort.value);
   });
   const models = { element: pickerBox, value: () => (picker ? picker.value() : '') };
-  // Fast mode (models.<researcher>.fast) and the step's ultracode (Claude Code only), as the file has them until changed here.
+  // Fast mode (models.<researcher>.fast), Codex's sub-agents (models.<researcher>.sub_agents, Codex only) and the step's
+  // ultracode (Claude Code only), as the file has them until changed here.
   const fast = h('input', { type: 'checkbox', id: 'researchFast', checked: field(model, 'fast') === true });
   fast.checked = field(model, 'fast') === true;  // the property, not only the attribute: the change is worked out from it
+  const subAgents = h('input', { type: 'checkbox', id: 'researchSubAgents', checked: field(model, 'sub_agents') === true });
+  subAgents.checked = field(model, 'sub_agents') === true;
   const ultracode = h('input', { type: 'checkbox', id: 'researchUltracode', checked: Boolean(field(step, 'ultracode')) });
   ultracode.checked = Boolean(field(step, 'ultracode'));
   const promptBox = h('pre', { class: 'code wrap', tabindex: '0' }, 'Rendering…');
@@ -780,7 +783,7 @@ function researchForm(path, step, defaults, model) {
   taskArea.addEventListener('input', later);
   keep.addEventListener('input', later);
   render();
-  return { taskArea, keep, backend, models, effort, effortNote, fast, ultracode, promptBox, promptSize, stop: () => clearTimeout(timer) };
+  return { taskArea, keep, backend, models, effort, effortNote, fast, subAgents, ultracode, promptBox, promptSize, stop: () => clearTimeout(timer) };
 }
 
 // The notes of the dialog: what goes to the archive, what else runs, what a paused session holds, the warnings.
@@ -818,8 +821,8 @@ function researchProblem(form, modelName) {
   return '';
 }
 
-// What the dialog changed: the task, keep_top, the researcher's program, model, effort and fast mode, and the step's ultracode,
-// as dotted paths of the file.
+// What the dialog changed: the task, keep_top, the researcher's program, model, effort, fast mode and (Codex) sub-agents, and
+// the step's ultracode (Claude Code), as dotted paths of the file.
 function researchChanges(form, defaults, source, flow, modelName, model, step) {
   const changes = {};
   if (source && form.taskArea.value !== defaults.task) changes[source.path] = form.taskArea.value + (source.text ? defaults.ending : '');
@@ -837,8 +840,12 @@ function researchChanges(form, defaults, source, flow, modelName, model, step) {
   if (chosen && chosen !== model.model) changes[`models.${modelName}.model`] = chosen;
   if (form.effort.value && form.effort.value !== model.effort) changes[`models.${modelName}.effort`] = form.effort.value;
   if (form.fast.checked !== (field(model, 'fast') === true)) changes[`models.${modelName}.fast`] = form.fast.checked;
-  // Ultracode is Claude Code's: with Codex the step keeps what it has (run.py ignores it there).
+  // Sub-agents are Codex's: with Claude Code the model keeps what it has (run.py ignores it there).
+  if (program === 'codex' && form.subAgents.checked !== (field(model, 'sub_agents') === true)) changes[`models.${modelName}.sub_agents`] = form.subAgents.checked;
+  // Ultracode is Claude Code's: with Codex the step's ultracode is saved as false (Codex ignores it, and run.py would warn about it
+  // in every session).
   if (program === 'claude' && form.ultracode.checked !== Boolean(field(step, 'ultracode'))) changes[`${step.path}.ultracode`] = form.ultracode.checked;
+  if (program === 'codex' && Boolean(field(step, 'ultracode'))) changes[`${step.path}.ultracode`] = false;
   return changes;
 }
 
@@ -870,9 +877,10 @@ async function confirmResearch() {
   const startNew = Boolean(session && session.state !== 'finished');
   const form = researchForm(path, step, defaults, model);
   const said = h('div');
-  // What the chosen program gives the session (fast mode in both, ultracode in Claude Code only); it follows the Program choice
-  // and the switches.
+  // What the chosen program gives the session (fast mode in both, sub-agents in Codex only, ultracode in Claude Code only); it
+  // follows the Program choice and the switches.
   const wordsOf = (program) => [BACKENDS[program] || program, form.fast.checked ? 'fast mode' : null,
+    form.subAgents.checked && program === 'codex' ? 'sub-agents' : null,
     form.ultracode.checked && program === 'claude' ? 'ultracode' : null,
     model.web_search === 'live' ? 'web search live' : 'no web search',
     field(step, 'network') ? (program === 'claude' ? 'shell network and WebFetch' : 'shell network') : 'no network'].filter(Boolean).join(' · ');
@@ -881,14 +889,21 @@ async function confirmResearch() {
   const fastWords = h('span', { class: 'small muted' });
   const ultracodeRow = h('div', { class: 'row' }, h('label', { class: 'switch' }, form.ultracode, h('span', null, 'Ultracode')),
     h('span', { class: 'small muted' }, `sub-agents (Claude Code's Agent and Workflow tools): the line \`ultracode\` goes first in the prompt (${step.path}.ultracode)`));
-  // With Codex the step keeps its ultracode (it is not saved): Codex ignores it, and run.py check warns about it.
+  // With Codex the step's ultracode is saved as false (researchChanges): Codex ignores it; its sub-agents are the Sub-agents box.
   const codexUltracode = h('div', { class: 'field-help', id: 'researchCodexUltracode' },
-    `${step.path}.ultracode stays true for Claude Code; Codex ignores it, and run.py check warns about it.`);
+    `${step.path}.ultracode is saved as false: it is Claude Code's, and Codex ignores it (Codex's own are Sub-agents).`);
+  // Codex's sub-agents (models.<researcher>.sub_agents); with Claude Code the model keeps its setting, which Claude Code ignores.
+  const subAgentsRow = h('div', { class: 'row' }, h('label', { class: 'switch' }, form.subAgents, h('span', null, 'Sub-agents')),
+    h('span', { class: 'small muted' }, `${SUB_AGENTS_WORDS} (models.${modelName}.sub_agents)`));
+  const claudeSubAgents = h('div', { class: 'field-help', id: 'researchClaudeSubAgents' },
+    `models.${modelName}.sub_agents stays true for Codex; Claude Code ignores it (its sub-agents are ultracode), and run.py check warns about it.`);
   const fastCredits = h('span');  // Claude Code's fast mode, in the note on real calls
   const follow = () => {
     const program = form.backend.value;
     words.textContent = wordsOf(program);
     fastWords.textContent = `${FAST_WORDS[program] || 'fast mode'} (models.${modelName}.fast)`;
+    subAgentsRow.hidden = program !== 'codex';
+    claudeSubAgents.hidden = !(program === 'claude' && field(model, 'sub_agents') === true);
     ultracodeRow.hidden = program !== 'claude';
     codexUltracode.hidden = !(program === 'codex' && Boolean(field(step, 'ultracode')));
     fastCredits.textContent = program === 'claude' && form.fast.checked ? ' Fast mode draws on the account\'s usage credits (extra usage).' : '';
@@ -899,6 +914,7 @@ async function confirmResearch() {
     route.textContent = form.backend.value === 'codex' ? 'Codex CLI to OpenAI' : 'Claude Code to Anthropic';
   });
   form.fast.addEventListener('change', follow);
+  form.subAgents.addEventListener('change', follow);
   form.ultracode.addEventListener('change', follow);
   const lines = [
     standIn(modelName)
@@ -911,11 +927,12 @@ async function confirmResearch() {
     h('div', { class: 'field' }, h('label', { for: 'researchModel' }, `Model (models.${modelName})`),
       h('div', { class: 'row' }, form.backend, form.models.element, h('span', { class: 'small' }, 'effort'), form.effort), h('div', { class: 'field-help' }, words),
       form.effortNote,
-      h('div', { class: 'row' }, h('label', { class: 'switch' }, form.fast, h('span', null, 'Fast mode')), fastWords), ultracodeRow, codexUltracode),
+      h('div', { class: 'row' }, h('label', { class: 'switch' }, form.fast, h('span', null, 'Fast mode')), fastWords), subAgentsRow, claudeSubAgents,
+      ultracodeRow, codexUltracode),
     ...researchNotes(flow, session),
     h('details', null, h('summary', { style: { cursor: 'pointer' } }, 'The exact prompt', form.promptSize), form.promptBox),
     said,
-    h('p', { class: 'small muted' }, `Task, keep top, model and (with Claude Code) ultracode are saved into ${configLabel()} first (${source ? source.path : 'the task'}, flows.${researchFlowName()}.variables.keep_top, models.${modelName}, ${step.path}.ultracode), so the file says what ran. `
+    h('p', { class: 'small muted' }, `Task, keep top, model (with Codex its sub-agents) and ultracode (false with Codex) are saved into ${configLabel()} first (${source ? source.path : 'the task'}, flows.${researchFlowName()}.variables.keep_top, models.${modelName}, ${step.path}.ultracode), so the file says what ran. `
       + `Runs \`run.py research --config ${configLabel()}${startNew ? ' --new' : ''}\` in the background; Pause keeps the session, and Continue research resumes it.`),
   ];
   const choice = await openDialog({

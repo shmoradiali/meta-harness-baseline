@@ -45,10 +45,10 @@ ENGINE_SECTIONS = ("folders", "models", "texts", "runner")  # sections with a me
 BACKENDS = ("codex", "claude")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")  # Claude Code's --effort
 # The efforts each CLI takes: Codex also ultra (the models that offer it; ~/.codex/models_cache.json
-# lists each model's), Claude Code low to max. Codex's ultra is its sub-agent mode ("maximum
-# reasoning with automatic task delegation"; in Codex 0.160.0 xhigh for gpt-6.1-sol and gpt-6-astra,
-# max for gpt-6-sol and the others): run.py switches Codex's sub-agents on for that model's calls
-# (runtime.codex_sub_agents).
+# lists each model's), Claude Code low to max. Codex sends ultra as the model's multi-agent effort
+# (Codex 0.160.0: xhigh for gpt-6.1-sol and gpt-6-astra, max for the others), one agent; with the
+# model's sub_agents: true (runtime.codex_sub_agents) it also gets the sub-agents and the delegation
+# text, and every other effort can have them too (max: every agent at max).
 BACKEND_EFFORTS = {"codex": EFFORTS + ("ultra",), "claude": EFFORTS}
 SUMMARIES = {"codex": ("auto", "concise", "detailed", "none"), "claude": ("auto", "none")}
 WEB_SEARCH = ("live", "disabled")
@@ -81,6 +81,7 @@ MODEL_KEYS = {
     "web_search": REQUIRED,
     "env": {},
     "fast": False,  # codex: the service tier Fast (priority); claude: Claude Code's fast mode
+    "sub_agents": False,  # codex only: Codex's sub-agents in every call (runner.codex_sub_agents)
     "tools": True,  # base models only
     "shell": False,  # base models only, claude only
     "windows_sandbox": "unelevated",  # codex only
@@ -92,7 +93,7 @@ MODEL_KEYS = {
     "price_output": None,
 }
 ONLY_FOR = {"shell": "claude", "windows_sandbox": "codex", "compact_tokens": "codex",
-            "ultracode": "claude"}
+            "ultracode": "claude", "sub_agents": "codex"}
 BASE_MODEL_KEYS = ("tools", "shell", "compact_tokens", "ultracode") + PRICES  # base models only
 FLOW_KEYS = {
     "title": None,
@@ -145,6 +146,8 @@ RUNNER_KEYS = {
     "copy_limit_mb": 20,
     "claude_env": {},
     "codex_settings": {},
+    # for the models with sub_agents: true (run.py adds agents.default_subagent_reasoning_effort)
+    "codex_sub_agents": {"agents.enabled": True, "features.multi_agent_v2.enabled": True},
     "network_sites": [],
     "repository_readable": [],
     "never_readable": [],
@@ -735,6 +738,10 @@ def check_model(workflow, warn, name, entry, used, priced):
         warn(f"{where}.backend is {shown}: write codex or claude", where)
     for key, only in ONLY_FOR.items():
         if key in entry and backend in BACKENDS and backend != only:
+            if key == "sub_agents":
+                warn(f"{where}.sub_agents applies only to Codex; Claude Code's sub-agents are "
+                     "ultracode", f"{where}.sub_agents")
+                continue
             words = "Codex" if only == "codex" else "Claude Code"
             warn(f"{where}.{key} applies only to {words}: ignored", f"{where}.{key}")
     command = entry.get("command")
@@ -763,6 +770,8 @@ def check_model(workflow, warn, name, entry, used, priced):
                      "the CLI gets it as written", f"{where}.effort")
     if "fast" in entry and not isinstance(entry["fast"], bool):
         warn(f"{where}.fast must be true or false: it counts as false", f"{where}.fast")
+    if backend == "codex":
+        check_sub_agents(workflow, warn, where, entry)
     allowed = SUMMARIES.get(backend if isinstance(backend, str) else "codex", SUMMARIES["codex"])
     if "reasoning_summary" in entry and entry["reasoning_summary"] not in allowed:
         warn(f"{where}.reasoning_summary must be one of {', '.join(allowed)}",
@@ -793,6 +802,27 @@ def check_model(workflow, warn, name, entry, used, priced):
             warn(f"{where}.{key} must be a number > 0", f"{where}.{key}")
         elif key not in entry and priced:
             warn(f"{where}.{key} is missing: the tokens it weighs count 1 each", where)
+
+
+def check_sub_agents(workflow, warn, where, entry):
+    """A Codex model's sub-agents (runtime.codex_sub_agents): `sub_agents` is true or false; the
+    effort ultra without them is one agent at xhigh on the models whose ultra is xhigh (Codex
+    0.160.0), below max; and with them, a file without runner.codex_sub_agents gives only the two
+    switches and the sub-agents' effort (no delegation text: Codex's own text for the effort
+    applies)."""
+    value = entry.get("sub_agents", False)
+    if not isinstance(value, bool):
+        warn(f"{where}.sub_agents must be true or false: it counts as false",
+             f"{where}.sub_agents")
+    if entry.get("effort") == "ultra" and value is not True:
+        warn(f"{where}.effort ultra with sub_agents off: Codex sends xhigh for gpt-6.1-sol and "
+             "gpt-6-astra (one agent, below max); for the most reasoning per agent use max; for "
+             "delegation set sub_agents: true", f"{where}.effort")
+    runner = workflow.data.get("runner")
+    if value is True and not (isinstance(runner, dict) and "codex_sub_agents" in runner):
+        warn(f"runner.codex_sub_agents is missing: {where} gets only agents.enabled=true and "
+             "features.multi_agent_v2.enabled=true; Codex's own mode text then applies (at max "
+             "and xhigh it tells the model not to delegate unless asked)", f"{where}.sub_agents")
 
 
 def check_runner(workflow, warn):
@@ -838,8 +868,9 @@ def check_runner(workflow, warn):
                                                    for k, v in claude_env.items()):
         warn("runner.claude_env must map names to texts (quote numbers: \"15\")",
              "runner.claude_env")
-    if not isinstance(runner.get("codex_settings", {}), dict):
-        warn("runner.codex_settings must be a mapping of key: value", "runner.codex_settings")
+    for key in ("codex_settings", "codex_sub_agents"):
+        if not isinstance(runner.get(key, {}), dict):
+            warn(f"runner.{key} must be a mapping of key: value", f"runner.{key}")
     for key in ("network_sites", "repository_readable", "never_readable"):
         if key in runner and not (isinstance(runner[key], list)
                                   and all(isinstance(item, str) for item in runner[key])):
@@ -2305,7 +2336,8 @@ def outline(text, path=None):
                  other plain section with their fields; models, flows, steps, texts without,
      "models": {name: {path, line, comment, backend, model, effort, web_search,
                 reasoning_summary, timeout_seconds, tools, shell, compact_tokens, ultracode,
-                fast, fields, used_by}} (the settings the file gives; effort choices by backend),
+                fast, sub_agents, fields, used_by}} (the settings the file gives; effort choices
+                by backend),
      "flows": {name: {path, line, end_line, comment, title, records, new_folder_each_start,
                variables, start, fields, walk: [[node, round]], walk_text,
                nodes: [{id, path, title, steps, new_round, next: [{if, go, label}], line, comment,
@@ -2351,7 +2383,7 @@ def outline(text, path=None):
                  "comment": comment_above(lines, key.start_mark.line, key.start_mark.column)}
         for setting in ("backend", "model", "effort", "web_search", "reasoning_summary",
                         "timeout_seconds", "tools", "shell", "compact_tokens", "ultracode",
-                        "fast"):
+                        "fast", "sub_agents"):
             if setting in entry:
                 model[setting] = workflow.data["models"][name][setting]
         model["fields"] = fields(workflow, lines, node, f"models.{name}",

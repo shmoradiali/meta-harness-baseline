@@ -361,10 +361,11 @@ def tally(records, backend):
     """runtime.usage_of's sums over a call's usage records (usage.json, or what its stream holds).
 
     Codex reports each turn inclusively: input_tokens contains the cached and the cache-write tokens,
-    output_tokens the reasoning tokens. Claude Code reports cache reads and writes apart from
-    input_tokens, so input is their sum; its thinking tokens, where it reports them, are the
-    reasoning part of its output. A cost Claude Code reports is not used: calls are compared in
-    tokens."""
+    output_tokens the reasoning tokens. A Codex call with sub-agents has one more record per
+    sub-agent (marked with a "sub_agent" object, or with its parent_thread_id): each one counts.
+    Claude Code reports cache reads and writes apart from input_tokens, so input is their sum; its
+    thinking tokens, where it reports them, are the reasoning part of its output. A cost Claude
+    Code reports is not used: calls are compared in tokens."""
     totals = {"input": 0, "cached": 0, "cache_write": 0, "output": 0, "reasoning": 0}
     for record in records:
         if not isinstance(record, dict):
@@ -417,10 +418,64 @@ def figures(totals):
     return usage
 
 
+def sub_agent_record(record):
+    """Whether a Codex usage record is a sub-agent's: runtime marks it with a "sub_agent" object
+    ({thread_id, agent_path, parent_thread_id, model, effort}); a record that names a
+    parent_thread_id at its top level, even an unknown one, is one too."""
+    return isinstance(record, dict) and ("sub_agent" in record or "parent_thread_id" in record)
+
+
+def agents_of(records, record):
+    """A Codex call's tokens per agent, when its usage records hold sub-agents' (sub_agent_record):
+    the main agent first (the other records), then one entry per sub-agent thread in the order of
+    the records, each with thread_id, agent_path, parent_thread_id, model, effort, its number of
+    records and its tokens (breakdown, weighed with the call's weights). The entries add up to the
+    call's tokens. None for any other call. `record` is the call's row."""
+    if record.get("backend") != "codex" or not isinstance(records, list):
+        return None
+    marked = [item for item in records if sub_agent_record(item)]
+    if not marked:
+        return None
+    weights = record.get("weights")
+    main = [item for item in records if isinstance(item, dict) and not sub_agent_record(item)]
+    agents = [{
+        "agent": "main",
+        "thread_id": as_text(record.get("thread_id")) or None,
+        "agent_path": None,
+        "parent_thread_id": None,
+        "model": as_text(record.get("model")) or None,
+        "effort": as_text(record.get("effort")) or None,
+        "records": len(main),
+        "tokens": breakdown(tally(main, "codex"), weights),
+    }]
+    threads = {}
+    for item in marked:
+        about = item.get("sub_agent") if isinstance(item.get("sub_agent"), dict) else item
+        thread = as_text(about.get("thread_id")) or f"(no thread id {len(threads) + 1})"
+        if thread not in threads:
+            threads[thread] = {
+                "agent": "sub_agent",
+                "thread_id": as_text(about.get("thread_id")) or None,
+                "agent_path": as_text(about.get("agent_path")) or None,
+                "parent_thread_id": as_text(about.get("parent_thread_id")) or None,
+                "model": as_text(about.get("model")) or None,
+                "effort": as_text(about.get("effort")) or None,
+                "records": [],
+            }
+        threads[thread]["records"].append(item)
+    for entry in threads.values():
+        own = entry.pop("records")
+        entry["records"] = len(own)
+        entry["tokens"] = breakdown(tally(own, "codex"), weights)
+        agents.append(entry)
+    return agents
+
+
 def _turns(records, backend):
-    """(turns, hosted web searches) of a call's usage records, None where nothing says."""
+    """(turns, hosted web searches) of a call's usage records, None where nothing says. A Codex
+    record of a sub-agent is no turn of the call's own."""
     if backend == "codex":
-        return len(records), None
+        return len([record for record in records if not sub_agent_record(record)]), None
     turns = searches = None
     for record in records:
         if not isinstance(record, dict):
@@ -1198,8 +1253,8 @@ def _codex_item(timeline, item, line_number, limit, only):
         timeline.errors.append(str(item.get("message"))[:400])
         holder.add(line_number, "meta", "error", "Error item", str(item.get("message") or item))
     else:
-        # Any other item: a sub-agent tool (collab_tool_call) at effort ultra, else a tool the call
-        # was not given, which runtime keeps as a warning (unexpected_tools).
+        # Any other item: a sub-agent tool (collab_tool_call) of a model with sub_agents: true,
+        # else a tool the call was not given, which runtime keeps as a warning (unexpected_tools).
         timeline.tool(item_type)
         holder.add(line_number, "in", "tool_call", f"Tool call: {item_type}", item, tool=item_type)
     return holder
@@ -3154,8 +3209,11 @@ def _about(record):
         about.append(
             "This call ran as a Codex goal, through `codex app-server`: one thread in which Codex "
             "itself keeps starting turns until the model marks the goal complete. The response is "
-            "the final message of that turn. Its tokens are the thread's running total, which the "
-            "server reports as it goes (usage.updated events), so they are exact while it runs. "
+            "the final message of that turn. Its tokens are what its thread (and its sub-agents' "
+            "threads) spent. While it runs they are the running totals the server reports "
+            "(usage.updated events). Those reports can lag, so after the session each "
+            "sub-agent's count comes from Codex's session files where those hold more; "
+            "the live figures can be lower until the call ends. "
             "The Timeline lists its turns, the goal's status changes and its compactions."
         )
     if not record.get("fake"):
@@ -3335,6 +3393,8 @@ def call_detail(record):
         detail["notes"].append(
             f"The files of this call could not be read in full ({type(error).__name__}: {error})."
         )
+    # A Codex call with sub-agents: its tokens per agent (None for any other call).
+    detail["agents"] = agents_of(detail.get("usage_raw"), record)
     return detail
 
 

@@ -37,6 +37,7 @@ import live as measures
 import problems
 import scan
 import settings
+import tokenviews
 from jobs import Jobs
 from settings import ROOT, STATE_DIR, UI_DIR
 
@@ -743,8 +744,8 @@ class App:
             "platform": sys.platform,
             "ui_python": {"executable": sys.executable, "version": sys.version.split()[0]},
             "efforts": settings.EFFORTS,
-            # The efforts each program takes, and each Codex model's own. Codex has ultra too: its
-            # sub-agents, which run.py switches on for that model's calls.
+            # The efforts each program takes, and each Codex model's own (Codex has ultra too; its
+            # sub-agents come with a model's sub_agents switch, not with an effort).
             "efforts_by_backend": settings.EFFORTS_BY_BACKEND,
             "model_efforts": settings.model_efforts(),
             "model_suggestions": settings.model_suggestions(),
@@ -1316,6 +1317,29 @@ class App:
             "series": not trimmed,
             "now": now,
         }
+
+    def api_tokens(self, query):
+        """The tokens of a part of the selected run (tokenviews.answer): the calls that `round`,
+        `problem` (or `dir`, an evaluation's folder) and `role` pick, every filter optional (none:
+        the whole run, what /api/usage counts). `totals` are ledger.usage_totals of those calls,
+        `calls` the calls in time order (calls=0 leaves them out), `series` the weighted tokens
+        and the tokens used over time per role (series=0 leaves it out). A filter that matches no
+        call gives an empty scope, never an error; there is a note only when the filter itself is
+        malformed (a round that is not a whole number, a folder that is no evaluation of this run)."""
+        context = self.context(one(query, "config"))
+        calls, run_id, run_dir, live = self.run_calls(context)
+        return tokenviews.answer(
+            calls,
+            run_dir=run_dir,
+            live=live,
+            run_id=run_id,
+            round_=clean(one(query, "round", "")),
+            problem=clean(one(query, "problem", "")),
+            role=clean(one(query, "role", "")),
+            folder=clean(one(query, "dir", "")),
+            series=one(query, "series", "1") != "0",
+            with_calls=one(query, "calls", "1") != "0",
+        )
 
     def post_retry_now(self, body):
         """Ask the search that runs a workflow file to try every waiting call again at once: create
@@ -2330,6 +2354,7 @@ GET_ROUTES = {
     "/api/library/archive": App.api_library_archive,
     "/api/ledger": App.api_ledger,
     "/api/usage": App.api_usage,
+    "/api/tokens": App.api_tokens,
     "/api/memory": App.api_memory,
     "/api/call": App.api_call,
     "/api/call/timeline": App.api_call_timeline,

@@ -406,6 +406,26 @@ function usageTable(record) {
       h('tr', null, h('td', null, row[0]), h('td', { class: 'num' }, fmt.int(row[1])), h('td', { class: 'muted' }, row[2]))))));
 }
 
+// A Codex call with sub-agents (ledger.agents_of): its tokens per agent, the main agent first; together they are the call's tokens.
+function agentsView(agents) {
+  if (!Array.isArray(agents) || agents.length < 2) return null;
+  const subs = agents.length - 1;
+  const name = (agent) => (agent.agent === 'main' ? 'Main agent' : agent.agent_path || agent.thread_id || 'Sub-agent');
+  return h('div', { class: 'stack' },
+    h('h3', null, 'By agent'),
+    h('p', { class: 'small muted' }, `This call handed work to ${subs === 1 ? 'one sub-agent' : `${subs} sub-agents`} (Codex's sub-agents, sub_agents: true). `
+      + 'Their tokens are in the totals above: usage.json holds one entry per sub-agent, marked sub_agent.'),
+    h('div', { class: 'table-wrap' }, h('table', { class: 'dense' },
+      h('thead', null, h('tr', null, h('th', null, 'Agent'), h('th', null, 'Model, effort'),
+        h('th', { class: 'num' }, 'Total'), h('th', { class: 'num', tip: 'Each kind of token counted with the call\'s weights.' }, 'Weighted'))),
+      h('tbody', null, agents.map((agent) => h('tr', null,
+        h('td', { class: 'small' }, h('div', null, name(agent)),
+          agent.thread_id ? h('div', { class: 'tiny muted mono' }, agent.thread_id + (agent.parent_thread_id ? ` (from ${agent.parent_thread_id})` : '')) : null),
+        h('td', { class: 'small' }, [agent.model, agent.effort].filter(Boolean).join(', ') || '-'),
+        h('td', { class: 'num' }, fmt.int((agent.tokens || {}).total)),
+        h('td', { class: 'num' }, h('strong', null, fmt.int((agent.tokens || {}).weighted)))))))));
+}
+
 // Which weights turned the tokens into weighted tokens.
 function weightsView(record) {
   if (!record.weights) return null;
@@ -632,6 +652,7 @@ export async function openCall(id) {
           'The session ended before the CLI reported its totals, so these numbers were added up from what each request reported in the event stream. The real usage is at least this much.') : null,
         record.usage && record.usage_partial && !record.usage_lower_bound ? note('info', h('strong', null, 'Read from the event stream. '),
           'runtime never wrote usage.json for this call, because it failed or was stopped first. These are the CLI\'s own totals from the saved stream; runtime counts such figures as partial.') : null,
+        agentsView(detail.agents),
         weightsView(record),
         raw !== null && raw !== undefined ? h('details', null, h('summary', null, 'Usage as the CLI reported it (usage.json)'), jsonBlock(raw, 'usage.json')) : null));
     } else if (tab === 'access') {

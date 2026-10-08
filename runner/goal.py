@@ -99,8 +99,25 @@ what was spent since the previous turn.completed; usage.json holds the same reco
 (what a turn that did not complete had spent). thread.started also has the model and service_tier,
 the tier the server answered for the thread ("priority" when the model's fast is true; another one
 is a warning).
+
+Sub-agents. A model with sub_agents: true (runtime.codex_sub_agents) gets runner.codex_sub_agents
+after runner.codex_settings (runtime.sub_agent_settings), as -c flags and in the thread's config
+as nested tables (thread_config). Each sub-agent is a thread of the same server (Codex 0.160.0):
+the session's thread shows its subAgentActivity items (started, interacted, interrupted,
+completed) and the collabAgentToolCall of a wait, and the sub-agent's own thread sends its turns,
+items, token reports and errors, which are not the session's (only a sub-agent at the usage limit
+pauses the run, as the session's thread would; its session file can tell it too). Its tokens count
+for the call: usage.updated, on_usage and the outcome hold what the session's thread and every
+sub-agent reported; once the server is gone the sub-agents' session files are read too
+(count_sub_agents: per sub-agent the larger count wins), since a report comes only after a
+request's tool calls end; turn.completed holds the session's thread alone;
+usage.json has one more record per sub-agent that spent tokens (runtime.sub_agent_record: the
+counts and "sub_agent": {thread_id, agent_path, parent_thread_id, model, effort}); goal.json
+lists the sub-agents ("sub_agents"). A message with delivery "async" (a question to the user) is
+never the answer (collect).
 """
 
+import copy
 import json
 import os
 import re
@@ -136,7 +153,7 @@ INITIALIZE = {
     "capabilities": {"experimentalApi": True, "optOutNotificationMethods": SUPPRESSED},
 }
 # What the model may do: think, answer, run commands, change files, search the web, keep a plan,
-# and with the effort ultra use sub-agents (SUB_AGENT_ITEMS below).
+# and with sub_agents: true use Codex's sub-agents (SUB_AGENT_ITEMS below).
 # Anything else (an MCP tool, a dynamic tool, a subagent ...) is a warning: its item is written to
 # stdout.jsonl, and the session goes on (SPEC 7.2 row 53). The other items are not tools that
 # reach anything: two echo what we said and what Codex did to the context, and `sleep` (the
@@ -145,10 +162,12 @@ INITIALIZE = {
 # there.)
 TOOL_ITEMS = {"agentMessage", "reasoning", "commandExecution", "fileChange", "webSearch", "plan"}
 QUIET_ITEMS = {"userMessage", "contextCompaction", "sleep"}
-# The items of Codex's sub-agents (a model whose effort is ultra: runtime.codex_sub_agents), as
-# Codex 0.160.0 sends them on the session's own thread: its collaboration tools (spawn_agent,
-# wait_agent, ...) and what its sub-agents do. A sub-agent's own items, turns and tokens come on
-# the sub-agent's thread, which handle() leaves out.
+# The items of Codex's sub-agents (a model with sub_agents: true: runtime.codex_sub_agents), as
+# Codex 0.160.0 sends them on the thread of the agent that uses its collaboration tools (the
+# session's, or a sub-agent's for its own sub-agents): subAgentActivity when it starts, speaks to,
+# interrupts or hears the end of a sub-agent (spawn_agent, send_message, followup_task,
+# interrupt_agent), collabAgentToolCall for wait_agent (list_agents sends none). A sub-agent's own
+# items, turns and token reports come on the sub-agent's thread (on_sub_agent).
 SUB_AGENT_ITEMS = {"collabAgentToolCall", "subAgentActivity"}
 # Failures that trying again cannot fix; the others are transient ("when in doubt, retry").
 PERMANENT_ERRORS = {
@@ -301,15 +320,15 @@ def config_overrides(model):
     """The settings of an exec call (codex_once), as -c flags of the app-server. The user's own
     config cannot be left out (there is no --ignore-user-config): its notify hook is emptied here,
     its MCP servers are disabled one by one in make_setup. Each goal session starts its own
-    app-server for its own model, so a model whose effort is ultra gets Codex's sub-agents for its
-    sessions alone (runtime.codex_sub_agents; the thread's config too, see thread_config)."""
-    sub_agents = runtime.codex_sub_agents(model)
+    app-server for its own model, so a model with sub_agents: true gets Codex's sub-agents
+    (runner.codex_sub_agents, runtime.sub_agent_settings) for its sessions alone; the thread's
+    config gets them too (thread_config), and only there do they reach the thread."""
     overrides = {
         "approval_policy": "never",
         "check_for_update_on_startup": False,
         "features.shell_tool": model.get("tools", True),  # as for exec: the shell comes with tools
         **runtime.CODEX_TRIMS,
-        **(runtime.CODEX_SUB_AGENTS if sub_agents else {}),  # as for exec: after codex_settings
+        **runtime.sub_agent_settings(model),  # as for exec: after runner.codex_settings, to win
         "notify": [],
         "web_search": model.get("web_search", "live"),
         "model_reasoning_effort": model["effort"],
@@ -368,17 +387,46 @@ def make_setup(model, workspace, access, sandbox):
 
 
 def table(overrides, name):
-    """The settings `name.<key>` of the -c overrides, as one table {key: value}."""
+    """The settings of the table `name` in the -c overrides, as one table: those written
+    `name.<key>`, and a mapping given to `name` itself (runner.codex_settings may write
+    `features: {multi_agent: false}`). A key with dots in it becomes a table of its own
+    ({"multi_agent_v2.hint": x} is {"multi_agent_v2": {"hint": x}}): a dotted key inside a table is
+    refused by Codex 0.160.0 (thread/start: "invalid type: string ..., expected a boolean in
+    `features`"). Tables that meet are merged; where two values meet, the later one wins, as a
+    later -c flag does."""
     prefix = f"{name}."
-    return {k[len(prefix) :]: v for k, v in overrides.items() if k.startswith(prefix)}
+    found = {}
+    for key, value in overrides.items():
+        if key == name and isinstance(value, dict):
+            for inner, item in value.items():
+                put(found, str(inner), item)
+        elif key.startswith(prefix):
+            put(found, key[len(prefix) :], value)
+    return found
+
+
+def put(table_, dotted, value):
+    """Set a dotted key in a nested table (see table)."""
+    *heads, last = dotted.split(".")
+    for head in heads:
+        if not isinstance(table_.get(head), dict):
+            table_[head] = {}
+        table_ = table_[head]
+    if isinstance(value, dict):
+        if not isinstance(table_.get(last), dict):
+            table_[last] = {}
+        for inner, item in value.items():
+            put(table_[last], str(inner), item)
+    else:
+        table_[last] = copy.deepcopy(value)
 
 
 def thread_config(overrides):
     """The thread's own config. Codex replaces whole tables here, so features and agents carry
-    every setting of theirs from the -c settings (runner.codex_settings, and the sub-agents of a
-    model whose effort is ultra; the flags alone would be dropped). Fixed: features.goals = true,
-    notify = [] and include_apps_instructions = false (the workflow file's RUNNER comment and
-    README list them)."""
+    every setting of theirs from the -c settings (runner.codex_settings, and runner.codex_sub_agents
+    for a model with sub_agents: true; the flags alone would be dropped: Codex 0.160.0 then offers
+    no sub-agent, or drops the mode text). Fixed: features.goals = true, notify = [] and
+    include_apps_instructions = false (the workflow file's RUNNER comment and README list them)."""
     config = {
         "model_reasoning_effort": overrides["model_reasoning_effort"],
         "model_reasoning_summary": overrides["model_reasoning_summary"],
@@ -446,15 +494,63 @@ class Meter:
 
     def block(self, model):
         """What was spent, as runtime.tokens_block gives it (with the weighted figure)."""
-        spent = self.spent
-        usage = {
-            "input": spent["input_tokens"],
-            "cached": spent["cached_input_tokens"],
-            "cache_write": spent["cache_write_input_tokens"],
-            "output": spent["output_tokens"],
-            "reasoning": spent["reasoning_output_tokens"],
+        return block_of(self.spent, model)
+
+
+def block_of(spent, model):
+    """Counts named as `codex exec --json` names them, as runtime.tokens_block gives them."""
+    usage = {
+        "input": spent["input_tokens"],
+        "cached": spent["cached_input_tokens"],
+        "cache_write": spent["cache_write_input_tokens"],
+        "output": spent["output_tokens"],
+        "reasoning": spent["reasoning_output_tokens"],
+    }
+    return runtime.tokens_block(usage, model)
+
+
+class SubAgent:
+    """A sub-agent of the session: a thread of the same server that the session's thread (or
+    another sub-agent) started. Its place in the tree of agents, the turns it began during this
+    session, and what it spent then (a Meter of its own: a sub-agent of an earlier call, spoken to
+    again after a resume, reports a total that holds what it spent before). Its model, its effort
+    and what its session file shows come from the file, once the server is gone."""
+
+    def __init__(self, thread):
+        self.thread = thread
+        self.parent = None  # the thread that started it, when an item said so
+        self.path = None  # its agent path ("/root/helper")
+        self.spawned = False  # started during this session: every report of it is new
+        self.turns = set()
+        self.meter = Meter()
+        self.model = self.effort = None
+        self.counted = None  # what its session file holds of this session, when it was read
+
+    def spent(self):
+        """What it spent: its token reports, or its session file where that holds more (a report
+        comes only after the request's tool calls end, so the last one may never have come)."""
+        live, found = self.meter.spent, self.counted
+        if found and sum(found.values()) > sum(live.values()):
+            return dict(found)
+        return dict(live)
+
+    def record(self):
+        """Its record in usage.json: the counts, and which agent spent them (runtime's form)."""
+        about = {"path": self.path, "parent": self.parent, "model": self.model,
+                 "effort": self.effort, "spent": self.spent()}
+        return runtime.sub_agent_record(self.thread, about)
+
+    def summary(self):
+        """Its entry in goal.json's sub_agents."""
+        return {
+            "thread_id": self.thread,
+            "parent_thread_id": self.parent,
+            "agent_path": self.path,
+            "model": self.model,
+            "effort": self.effort,
+            "tokens": self.spent(),
+            "reported": dict(self.meter.spent),
         }
-        return runtime.tokens_block(usage, model)
 
 
 # --- stdout.jsonl -------------------------------------------------------------------------------
@@ -597,8 +693,9 @@ class GoalSession:
         self.session_turns = set()  # the turns of this session
         self.turn_records = {}
         # The books.
-        self.meter = Meter()
+        self.meter = Meter()  # what the session's thread spent
         self.records = []  # what each turn that ended spent
+        self.agents = {}  # the sub-agents (other threads of the server): thread id -> SubAgent
         self.compaction_counts = {"notice": 0, "item": 0}
         self.compactions = 0
         self.percent = None  # the last whole percent of the account's window written
@@ -610,12 +707,14 @@ class GoalSession:
         self.codex_home = None  # the Codex home the server reads (its answer to initialize)
         # The clock and the end.
         self.started = time.monotonic()
+        self.began = time.time()  # the wall clock of the start: Codex's session files are dated
         self.idle_since = self.started  # since when nothing happened (see when_quiet)
         self.ending = "running"
         self.closing = False  # the shutdown has begun: nothing stops or fails the session now
 
     def run(self):
         self.write_inputs()
+        outcome = None
         try:
             self.check_stop()
             self.launch()
@@ -639,6 +738,8 @@ class GoalSession:
                 self.shut_down()
             finally:  # what the call spent is recorded even when the shutdown was cut short
                 self.write_records()
+                if outcome is not None:  # the sub-agents' session files may have held more
+                    outcome.usage = block_of(self.spent(), self.model)
 
     # --- Start ---------------------------------------------------------------------------
 
@@ -664,6 +765,7 @@ class GoalSession:
             "cli_path": runtime.cli_path(self.model["command"]),
             "fast": runtime.fast_mode(self.model),
             "sub_agents": runtime.codex_sub_agents(self.model),
+            "sub_agent_settings": runtime.sub_agent_settings(self.model) or None,
             "transport": "app-server",
             "access": self.setup.access,
             "hidden": record.get("hidden", []),
@@ -1023,7 +1125,7 @@ class GoalSession:
         return GoalOutcome(
             text=self.answers[-1],
             thread_id=self.thread_id,
-            usage=self.meter.block(self.model),
+            usage=block_of(self.spent(), self.model),
             status=self.goal_status,
             turns=len(self.turn_records),
             seconds=round(time.monotonic() - self.started, 3),
@@ -1037,9 +1139,11 @@ class GoalSession:
             self.stream.event("server.request", method=message["method"], answered="error")
             return
         params = message.get("params") or {}
-        if params.get("threadId") not in (None, self.thread_id):
-            # another thread of the server: a sub-agent's (effort ultra), whose answer and tokens
-            # are not the session's
+        thread = params.get("threadId")
+        if thread not in (None, self.thread_id):
+            # another thread of the server: a sub-agent's, whose answer, turns and goal are not
+            # the session's, but whose tokens are the call's
+            self.on_sub_agent(thread, message.get("method"), params)
             return
         handlers = {
             "turn/started": self.on_turn_started,
@@ -1141,9 +1245,101 @@ class GoalSession:
         usage = params.get("tokenUsage") or {}
         ran_here = params.get("turnId") in self.session_turns
         if self.meter.update(usage.get("total"), usage.get("last"), ran_here):
-            spent = dict(self.meter.spent)
-            self.stream.event("usage.updated", thread_id=self.thread_id, usage=spent)
-            self.call_hook(self.options.on_usage, self.meter.block(self.model))
+            self.spent_more()
+
+    def spent(self):
+        """What the call has spent: the session's thread and every sub-agent."""
+        total = dict(self.meter.spent)
+        for agent in self.agents.values():
+            for key, value in agent.spent().items():
+                total[key] += value
+        return total
+
+    def spent_more(self):
+        """The session's thread or a sub-agent spent more: usage.updated and on_usage say what the
+        call has spent so far (what the problem's token limit counts)."""
+        spent = self.spent()
+        self.stream.event("usage.updated", thread_id=self.thread_id, usage=spent)
+        self.call_hook(self.options.on_usage, block_of(spent, self.model))
+
+    def sub_agent(self, thread):
+        """The SubAgent of a thread of the server (a new one for a thread not seen before)."""
+        if thread not in self.agents:
+            self.agents[thread] = SubAgent(thread)
+        return self.agents[thread]
+
+    def note_sub_agent(self, item, thread):
+        """A subAgentActivity item on `thread` names a sub-agent that `thread` started or spoke
+        to: its parent and its agent path, and whether it began in this session."""
+        if item.get("type") != "subAgentActivity" or not isinstance(item.get("agentThreadId"), str):
+            return
+        agent = self.sub_agent(item["agentThreadId"])
+        agent.parent = agent.parent or thread
+        agent.path = agent.path or item.get("agentPath")
+        agent.spawned = agent.spawned or item.get("kind") == "started"
+
+    def on_sub_agent(self, thread, method, params):
+        """A notification of a sub-agent's thread: its turns and its token reports are counted
+        (each sub-agent's total as the session's own: what grew during this session), and its
+        items name its own sub-agents. Nothing it sends ends, answers or changes the session's
+        goal: its answer, its own goal and its errors are its parent's business, but for one: a
+        sub-agent at the account's usage limit (or signed out) pauses the run, as the session's
+        own thread would, since every request would now fail the same way."""
+        agent = self.sub_agent(thread)
+        if method == "turn/started":
+            turn = (params.get("turn") or {}).get("id")
+            if turn:
+                agent.turns.add(turn)
+        elif method == "thread/tokenUsage/updated":
+            usage = params.get("tokenUsage") or {}
+            ran_here = agent.spawned or params.get("turnId") in agent.turns
+            if agent.meter.update(usage.get("total"), usage.get("last"), ran_here):
+                self.spent_more()
+        elif method in ("item/started", "item/completed"):
+            self.note_sub_agent(params.get("item") or {}, thread)
+        elif method == "error" and not params.get("willRetry") and not self.closing:
+            kind, _, text = classify(params.get("error") or {})
+            if kind == "usage_limit":
+                where = agent.path or thread
+                raise self.pause_run("usage_limit", f"The sub-agent {where}: {text}")
+
+    def count_sub_agents(self):
+        """Once the server is gone: what the sub-agents' session files hold of this session's
+        turns (runtime.sub_agent_usage), which counts where it is more than their token reports
+        said (the last report of a sub-agent whose session was cut may never have come), with the
+        sub-agents only the files name; their model and effort; and warnings for what cannot be
+        counted, and for a sub-agent of another model or effort. A sub-agent whose turn ended at
+        the account's usage limit (its error notice may not have come) asks the run to pause, as
+        in an exec call: the call keeps its answer. Never raises."""
+        if self.thread_id is None or not (runtime.codex_sub_agents(self.model) or self.agents):
+            return
+        home = self.codex_home or os.environ.get("CODEX_HOME") or Path.home() / ".codex"
+        try:
+            found, missing, limits = runtime.sub_agent_usage(
+                Path(home), self.thread_id, self.began, turns=set(self.session_turns)
+            )
+        except Exception as error:  # noqa: BLE001 -- counting must never fail a call
+            self.warn(f"The sub-agents' session files could not be read ({error!r})", find=True)
+            return
+        for text in limits:
+            self.warn(f"A sub-agent reached the usage limit: {text}", find=True)
+        if limits and self.options.interrupt is not None:
+            words = f"A sub-agent reached the usage limit: {limits[0]}"
+            self.options.interrupt.request("usage_limit", words)
+        before = self.spent()
+        for thread, about in found.items():
+            agent = self.sub_agent(thread)
+            agent.parent = agent.parent or about["parent"]
+            agent.path = agent.path or about["path"]
+            agent.model, agent.effort = about["model"], about["effort"]
+            agent.counted = about["spent"]
+        for text in missing:
+            if self.agents:  # a session without sub-agents has nothing to miss
+                self.warn(text, find=True)
+        for text in runtime.other_sub_agents(found, self.model):
+            self.warn(text, find=True)
+        if self.spent() != before:  # the files hold more than the reports: say so as they do
+            self.spent_more()
 
     def take_usage(self):
         record = self.meter.take()
@@ -1174,7 +1370,8 @@ class GoalSession:
 
     def check_item(self, item, event):
         """An item that is not the model thinking, answering or using its sandbox is a warning
-        (SPEC 7.2 row 53): it is written to stdout.jsonl, and the session goes on."""
+        (SPEC 7.2 row 53): it is written to stdout.jsonl, and the session goes on. A sub-agent's
+        item (a model with sub_agents: true) is the model's own, and it names that sub-agent."""
         allowed = TOOL_ITEMS | QUIET_ITEMS
         if self.model.get("web_search", "live") == "disabled":
             allowed -= {"webSearch"}
@@ -1182,6 +1379,7 @@ class GoalSession:
             allowed -= {"commandExecution", "fileChange"}
         if runtime.codex_sub_agents(self.model):
             allowed |= SUB_AGENT_ITEMS
+        self.note_sub_agent(item, self.thread_id)
         kind = item.get("type")
         if kind not in allowed:
             self.stream.event(event, item=exec_item(item))
@@ -1190,11 +1388,15 @@ class GoalSession:
                 self.warn(f"Codex used an unexpected tool ({kind}); see stdout.jsonl", find=True)
 
     def collect(self, item):
-        """Keep an answer of the model: the last one of the last turn is the call's result."""
+        """Keep an answer of the model: the last one of the last turn is the call's result. A
+        message with delivery "async" is no answer: it is a question the model put to the user
+        (request_user_input_async, offered by Codex 0.160.0 whatever the settings), which Codex
+        turns into a message of phase final_answer."""
         text = item.get("text")
         if (
             item.get("type") == "agentMessage"
             and item.get("phase") in (None, "final_answer")
+            and item.get("delivery") != "async"
             and isinstance(text, str)
             and text.strip()
         ):
@@ -1282,17 +1484,23 @@ class GoalSession:
             "resumed_from": self.options.resumed_from,
             "model": self.model["model"],
             "server": self.agent,
-            "tokens": dict(self.meter.spent),
+            "tokens": self.spent(),  # the session's thread and its sub-agents
+            "sub_agents": [agent.summary() for agent in self.agents.values()],
             "ended": self.ending,
             "seconds": round(time.monotonic() - self.started, 3),
         }
 
     def write_records(self):
         """The files that say what the call cost and how it went: usage.json (the usage of every
-        turn, and the rest), process.json, goal.json, warnings.json, the reasoning summaries."""
+        turn, and the rest, then one record per sub-agent that spent tokens, marked "sub_agent":
+        runtime.sub_agent_record), process.json, goal.json, warnings.json, the reasoning
+        summaries. The sub-agents' session files are read first (count_sub_agents)."""
+        self.count_sub_agents()
         self.stream.close()
         rest = self.meter.take()
         records = [*self.records, *([rest] if any(rest.values()) else [])]
+        records += [agent.record() for agent in self.agents.values()
+                    if any(agent.spent().values())]
         runtime.write_json(self.directory / "usage.json", records)
         code = self.server.process.returncode if self.server is not None else None
         process = {"elapsed_seconds": time.monotonic() - self.started, "exit_code": code}

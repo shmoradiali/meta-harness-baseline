@@ -1655,6 +1655,85 @@ class DetailTests(Folders):
         self.assertNotRegex(text, r"(?i)\b" + "stud" + r"ents?\b|\busd\b|dollar|\$")
 
 
+def sub_agent(thread, parent, path, **usage):
+    """A usage.json entry of one of Codex's sub-agents, as runtime appends it (sub_agents: true)."""
+    return {**usage, "sub_agent": {"thread_id": thread, "agent_path": path, "parent_thread_id": parent,
+                                   "model": "gpt-6-astra", "effort": "max"}}  # fmt: skip
+
+
+class SubAgentTests(Folders):
+    """A Codex call of a model with sub_agents: true: usage.json holds the main agent's turns and one
+    entry per sub-agent (a "sub_agent" object). The sub-agents' tokens count for the call, in its row
+    and in every total; they are no turns of the call, and no calls or attempts of their own."""
+
+    HELPER = {"input_tokens": 20000, "cached_input_tokens": 15000, "output_tokens": 3000,
+              "reasoning_output_tokens": 2000}  # fmt: skip
+    NESTED = {"input_tokens": 1000, "cached_input_tokens": 0, "output_tokens": 100,
+              "reasoning_output_tokens": 0}  # fmt: skip
+
+    def call(self):
+        folder = codex_call(self.solver / "call-001", codex_events())
+        records = json.loads((folder / "usage.json").read_text())
+        records += [sub_agent("t-1", "t", "/root/helper", **self.HELPER),
+                    sub_agent("t-2", "t-1", "/root/helper/check", **self.NESTED)]  # fmt: skip
+        write_json(folder / "usage.json", records)
+        return folder
+
+    def test_the_row_and_the_totals_count_every_agent(self):
+        self.call()
+        row = self.row("base_model")
+        main, helper, nested = CODEX_USAGE, self.HELPER, self.NESTED
+        self.assertEqual(
+            self.tokens(row),
+            (sum(x["input_tokens"] for x in (main, helper, nested)),
+             sum(x["output_tokens"] for x in (main, helper, nested))),
+        )  # fmt: skip
+        self.assertEqual(row["usage"]["reasoning"], 5100 + 2000)
+        self.assertEqual(row["turns"], 1)  # the main agent's one turn: a sub-agent is no turn
+        weighted = CODEX_WEIGHTED + (5000 + 15000 * 0.1 + 3000 * 5) + (1000 + 100 * 5)
+        self.assertAlmostEqual(row["tokens"]["weighted"], weighted)
+        totals = ledger.usage_totals(self.rows())
+        self.assertEqual(totals["total"]["calls"], 1)
+        self.assertEqual(totals["total"]["failed"], 0)
+        self.assertAlmostEqual(totals["total"]["weighted"], weighted)
+        self.assertAlmostEqual(totals["roles"]["base_model"]["weighted"], weighted)
+        self.assertEqual(totals["roles"]["base_model"]["reasoning"], 7100)
+
+    def test_the_call_page_breaks_its_tokens_down_by_agent(self):
+        self.call()
+        row = self.row("base_model")
+        agents = ledger.call_detail(row)["agents"]
+        self.assertEqual(
+            [(a["agent"], a["thread_id"], a["agent_path"], a["parent_thread_id"], a["records"]) for a in agents],
+            [("main", None, None, None, 1), ("sub_agent", "t-1", "/root/helper", "t", 1),
+             ("sub_agent", "t-2", "/root/helper/check", "t-1", 1)],
+        )  # fmt: skip
+        self.assertEqual((agents[1]["model"], agents[1]["effort"]), ("gpt-6-astra", "max"))
+        self.assertEqual(agents[2]["tokens"]["total"], 1100)
+        self.assertAlmostEqual(
+            sum(a["tokens"]["weighted"] for a in agents), row["tokens"]["weighted"]
+        )
+        self.assertEqual(sum(a["tokens"]["total"] for a in agents), row["tokens"]["total"])
+
+    def test_a_call_without_sub_agents_has_no_breakdown(self):
+        codex_call(self.solver / "call-001", codex_events())
+        claude_call(self.solver / "call-002", claude_events())
+        for row in self.rows():
+            self.assertIsNone(ledger.call_detail(row)["agents"], row["id"])
+
+    def test_a_sub_agent_entry_with_odd_fields_still_counts(self):
+        folder = codex_call(self.solver / "call-001", codex_events())
+        records = json.loads((folder / "usage.json").read_text())
+        records += [{"input_tokens": 10, "output_tokens": 1, "sub_agent": {"thread_id": None}},
+                    {"input_tokens": 5, "output_tokens": 1, "sub_agent": "odd"}]  # fmt: skip
+        write_json(folder / "usage.json", records)
+        row = self.row("base_model")
+        self.assertEqual(self.tokens(row), (79144 + 15, 7400 + 2))
+        self.assertEqual(row["turns"], 1)
+        agents = ledger.call_detail(row)["agents"]
+        self.assertEqual([a["agent"] for a in agents], ["main", "sub_agent", "sub_agent"])
+
+
 class AccessTests(unittest.TestCase):
     def test_a_permission_profile_in_plain_words(self):
         memory, papers = "/runs/memory", "/runs/papers"

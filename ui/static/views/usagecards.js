@@ -1,13 +1,14 @@
-// The Overview's three cards about what the run uses: tokens (by kind, role, base model, and the calls in flight), the
-// weekly limit of the account, and the memory (RAM) of the run. Read from /api/usage and /api/memory; everything is in
-// tokens, points and MB.
+// The Overview's three cards about what the run uses: tokens (by kind, role, base model, over time, and the calls in
+// flight), the weekly limit of the account, and the memory (RAM) of the run. Read from /api/usage, /api/tokens (the
+// chart over time) and /api/memory; everything is in tokens, points and MB.
 
 import { get, post } from '../api.js';
 import { h, button, note, replace, fmt, plural, preserve, activate, toast, reportError } from '../ui.js';
 import { store, isLive, navigate, configPath } from '../store.js';
 import { stackedBars, timeChart } from '../charts.js';
-import { KINDS, tokenTip, liveText, silence, limitSummary, attributionSummary, limitConsequence, claudeSummary } from '../usage.js';
+import { KINDS, liveText, silence, limitSummary, attributionSummary, limitConsequence, claudeSummary } from '../usage.js';
 import { openCall, episodeMemory, roleName } from './drawers.js';
+import { roleLabel, ROLE_ORDER, usageTile, detailTable, overTime } from './tokens.js';
 
 let cards = null;          // { spend, limits, memory }: the three containers the Overview made, while the page is shown
 let usage = null;          // /api/usage: tokens, calls in flight, the weekly limit and the memory of the run
@@ -15,6 +16,7 @@ let usageFor = null;       // the workflow file the cached answer is for
 let usageAt = 0;
 let usageRequest = 0;
 let seriesAt = 0;
+let timeline = null;       // /api/tokens of the whole run (calls=0): its tokens over time
 let episode = null;        // the harness run whose memory by role is shown: { solver, data }
 let signature = '';        // what the cards were last drawn from
 
@@ -38,43 +40,10 @@ export function resetUsage() {
   usageFor = configPath();
   usageAt = 0;
   seriesAt = 0;
+  timeline = null;
   episode = null;
   signature = '';
   drawUsage();
-}
-
-// The roles of /api/usage, in the page's words.
-const ROLE_LABELS = { proposer: 'Proposer', student: 'Base models', base_model: 'Base models', judge: 'Judge', researcher: 'Researcher' };
-const roleLabel = (key) => ROLE_LABELS[key] || String(key).replace(/_/g, ' ');
-const ROLE_ORDER = ['proposer', 'student', 'base_model', 'judge', 'researcher'];
-
-// The exact tokens of the calls that have figures; the live estimate of the calls in flight is kept apart.
-function usageTile(title, item) {
-  const calls = Number(item.calls) || 0;
-  const low = item.unreported || item.lower_bound;
-  const flight = item.in_flight || {};
-  return h('div', { class: 'tile', tip: tokenTip(item, low ? 'At least: ' : '') },
-    h('div', { class: 'tile-label' }, `${title} · ${plural(calls, 'call')}${item.running ? ', ' + item.running + ' running' : ''}`),
-    h('div', { class: 'tile-value' }, (low ? '≥ ' : '') + fmt.compact(item.weighted), h('small', { class: 'muted', style: { fontSize: '0.8rem', fontWeight: '500' } }, ' weighted')),
-    h('div', { class: 'tile-sub' }, `${fmt.compact(item.total)} tokens: ${fmt.compact(item.fresh_input)} fresh, ${fmt.compact(item.cached_input)} cached input, `
-      + `${fmt.compact(item.output)} visible output, ${fmt.compact(item.reasoning)} reasoning`
-      + (Number(item.seconds) ? ` · ${fmt.seconds(item.seconds)} of calls` : '')),
-    flight.calls ? h('div', { class: 'tile-sub' }, `+ in flight (estimate): at least ${fmt.compact(flight.total)} tokens in ${plural(flight.calls, 'call')}`) : null);
-}
-
-function detailTable(title, entries, label) {
-  if (!entries.length) return null;
-  return h('div', { class: 'stack' }, h('h3', null, title),
-    h('div', { class: 'table-wrap' }, h('table', { class: 'dense' },
-      h('thead', null, h('tr', null, h('th', null, label), h('th', { class: 'num' }, 'Calls'),
-        KINDS.map((kind) => h('th', { class: 'num', tip: kind.tip }, kind.label)), h('th', { class: 'num' }, 'Total'),
-        h('th', { class: 'num', tip: 'Each kind of token counted with its base model\'s token weight.' }, 'Weighted'),
-        h('th', { class: 'num', tip: 'Calls still running: a lower bound estimated from their event streams, not in the columns to the left.' }, 'In flight (estimate)'))),
-      h('tbody', null, entries.map(([name, item]) => h('tr', null,
-        h('td', { class: 'mono small' }, name), h('td', { class: 'num' }, fmt.int(item.calls)),
-        KINDS.map((kind) => h('td', { class: 'num' }, fmt.compact(item[kind.key]))),
-        h('td', { class: 'num' }, fmt.compact(item.total)), h('td', { class: 'num' }, h('strong', null, fmt.compact(item.weighted))),
-        h('td', { class: 'num muted' }, item.in_flight && item.in_flight.calls ? `≥ ${fmt.compact(item.in_flight.total)} (${item.in_flight.calls})` : '-')))))));
 }
 
 function inFlightTable(calls) {
@@ -135,6 +104,9 @@ function usagePanel() {
       h('div', { class: 'tiles' }, bases.map(([name, item]) => usageTile(`${item.student ? `Base model ${item.student}: ` : ''}${name}`, item)))] : null,
     stackedBars({ title: 'Tokens by role', subtitle: 'Finished calls, by kind of token. Hover a bar or switch to the table for every number.', firstHeader: 'Role',
       series: KINDS, rows: order.map((role) => ({ label: roleLabel(role), values: roles[role] })) }),
+    overTime(timeline, 'The whole run: weighted tokens used so far, by role. A goal session adds its tokens as its server reports them, '
+      + 'also while it runs (so the curve can end above the figures above); a Claude Code call as its stream times them; any other call '
+      + 'at its end. The live estimates are not in it.'),
     h('details', { open: view.detail ? true : null, ontoggle: (event) => { view.detail = event.target.open; } },
       h('summary', { style: { cursor: 'pointer', fontWeight: '600' } }, 'Tokens in detail: by role, by model, by harness and by problem'),
       h('div', { class: 'stack', style: { marginTop: '10px' } },
@@ -252,6 +224,16 @@ function drawUsage() {
   preserve(cards.memory, () => replace(cards.memory, memoryPanel()));
 }
 
+// The whole run's tokens over time (the tokens card's chart), read with the other series: about once a minute.
+function loadTimeline(requested) {
+  get('/api/tokens', { config: requested, calls: '0' }).then((answer) => {
+    if (requested !== configPath()) return;
+    timeline = answer;
+    signature = '';
+    drawUsage();
+  }).catch(() => { /* The chart waits for the next reading. */ });
+}
+
 // Polled every ~10 s while a search runs (the weekly limit and the in-flight estimates move all the time).
 export async function loadUsage(force) {
   if (!configPath() || (!force && Date.now() - usageAt < (isLive() ? 9000 : 60000))) return;
@@ -267,6 +249,7 @@ export async function loadUsage(force) {
       if (answer.memory && usage.memory) answer.memory.series = usage.memory.series;
     } else seriesAt = Date.now();
     usage = answer;
+    if (series) loadTimeline(requested);
     if (episode && episode.data && isLive()) {
       get('/api/memory', { config: requested, episode: episode.solver }).then((data) => {
         if (episode && requested === configPath()) { episode.data = data; drawUsage(); }

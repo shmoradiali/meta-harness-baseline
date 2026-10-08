@@ -128,8 +128,8 @@ def open_thread(arguments, workspace, prompt):
 
 def play(stream, steps, settings, output):
     """Turn the steps of a script (stand_in.py) into Codex events. The stand-in plays no
-    sub-agents (not even for ultra): the session does the steps of an agent itself. `output` is
-    the final message file."""
+    sub-agents (not even for sub_agents: true): the session does the steps of an agent itself.
+    `output` is the final message file."""
     for step in steps:
         kind = step["kind"]
         if kind == "think":

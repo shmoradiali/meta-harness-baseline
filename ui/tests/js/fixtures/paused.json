@@ -1,7 +1,7 @@
 {
   "about": "a demo search paused after round 1 of 3 (Pause after round 1): next Propose of round 2. /api/state, /api/plan and /api/rounds",
   "state": {
-    "now": 1791411990.58657,
+    "now": 1791497171.392252,
     "live": false,
     "job": null,
     "running": [],
@@ -14,7 +14,7 @@
       "now": {
         "state": "paused",
         "reason": "requested",
-        "at": "2026-10-08T00:26:30+02:00",
+        "at": "2026-10-09T00:06:11+02:00",
         "flow": "search",
         "round": 1,
         "node": "propose",
@@ -46,10 +46,10 @@
               "tokens_weighted": 227587.5,
               "tokens_total_solved": 275625,
               "tokens_weighted_solved": 227587.5,
-              "seconds": 1.396,
-              "seconds_solved": 1.396,
-              "memory_peak_mb": 10.6,
-              "memory_peak_mb_max": 13.7,
+              "seconds": 1.486,
+              "seconds_solved": 1.486,
+              "memory_peak_mb": 10.733,
+              "memory_peak_mb_max": 13.8,
               "calls": 3
             }
           },
@@ -63,7 +63,7 @@
         "count": 2,
         "newest": [
           {
-            "at": "2026-10-08T00:26:29+02:00",
+            "at": "2026-10-09T00:06:10+02:00",
             "source": "step",
             "where": "/r/mh/main/run/rounds/01/evaluation/problem_tournament-path/solver-001",
             "line": null,
@@ -74,10 +74,10 @@
             "text": "solver-001: OS sandbox disabled (runner.sandbox: false)"
           },
           {
-            "at": "2026-10-08T00:26:29+02:00",
+            "at": "2026-10-09T00:06:10+02:00",
             "source": "file",
             "where": "runner.sandbox",
-            "line": 823,
+            "line": 803,
             "round": null,
             "node": null,
             "step": null,
@@ -105,12 +105,10 @@
     },
     "research_job": null,
     "external_research": [],
-    "config_modified": 1791411988.6999524,
     "stand_ins": {
       "proposer": true,
       "researcher": true,
       "base_model": true,
-      "second_base_model": true,
       "judge": true
     }
   },
@@ -123,7 +121,7 @@
       {
         "text": "runner.sandbox is false: harness runs and Codex calls have no OS sandbox",
         "where": "runner.sandbox",
-        "line": 823
+        "line": 803
       }
     ],
     "changed_since_last_start": [],
@@ -134,7 +132,7 @@
         "state": {
           "state": "paused",
           "reason": "requested",
-          "at": "2026-10-08T00:26:30+02:00",
+          "at": "2026-10-09T00:06:11+02:00",
           "flow": "search",
           "round": 1,
           "node": "propose",
@@ -144,6 +142,7 @@
           "interruption": null,
           "blocked": []
         },
+        "cancelled": null,
         "format": 2,
         "rounds": 3,
         "next": {
@@ -198,6 +197,7 @@
         "records": "/r/mh/main/research",
         "new_folder_each_start": true,
         "state": null,
+        "cancelled": null,
         "format": null,
         "rounds": null,
         "next": null,
@@ -230,8 +230,7 @@
         {
           "step": "evaluation.solver",
           "models": [
-            "base_model",
-            "second_base_model"
+            "base_model"
           ],
           "count": 3,
           "what": "harness run"
@@ -247,8 +246,14 @@
       ]
     },
     "defaults": [
+      "models.proposer.fast = false",
+      "models.researcher.fast = false",
       "models.base_model.env = {}",
+      "models.base_model.fast = false",
+      "models.base_model.sub_agents = false",
       "models.judge.env = {}",
+      "models.judge.fast = false",
+      "models.judge.sub_agents = false",
       "models.judge.windows_sandbox = unelevated",
       "flows.search.new_folder_each_start = false",
       "steps.use_seed.private = false",
@@ -293,11 +298,11 @@
     "flow": "search",
     "records": "/r/mh/main/run",
     "rounds_folder": "/r/mh/main/run/rounds",
-    "written": "2026-10-08T00:26:30+02:00",
+    "written": "2026-10-09T00:06:11+02:00",
     "state": {
       "state": "paused",
       "reason": "requested",
-      "at": "2026-10-08T00:26:30+02:00",
+      "at": "2026-10-09T00:06:11+02:00",
       "flow": "search",
       "round": 1,
       "node": "propose",
@@ -333,10 +338,10 @@
             "tokens_weighted": 227587.5,
             "tokens_total_solved": 275625,
             "tokens_weighted_solved": 227587.5,
-            "seconds": 1.396,
-            "seconds_solved": 1.396,
-            "memory_peak_mb": 10.6,
-            "memory_peak_mb_max": 13.7,
+            "seconds": 1.486,
+            "seconds_solved": 1.486,
+            "memory_peak_mb": 10.733,
+            "memory_peak_mb_max": 13.8,
             "calls": 3
           }
         },
@@ -360,7 +365,7 @@
               "sha256": "75acf75c775e86fde57b03652429f82ab9eef7d98f865769ec4610ccafb6ebc1",
               "category": "PASS_WITH_FIX",
               "tokens_weighted": 119212.5,
-              "seconds": 0.581
+              "seconds": 0.617
             }
           },
           "tournament-path": {
@@ -369,7 +374,7 @@
               "sha256": "0869fea2f6310f74fa580aaac4eaabe1fdb324e15c1b76877847657dab6d220d",
               "category": "PASS",
               "tokens_weighted": 32512.5,
-              "seconds": 0.258,
+              "seconds": 0.306,
               "warnings": 1
             }
           },
@@ -379,7 +384,7 @@
               "sha256": "47617f05b4575443be3e27aefafa9e9ed667193e2b2b2765616ba8e29e6ea962",
               "category": "PASS",
               "tokens_weighted": 75862.5,
-              "seconds": 0.557
+              "seconds": 0.563
             }
           }
         }

@@ -58,6 +58,22 @@ A call with --ephemeral prints the id "fake-thread" and records nothing.
                         event and turn.failed: "... you have since logged out or signed in to
                         another account. Please sign in again.", exit code 1)
 --fake-child-mb=MB      start a child process holding about MB of memory while answering
+--fake-sub-agents=KIND  Codex's sub-agents, as Codex 0.160.0 shows them for a call without
+                        --ephemeral: a collab_tool_call item (wait_agent) in the stream, and session
+                        files in $CODEX_HOME/sessions/<local date>/ (only when CODEX_HOME is set,
+                        so that a test never writes the user's Codex home): the call's thread names
+                        its sub-agent /root/helper (SubAgentActivity), helper (SUB_AGENT_USAGE, two
+                        token_usage_records) has its own sub-agent /root/helper/grand, and a thread
+                        of another session lies next to them. KIND:
+                          tree      as above
+                          missing   the call's thread also names a sub-agent that has no file
+                          earlier   helper is a thread of an earlier call: its file also holds a
+                                    request from an hour ago (EARLIER), which is not this call's
+                          limit     helper's second request hit the account's usage limit (its
+                                    task_complete has the error usage_limit_exceeded); no grand
+                          other     the sub-agents ran at the effort low (their turn_context)
+                          none      the call's thread started no sub-agent
+                          no-files  no session file at all
 
 `codex app-server` stand-in (the word app-server among the arguments): JSON-RPC lines on stdio;
 answers initialize and account/rateLimits/read with a weekly window --fake-used=PERCENT (default
@@ -95,6 +111,31 @@ LIMIT_WORDS = (
     "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit "
     "https://chatgpt.com/codex/settings/usage to purchase more credits or try again in 3 days."
 )
+# What each sub-agent of --fake-sub-agents spends (Codex's names, inclusive counts), and what helper
+# had spent in an earlier call (--fake-sub-agents=earlier).
+SUB_AGENT_USAGE = {
+    "helper": {
+        "input_tokens": 52000,
+        "cached_input_tokens": 2000,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 520,
+        "reasoning_output_tokens": 20,
+    },
+    "grand": {
+        "input_tokens": 63000,
+        "cached_input_tokens": 3000,
+        "cache_write_input_tokens": 300,
+        "output_tokens": 630,
+        "reasoning_output_tokens": 30,
+    },
+}
+EARLIER = {
+    "input_tokens": 9000,
+    "cached_input_tokens": 900,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 90,
+    "reasoning_output_tokens": 9,
+}
 
 arguments = sys.argv[1:]
 
@@ -131,6 +172,138 @@ def first_runs(name, limit):
         return False
     write_count(path, done + 1)
     return True
+
+
+def stamp(moment):
+    """A timestamp of a Codex session file: UTC, milliseconds, Z."""
+    millis = int(moment * 1000) % 1000
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(moment)) + f".{millis:03d}Z"
+
+
+def write_session(home, thread, meta, events, moment):
+    """A session file as Codex writes it: sessions/<local date>/rollout-<local time>-<id>.jsonl,
+    its first line the session_meta."""
+    folder = Path(home) / "sessions" / time.strftime("%Y/%m/%d", time.localtime(moment))
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"rollout-{time.strftime('%Y-%m-%dT%H-%M-%S', time.localtime(moment))}-{thread}.jsonl"
+    first = {"timestamp": stamp(moment), "type": "session_meta", "payload": {"id": thread, **meta}}
+    lines = [first, *events]
+    (folder / name).write_text("".join(json.dumps(line) + "\n" for line in lines), "utf-8")
+
+
+def session_line(moment, kind, payload):
+    """One line of a Codex session file."""
+    return {"timestamp": stamp(moment), "type": kind, "payload": payload}
+
+
+def token_count(moment, total):
+    """A token_count event: the thread's running total."""
+    total = {**total, "total_tokens": total["input_tokens"] + total["output_tokens"]}
+    info = {"total_token_usage": total, "last_token_usage": total, "model_context_window": 258400}
+    payload = {"type": "token_count", "info": info, "rate_limits": None}
+    return session_line(moment, "event_msg", payload)
+
+
+def usage_record(moment, thread, root, turn, usage):
+    """The token_usage_record of one request of `thread` (root_turn_id: the call's turn)."""
+    usage = {**usage, "total_tokens": usage["input_tokens"] + usage["output_tokens"]}
+    payload = {"thread_id": thread, "turn_id": f"turn-{thread[:8]}", "session_id": root,
+               "root_turn_id": turn, "response_id": f"resp_{uuid.uuid4().hex[:8]}",
+               "usage": usage}
+    return session_line(moment, "token_usage_record", payload)
+
+
+def turn_context(moment, thread, model, effort):
+    payload = {"turn_id": f"turn-{thread[:8]}", "model": model, "effort": effort}
+    return session_line(moment, "turn_context", payload)
+
+
+def task_complete(moment, thread, error=None):
+    payload = {"type": "task_complete", "turn_id": f"turn-{thread[:8]}",
+               "last_agent_message": None if error else "done"}
+    if error:
+        payload["error"] = error
+    return session_line(moment, "event_msg", payload)
+
+
+def activity(moment, thread, child, path, kind="started"):
+    """A SubAgentActivity item of `thread` about its sub-agent `child`."""
+    item = {"type": "SubAgentActivity", "id": f"call_{child[:8]}", "kind": kind,
+            "agent_thread_id": child, "agent_path": path}
+    payload = {"type": "item_completed", "thread_id": thread, "turn_id": "turn-1", "item": item}
+    return session_line(moment, "event_msg", payload)
+
+
+def sub_agent_meta(root, parent, path, depth):
+    """The session_meta of a sub-agent's thread (Codex 0.160.0's fields)."""
+    spawn = {"parent_thread_id": parent, "depth": depth, "agent_path": path,
+             "agent_nickname": "Erdos", "agent_role": None}
+    return {"session_id": root, "forked_from_id": parent, "parent_thread_id": parent,
+            "source": {"subagent": {"thread_spawn": spawn}}, "thread_source": "subagent",
+            "agent_path": path, "originator": "codex_exec", "cli_version": "0.160.0"}
+
+
+def halves(usage):
+    """Two requests that together spend `usage`."""
+    first = {key: value // 2 for key, value in usage.items()}
+    return first, {key: value - first[key] for key, value in usage.items()}
+
+
+def sub_agent_files(root, kind):
+    """The session files of --fake-sub-agents (see the top of this file), as Codex 0.160.0 writes
+    them: a sub-agent's file begins with its own session_meta, then copies of its parent's
+    session_meta and turn_context (it is a fork), then its own turn_context and one
+    token_usage_record per request."""
+    home = os.environ.get("CODEX_HOME")
+    if not home or kind == "no-files":
+        return
+    now = time.time()
+    model = arguments[arguments.index("--model") + 1] if "--model" in arguments else None
+    effort = config.get("model_reasoning_effort", "").strip('"') or None
+    turn = f"turn-{root[:8]}"
+    helper, grand, lost, stranger = (str(uuid.uuid4()) for _ in range(4))
+    root_meta = {"session_id": root, "source": "exec", "thread_source": "user"}
+    root_lines = [turn_context(now, root, model, effort),
+                  usage_record(now, root, root, turn, USAGE)]
+    if kind != "none":
+        root_lines.append(activity(now, root, helper, "/root/helper"))
+    if kind == "missing":
+        root_lines.append(activity(now, root, lost, "/root/lost"))
+    root_lines += [token_count(now, USAGE), task_complete(now, root)]
+    write_session(home, root, root_meta, root_lines, now)
+    other = {"session_id": stranger, "source": "vscode", "thread_source": "user"}
+    lines = [usage_record(now, stranger, stranger, "turn-other", SUB_AGENT_USAGE["helper"])]
+    write_session(home, stranger, other, lines, now)
+    if kind == "none":
+        return
+    usage = SUB_AGENT_USAGE["helper"]
+    forked = [session_line(now, "session_meta", {"id": root, **root_meta}), root_lines[0]]
+    meta = sub_agent_meta(root, root, "/root/helper", 1)
+    own = "low" if kind == "other" else effort
+    if kind == "earlier":  # begun an hour ago by an earlier call of the same thread
+        then = now - 3600
+        lines = [*forked, turn_context(then, helper, model, own),
+                 usage_record(then, helper, root, "turn-earlier", EARLIER),
+                 task_complete(then, helper), turn_context(now, helper, model, own),
+                 usage_record(now, helper, root, turn, usage), task_complete(now, helper)]
+        return write_session(home, helper, meta, lines, then)
+    first, second = halves(usage)
+    lines = [*forked, turn_context(now, helper, model, own),
+             usage_record(now, helper, root, turn, first)]
+    if kind == "limit":  # its next request hit the account's usage limit
+        error = {"message": LIMIT_WORDS, "codex_error_info": "usage_limit_exceeded"}
+        lines.append(task_complete(now, helper, error))
+        return write_session(home, helper, meta, lines, now)
+    lines += [activity(now, helper, grand, "/root/helper/grand"),
+              usage_record(now, helper, root, turn, second), token_count(now, usage),
+              task_complete(now, helper)]
+    write_session(home, helper, meta, lines, now)
+    meta = sub_agent_meta(root, helper, "/root/helper/grand", 2)
+    parent = {"id": helper, **sub_agent_meta(root, root, "/root/helper", 1)}
+    lines = [session_line(now, "session_meta", parent), turn_context(now, grand, model, own),
+             usage_record(now, grand, root, turn, SUB_AGENT_USAGE["grand"]),
+             task_complete(now, grand)]
+    write_session(home, grand, meta, lines, now)
 
 
 mode = option("fake-mode", "ok")
@@ -430,6 +603,14 @@ if mode == "collab":
 if mode == "tools":
     for item_type in ("command_execution", "file_change", "web_search"):
         emit({"type": "item.completed", "item": {"id": item_type, "type": item_type}})
+if option("fake-sub-agents"):
+    # The wait for the sub-agents, as `codex exec --json` shows it; spawn_agent shows nothing.
+    wait = {"id": "item_wait", "type": "collab_tool_call", "tool": "wait",
+            "sender_thread_id": thread, "receiver_thread_ids": [], "prompt": None,
+            "agents_states": {}, "status": "completed"}
+    emit({"type": "item.started", "item": {**wait, "status": "in_progress"}})
+    emit({"type": "item.completed", "item": wait})
+    sub_agent_files(thread, option("fake-sub-agents"))
 if mode != "no_response":
     output.write_text("" if mode == "empty_response" else response, encoding="utf-8")
 emit({"type": "item.completed", "item": {"type": "agent_message", "text": response}})

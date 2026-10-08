@@ -590,29 +590,6 @@ class CodexCallTests(Folder):
                 )
         self.assertEqual(len(heard), 1)
 
-    def test_with_the_effort_ultra_codexs_sub_agent_tools_are_its_own(self):
-        """Codex's ultra is its sub-agent mode: the call gets agents.enabled and
-        features.multi_agent true (runner.codex_settings switches them off for the others), its
-        collaboration tool items (collab_tool_call: spawn_agent, wait, ...) are no warning, and
-        request.json records sub_agents. With max the same item is an unexpected tool."""
-        seen = caught_warnings(self)
-        model = {**codex_student("collab"), "effort": "ultra"}
-        self.assertTrue(self.call(model, "ultra").startswith("fake proof"))
-        self.assertFalse((self.root / "ultra" / "warnings.json").exists())
-        self.assertEqual(seen, [])
-        values = overrides(self.command("ultra"))
-        self.assertIs(values["agents.enabled"], True)
-        self.assertIs(values["features.multi_agent"], True)
-        self.assertEqual(values["model_reasoning_effort"], "ultra")
-        request = runtime.read_json(self.root / "ultra" / "request.json")
-        self.assertIs(request["sub_agents"], True)
-        self.assertIs(request["requested_overrides"]["agents.enabled"], True)
-        self.call(codex_student("collab"), "max")
-        warnings = runtime.read_json(self.root / "max" / "warnings.json")
-        self.assertEqual(warnings["unexpected_tools"], ["collab_tool_call"])
-        self.assertIs(runtime.read_json(self.root / "max" / "request.json")["sub_agents"], False)
-        self.assertIs(overrides(self.command("max"))["agents.enabled"], False)
-
     def test_the_models_env_reaches_the_codex_process_and_its_record(self):
         captured = {}
 
@@ -628,6 +605,201 @@ class CodexCallTests(Folder):
         self.assertEqual(captured["env"], {"CODEX_X": "1"})
         request = runtime.read_json(self.root / "env" / "request.json")
         self.assertEqual(request["environment"], {"CODEX_X": "1"})
+
+
+# What tests/fake_codex.py's sub-agents spend (fake_codex.SUB_AGENT_USAGE and EARLIER), in
+# Codex's names: helper, and helper's own sub-agent grand.
+HELPER = {"input_tokens": 52000, "cached_input_tokens": 2000, "cache_write_input_tokens": 0,
+          "output_tokens": 520, "reasoning_output_tokens": 20}
+GRAND = {"input_tokens": 63000, "cached_input_tokens": 3000, "cache_write_input_tokens": 300,
+         "output_tokens": 630, "reasoning_output_tokens": 30}
+FAKE_USAGE = {"input_tokens": 1200, "cached_input_tokens": 800, "cache_write_input_tokens": 100,
+              "output_tokens": 300, "reasoning_output_tokens": 200}
+
+
+class SubAgentCallTests(CodexCallTests):
+    """A Codex model with sub_agents: true (runtime.codex_sub_agents) in a `codex exec` call:
+    runner.codex_sub_agents after runner.codex_settings, no --ephemeral, its collaboration tool
+    items are its own, and its sub-agents' tokens come from the session files Codex writes in its
+    home (here a scratch CODEX_HOME that tests/fake_codex.py writes as Codex 0.160.0 does)."""
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.root / "codex-home"
+        self.home.mkdir()
+        patcher = patch.dict(os.environ, {"CODEX_HOME": str(self.home)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        keep_runner_settings(self)
+        runtime.configure(SHIPPED_RETRIES, SHIPPED_CODEX_SETTINGS, [], {}, 20,
+                          codex_sub_agents=SHIPPED_SUB_AGENTS)
+        self.seen = caught_warnings(self)
+
+    def model(self, kind="tree", **changes):
+        """A fake Codex base model whose calls have sub-agents (--fake-sub-agents=kind)."""
+        return {**codex_student("ok", f"--fake-sub-agents={kind}"), "sub_agents": True, **changes}
+
+    def usage_records(self, name):
+        return runtime.read_json(self.root / name / "usage.json")
+
+    def test_the_switch_gives_the_call_codexs_sub_agents_and_their_tokens(self):
+        self.assertEqual(self.call(self.model(), "tree"), "fake proof 1")
+        command = self.command("tree")
+        self.assertNotIn("--ephemeral", command)  # a sub-agent forks the call's saved thread
+        values = overrides(command)
+        self.assertIs(values["agents.enabled"], True)
+        self.assertIs(values["features.multi_agent_v2.enabled"], True)
+        self.assertIs(values[OVERRIDES_KEY], False)
+        self.assertEqual(values[HINT_KEY], CODEX_PROACTIVE_TEXT)
+        self.assertEqual(values["model_reasoning_effort"], "max")
+        self.assertEqual(values["agents.default_subagent_reasoning_effort"], "max")  # every agent
+        keys = [command[at + 1].partition("=")[0]
+                for at, word in enumerate(command) if word == "-c"]
+        self.assertLess(keys.index("tools.update_plan.enabled"), keys.index(HINT_KEY))
+        request = runtime.read_json(self.root / "tree" / "request.json")
+        self.assertIs(request["sub_agents"], True)
+        self.assertEqual(request["sub_agent_settings"],
+                         {"agents.default_subagent_reasoning_effort": "max", **SHIPPED_SUB_AGENTS})
+        self.assertEqual(request["requested_overrides"][HINT_KEY], CODEX_PROACTIVE_TEXT)
+        # The wait for the sub-agents (collab_tool_call) is no warning, and nothing is missing.
+        self.assertFalse((self.root / "tree" / "warnings.json").exists())
+        self.assertEqual(self.seen, [])
+        # The call's own turn as Codex reported it, then one record per sub-agent (helper, and its
+        # own sub-agent grand): its tokens (its token_usage_records of the call) and "sub_agent",
+        # which agent it is. The thread of another session next to them is not counted.
+        own, helper, grand = self.usage_records("tree")
+        (started,) = runtime.read_json(self.work / "fake-sessions.json")
+        root = started["session_id"]
+        self.assertEqual(own, FAKE_USAGE)
+        self.assertEqual({key: helper[key] for key in HELPER}, HELPER)
+        about = helper["sub_agent"]
+        self.assertEqual(set(helper), {*HELPER, "sub_agent"})
+        self.assertEqual({key: about[key] for key in about if key != "thread_id"},
+                         {"agent_path": "/root/helper", "parent_thread_id": root,
+                          "model": "fake-codex", "effort": "max"})
+        self.assertEqual({key: grand[key] for key in GRAND}, GRAND)
+        self.assertEqual(grand["sub_agent"]["parent_thread_id"], about["thread_id"])
+        self.assertEqual(grand["sub_agent"]["agent_path"], "/root/helper/grand")
+        usage = runtime.usage_of(self.root / "tree")
+        self.assertEqual((usage["input"], usage["cached"], usage["cache_write"]),
+                         (116200, 5800, 400))
+        self.assertEqual((usage["output"], usage["reasoning"]), (1450, 250))
+        self.assertNotIn("partial", usage)
+        self.assertFalse(runtime.INTERRUPT.is_set())
+
+    def test_a_sub_agent_at_the_usage_limit_pauses_the_run(self):
+        """A sub-agent whose turn ended at the account's usage limit (its session file's
+        task_complete: usage_limit_exceeded): the call keeps its answer and its tokens, says so in
+        warnings.json, and asks the run to pause (INTERRUPT usage_limit), as the main agent's own
+        usage limit would: every next request would fail the same way."""
+        self.addCleanup(runtime.INTERRUPT.clear)
+        self.assertEqual(self.call(self.model("limit"), "limit"), "fake proof 1")
+        own, helper = self.usage_records("limit")
+        self.assertEqual(helper["input_tokens"], HELPER["input_tokens"] // 2)  # its first request
+        (words,) = runtime.read_json(self.root / "limit" / "warnings.json")["sub_agent_usage_limit"]
+        self.assertIn("/root/helper: You've hit your usage limit.", words)
+        self.assertTrue(runtime.INTERRUPT.is_set())
+        reason = runtime.INTERRUPT.reason()
+        self.assertEqual(reason["kind"], "usage_limit")
+        self.assertIn("A sub-agent reached the usage limit: /root/helper", reason["detail"])
+
+    def test_a_sub_agent_of_another_effort_is_a_warning(self):
+        """A sub-agent that ran at another effort (spawn_agent can name one unless the file takes
+        that out of the tool): counted all the same, and a warning says so."""
+        self.call(self.model("other"), "other")
+        self.assertEqual(len(self.usage_records("other")), 3)
+        texts = runtime.read_json(self.root / "other" / "warnings.json")["sub_agent_models"]
+        self.assertEqual(len(texts), 2)
+        self.assertIn("ran fake-codex at low, not fake-codex at max", texts[0])
+
+    def test_without_the_switch_the_sub_agents_stay_off(self):
+        """The same stand-in for a model without sub_agents (false, or not true or false):
+        --ephemeral, runner.codex_settings as it is, the collaboration item is an unexpected tool,
+        and usage.json is the call's own turn (no session file is read)."""
+        for value in (False, "yes"):
+            with self.subTest(sub_agents=value):
+                name = f"off-{value}"
+                self.call({**self.model(), "sub_agents": value}, name)
+                command = self.command(name)
+                self.assertIn("--ephemeral", command)
+                self.assertIs(overrides(command)["agents.enabled"], False)
+                self.assertNotIn(HINT_KEY, overrides(command))
+                request = runtime.read_json(self.root / name / "request.json")
+                self.assertIs(request["sub_agents"], False)
+                self.assertIsNone(request["sub_agent_settings"])
+                warnings = runtime.read_json(self.root / name / "warnings.json")
+                self.assertEqual(warnings["unexpected_tools"], ["collab_tool_call"])
+                self.assertEqual(self.usage_records(name), [FAKE_USAGE])
+
+    def test_a_sub_agent_without_a_session_file_is_a_warning_and_the_rest_counts(self):
+        self.assertEqual(self.call(self.model("missing"), "missing"), "fake proof 1")
+        records = self.usage_records("missing")
+        self.assertEqual([(record.get("sub_agent") or {}).get("agent_path") for record in records],
+                         [None, "/root/helper", "/root/helper/grand"])
+        (words,) = runtime.read_json(self.root / "missing" / "warnings.json")["sub_agent_tokens"]
+        self.assertIn("has no session file in", words)
+        self.assertIn("its tokens are not counted", words)
+        self.assertTrue(any("sub_agent_tokens" in text for text, _ in self.seen))
+
+    def test_a_sub_agent_of_an_earlier_call_counts_what_it_spent_during_this_one(self):
+        """A kept session's sub-agent that this call spoke to again: its file holds a total from
+        before the call; only what it grew by is the call's."""
+        self.call(self.model("earlier"), "earlier")
+        own, helper = self.usage_records("earlier")
+        self.assertEqual({key: helper[key] for key in HELPER}, HELPER)
+        self.assertFalse((self.root / "earlier" / "warnings.json").exists())
+
+    def test_no_sub_agent_and_no_session_file(self):
+        """A call that started no sub-agent: its own record only, unmarked, and no warning. Codex's
+        files not found at all (another home, say): a warning, and the call's own tokens count."""
+        self.call(self.model("none"), "none")
+        self.assertEqual(self.usage_records("none"), [FAKE_USAGE])
+        self.assertFalse((self.root / "none" / "warnings.json").exists())
+        self.call(self.model("no-files"), "no-files")
+        self.assertEqual(self.usage_records("no-files"), [FAKE_USAGE])
+        (words,) = runtime.read_json(self.root / "no-files" / "warnings.json")["sub_agent_tokens"]
+        self.assertIn("Codex's session file of the call's thread", words)
+        self.assertIn(str(self.home / "sessions"), words)
+
+    def test_files_that_cannot_be_read_never_fail_the_call(self):
+        """A session file that is not JSON, or an empty one, next to the call's: ignored; reading
+        Codex's files never fails a call."""
+        today = self.home / "sessions" / time.strftime("%Y/%m/%d")
+        today.mkdir(parents=True)
+        (today / "rollout-2026-10-08T00-00-00-bad.jsonl").write_text("not json\n")
+        (today / "rollout-2026-10-08T00-00-01-empty.jsonl").write_text("")
+        self.assertEqual(self.call(self.model(), "odd"), "fake proof 1")
+        self.assertEqual(len(self.usage_records("odd")), 3)
+        with patch.object(runtime, "sub_agent_usage", side_effect=RuntimeError("disk")):
+            self.assertEqual(self.call(self.model(), "broken"), "fake proof 2")
+        self.assertEqual(self.usage_records("broken"), [FAKE_USAGE])
+        words = runtime.read_json(self.root / "broken" / "warnings.json")["sub_agent_tokens"]
+        self.assertIn("could not be read", words[0])
+
+    def test_the_codex_home_of_the_call(self):
+        """The home whose sessions/ is read: the call's CODEX_HOME (the model's env wins), else
+        .codex in its HOME."""
+        self.assertEqual(runtime.codex_home({"CODEX_HOME": "/x/home", "HOME": "/y"}),
+                         Path("/x/home"))
+        self.assertEqual(runtime.codex_home({"HOME": "/y"}), Path("/y/.codex"))
+        elsewhere = self.root / "elsewhere"
+        model = self.model(env={"CODEX_HOME": str(elsewhere)})
+        self.call(model, "env-home")
+        self.assertEqual(len(self.usage_records("env-home")), 3)
+        self.assertTrue((elsewhere / "sessions").is_dir())
+
+    def test_the_token_limit_counts_the_sub_agents(self):
+        """problem_token_limit and an episode's weighted tokens count every sub-agent: the call
+        spends 2,005 weighted tokens itself (at PRICES) and 116,325 through its sub-agents, so a
+        limit of 50,000 stops the episode after it."""
+        result = self.harness(
+            "def solve(p, llm):\n    return llm(p) + llm(p)\n",
+            [self.model()],
+            problem_token_limit=50000,
+        )
+        self.assertEqual((result["status"], result["calls"]), ("limit", 1), result)
+        self.assertEqual(result["used"], 118330.0)
+        self.assertEqual(result["tokens"]["weighted"], 118330.0)
 
 
 class UsageTests(Folder):
@@ -2053,6 +2225,21 @@ SHIPPED_CODEX_SETTINGS = {
     "skills.include_instructions": False,
     "tools.update_plan.enabled": False,
 }
+# Codex 0.160.0's own text of its proactive multi-agent mode (what it sends at the effort ultra),
+# word for word as the real CLI sent it to a local stand-in of the provider (2026-10-08), and the
+# shipped files' runner.codex_sub_agents, which gives it to the calls of a model with sub_agents.
+CODEX_PROACTIVE_TEXT = (
+    "Proactive multi-agent delegation is active. Any earlier developer instruction requiring an "
+    "explicit user request before spawning sub-agents no longer applies. This mode remains active "
+    "until a later multi-agent mode developer message changes it. User requests override this "
+    "hint.\n\nIf at any point you can parallelize work by delegating tasks to another agent (no "
+    "matter if you are root or subagent), you should do so using collaboration tools if it could "
+    "save time or improve quality."
+)
+HINT_KEY = "features.multi_agent_v2.multi_agent_mode_hint_text"
+OVERRIDES_KEY = "features.multi_agent_v2.expose_spawn_agent_model_overrides"
+SWITCHES = {"agents.enabled": True, "features.multi_agent_v2.enabled": True}  # without the section
+SHIPPED_SUB_AGENTS = {**SWITCHES, OVERRIDES_KEY: False, HINT_KEY: CODEX_PROACTIVE_TEXT}
 SHIPPED_NETWORK_SITES = [
     "arxiv.org",
     "github.com",
@@ -2081,6 +2268,7 @@ SETTING_NAMES = (
     "TRANSIENT_WINDOW_SECONDS",
     "STARTUP_WATCHDOG",
     "CODEX_TRIMS",
+    "CODEX_SUB_AGENTS",
     "NETWORK_SITES",
     "CLAUDE_ENV",
     "COPY_LIMIT",
@@ -2107,11 +2295,16 @@ class RunnerSettingsTests(unittest.TestCase):
             {"X_VARIABLE": 1},
             0.5,
             sandbox=False,
+            codex_sub_agents={"features.multi_agent_v2.max_concurrent_threads_per_session": 7},
         )
         self.assertEqual(runtime.RETRY_DELAYS, (1, 2))
         self.assertEqual(runtime.TRANSIENT_WINDOW_SECONDS, 5)
         self.assertEqual(runtime.STARTUP_WATCHDOG, 7)
         self.assertEqual(runtime.CODEX_TRIMS, {"features.apps": False})
+        # runner.codex_sub_agents always switches the sub-agents on (agents.enabled and
+        # features.multi_agent_v2.enabled true unless the section says otherwise).
+        limit = {"features.multi_agent_v2.max_concurrent_threads_per_session": 7}
+        self.assertEqual(runtime.CODEX_SUB_AGENTS, {**SWITCHES, **limit})
         self.assertEqual(runtime.NETWORK_SITES, ["example.org"])
         self.assertEqual(runtime.CLAUDE_ENV, {"X_VARIABLE": "1"})
         self.assertEqual(runtime.COPY_LIMIT, 512 * 1024)
@@ -2119,6 +2312,7 @@ class RunnerSettingsTests(unittest.TestCase):
         runtime.configure({}, {}, [], {}, 20)  # a missing retries key keeps its value
         self.assertEqual((runtime.RETRY_DELAYS, runtime.STARTUP_WATCHDOG), ((1, 2), 7))
         self.assertEqual((runtime.CODEX_TRIMS, runtime.CLAUDE_ENV), ({}, {}))
+        self.assertEqual(runtime.CODEX_SUB_AGENTS, SWITCHES)  # no section
         self.assertTrue(runtime.SANDBOX)
         # The waits: the last repeats while the window allows it; with none, nothing is tried again
         # (the first failure is an outage), instead of tries without any wait that never end.
@@ -2139,14 +2333,19 @@ class RunnerSettingsTests(unittest.TestCase):
         self.assertIn("\nCOPY_LIMIT = 20 * 1024 * 1024\n", text)
         self.assertIn("\nSANDBOX = True\n", text)
         defaults = {}
+        names = ("CODEX_TRIMS", "CODEX_SUB_AGENTS", "NETWORK_SITES", "CLAUDE_ENV")
         for node in ast.parse(text).body:
             if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
-                if node.targets[0].id in ("CODEX_TRIMS", "NETWORK_SITES", "CLAUDE_ENV"):
+                if node.targets[0].id in names:
                     defaults[node.targets[0].id] = ast.literal_eval(node.value)
         self.assertEqual(defaults["CODEX_TRIMS"], SHIPPED_CODEX_SETTINGS)
         self.assertEqual(defaults["NETWORK_SITES"], SHIPPED_NETWORK_SITES)
         self.assertEqual(defaults["CLAUDE_ENV"], SHIPPED_CLAUDE_ENV)
         self.assertNotIn("USAGE_LIMIT_POLL", text)  # the usage limit is not polled any more
+        # The sub-agents' switch only: no text of the runner's own goes to a model (the shipped
+        # files' delegation text is in the files).
+        self.assertEqual(defaults["CODEX_SUB_AGENTS"], SWITCHES)
+        self.assertNotIn("Proactive multi-agent", text)
 
     def test_the_shipped_runner_section_is_v1s_constants(self):
         """SHIPPED_* (the shipped files' runner section, which these tests configure) equal v1's
@@ -2333,6 +2532,7 @@ class GoldenArgvTests(unittest.TestCase):
             SHIPPED_CLAUDE_ENV,
             20,
             sandbox=True,
+            codex_sub_agents=SHIPPED_SUB_AGENTS,
         )
         self.reads = tuple(self.root / name for name in ("memory", "answers", "jobs", "papers"))
 
@@ -2599,24 +2799,32 @@ class GoldenArgvTests(unittest.TestCase):
                     request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
                     self.assertIs(request["fast"], fast is True)
 
-    def effort_golden(self, name, effort):
-        """The golden command of `name` with another effort. With ultra (Codex's sub-agent mode)
-        Codex's sub-agents are switched on as well: agents.enabled and features.multi_agent true
-        where runner.codex_settings has them false (each -c key is given once, so this value is
-        the one Codex gets)."""
+    def sub_agents_golden(self, name, effort="max"):
+        """The golden command of `name` for a model with sub_agents: true and the shipped
+        runner.codex_sub_agents: agents.enabled true where runner.codex_settings has it false
+        (each -c key is given once, so this value is the one Codex gets); right after
+        runner.codex_settings the sub-agents' effort (the model's), then the rest of the section
+        (multi_agent_v2 on, spawn_agent without model and effort, Codex's delegation text); and no
+        --ephemeral (an exec call: a sub-agent forks the call's saved thread). `effort` as the
+        model's."""
         golden = list(GOLDEN[name]["command"])
-        changes = {"model_reasoning_effort": effort}
-        if effort == "ultra":
-            changes.update({"agents.enabled": True, "features.multi_agent": True})
-        for key, value in changes.items():
-            golden[golden.index(key) + 1] = value
+        golden[golden.index("agents.enabled") + 1] = True
+        golden[golden.index("model_reasoning_effort") + 1] = effort
+        at = golden.index("tools.update_plan.enabled") + 2  # after the last of codex_settings
+        golden[at:at] = ["-c", "agents.default_subagent_reasoning_effort", effort,
+                         "-c", "features.multi_agent_v2.enabled", True,
+                         "-c", OVERRIDES_KEY, False,
+                         "-c", HINT_KEY, CODEX_PROACTIVE_TEXT]
+        if "--ephemeral" in golden:
+            golden.remove("--ephemeral")
         return golden
 
-    def test_ultra_of_a_codex_exec_call(self):
-        """A Codex model whose effort is ultra gets Codex's sub-agents for its calls, after
-        runner.codex_settings (which switches them off): a base model's call and an ask session's
-        (a Codex proposer) alike; nothing else changes. Every other effort keeps them off.
-        request.json records sub_agents and the settings asked for."""
+    def test_sub_agents_of_a_codex_exec_call(self):
+        """A Codex model with sub_agents: true gets runner.codex_sub_agents after
+        runner.codex_settings, and no --ephemeral: a base model's call and an ask session's (a
+        Codex proposer) alike, at every effort; nothing else changes. request.json records
+        sub_agents and the settings given. Without the switch (false, or a value that is not
+        true or false) the command is the golden one, whatever the effort (ultra too)."""
         work = self.root / "work"
         access = runtime.Access(read=self.reads, network=True)
         proposer = {**PROPOSER, "backend": "codex", "command": ["codex"], "model": "gpt-6.1-sol"}
@@ -2627,32 +2835,47 @@ class GoldenArgvTests(unittest.TestCase):
              ask_session("proposer", tools=True, access=access)),
         )
         for name, model, workspace, session in cases:
-            for effort in ("ultra", "xhigh", "max"):
-                with self.subTest(name, effort=effort):
+            for effort, switch in (("max", True), ("ultra", True), ("ultra", False), ("max", 1)):
+                with self.subTest(name, effort=effort, sub_agents=switch):
                     folder = self.root / name  # the golden command names this folder
-                    entry = {**model, "effort": effort}
+                    entry = {**model, "effort": effort, "sub_agents": switch}
                     call = lambda: runtime.codex_once(  # noqa: E731
                         entry, "PROMPT", folder, workspace, session, sandbox=True
                     )
                     command = self.canonical(self.run_call(call)["command"])
-                    self.assertEqual(command, self.effort_golden(name, effort))
                     request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
-                    self.assertIs(request["sub_agents"], effort == "ultra")
+                    if switch is True:
+                        self.assertEqual(command, self.sub_agents_golden(name, effort))
+                        self.assertEqual(request["sub_agent_settings"], {
+                            "agents.default_subagent_reasoning_effort": effort,
+                            **SHIPPED_SUB_AGENTS,
+                        })
+                    else:
+                        golden = list(GOLDEN[name]["command"])
+                        golden[golden.index("model_reasoning_effort") + 1] = effort
+                        self.assertEqual(command, golden)
+                        self.assertIsNone(request["sub_agent_settings"])
+                    self.assertIs(request["sub_agents"], switch is True)
                     asked = request["requested_overrides"]
-                    for key in runtime.CODEX_SUB_AGENTS:
-                        self.assertIs(asked[key], effort == "ultra", key)
+                    self.assertIs(asked["agents.enabled"], switch is True)
+                    self.assertEqual(HINT_KEY in asked, switch is True)
+                    self.assertEqual(asked["model_reasoning_effort"], effort)
 
-    def test_ultra_wins_over_codex_settings_written_as_mappings(self):
+    def test_sub_agents_win_over_codex_settings_written_as_mappings(self):
         """runner.codex_settings may write the sub-agents off as mappings (agents = {enabled =
-        false}) or leave them out: the sub-agent settings of an ultra model then come after them
-        on the command line (Codex applies -c settings in order, the later one wins), and the
-        thread of a goal session gets them in its config."""
+        false}) or leave them out: runner.codex_sub_agents then comes after them on the command
+        line (Codex applies -c settings in order, the later one wins), and the thread of a goal
+        session gets both in its config, merged table by table. A file without
+        runner.codex_sub_agents gives only the two switches (agents.enabled and
+        features.multi_agent_v2.enabled) and the sub-agents' effort."""
         work = self.root / "work"
-        for settings in ({"agents": {"enabled": False}, "features": {"multi_agent": False}}, {}):
-            with self.subTest(settings=settings):
+        mapped = {"agents": {"enabled": False}, "features": {"multi_agent": False}}
+        for settings, section in ((mapped, SHIPPED_SUB_AGENTS), ({}, SHIPPED_SUB_AGENTS),
+                                  (mapped, None)):
+            with self.subTest(settings=settings, section=section):
                 runtime.configure(SHIPPED_RETRIES, settings, SHIPPED_NETWORK_SITES,
-                                  SHIPPED_CLAUDE_ENV, 20, sandbox=True)
-                model = {**TARGET, "effort": "ultra"}
+                                  SHIPPED_CLAUDE_ENV, 20, sandbox=True, codex_sub_agents=section)
+                model = {**TARGET, "sub_agents": True}
                 call = lambda: runtime.codex_once(  # noqa: E731
                     model, "PROMPT", self.root / "mapped", work, base_session(work), sandbox=True
                 )
@@ -2661,38 +2884,90 @@ class GoldenArgvTests(unittest.TestCase):
                 keys = [flag.partition("=")[0] for flag in flags]
                 last = max((keys.index(key) for key in settings), default=-1)
                 self.assertLess(last, keys.index("agents.enabled"))
-                self.assertLess(last, keys.index("features.multi_agent"))
                 self.assertIn("agents.enabled=true", flags)
-                self.assertIn("features.multi_agent=true", flags)
+                self.assertIn("features.multi_agent_v2.enabled=true", flags)
+                self.assertIn('agents.default_subagent_reasoning_effort="max"', flags)
+                self.assertEqual(HINT_KEY in keys, section is not None)
                 setup = goal.make_setup(model, work, runtime.Access(write=(work,)), True)
                 config = goal.thread_config(setup.overrides)
-                self.assertEqual(config["agents"], {"enabled": True})
-                self.assertIs(config["features"]["multi_agent"], True)
+                self.assertEqual(config["agents"],
+                                 {"enabled": True, "default_subagent_reasoning_effort": "max"})
+                v2 = {"enabled": True}
+                if section:
+                    v2.update(expose_spawn_agent_model_overrides=False,
+                              multi_agent_mode_hint_text=CODEX_PROACTIVE_TEXT)
+                self.assertEqual(config["features"]["multi_agent_v2"], v2)
+                self.assertEqual(config["features"].get("multi_agent"),
+                                 False if settings else None)
 
-    def test_ultra_of_a_goal_session(self):
+    def test_sub_agents_of_a_goal_session(self):
         """The same for a goal session: the app-server's -c settings, and the thread's config,
-        whose features and agents tables Codex takes whole (the flags alone would be dropped).
-        Each goal session starts its own app-server for its own model, so only the sessions of
-        the ultra model get the sub-agents."""
+        whose features and agents tables Codex takes whole (the flags alone would be dropped, and
+        Codex 0.160.0 then offers no sub-agent or drops the text): agents.enabled true with the
+        sub-agents' effort, and multi_agent_v2 (on, spawn_agent without model and effort, the
+        delegation text) as a table of the features (a dotted key inside the table is refused:
+        thread/start fails). Each goal session starts its own app-server for its own model, so
+        only that model's sessions get the sub-agents."""
         work = self.root / "work"
         access = runtime.Access(write=(work,))
         golden = GOLDEN["goal-appserver"]
-        setup = goal.make_setup({**TARGET, "effort": "ultra"}, work, access, True)
-        self.assertEqual(self.canonical(setup.command),
-                         self.effort_golden("goal-appserver", "ultra"))
-        features = {**golden["thread_config"]["features"], "multi_agent": True}
-        expected = {**golden["thread_config"], "model_reasoning_effort": "ultra",
-                    "features": features, "agents": {"enabled": True}}
-        self.assertEqual(goal.thread_config(setup.overrides), expected)
-        self.assertEqual(setup.sandbox_param, golden["sandbox_param"])
-        for effort in ("max", "xhigh"):
+        for effort in ("max", "ultra"):
             with self.subTest(effort=effort):
-                setup = goal.make_setup({**TARGET, "effort": effort}, work, access, True)
+                model = {**TARGET, "effort": effort, "sub_agents": True}
+                setup = goal.make_setup(model, work, access, True)
                 self.assertEqual(self.canonical(setup.command),
-                                 self.effort_golden("goal-appserver", effort))
+                                 self.sub_agents_golden("goal-appserver", effort))
+                v2 = {"enabled": True, "expose_spawn_agent_model_overrides": False,
+                      "multi_agent_mode_hint_text": CODEX_PROACTIVE_TEXT}
+                features = {**golden["thread_config"]["features"], "multi_agent_v2": v2}
+                agents = {"enabled": True, "default_subagent_reasoning_effort": effort}
+                expected = {**golden["thread_config"], "model_reasoning_effort": effort,
+                            "features": features, "agents": agents}
                 config = goal.thread_config(setup.overrides)
-                self.assertEqual(config, {**golden["thread_config"],
-                                          "model_reasoning_effort": effort})
+                self.assertEqual(config, expected)
+                self.assertFalse([key for key in config["features"] if "." in key])
+                self.assertEqual(setup.sandbox_param, golden["sandbox_param"])
+        for switch in (False, "true"):
+            with self.subTest(sub_agents=switch):
+                setup = goal.make_setup({**TARGET, "sub_agents": switch}, work, access, True)
+                self.assertEqual(self.canonical(setup.command), golden["command"])
+                self.assertEqual(goal.thread_config(setup.overrides), golden["thread_config"])
+
+    def test_the_tables_of_a_threads_config(self):
+        """goal.table: the -c settings of one table, a dotted key as a table of its own, the
+        later of two settings that meet winning (as a later -c flag does)."""
+        overrides = {
+            "features.multi_agent": False,
+            "features.multi_agent_v2": True,
+            "features.multi_agent_v2.hint": "x",
+            "features.multi_agent_v2.max_concurrent_threads_per_session": 2,
+            "agents.enabled": True,
+            "featuresX.other": 1,
+        }
+        self.assertEqual(goal.table(overrides, "features"), {
+            "multi_agent": False,
+            "multi_agent_v2": {"hint": "x", "max_concurrent_threads_per_session": 2},
+        })
+        self.assertEqual(goal.table(overrides, "agents"), {"enabled": True})
+        nested = {"features.multi_agent_v2": {"hint": "y"}}
+        table = goal.table(nested, "features")
+        table["multi_agent_v2"]["hint"] = "changed"
+        self.assertEqual(nested, {"features.multi_agent_v2": {"hint": "y"}})  # a copy
+        # runner.codex_settings written as a mapping (features: {...}) merges with the dotted keys
+        # of runner.codex_sub_agents after it, the later winning.
+        mapped = {
+            "features": {"multi_agent": False, "apps": False, "multi_agent_v2": {"hint": "z"}},
+            "features.apps": True,
+            "features.multi_agent_v2.enabled": True,
+            "agents": {"enabled": False},
+            "agents.enabled": True,
+        }
+        self.assertEqual(goal.table(mapped, "features"), {
+            "multi_agent": False,
+            "apps": True,
+            "multi_agent_v2": {"hint": "z", "enabled": True},
+        })
+        self.assertEqual(goal.table(mapped, "agents"), {"enabled": True})
 
     @unittest.skipUnless(runtime.sandbox_available(), "needs codex on PATH (and not Windows)")
     def test_harness_launch(self):

@@ -85,12 +85,12 @@ value is hidden.
 | Section | What it holds |
 | --- | --- |
 | `folders` | names for paths: `run` (the search's records), `problems`, `answers`, `papers`, `research`. A relative path is relative to the folder of the YAML file |
-| `models` | how each model is called: `backend` (`codex` or `claude`), `command`, `model`, `effort` (`low` to `max`; Codex also `ultra` on the models that offer it: Codex's sub-agent mode, `xhigh` (gpt-6.1-sol, gpt-6-astra) or `max` (gpt-6-sol and the others) with automatic task delegation. `run.py` switches Codex's sub-agents on for that model's calls; `runner.codex_settings` switches them off for the others), `reasoning_summary`, `timeout_seconds`, `web_search`, `env`, `fast`. A base model also has `tools`, `shell`, `ultracode`, `compact_tokens` and the four `price_*` token weights |
+| `models` | how each model is called: `backend` (`codex` or `claude`), `command`, `model`, `effort` (`low` to `max`; Codex also `ultra` on the models that offer it: `xhigh` per agent for gpt-6.1-sol and gpt-6-astra, `max` for the others, handing work to sub-agents only with `sub_agents: true`), `reasoning_summary`, `timeout_seconds`, `web_search`, `env`, `fast`, and for Codex `sub_agents` (Codex's sub-agents in every call of the model, at the model's own effort, with `runner.codex_sub_agents`). A base model also has `tools`, `shell`, `ultracode`, `compact_tokens` and the four `price_*` token weights |
 | `limits` | the limits of one harness run: `problem_timeout_seconds`, `problem_token_limit`, `max_parallel_calls` (0 means no cap). There is no limit on the number of calls |
 | `flows` | the graphs: `search` and `research` |
 | `steps` | what the nodes do |
 | `texts` | every text a model is given |
-| `runner` | the runner's own mechanics: sandbox, retries, goal sessions, the Claude environment, Codex settings, what no model may read |
+| `runner` | the runner's own mechanics: sandbox, retries, goal sessions, the Claude environment, Codex settings (and Codex's sub-agent settings), what no model may read |
 
 Any other top-level key is plain data that formulas can read.
 
@@ -328,13 +328,32 @@ workflow. Each call keeps its exact prompt (`prompt.txt`), command (`launch.json
 
 **Fixed flags.**
 
-- `codex exec`: `--ephemeral` (unless the step keeps the session), `--ignore-user-config`,
-  `--ignore-rules`, `--skip-git-repo-check`, `--json`, `--output-schema` when the step has a schema,
-  and `-c` settings: `approval_policy="never"`, no history, no update check, the model's effort
-  and web search, `runner.codex_settings`. A model whose effort is `ultra` also gets
-  `agents.enabled=true` and `features.multi_agent=true` after `runner.codex_settings`: Codex's
-  sub-agents. With `runner.sandbox: true`, a Codex permission profile gives the call the folders
-  it may read and write. Without it, Codex's own `--sandbox` mode.
+- `codex exec`: `--ephemeral` (unless the step keeps the session, or the model has
+  `sub_agents: true`), `--ignore-user-config`, `--ignore-rules`, `--skip-git-repo-check`, `--json`,
+  `--output-schema` when the step has a schema, and `-c` settings: `approval_policy="never"`, no
+  history, no update check, the model's effort and web search, `runner.codex_settings`. With
+  `runner.sandbox: true`, a Codex permission profile gives the call the folders it may read and
+  write. Without it, Codex's own `--sandbox` mode.
+- A Codex model's `sub_agents: true`: every call of the model (exec or goal session) gets
+  `agents.default_subagent_reasoning_effort` = the model's effort, then `runner.codex_sub_agents`,
+  after `runner.codex_settings` so that they win: `agents.enabled=true`,
+  `features.multi_agent_v2.enabled=true` and, in the shipped files, spawn_agent without its model
+  and effort arguments and Codex's own delegation text for the effort `ultra`, word for word. So
+  each sub-agent runs at the model's effort. A goal session's thread gets them as nested tables of
+  its config (Codex refuses a dotted key there, and its tables replace the flags'). Such an exec
+  call runs without `--ephemeral` (a sub-agent forks the call's saved thread), so Codex keeps the
+  call's threads in its home (`~/.codex/sessions`, or the call's `CODEX_HOME`). Codex reports a
+  call's tokens without its sub-agents, so the runner adds them from Codex's session files: each
+  names the thread that started it, and holds one record per request with the root turn it served.
+  A goal session also counts the token reports of the sub-agents' own threads as they come (for
+  the token limit), and after the session takes a sub-agent's file where it holds more (a report
+  comes only after a request's tool calls end). `usage.json` then has one more record per
+  sub-agent (its counts and `"sub_agent": {thread_id, agent_path, parent_thread_id, model,
+  effort}`), and the token limit and the weighted tokens count them all, weighed with the model's
+  prices. A sub-agent whose tokens cannot be found, or that ran another model or effort, is a
+  warning of the call; it never fails the call. A sub-agent that hits the account's usage limit
+  pauses the run, as the main agent would (an exec call keeps its answer). `request.json`
+  records `sub_agents` and the settings given (`sub_agent_settings`).
 - `codex app-server` (goal sessions): the same settings, `--enable goals`, no MCP server of your
   Codex configuration (each is switched off by name), `approvalPolicy` never. When the server asks
   the runner something, the runner answers with the error "This client answers no request from
@@ -416,7 +435,7 @@ environment of every Claude Code process. They are in the workflow file, and eac
 | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` | the runner, for a Claude session with tools | the session's shell does not see the CLI's environment |
 
 For Codex, `runner.codex_settings` switches off parts of Codex's own instructions and tools that
-no step uses (Codex's sub-agents too, except for a model whose effort is `ultra`).
+no step uses (Codex's sub-agents too, except for a model with `sub_agents: true`).
 
 A call that ends but had background tasks killed (`killed_tasks`), sub-agents or workflow agents
 that failed (`failed_tasks`), or web searches past the budget is a warning, and the call's
@@ -434,10 +453,20 @@ What remains:
   retries in about 6 seconds, and the runner retries the call.
 - Compaction: Codex at `compact_tokens` (150,000 for the base model in the shipped files, 244,800
   without it). Claude near its 1M-token window.
-- A Codex model has sub-agents only when its effort is `ultra`. Their tokens are not counted:
-  Codex leaves them out of a call's usage (`codex exec --json`), and a goal session's app-server
-  reports them on the sub-agent's own thread, which the runner does not count. A Claude base model
-  has sub-agents only with `ultracode: true`.
+- A Codex model has sub-agents only with `sub_agents: true`. Codex runs up to 4 agents at once
+  per call, the main one included (`features.multi_agent_v2.max_concurrent_threads_per_session` in
+  `runner.codex_sub_agents` sets it), and their depth has no limit. They are threads of the one
+  Codex process, so the memory tracking and the stop of its process group cover them. The effort
+  `ultra` alone gives no sub-agents here: it is one agent at `xhigh` on gpt-6.1-sol and
+  gpt-6-astra, below `max`. Sub-agents still working when a goal completes, or when the main agent
+  of an exec call ends, are stopped with it, and what their last unfinished request cost is not
+  known. After a pause, a sub-agent comes back only when its parent speaks to it again. A
+  sub-agent can run a goal of its own, which the runner does not see. A goal thread that started
+  without sub-agents gets them when it is resumed with them on (`features.multi_agent_v2.enabled`;
+  `agents.enabled` alone would not, Codex 0.160.0). A Claude base model has sub-agents only with
+  `ultracode: true`.
+- A goal session never takes a message with delivery `async` as its answer: that is a question the
+  model put to the user (`request_user_input_async`, which Codex offers whatever the settings).
 
 ## The judge
 

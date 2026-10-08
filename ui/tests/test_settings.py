@@ -193,6 +193,40 @@ class EditingTests(Temporary):
         self.assertEqual(found["text"], text)
         self.assertEqual(found["diff"], "")
 
+    def test_the_sub_agents_switch_and_the_research_dialog_s_saves(self):
+        # The Settings switch (models.<codex model>.sub_agents, not in the shipped file) adds the key to its entry; the
+        # outline then has it as a switch, and runner.codex_sub_agents is a mapping as runner.codex_settings is.
+        text = SHIPPED.read_text(encoding="utf-8")
+        before = settings.read_config(SHIPPED)["outline"]
+        self.assertNotIn("sub_agents", before["models"]["base_model"])
+        runner = {item["path"]: item for item in before["sections"]["runner"]["fields"]}
+        self.assertEqual(runner["runner.codex_sub_agents"]["kind"], "mapping")
+        self.assertEqual(runner["runner.codex_settings"]["kind"], "mapping")
+        self.assertIs(runner["runner.codex_sub_agents"]["value"]["agents.enabled"], True)
+        found = settings.edit(SHIPPED, text, {"models.base_model.sub_agents": True}, {})
+        changed = [line for line in found["text"].splitlines() if line not in text.splitlines()]
+        self.assertEqual([line.strip() for line in changed], ["sub_agents: true"])
+        model = found["outline"]["models"]["base_model"]
+        self.assertIs(model["sub_agents"], True)
+        self.assertEqual([item["kind"] for item in model["fields"] if item["key"] == "sub_agents"], ["bool"])
+        self.assertEqual(found["outline"]["warnings"], [])
+        # The research dialog with Codex: the researcher's program, model and sub-agents, and the step's ultracode as false.
+        codex = {"models.researcher.backend": "codex", "models.researcher.command": ["codex"],
+                 "models.researcher.model": "gpt-6.1-sol", "models.researcher.effort": "max",
+                 "models.researcher.sub_agents": True, "steps.find_papers.ultracode": False}  # fmt: skip
+        found = settings.edit(SHIPPED, text, codex, {})
+        outline = found["outline"]
+        self.assertIs(outline["models"]["researcher"]["sub_agents"], True)
+        step = next(step for step in outline["steps"] if step["id"] == "find_papers")
+        self.assertEqual([item["value"] for item in step["fields"] if item["key"] == "ultracode"], [False])
+        words = " ".join(warning["text"] for warning in outline["warnings"])
+        self.assertNotIn("ultracode", words)
+        self.assertNotIn("sub_agents", words)
+        # A Claude Code model with sub_agents: run.py check warns (it is ignored), and nothing stops.
+        found = settings.edit(SHIPPED, text, {"models.researcher.sub_agents": True}, {})
+        self.assertIn("models.researcher.sub_agents applies only to Codex",
+                      " ".join(warning["text"] for warning in found["outline"]["warnings"]))
+
     def test_a_text_kept_in_a_prompt_file_is_edited_in_that_file_exactly_as_typed(self):
         config = self.copy_of_shipped()
         text = config.read_text(encoding="utf-8")

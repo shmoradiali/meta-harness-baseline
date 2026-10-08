@@ -1,7 +1,7 @@
 // What the selected workflow file says, read from its outline (GET /api/workflow): its flows, nodes, steps, models and
 // folders, and the same in words for the page (the diagram's boxes, the dialogs' "what runs next", the Guide). Nothing
 // here adds workflow knowledge of its own: every sentence is made of the file's own titles, kinds, models and numbers.
-// (One sentence says what a program does with a setting of the file: ultraWords, Codex's effort ultra.)
+// (Two sentences say what Codex does with a setting of the file: ultraWords, its effort ultra, and SUB_AGENTS_WORDS.)
 
 export const BACKENDS = { claude: 'Claude Code', codex: 'Codex' };
 
@@ -32,13 +32,16 @@ export function modelOf(outline, name) {
   return (outline && outline.models && outline.models[name]) || null;
 }
 
-// What the effort ultra does with Codex, in the words of the dialogs ('' for any other effort or program). run.py switches
-// Codex's sub-agents on for the calls of a model with ultra; Codex runs it as xhigh or max (by model) and does not report the
-// sub-agents' tokens in a call's usage.
+// What the effort ultra does with Codex, in the words of the dialogs ('' for any other effort or program). Codex sends ultra as
+// xhigh per agent on gpt-6.1-sol and gpt-6-astra (max on models without that setting); it hands work to sub-agents only with
+// the model's sub_agents switch, never by itself.
 export function ultraWords(program, effort) {
   return program === 'codex' && effort === 'ultra'
-    ? 'ultra: Codex\'s sub-agent mode (xhigh or max, by model, with automatic task delegation); uses more tokens, and the sub-agents\' tokens are not counted.' : '';
+    ? 'ultra: xhigh per agent for gpt-6.1-sol and gpt-6-astra (max for some older models); it hands work to sub-agents only when Sub-agents is on, and without it is one xhigh agent, below max' : '';
 }
+
+// What a Codex model's sub_agents switch does, in the words of the dialogs.
+export const SUB_AGENTS_WORDS = 'Codex\'s sub-agents: the model can hand parts of the task to other agents at the same effort (with max, every agent runs at max). Uses more; their tokens are counted.';
 
 // The arrows of a node: `next` is a list of {if, go, label}; the first whose `if` holds is taken.
 export function arrowsOf(node) {

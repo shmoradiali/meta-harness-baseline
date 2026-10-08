@@ -16,7 +16,7 @@
 //   workflow.json   /api/workflow of a copy of the shipped workflow.yaml (path, label, sha256, outline, warnings, stand_ins): flows.search =
 //                   propose (new_round; steps use_seed + proposal) -> evaluate (steps harness + evaluation; arrows "next round" and
 //                   "last round") -> final_evaluate (step handover: a choose step with `order`, provisional); flows.research; the models
-//                   proposer, researcher, base_model, second_base_model and judge; flows.search.variables.rounds, .seed_harness
+//                   proposer, researcher, base_model (Codex) and judge; runner.codex_sub_agents; flows.search.variables.rounds, .seed_harness
 //   paused.json     paused after round 1 (reason requested), next {round 2, propose, proposal}; run.rounds[0].steps has harness and evaluation
 //                   (and use_seed when the run was seeded: the tests read the "seed" words from it); 3 or more problems in round 1
 //   running.json    an evaluation under way: rounds.live.items holds its cells (a mix of scored, solving, judging, queued is checked when
@@ -32,8 +32,11 @@
 //                   flows_generic.json (evaluate_first, propose_then_end, counter: the flows of other YAMLs)
 //   runs.json       hand-written: /api/runs of the runs folder that holds paused.json's run (run: current, paused) with a cancelled run
 //                   (tcs4), a finished one (run-2) and one of the old format (tcs-v1), newest first; /api/runs/view of each by name
+//   tokens.json     hand-written in the server's shapes (ui/tests/test_tokens.py checks them against a real answer): /api/tokens of
+//                   problem p1 of round 1, of round 1 (problems p1 and p2), of the proposer of all rounds, and of the whole run
+//                   without its calls (the Overview's chart)
 // The tests set up what they need of any other state by changing a copy of these (see setup()).
 
 // The areas run one after the other (importing a module that waits at its top level returns when it has finished). Each file is
 // a list of tests; every test starts from setup(), so none depends on the one before it.
-for (const area of ['overview', 'dialogs', 'research', 'rounds', 'settings', 'calls', 'pages', 'history', 'contract']) await import(`./${area}.mjs`);
+for (const area of ['overview', 'dialogs', 'research', 'rounds', 'settings', 'calls', 'pages', 'history', 'tokens', 'contract']) await import(`./${area}.mjs`);

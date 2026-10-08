@@ -15,7 +15,7 @@ import { codeBlock } from '../text.js';
 import {
   store, selectConfig, reloadConfigs, reloadContext, refreshPlan, isLive, onUnsaved, configPath, configLabel, shipped, outline, modelChoices,
 } from '../store.js';
-import { flowOf, commentText, commentTitle, titleOf, BACKENDS, ultraWords } from '../flow.js';
+import { flowOf, commentText, commentTitle, titleOf, BACKENDS, ultraWords, SUB_AGENTS_WORDS } from '../flow.js';
 import { plainFlowFigure } from '../diagram.js';
 import { pickPath, relativeTo } from './picker.js';
 
@@ -286,15 +286,25 @@ const FAST_HELP = {
   claude: 'Fast mode: Claude Code\'s fast mode, for Opus models only; it draws on the account\'s usage credits (extra usage), and stays off where the account has them off or the model does not have it.',
 };
 
+// A Codex model's sub-agents (`sub_agents`, off when the file does not say), shown as fast is; Claude Code ignores the key.
+const SUB_AGENTS_HELP = `Sub-agents: ${SUB_AGENTS_WORDS} Every call of this model gets runner.codex_sub_agents, after runner.codex_settings.`;
+const CLAUDE_SUB_AGENTS = 'Sub-agents: Codex only. Claude Code ignores it: its sub-agents are ultracode.';
+
 function modelFields(model) {
   const program = backendOf({ path: `${model.path}.fast` });
   const help = FAST_HELP[program] || 'Fast mode: true or false.';
   // A Codex model's effort says what ultra does there, whichever effort the file has.
   const ultra = ultraWords(program, 'ultra');
   const listed = (model.fields || []).map((item) => (item.key === 'fast' ? { ...item, help }
-    : item.key === 'effort' && ultra ? { ...item, help: [item.help, ultra].filter(Boolean).join('\n') } : item));
-  if (listed.some((item) => item.key === 'fast')) return listed;
-  return [...listed, { path: `${model.path}.fast`, key: 'fast', kind: 'bool', value: false, line: null, help: `${help} Not in the file: off.` }];
+    : item.key === 'sub_agents' ? { ...item, help: program === 'codex' ? SUB_AGENTS_HELP : CLAUDE_SUB_AGENTS }
+      : item.key === 'effort' && ultra ? { ...item, help: [item.help, ultra].filter(Boolean).join('\n') } : item));
+  if (!listed.some((item) => item.key === 'fast')) {
+    listed.push({ path: `${model.path}.fast`, key: 'fast', kind: 'bool', value: false, line: null, help: `${help} Not in the file: off.` });
+  }
+  if (program === 'codex' && !listed.some((item) => item.key === 'sub_agents')) {
+    listed.push({ path: `${model.path}.sub_agents`, key: 'sub_agents', kind: 'bool', value: false, line: null, help: `${SUB_AGENTS_HELP} Not in the file: off.` });
+  }
+  return listed;
 }
 
 function modelCard(name, model, warnings) {

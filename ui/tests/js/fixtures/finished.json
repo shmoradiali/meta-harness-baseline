@@ -1,7 +1,7 @@
 {
   "about": "the same search finished its 3 rounds: Final evaluate chose the harness to hand over. The problem folder changed after round 1 (a new problem nonregular-language, a changed statement tree-edges). /api/state, /api/plan, /api/rounds",
   "state": {
-    "now": 1791411994.3653572,
+    "now": 1791497175.922664,
     "live": false,
     "job": null,
     "running": [],
@@ -13,7 +13,7 @@
       "flow": "search",
       "now": {
         "state": "finished",
-        "at": "2026-10-08T00:26:34+02:00",
+        "at": "2026-10-09T00:06:15+02:00",
         "flow": "search",
         "round": 3,
         "variables": {
@@ -45,10 +45,10 @@
               "tokens_weighted": 227587.5,
               "tokens_total_solved": 275625,
               "tokens_weighted_solved": 227587.5,
-              "seconds": 1.396,
-              "seconds_solved": 1.396,
-              "memory_peak_mb": 10.6,
-              "memory_peak_mb_max": 13.7,
+              "seconds": 1.486,
+              "seconds_solved": 1.486,
+              "memory_peak_mb": 10.733,
+              "memory_peak_mb_max": 13.8,
               "calls": 3
             }
           },
@@ -76,10 +76,10 @@
               "tokens_weighted": 30611.7,
               "tokens_total_solved": 1953,
               "tokens_weighted_solved": 7651.9,
-              "seconds": 1.012,
-              "seconds_solved": 0.253,
-              "memory_peak_mb": 4.9,
-              "memory_peak_mb_max": 19.1,
+              "seconds": 1.397,
+              "seconds_solved": 0.354,
+              "memory_peak_mb": 5.1,
+              "memory_peak_mb_max": 15.9,
               "calls": 4
             }
           },
@@ -104,14 +104,14 @@
               "reject": 0,
               "harness_failures": 0,
               "limit_exceeded": 0,
-              "tokens_total": 29955,
-              "tokens_weighted": 77376.5,
-              "tokens_total_solved": 29955,
-              "tokens_weighted_solved": 77376.5,
-              "seconds": 2.206,
-              "seconds_solved": 2.206,
-              "memory_peak_mb": 10.35,
-              "memory_peak_mb_max": 19.2,
+              "tokens_total": 24743,
+              "tokens_weighted": 92262.7,
+              "tokens_total_solved": 24743,
+              "tokens_weighted_solved": 92262.7,
+              "seconds": 2.842,
+              "seconds_solved": 2.842,
+              "memory_peak_mb": 8.875,
+              "memory_peak_mb_max": 14.7,
               "calls": 12
             }
           },
@@ -133,14 +133,14 @@
             "reject": 0,
             "harness_failures": 0,
             "limit_exceeded": 0,
-            "tokens_total": 29955,
-            "tokens_weighted": 77376.5,
-            "tokens_total_solved": 29955,
-            "tokens_weighted_solved": 77376.5,
-            "seconds": 2.206,
-            "seconds_solved": 2.206,
-            "memory_peak_mb": 10.35,
-            "memory_peak_mb_max": 19.2,
+            "tokens_total": 24743,
+            "tokens_weighted": 92262.7,
+            "tokens_total_solved": 24743,
+            "tokens_weighted_solved": 92262.7,
+            "seconds": 2.842,
+            "seconds_solved": 2.842,
+            "memory_peak_mb": 8.875,
+            "memory_peak_mb_max": 14.7,
             "calls": 12,
             "round": 3
           },
@@ -156,10 +156,10 @@
             "tokens_weighted": 227587.5,
             "tokens_total_solved": 275625,
             "tokens_weighted_solved": 227587.5,
-            "seconds": 1.396,
-            "seconds_solved": 1.396,
-            "memory_peak_mb": 10.6,
-            "memory_peak_mb_max": 13.7,
+            "seconds": 1.486,
+            "seconds_solved": 1.486,
+            "memory_peak_mb": 10.733,
+            "memory_peak_mb_max": 13.8,
             "calls": 3,
             "round": 1
           },
@@ -175,10 +175,10 @@
             "tokens_weighted": 30611.7,
             "tokens_total_solved": 1953,
             "tokens_weighted_solved": 7651.9,
-            "seconds": 1.012,
-            "seconds_solved": 0.253,
-            "memory_peak_mb": 4.9,
-            "memory_peak_mb_max": 19.1,
+            "seconds": 1.397,
+            "seconds_solved": 0.354,
+            "memory_peak_mb": 5.1,
+            "memory_peak_mb_max": 15.9,
             "calls": 4,
             "round": 2
           }
@@ -188,7 +188,7 @@
         "count": 5,
         "newest": [
           {
-            "at": "2026-10-08T00:26:31+02:00",
+            "at": "2026-10-09T00:06:13+02:00",
             "source": "step",
             "where": "/r/mh/main/run/rounds/02/evaluation/problem_nonregular-language/solver-001",
             "line": null,
@@ -199,7 +199,7 @@
             "text": "solver-001: OS sandbox disabled (runner.sandbox: false)"
           },
           {
-            "at": "2026-10-08T00:26:31+02:00",
+            "at": "2026-10-09T00:06:12+02:00",
             "source": "step",
             "where": "",
             "line": null,
@@ -210,10 +210,10 @@
             "text": "the problems changed since round 1: added nonregular-language; changed tree-edges"
           },
           {
-            "at": "2026-10-08T00:26:31+02:00",
+            "at": "2026-10-09T00:06:12+02:00",
             "source": "file",
             "where": "runner.sandbox",
-            "line": 823,
+            "line": 803,
             "round": null,
             "node": null,
             "step": null,
@@ -221,7 +221,7 @@
             "text": "runner.sandbox is false: harness runs and Codex calls have no OS sandbox"
           },
           {
-            "at": "2026-10-08T00:26:29+02:00",
+            "at": "2026-10-09T00:06:10+02:00",
             "source": "step",
             "where": "/r/mh/main/run/rounds/01/evaluation/problem_tournament-path/solver-001",
             "line": null,
@@ -232,10 +232,10 @@
             "text": "solver-001: OS sandbox disabled (runner.sandbox: false)"
           },
           {
-            "at": "2026-10-08T00:26:29+02:00",
+            "at": "2026-10-09T00:06:10+02:00",
             "source": "file",
             "where": "runner.sandbox",
-            "line": 823,
+            "line": 803,
             "round": null,
             "node": null,
             "step": null,
@@ -263,12 +263,10 @@
     },
     "research_job": null,
     "external_research": [],
-    "config_modified": 1791411988.6999524,
     "stand_ins": {
       "proposer": true,
       "researcher": true,
       "base_model": true,
-      "second_base_model": true,
       "judge": true
     }
   },
@@ -281,7 +279,7 @@
       {
         "text": "runner.sandbox is false: harness runs and Codex calls have no OS sandbox",
         "where": "runner.sandbox",
-        "line": 823
+        "line": 803
       }
     ],
     "changed_since_last_start": [],
@@ -291,7 +289,7 @@
         "new_folder_each_start": false,
         "state": {
           "state": "finished",
-          "at": "2026-10-08T00:26:34+02:00",
+          "at": "2026-10-09T00:06:15+02:00",
           "flow": "search",
           "round": 3,
           "variables": {
@@ -301,6 +299,7 @@
             "harness_to_evaluate": "/r/mh/main/run/workspace/src"
           }
         },
+        "cancelled": null,
         "format": 2,
         "rounds": 3,
         "next": null,
@@ -351,6 +350,7 @@
         "records": "/r/mh/main/research",
         "new_folder_each_start": true,
         "state": null,
+        "cancelled": null,
         "format": null,
         "rounds": null,
         "next": null,
@@ -383,8 +383,7 @@
         {
           "step": "evaluation.solver",
           "models": [
-            "base_model",
-            "second_base_model"
+            "base_model"
           ],
           "count": 4,
           "what": "harness run"
@@ -400,8 +399,14 @@
       ]
     },
     "defaults": [
+      "models.proposer.fast = false",
+      "models.researcher.fast = false",
       "models.base_model.env = {}",
+      "models.base_model.fast = false",
+      "models.base_model.sub_agents = false",
       "models.judge.env = {}",
+      "models.judge.fast = false",
+      "models.judge.sub_agents = false",
       "models.judge.windows_sandbox = unelevated",
       "flows.search.new_folder_each_start = false",
       "steps.use_seed.private = false",
@@ -446,10 +451,10 @@
     "flow": "search",
     "records": "/r/mh/main/run",
     "rounds_folder": "/r/mh/main/run/rounds",
-    "written": "2026-10-08T00:26:34+02:00",
+    "written": "2026-10-09T00:06:15+02:00",
     "state": {
       "state": "finished",
-      "at": "2026-10-08T00:26:34+02:00",
+      "at": "2026-10-09T00:06:15+02:00",
       "flow": "search",
       "round": 3,
       "variables": {
@@ -481,10 +486,10 @@
             "tokens_weighted": 227587.5,
             "tokens_total_solved": 275625,
             "tokens_weighted_solved": 227587.5,
-            "seconds": 1.396,
-            "seconds_solved": 1.396,
-            "memory_peak_mb": 10.6,
-            "memory_peak_mb_max": 13.7,
+            "seconds": 1.486,
+            "seconds_solved": 1.486,
+            "memory_peak_mb": 10.733,
+            "memory_peak_mb_max": 13.8,
             "calls": 3
           }
         },
@@ -512,10 +517,10 @@
             "tokens_weighted": 30611.7,
             "tokens_total_solved": 1953,
             "tokens_weighted_solved": 7651.9,
-            "seconds": 1.012,
-            "seconds_solved": 0.253,
-            "memory_peak_mb": 4.9,
-            "memory_peak_mb_max": 19.1,
+            "seconds": 1.397,
+            "seconds_solved": 0.354,
+            "memory_peak_mb": 5.1,
+            "memory_peak_mb_max": 15.9,
             "calls": 4
           }
         },
@@ -540,14 +545,14 @@
             "reject": 0,
             "harness_failures": 0,
             "limit_exceeded": 0,
-            "tokens_total": 29955,
-            "tokens_weighted": 77376.5,
-            "tokens_total_solved": 29955,
-            "tokens_weighted_solved": 77376.5,
-            "seconds": 2.206,
-            "seconds_solved": 2.206,
-            "memory_peak_mb": 10.35,
-            "memory_peak_mb_max": 19.2,
+            "tokens_total": 24743,
+            "tokens_weighted": 92262.7,
+            "tokens_total_solved": 24743,
+            "tokens_weighted_solved": 92262.7,
+            "seconds": 2.842,
+            "seconds_solved": 2.842,
+            "memory_peak_mb": 8.875,
+            "memory_peak_mb_max": 14.7,
             "calls": 12
           }
         },
@@ -571,21 +576,21 @@
               "sha256": "75acf75c775e86fde57b03652429f82ab9eef7d98f865769ec4610ccafb6ebc1",
               "category": "PASS_WITH_FIX",
               "tokens_weighted": 119212.5,
-              "seconds": 0.581
+              "seconds": 0.617
             },
             "2": {
               "folder": "02/evaluation/problem_pigeonhole-divisors",
               "sha256": "75acf75c775e86fde57b03652429f82ab9eef7d98f865769ec4610ccafb6ebc1",
               "category": "REJECT",
               "tokens_weighted": 7651.8,
-              "seconds": 0.282
+              "seconds": 0.382
             },
             "3": {
               "folder": "03/evaluation/problem_pigeonhole-divisors",
               "sha256": "75acf75c775e86fde57b03652429f82ab9eef7d98f865769ec4610ccafb6ebc1",
               "category": "PASS_WITH_FIX",
-              "tokens_weighted": 19338.6,
-              "seconds": 0.525
+              "tokens_weighted": 23062.5,
+              "seconds": 0.703
             }
           },
           "tournament-path": {
@@ -594,7 +599,7 @@
               "sha256": "0869fea2f6310f74fa580aaac4eaabe1fdb324e15c1b76877847657dab6d220d",
               "category": "PASS",
               "tokens_weighted": 32512.5,
-              "seconds": 0.258,
+              "seconds": 0.306,
               "warnings": 1
             },
             "2": {
@@ -602,14 +607,14 @@
               "sha256": "0869fea2f6310f74fa580aaac4eaabe1fdb324e15c1b76877847657dab6d220d",
               "category": "PASS_WITH_FIX",
               "tokens_weighted": 7651.9,
-              "seconds": 0.253
+              "seconds": 0.354
             },
             "3": {
               "folder": "03/evaluation/problem_tournament-path",
               "sha256": "0869fea2f6310f74fa580aaac4eaabe1fdb324e15c1b76877847657dab6d220d",
               "category": "PASS",
-              "tokens_weighted": 19339.7,
-              "seconds": 0.523
+              "tokens_weighted": 23062.7,
+              "seconds": 0.713
             }
           },
           "tree-edges": {
@@ -618,7 +623,7 @@
               "sha256": "47617f05b4575443be3e27aefafa9e9ed667193e2b2b2765616ba8e29e6ea962",
               "category": "PASS",
               "tokens_weighted": 75862.5,
-              "seconds": 0.557
+              "seconds": 0.563
             },
             "2": {
               "folder": "02/evaluation/problem_tree-edges",
@@ -626,15 +631,15 @@
               "text_changed": true,
               "category": "REJECT",
               "tokens_weighted": 7658.4,
-              "seconds": 0.255
+              "seconds": 0.345
             },
             "3": {
               "folder": "03/evaluation/problem_tree-edges",
               "sha256": "c29d6f70b9b7b38fd1b72e730d50bf2fb2d10e751eb55167d9e80183ab5f9e66",
               "text_changed": true,
               "category": "PASS",
-              "tokens_weighted": 19371.0,
-              "seconds": 0.569
+              "tokens_weighted": 23081.6,
+              "seconds": 0.699
             }
           },
           "nonregular-language": {
@@ -643,15 +648,15 @@
               "sha256": "ab4264ab33670687a28a06f18ae774d6d67317b7a6bd32c2e81fa6c06f738f31",
               "category": "REJECT",
               "tokens_weighted": 7649.6,
-              "seconds": 0.222,
+              "seconds": 0.316,
               "warnings": 1
             },
             "3": {
               "folder": "03/evaluation/problem_nonregular-language",
               "sha256": "ab4264ab33670687a28a06f18ae774d6d67317b7a6bd32c2e81fa6c06f738f31",
               "category": "PASS",
-              "tokens_weighted": 19327.2,
-              "seconds": 0.589
+              "tokens_weighted": 23055.9,
+              "seconds": 0.727
             }
           }
         }
