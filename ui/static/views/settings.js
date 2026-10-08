@@ -15,7 +15,7 @@ import { codeBlock } from '../text.js';
 import {
   store, selectConfig, reloadConfigs, reloadContext, refreshPlan, isLive, onUnsaved, configPath, configLabel, shipped, outline, modelChoices,
 } from '../store.js';
-import { flowOf, commentText, commentTitle, titleOf } from '../flow.js';
+import { flowOf, commentText, commentTitle, titleOf, BACKENDS } from '../flow.js';
 import { plainFlowFigure } from '../diagram.js';
 import { pickPath, relativeTo } from './picker.js';
 
@@ -127,7 +127,16 @@ function modelControl(item, id) {
   return modelPicker({ id, names: modelChoices(backend ? currentValue(backend) : 'codex', value), value, onChange: (name) => setValue(item, name) }).element;
 }
 
+// The program (backend) of the model entry a field belongs to, a draft included; '' when the entry names none.
+function backendOf(item) {
+  const backend = fieldsByPath().get(`${item.path.split('.').slice(0, 2).join('.')}.backend`);
+  return backend ? String(currentValue(backend) ?? '') : '';
+}
+
 function choices(item) {
+  // A model's efforts follow its program, a draft included: Codex has ultra too (the boot data's efforts_by_backend).
+  const byProgram = item.kind === 'effort' ? ((store.boot && store.boot.efforts_by_backend) || {})[backendOf(item)] : null;
+  if (byProgram && byProgram.length) return byProgram;
   if (item.choices && item.choices.length) return item.choices;
   if (item.kind === 'effort') return (store.boot && store.boot.efforts) || ['low', 'medium', 'high', 'xhigh', 'max'];
   if (item.kind === 'backend') return ['codex', 'claude'];
@@ -145,8 +154,10 @@ function control(item, locked) {
   if (['backend', 'effort', 'reasoning_summary', 'web_search'].includes(kind)) {
     const options = choices(item);
     const all = options.includes(String(value)) ? options : [...options, String(value)];
+    const program = kind === 'effort' ? BACKENDS[backendOf(item)] : null;  // ultra is an effort of Codex only
+    const unknown = program ? `not an effort ${program} takes` : 'not one of the words run.py knows';
     return h('select', { id, 'data-focus': id, style: { maxWidth: '18em' }, onchange: (event) => { setValue(item, event.target.value); if (kind === 'backend') drawBody(); } },
-      all.map((option) => h('option', { value: option, selected: option === String(value) }, options.includes(option) ? option : `${option} (not one of the words run.py knows)`)));
+      all.map((option) => h('option', { value: option, selected: option === String(value) }, options.includes(option) ? option : `${option} (${unknown})`)));
   }
   if (kind === 'model') return modelControl(item, id);
   if (kind === 'model_ref') {
@@ -196,11 +207,11 @@ function control(item, locked) {
 
 function fieldRow(item, locked, warnings) {
   const changed = Object.prototype.hasOwnProperty.call(changes, item.path);
-  const help = [commentText(item.comment), item.trailing].filter(Boolean).join('\n');
+  const help = [commentText(item.comment), item.trailing, item.help].filter(Boolean).join('\n');
   const mine = warnings.get(item.line) || [];
   return h('div', { class: 'field' + (mine.length ? ' warned' : ''), dataset: { line: String(item.line || ''), path: item.path } },
     h('div', { class: 'field-head' }, h('label', { for: 'set-' + item.path.replace(/[^\w-]/g, '-') }, item.key || item.path.split('.').pop()),
-      h('span', { class: 'field-key' }, `${item.path} · line ${item.line}`), item.kind === 'formula' ? badge('formula', 'info') : null,
+      h('span', { class: 'field-key' }, item.line ? `${item.path} · line ${item.line}` : `${item.path} · not in the file`), item.kind === 'formula' ? badge('formula', 'info') : null,
       changed ? badge('draft', 'warn') : null),
     control(item, locked),
     help ? h('div', { class: 'field-help', style: { whiteSpace: 'pre-wrap' } }, help) : null,
@@ -268,8 +279,22 @@ function stepCard(step, warnings, inner) {
   return card(`steps.${step.id}: ${titleOf(step)}`, step.comment, step.line, body, yamlButton(step.path, `steps.${step.id}`), step.path);
 }
 
+// A model's fast mode (`fast`, off when the file does not say), in the words of its program. Its switch is shown even when
+// the file has no such key: switching it on is a draft that adds `fast: true` to the entry.
+const FAST_HELP = {
+  codex: 'Fast mode: Codex\'s service tier Fast, about 2x speed for more usage.',
+  claude: 'Fast mode: Claude Code\'s fast mode, for Opus models only; it uses usage faster, and stays off where the account or the model does not have it.',
+};
+
+function modelFields(model) {
+  const help = FAST_HELP[backendOf({ path: `${model.path}.fast` })] || 'Fast mode: true or false.';
+  const listed = (model.fields || []).map((item) => (item.key === 'fast' ? { ...item, help } : item));
+  if (listed.some((item) => item.key === 'fast')) return listed;
+  return [...listed, { path: `${model.path}.fast`, key: 'fast', kind: 'bool', value: false, line: null, help: `${help} Not in the file: off.` }];
+}
+
 function modelCard(name, model, warnings) {
-  return card(`models.${name}`, model.comment, model.line, fieldsBlock(model.fields, Boolean(lockedBy(model.path)), warnings), null, model.path);
+  return card(`models.${name}`, model.comment, model.line, fieldsBlock(modelFields(model), Boolean(lockedBy(model.path)), warnings), null, model.path);
 }
 
 function sectionCard(name, section, warnings) {
@@ -700,7 +725,7 @@ function drawCommands() {
     [['check', '--config', path], 'Read the file, walk its flows dry, count the problems, list the warnings with their lines and where each records folder stands. No model call, nothing written.'],
     [['search', '--config', path], 'Start or continue the search. Real model calls, unless every model is a local stand-in.'],
     [['search', '--config', path, '--pause-after', '1'], 'The same, pausing once round 1 is over (any round N).'],
-    [['research', '--config', path], 'Continue the newest research session that has not finished, else start one (papers/ goes to the Trash first).'],
+    [['research', '--config', path], 'Continue the newest research session that has not finished, else start one (papers/ goes to the archive first).'],
     [['research', '--config', path, '--new'], 'Start a new research session (a paused one is marked abandoned first).'],
   ];
   const plan = store.plan;

@@ -47,8 +47,9 @@ once round N's evaluation is over, before round N + 1's Propose. Any other YAML 
 
 | Page | What it answers |
 | --- | --- |
-| Overview | The workflow drawn from the YAML's flows, with the node that works now, the rounds strip (each round's harness, solved problems, weighted tokens and time, the handover marked), the research card, the warnings, the tokens used so far, the weekly limit, the memory (RAM), the console. **Start search**, **Continue**, **Pause (stop and save)**, **Force stop** (only after a pause that takes longer than usual), the **Pause after round** field, **Start research**, Check setup, the offline demo. |
+| Overview | The workflow drawn from the YAML's flows, with the node that works now, the rounds strip (each round's harness, solved problems, weighted tokens and time, the handover marked), the research card, the warnings, the tokens used so far, the weekly limit, the memory (RAM), the console. **Start search**, **Continue**, **Pause (stop and save)**, **Force stop** (only after a pause that takes longer than usual), **Cancel run**, the **Pause after round** field, **Start research**, Check setup, the offline demo. |
 | Rounds | Problems × rounds: each cell holds the category, the weighted tokens and the time of that problem in that round; a click opens that problem's records (verdict, proof, the judge's fix, trajectory, calls). Two cells of a row open side by side. |
+| History | Every run of the runs folder, newest first: its name (the current one marked), state, when it was created and last active, the rounds done and the problems solved in each. **View** shows a run's index; **Delete** moves a run to `archive/deleted-runs/`. See [Runs](#runs-names-cancel-history-delete). |
 | Harnesses | Every round's harness: files, rationale, where it came from, the proposal's call, and the changes against any other round's harness. |
 | LLM ledger | Every model call: the exact prompt, requested settings, the full event stream including what tools returned to the model, the reply, its tokens by kind (fresh input, cached input, cache write, visible output, reasoning) and weighted tokens, time; goal sessions with their thread, turns and goal status changes. Filter, chart, export. |
 | Library | `papers/`: `index.md` rendered, the papers with Open, the research session it came from. The proposer reads it read-only. |
@@ -58,7 +59,9 @@ once round N's evaluation is over, before round N + 1's Propose. Any other YAML 
 | Guide | How this workflow works (drawn from the file), what leaves the computer, the file layout. |
 
 A run of the old format (v1: `run.json` without `"version": 2`, a `paused.json`, `memory/`) is shown as *a run of the
-old format: import it to see it*, with the import command (`runner/import_v1_run.py`); the UI does not run it.
+old format: import it to see it*, with the import command (`runner/import_v1_run.py`); the UI does not run it. Once a
+run beside it was imported from it (that run's `run.json` names it in `imported.from_run`), it is no longer offered for
+import next to a new run's folder, and History's View of it names the run it was imported as.
 
 ## Start search, Continue, Pause after round
 
@@ -73,6 +76,35 @@ Overview writes or removes `<records>/pause-after.json`, which the runner reads 
 A finished search offers **Continue with more rounds**: it saves the new number into `flows.search.variables.rounds`
 and goes on; the last round's Evaluate then leads back to Propose for the new rounds, and a new Final evaluate
 chooses again.
+
+## Runs: names, Cancel, History, Delete
+
+A run is one search, kept in a records folder of its own, and its name is the folder's name. `folders.run` in the
+workflow file names the current run (`../runs/tcs2`); the folder that holds it (`runs/`) is the runs folder, where
+every run stays until you delete it.
+
+- **Run name.** When there is no run yet, or the current one was cancelled or is of the old format, the Start dialog
+  asks for the run's name. A new name is saved into `folders.run` (the same prefix plus the name, `../runs/` + `tcs3`;
+  every other byte of the file stays, as in Settings), and round 1 runs in that new folder.
+- **Cancel run** (Overview; pause the run first) ends the current run for good. It writes `<records>/cancelled.json`
+  (when, by whom, after which round, in what state) and moves or deletes nothing: the run stays in the runs folder, and
+  History shows it as cancelled. The next Start begins a new run under a new name. (`run.py search` started by hand in
+  that folder would still continue it, with a warning.) To undo a Cancel, delete the run's `cancelled.json` (and point
+  `folders.run` at it again if a new run was started since): the page then offers Continue.
+- **History** lists every run of the runs folder, newest first: the name (the current one marked), the state (running,
+  paused, blocked, interrupted, stopped, finished, cancelled, old format; a cancelled run also shows the state it was in
+  then, such as finished), when it was created and last active, the rounds done and the problems solved in each round.
+  The Overview keeps a finished run's handover after its Cancel. **View** shows the run's index (`rounds/index.md`; for
+  a run of the old format, a table made from its `rounds.json` and `paused.json`). A folder that holds no run, a link,
+  and the research flow's folder are not listed.
+- **Delete** (History) is the only way a run leaves the runs folder. Its folder is moved, whole, to
+  `archive/deleted-runs/<name>-<YYYYMMDD-HHMMSS>/` in the repository, with a `deleted.json` (when, from where, by whom).
+  Nothing is erased. The current run can be deleted too: `folders.run` then names a folder that is not there, and Start
+  begins a new run in it.
+
+Cancel and Delete never touch a run while a `run.py` works in its folder (it holds the folder's `.lock`), nor the
+current run while a search on it is starting (before its `run.py` has taken the lock): they answer *A run.py works in
+this records folder: pause it first*.
 
 ## Start research and the library
 
@@ -226,9 +258,10 @@ like a password: it can start processes as you. Selecting a workflow file only r
 `codex`, `claude` and `git` are on PATH for their version (`--version`) when it starts and on the System page.
 The UI writes only: the workflow file you save (by splice: every other byte stays; a shipped file only after a confirmation),
 the prompt files that file names (exactly as typed), `workflows/<name>.yaml` for Save as, `<records>/pause-after.json`,
-problem and answer files from the Problems page (inside the problem and answers folders only), `.venv/` when you ask for it, the
-demo folder under `runs/ui-demo/`, and its own state in `ui/.state/` (git-ignored). The research job it starts moves `papers/`
-to the macOS Trash (never a delete).
+`<records>/cancelled.json` (Cancel run), problem and answer files from the Problems page (inside the problem and answers folders
+only), `.venv/` when you ask for it, the demo folder under `runs/ui-demo/`, and its own state in `ui/.state/` (git-ignored).
+Delete (History) moves a run's folder to `archive/deleted-runs/` and writes its `deleted.json` there. The research job it starts
+moves `papers/` to the macOS Trash (never a delete).
 
 ## The API
 
@@ -238,8 +271,12 @@ to the macOS Trash (never a delete).
 | `GET /api/workflow/text?path=F&key=K` | one text (`texts.<name>`: a prompt file's content exactly), a block (`flows.search`, comments included) or the whole file |
 | `POST /api/workflow/preview`, `/save`, `/render` | the diff of a change (YAML and prompt files); the write (with `base_sha256`, `confirm_shipped`, `save_as`); a text with its placeholders filled by the runner's function |
 | `GET /api/plan?path=F` | `run.py check --json`: warnings, what changed since the last start, each flow's state and what Continue does next, the calls of a round |
-| `GET /api/state?config=F` | the jobs, `run` (`now.json`, rounds, handover, warnings, pause-after, the old-format run next to it), `pause_late_after_seconds`, `research`, `research_job`, `external`, `external_research` |
+| `GET /api/state?config=F` | the jobs, `run` (`now.json`, rounds, handover, warnings, pause-after, `cancelled`, the old-format run next to it), `pause_late_after_seconds`, `research`, `research_job`, `external`, `external_research` |
 | `GET /api/rounds?config=F` | `rounds/index.json` plus the live cells of the running round |
+| `GET /api/runs?config=F` | History: `{parent, current, runs}`, every run of the runs folder, newest first, each `{name, folder, current, format, state, now, cancelled, created, last, after_round, rounds, lock_pid, workflow}` (`rounds`: each round's problems, solved, pass, pass_with_fix, reject, harness_failures, limit_exceeded, tokens_weighted, seconds) |
+| `GET /api/runs/view?config=F&name=N` | one run as Markdown: `{name, folder, format, markdown}` (`rounds/index.md`, or a table made from an old-format run's `rounds.json` and `paused.json`) |
+| `POST /api/run/cancel {config}` | writes `<records>/cancelled.json` and answers `{cancelled, folder}`; nothing is moved; the same marker when cancelled already |
+| `POST /api/run/delete {config, name}` | moves the run's folder to `archive/deleted-runs/<name>-<YYYYMMDD-HHMMSS>/` with a `deleted.json`: `{moved_to, was_current}` |
 | `GET /api/library`, `/api/library/file` | `papers/` and one file's bytes |
 | `GET /api/evaluation?dir=D` | one problem of one round: solver calls, judge calls, the verdict |
 | `GET /api/ledger`, `/api/call`, `/api/call/timeline`, `/api/call/line`, `/api/usage`, `/api/limits`, `/api/memory`, `POST /api/export` | calls (the call page reads its timeline in parts) and what they used |
@@ -265,8 +302,8 @@ start the real server on a free port with its state in a temporary folder (`ui/t
 | module | what it covers |
 | --- | --- |
 | `test_settings.py` | reading, editing (every byte kept), rendering and listing workflow files |
-| `test_scan.py`, `test_ledger.py` | the records folder and the research sessions; model calls, tokens, live estimates, event streams |
-| `test_server.py` | the HTTP API: access, workflow, plan, state, pause-after, jobs, demo, run pages, outside processes |
+| `test_scan.py`, `test_ledger.py` | the records folder, the runs folder (History) and the research sessions; model calls, tokens, live estimates, event streams |
+| `test_server.py` | the HTTP API: access, workflow, plan, state, pause-after, runs (Cancel, History, Delete), jobs, demo, run pages, outside processes |
 | `test_jobs.py`, `test_detached.py` | starting, watching, adopting, pausing and force-stopping processes (also after the UI restarts) |
 | `test_usage.py`, `test_problems.py`, `test_streams.py` | the weekly limit and memory, the problem folder, event-stream parsing |
 | `test_demo.py` | the offline demo's stand-ins run a whole search and a whole research, and their failure scenarios |

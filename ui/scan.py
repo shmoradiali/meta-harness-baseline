@@ -4,7 +4,8 @@ A run's records folder is the run's own record. now.json says where the flow is,
 hold the work and rounds/NN/<step>.json the markers that say it is done (a folder has finished
 when its marker is next to it), rounds/index.json is the run index, warnings.jsonl lists what looked
 wrong, private/ holds the judge's records. A research session has a folder of its own (now.json,
-find_papers/, ...), and papers/ is the library it builds.
+find_papers/, ...), and papers/ is the library it builds. The runs folder (the folder that holds
+the search's records folder) keeps every run, each under its own name: the History page lists them.
 
 Nothing here keeps state about a run and nothing is written: everything is read from the files, so a
 run started in a terminal looks the same as one started from the UI. The files are written by
@@ -30,10 +31,26 @@ NOW, RUN = "now.json", "run.json"  # Where the flow is; what the folder holds (v
 PAUSING, PAUSE_AFTER = "pausing.json", "pause-after.json"  # A pause in progress; a planned one.
 WARNINGS = "warnings.jsonl"  # Every warning of the folder, one JSON object per line.
 ABANDONED = "abandoned.json"  # A paused research session that `--new` left behind.
+CANCELLED = "cancelled.json"  # Cancel (web UI): the run is over for good; its folder stays.
+OLD_ROUNDS, OLD_PAUSED = "rounds.json", "paused.json"  # A run of the old format (v1).
 # The ids of the shipped workflow's steps that the live cells and the evaluation read: the harness
 # run and the judge inside a problem, and the researcher's session. Another workflow file that
 # names them otherwise still has its rounds and tables; only these details need the names.
 SOLVER, JUDGE, FIND_PAPERS = "solver", "judge", "find_papers"
+EVALUATION = "evaluation"  # The shipped workflow's evaluation step (a round's figures).
+# The figures of a round that the History page shows (the evaluation's summary in the run index;
+# challenger_scores in a run of the old format).
+FIGURES = (
+    "problems",
+    "solved",
+    "pass",
+    "pass_with_fix",
+    "reject",
+    "harness_failures",
+    "limit_exceeded",
+    "tokens_weighted",
+    "seconds",
+)
 WARNINGS_SHOWN = 50  # How many warnings /api/state carries (newest first).
 LOG_LIMIT = 64 * 1024  # The most of a harness.log the evaluation detail carries.
 TEXT_LIMIT = 400_000  # The most of a text file (index.md, problem.md) the answers carry.
@@ -280,18 +297,37 @@ def _is_old_run(folder):
 
 def _old_run_next_to(records):
     """{folder, after_round, rounds} of the first run of the old format in the folder that holds
-    `records`, None when there is none. The numbers come from its paused.json (after_round,
+    `records`, None when there is none. A run of the old format that a run beside it was imported
+    from does not count: its import is done. The numbers come from its paused.json (after_round,
     iterations), None where it has none."""
     parent = os.path.dirname(records.rstrip("/\\"))
     for name in _folders(parent):
         folder = os.path.join(parent, name)
-        if os.path.abspath(folder) != os.path.abspath(records) and _is_old_run(folder):
-            paused = _record(folder, "paused.json") or {}
+        if os.path.abspath(folder) == os.path.abspath(records) or not _is_old_run(folder):
+            continue
+        if _imported_as(folder) is None:
+            paused = _record(folder, OLD_PAUSED) or {}
             return {
                 "folder": folder,
                 "after_round": _whole(paused.get("after_round")),
                 "rounds": _whole(paused.get("iterations")),
             }
+    return None
+
+
+def _imported_as(folder):
+    """The name of the run of this version beside a run of the old format that was imported from
+    it (runner/import_v1_run.py writes imported.from_run into the copy's run.json), None when no
+    run beside it was."""
+    folder = str(folder)
+    parent = os.path.dirname(folder.rstrip("/\\"))
+    for name in _folders(parent):
+        other = os.path.join(parent, name)
+        if not os.path.isfile(os.path.join(other, NOW)):
+            continue
+        source = _object(_object(_record(other, RUN)).get("imported")).get("from_run")
+        if isinstance(source, str) and source and _same(source, folder):
+            return name
     return None
 
 
@@ -339,12 +375,13 @@ def _handover(records):
 def run_state(records):
     """The `run` of /api/state, from the records folder of the search:
     {exists, format, folder, flow, now, after_round, rounds, handover, warnings, pausing,
-    pause_after, old_format_next_to_it, lock_pid}.
+    pause_after, cancelled, old_format_next_to_it, lock_pid}.
 
     exists is true for a run of this version (a now.json), format is 2 for it, 1 for a run of the
     old format (then exists is false and after_round comes from its paused.json), None for an empty
     or missing folder. now is now.json; rounds the run index's list of rounds; warnings
     {count, newest (at most 50, newest first)}; pausing and pause_after the files of those names;
+    cancelled the marker Cancel wrote (cancelled.json), None when the run was not cancelled;
     lock_pid the pid (as text) of the run.py that holds the folder's lock now, else None."""
     records = str(records or "")
     mine = bool(records) and os.path.isfile(os.path.join(records, NOW))
@@ -365,11 +402,12 @@ def run_state(records):
         "warnings": {"count": len(entries), "newest": entries[-WARNINGS_SHOWN:][::-1]},
         "pausing": _record(records, PAUSING),
         "pause_after": _record(records, PAUSE_AFTER),
+        "cancelled": cancelled(records),
         "old_format_next_to_it": None if mine or old or not records else _old_run_next_to(records),
         "lock_pid": lock_holder(records) if held else None,
     }
     if old:
-        state["after_round"] = _whole(_object(_record(records, "paused.json")).get("after_round"))
+        state["after_round"] = _whole(_object(_record(records, OLD_PAUSED)).get("after_round"))
     return state
 
 
@@ -381,6 +419,266 @@ def run_index(records):
         return {}
     version = 2 if run.get("version") == 2 else 1
     return {run["id"]: {"dir": str(records), "flow": _text(run.get("flow")), "format": version}}
+
+
+# ---------------------------------------------------------------------- the runs folder (History)
+# A run is one search, in a records folder of its own; its name is the folder's name. The runs
+# folder is the folder that holds folders.run (the current run). Cancel leaves a run where it is,
+# with a cancelled.json; only Delete (server.py) moves a run out of the runs folder.
+def is_run(folder):
+    """Whether a folder holds a run: a now.json (a run of this version) or a run of the old format.
+    Anything else (an empty folder, the research flow's sessions, a log file) is not one."""
+    folder = str(folder or "")
+    return bool(folder) and (os.path.isfile(os.path.join(folder, NOW)) or _is_old_run(folder))
+
+
+def cancelled(records):
+    """The marker Cancel wrote into a run's folder (cancelled.json): {at, by, after_round, state};
+    None when the run was not cancelled."""
+    return _record(str(records or ""), CANCELLED)
+
+
+def _same(first, second):
+    """Whether two paths are one folder on disk, however each is spelled."""
+    try:
+        return os.path.samefile(str(first), str(second))
+    except (OSError, ValueError):
+        return os.path.abspath(str(first)) == os.path.abspath(str(second))
+
+
+def _listed(parent, name, skip=()):
+    """Whether the entry `name` of the runs folder `parent` is one of its runs: a folder (not a
+    link) that holds a run and is none of `skip` (the research flow's records folder)."""
+    folder = os.path.join(parent, name)
+    if os.path.islink(folder) or not os.path.isdir(folder) or not is_run(folder):
+        return False
+    return not any(other and _same(folder, other) for other in skip)
+
+
+def run_folder(parent, name, skip=()):
+    """The folder of the run `name` of the runs folder `parent`, None when `name` is not one of its
+    runs (see runs). Only a name that the folder itself lists counts, never a path, so nothing
+    outside the runs folder can be reached this way."""
+    parent, name = str(parent or ""), str(name or "")
+    if not parent or not name or name not in _names(parent) or not _listed(parent, name, skip):
+        return None
+    return os.path.join(parent, name)
+
+
+def runs(parent, current="", skip=()):
+    """/api/runs' list: every run of the runs folder `parent`, as run_entry shows it, newest first:
+    by when it was created, then by name (both from the end; a run whose creation is unknown comes
+    last). `current` is the folder that folders.run names; `skip` holds the folders that are never
+    runs of it (the research flow's records)."""
+    parent = str(parent or "")
+    found = []
+    for name in _folders(parent):
+        if _listed(parent, name, skip):
+            folder = os.path.join(parent, name)
+            found.append(run_entry(folder, bool(current) and _same(folder, current)))
+
+    def newest(entry):
+        seconds = _seconds(entry["created"])
+        return (seconds is not None, seconds or 0, entry["name"])
+
+    return sorted(found, key=newest, reverse=True)
+
+
+def run_entry(folder, current=False):
+    """One run as the History page shows it:
+    {name, folder, current, format, state, now, cancelled, created, last, after_round, rounds,
+    lock_pid, workflow}.
+
+    format is 2 for a run of this version (a now.json), 1 for a run of the old format; state is one
+    word (see _state_word); now is now.json (None for the old format); cancelled the marker Cancel
+    wrote, else None. created is run.json's "created", else when the folder was made; last the
+    newest change of now.json, the run index, paused.json or rounds.json. after_round is the last
+    round that is over; rounds the figures of each round that has them ({round} and FIGURES).
+    lock_pid is the pid (as text) of the run.py that holds the folder's lock now, else None;
+    workflow the workflow file that run.json names, else None."""
+    folder = str(folder)
+    mine = os.path.isfile(os.path.join(folder, NOW))
+    now = _record(folder, NOW) if mine else None
+    run = _object(_record(folder, RUN))
+    marker = cancelled(folder)
+    held = lock_held(os.path.join(folder, LOCK_FILE))
+    if mine:
+        after, rounds = _after_round(now), _index_rounds(folder)
+    else:
+        after = _whole(_object(_record(folder, OLD_PAUSED)).get("after_round"))
+        rounds = _old_rounds(folder)
+    workflow = run.get("workflow")
+    return {
+        "name": os.path.basename(os.path.normpath(folder)),
+        "folder": folder,
+        "current": bool(current),
+        "format": 2 if mine else 1,
+        "state": _state_word(now, mine, marker, held),
+        "now": now,
+        "cancelled": marker,
+        "created": _created(folder, run),
+        "last": _last_change(folder),
+        "after_round": after,
+        "rounds": rounds,
+        "lock_pid": lock_holder(folder) if held else None,
+        "workflow": workflow if isinstance(workflow, str) else None,
+    }
+
+
+def _state_word(now, mine, marker, held):
+    """running (a run.py holds the folder's lock), cancelled (Cancel wrote its marker), old (a run
+    of the old format), finished, blocked or interrupted (paused for that reason), paused (as
+    planned, or for a reason the runner does not name) or stopped (now.json says running, but no
+    run.py holds the lock: its process was killed)."""
+    if held:
+        return "running"
+    if marker is not None:
+        return "cancelled"
+    if not mine:
+        return "old"
+    now = _object(now)
+    if now.get("state") == "finished":
+        return "finished"
+    if now.get("state") == "running":
+        return "stopped"
+    if now.get("state") == "paused" and now.get("reason") in ("blocked", "interrupted"):
+        return now["reason"]
+    return "paused"
+
+
+def _created(folder, run):
+    """When a run was made: run.json's "created", else when its folder was made (its birth time
+    where the file system keeps one, else its last change); None when neither can be read."""
+    created = run.get("created")
+    if isinstance(created, str) and created:
+        return created
+    try:
+        info = os.stat(folder)
+    except (OSError, ValueError):
+        return None
+    return _iso(getattr(info, "st_birthtime", None) or info.st_mtime)
+
+
+def _last_change(folder):
+    """The last activity of a run: the newest change of its now.json, run index, paused.json or
+    rounds.json (the folder's own when it holds none of them); None when nothing can be read."""
+    names = ((NOW,), ("rounds", "index.json"), (OLD_PAUSED,), (OLD_ROUNDS,))
+    found = [_mtime(os.path.join(folder, *parts)) for parts in names]
+    found = [seconds for seconds in found if seconds is not None]
+    if not found:
+        found = [seconds for seconds in (_mtime(folder),) if seconds is not None]
+    return _iso(max(found)) if found else None
+
+
+def _seconds(text):
+    """The moment an ISO time names (2026-10-07T09:12:03+02:00; Z for UTC; a time without an offset
+    is local time), in seconds since the epoch. None for anything else."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    text = text.strip()
+    if text[-1:] in ("Z", "z"):
+        text = text[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(text).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def _index_rounds(folder):
+    """The figures of each round of a run of this version that has them: the summary of the round's
+    evaluation in the run index (in a workflow that names that step otherwise, the first summary of
+    the round, as the Overview takes it)."""
+    rows = []
+    for entry in _list(_object(_record(folder, "rounds", "index.json")).get("rounds")):
+        summary = _object(_object(entry).get("summary"))
+        figures = summary.get(EVALUATION)
+        if not isinstance(figures, dict):
+            figures = next((value for value in summary.values() if isinstance(value, dict)), None)
+        if figures:
+            rows.append(_round_figures(_object(entry).get("round"), figures))
+    return rows
+
+
+def _old_rounds(folder):
+    """The same of a run of the old format: rounds.json, one entry per round (its "iteration"), with
+    the figures of the harness that round evaluated (challenger_scores)."""
+    rows = []
+    for entry in _list(read_json(os.path.join(folder, OLD_ROUNDS))):
+        figures = _object(entry).get("challenger_scores")
+        if isinstance(figures, dict) and figures:
+            rows.append(_round_figures(_object(entry).get("iteration"), figures))
+    return rows
+
+
+def _round_figures(number, figures):
+    """{round, problems, solved, ...}: each of FIGURES as a number, None where it is missing."""
+    row = {"round": _whole(number)}
+    for key in FIGURES:
+        row[key] = _number(figures.get(key))
+    return row
+
+
+def where_it_stands(records):
+    """{after_round, state} of a run, for the marker Cancel writes: the last round that is over,
+    and now.json's state and reason in a few words ("paused (interrupted)", "finished"); for a
+    run of the old format, the round its paused.json names and "old format"."""
+    records = str(records or "")
+    if not records or not os.path.isfile(os.path.join(records, NOW)):
+        paused = _object(_record(records, OLD_PAUSED))
+        return {"after_round": _whole(paused.get("after_round")), "state": "old format"}
+    now = _object(_record(records, NOW))
+    words = _text(now.get("state")) or "unknown"
+    if now.get("reason"):
+        words += " (%s)" % _text(now.get("reason"))
+    return {"after_round": _after_round(now), "state": words}
+
+
+def run_view(folder, label):
+    """/api/runs/view: {format, markdown} of one run. For a run of this version the markdown is its
+    run index as the runner wrote it (rounds/index.md; '' while there is none), for a run of the old
+    format a short text made from its rounds.json and paused.json. `label` names the folder."""
+    folder = str(folder)
+    if os.path.isfile(os.path.join(folder, NOW)):
+        text, cut, size = _text_file(os.path.join(folder, "rounds", "index.md"), TEXT_LIMIT)
+        if cut:
+            text += "\n\n(index.md has %d bytes; the first %d are shown.)\n" % (size, TEXT_LIMIT)
+        return {"format": 2, "markdown": text}
+    return {"format": 1, "markdown": _old_run_text(folder, label)}
+
+
+def _old_run_text(folder, label):
+    """A run of the old format in a few lines of Markdown: where it paused, its rounds' figures,
+    and the run beside it that was imported from it, if there is one."""
+    imported = _imported_as(folder)
+    if imported:
+        how = "It was imported as **%s**: `runner/import_v1_run.py` copied it into that run of " % imported
+        how += "this version."
+    else:
+        how = "`runner/import_v1_run.py` copies it into a records folder of this version."
+    lines = ["# A run of the old format: %s" % label, "", "run.py cannot continue it. " + how]
+    paused = _record(folder, OLD_PAUSED)
+    if paused is not None:
+        after, planned = _whole(paused.get("after_round")), _whole(paused.get("iterations"))
+        words = "Paused after round %s" % ("?" if after is None else after)
+        if planned is not None:
+            words += " of %d" % planned
+        if paused.get("reason"):
+            words += " (%s)" % _text(paused["reason"])
+        if paused.get("at"):
+            words += ", %s" % _text(paused["at"])
+        lines += ["", words + "."]
+    lines += ["", "## Rounds"]
+    keys = ("round", "problems", "solved", "pass", "reject", "limit_exceeded")
+    rows = _old_rounds(folder)
+    if rows:
+        lines.append("| " + " | ".join(keys) + " |")
+        lines.append("|" + "---|" * len(keys))
+        for row in rows:
+            cells = ("-" if row[key] is None else str(row[key]) for key in keys)
+            lines.append("| " + " | ".join(cells) + " |")
+    else:
+        lines.append("rounds.json lists no round.")
+    return "\n".join(lines) + "\n"
 
 
 # -------------------------------------------------------------------------------- the rounds view
@@ -882,6 +1180,43 @@ def library(papers, base=None):
         "older": "index.md" not in names and ("INDEX.md" in names or "notes" in names),
         "session": _newest_session(str(base), papers) if base else None,
     }
+
+
+def unfinished_research_sessions(base):
+    """The folders of the research sessions in `base` that are not finished or abandoned (a running
+    one holds its lock): the sessions that may be working on the papers folder."""
+    found = []
+    for name, version in _session_folders(base or ""):
+        folder = os.path.join(base, name)
+        now = _record(folder, NOW) or {}
+        if version == 2 and now.get("state") != "finished" and not os.path.isfile(os.path.join(folder, ABANDONED)):
+            found.append(folder)
+    return found
+
+
+def papers_archive(archive):
+    """/api/library/archive: the folders Start research archived, newest first: {folder, items}.
+    An item is {name, at, from, names, size, index}: archived.json's time, source folder and names
+    (from the folder when it has none), the size in bytes, and the first lines of its index.md."""
+    archive = str(archive or "")
+    items = []
+    for name in sorted(_folders(archive), reverse=True):
+        folder = os.path.join(archive, name)
+        marker = _record(folder, "archived.json") or {}
+        names = [n for n in _names(folder) if n != "archived.json"]
+        index = next((n for n in names if n.lower() == "index.md"), None)
+        head = ""
+        if index:
+            head = _text_file(os.path.join(folder, index), 1500)[0]
+        items.append({
+            "name": name,
+            "at": marker.get("at"),
+            "from": marker.get("from"),
+            "names": names,
+            "size": _tree_size(folder),
+            "index": head,
+        })
+    return {"folder": archive, "exists": os.path.isdir(archive), "items": items}
 
 
 def _file_entry(name, path):

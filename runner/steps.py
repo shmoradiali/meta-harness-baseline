@@ -1370,12 +1370,21 @@ def choose(step, context):
 
 
 def trash_step(step, context):
-    """Move a folder's contents to the macOS Trash (SPEC_v2 2.6.7, 8.2): never a delete. When the
+    """Move a folder's contents to the macOS Trash, or with `to:` into an archive folder (SPEC_v2
+    2.6.7, 8.2): never a delete. When the
     Trash refuses, the staged folder stays next to the folder, with a warning, and the flow goes
     on. Outputs: moved (names), trash_name, in_trash."""
     scope = context.scope(step)
     folder = as_path(context.workflow, formula(step.get("folder"), scope), f"folder: {step.get('folder')}")
     context.place.folder.mkdir(parents=True, exist_ok=True)
+    if step.get("to"):  # an archive folder instead of the Trash: the web UI's Library brings it back
+        target = as_path(context.workflow, formula(step.get("to"), scope), f"to: {step.get('to')}")
+        result = trash.archive_contents(folder, list(step.get("keep") or []), target, context.place.folder / "staged.json")
+        if result["moved"]:
+            runtime.note(f"Moved to the archive {target / result['trash_name']}: {', '.join(result['moved'])}")
+        else:
+            runtime.note(f"Nothing to archive: {folder} holds nothing but {list(step.get('keep') or [])}")
+        return {"moved": result["moved"], "trash_name": result["trash_name"], "in_trash": True}
     result = trash.move_to_trash(folder, list(step.get("keep") or []), context.place.folder / "staged.json")
     if result["error"]:
         staged = folder.parent / result["trash_name"]

@@ -175,7 +175,7 @@ export function stepLine(outline, step, problems) {
     const order = chooseOrder(step).map(({ how, what }) => `${how} ${what}`);
     return order.length ? `chooses: ${order.join(', then ')}` : 'chooses one round';
   }
-  if (step.kind === 'trash') return `moves ${foldersIn(field(step, 'folder')).map((key) => folderLabel(outline, key)).join(', ') || 'a folder'} to the Trash`;
+  if (step.kind === 'trash') return `moves ${foldersIn(field(step, 'folder')).map((key) => folderLabel(outline, key)).join(', ') || 'a folder'} to ${field(step, 'to') ? 'the archive' : 'the Trash'}`;
   if (step.kind === 'compute') return 'works out values';
   return step.kind || '';
 }

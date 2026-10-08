@@ -17,7 +17,7 @@ The root holds four files and these folders:
 | Path | What it holds |
 | --- | --- |
 | `README.md`, `pyproject.toml`, `requirements.txt`, `.gitignore` | the four files |
-| `runner/` | the runner. `run.py` is the command line. `workflow.py` reads the YAML, `yamledit.py` edits it without losing comments, `engine.py` walks a flow, `steps.py` has the step kinds, `trash.py` moves folders to the macOS Trash. `runtime.py`, `goal.py`, `appserver.py` start and watch the model CLIs. `resources.py`, `limits.py` measure memory and the weekly limit. `import_v1_run.py` imports a run of the old format |
+| `runner/` | the runner. `run.py` is the command line. `workflow.py` reads the YAML, `yamledit.py` edits it without losing comments, `engine.py` walks a flow, `steps.py` has the step kinds, `trash.py` archives a folder's contents (or moves them to the macOS Trash). `runtime.py`, `goal.py`, `appserver.py` start and watch the model CLIs. `resources.py`, `limits.py` measure memory and the weekly limit. `import_v1_run.py` imports a run of the old format |
 | `ui/` | the web UI (`python ui/web_ui.py`) |
 | `prompts/` | the long texts the YAML refers to: `proposer.md`, `research.md`, `research_task.md`, `judge.md`, `judge_retry.md`, `judge_schema.json` |
 | `workflows/` | workflow files. `workflow.yaml` and `workflow.smoke.yaml` are shipped. `workflow.local.yaml` is yours (git-ignored) |
@@ -25,9 +25,9 @@ The root holds four files and these folders:
 | `jobs/` | your problems, one file each (see [jobs/README.md](jobs/README.md)) |
 | `answers/` | reference answers, read by the proposer only |
 | `papers/` | the research library: `index.md` and the papers it keeps |
-| `runs/` | the records of runs: `runs/tcs2/` (a search), `runs/research/` (one folder per research session) |
+| `runs/` | the records of runs: one folder per search run, named by you (`runs/tcs2/`; `folders.run` names the current one), and `runs/research/` (one folder per research session). See Runs below |
 | `tests/` | offline tests |
-| `archive/` | old material |
+| `archive/` | old material, and the runs you deleted (`archive/deleted-runs/`) |
 
 Git tracks the code, the prompts and the two shipped workflow files. It does not track `jobs/`,
 `answers/`, `papers/`, `runs/`, `seeds/`, `tests/` and `archive/` (an empty `.gitkeep` file keeps
@@ -84,7 +84,7 @@ value is hidden.
 | Section | What it holds |
 | --- | --- |
 | `folders` | names for paths: `run` (the search's records), `problems`, `answers`, `papers`, `research`. A relative path is relative to the folder of the YAML file |
-| `models` | how each model is called: `backend` (`codex` or `claude`), `command`, `model`, `effort`, `reasoning_summary`, `timeout_seconds`, `web_search`, `env`. A base model also has `tools`, `shell`, `ultracode`, `compact_tokens` and the four `price_*` token weights |
+| `models` | how each model is called: `backend` (`codex` or `claude`), `command`, `model`, `effort` (`low` to `max`; Codex also `ultra`), `reasoning_summary`, `timeout_seconds`, `web_search`, `env`, `fast`. A base model also has `tools`, `shell`, `ultracode`, `compact_tokens` and the four `price_*` token weights |
 | `limits` | the limits of one harness run: `problem_timeout_seconds`, `problem_token_limit`, `max_parallel_calls` (0 means no cap). There is no limit on the number of calls |
 | `flows` | the graphs: `search` and `research` |
 | `steps` | what the nodes do |
@@ -125,7 +125,8 @@ A round is one Propose and one Evaluate.
 - "Pause after round N" pauses after round N's evaluation, before round N+1's Propose.
 
 The research flow has one node with two steps. `clear_papers` moves everything in `papers/`
-except `.gitkeep` to the macOS Trash. `find_papers` is one researcher session that downloads papers
+except `.gitkeep` into `folders.papers_archive` (`archive/papers/<date and time>/`). Nothing is deleted:
+the web UI's Library page lists the archived libraries and has a Restore button that brings one back. `find_papers` is one researcher session that downloads papers
 and writes `papers/index.md`. Each research session has its own folder in `runs/research/`.
 
 **Steps and kinds.** Every step has a `kind`, and may have `title`, `if` (when it does not hold,
@@ -140,7 +141,7 @@ the step is skipped), `set` (flow variables to change), `save` (files to write) 
 | `ask` | one session of a model with a prompt from `texts`: a single call (the judge) or an agent with tools and folders (the proposer, the researcher). A `schema` holds the answer to a JSON object | `text` or the fields of the answer, `attempts`, `workspace`, `folder`, `calls`, `session` |
 | `compute` | named values from formulas | the names it computes |
 | `choose` | picks one round by ordered figures and copies one of its folders | `round`, `folder`, `files`, `ranking` |
-| `trash` | moves a folder's contents to the macOS Trash | `moved`, `trash_name`, `in_trash` |
+| `trash` | moves a folder's contents to the macOS Trash, or with `to:` into an archive folder | `moved`, `trash_name`, `in_trash` |
 
 In the search flow, the evaluation of one problem is four inner steps: `solver` (`run_harness`),
 `judge` (`ask`, private), `verdict` (`compute`) and `result` (`compute`). The judge runs only when
@@ -183,6 +184,7 @@ runs/tcs2/
   run.json            {version: 2, id, flow, workflow, created, imported}
   now.json            where the flow is: running, paused (and why) or finished
   pause-after.json    a planned pause (only while planned)
+  cancelled.json      the web UI's Cancel ended this run (only then; see Runs below)
   warnings.jsonl      every warning, one JSON object per line
   .lock               held while a run.py works in this folder
   workspace/          the proposer's working folder, kept from round to round
@@ -275,6 +277,47 @@ does not count). `limits.problem_token_limit` is weighted tokens over all its ca
 is exceeded the harness run is stopped at once, nothing it made is used, and the problem is
 `LIMIT_EXCEEDED`. A harness cannot see or catch a limit.
 
+## Runs: names, Cancel, History, Delete
+
+A run is one search, kept in its own records folder. `folders.run` names the folder of the
+current run, for example `../runs/tcs2`. The folder that holds it, `runs/`, is the runs folder. A
+run's name is its folder's name. A folder there is a run when it holds `now.json`, or a run of the
+old format. Anything else, such as `runs/research/`, is not a run.
+
+- **Cancel** (web UI) ends the current run for good. It writes `cancelled.json` in the run's
+  folder: when, by whom, the last round that was over, and the state. Nothing is moved or deleted.
+  The run stays in `runs/` with all its records.
+- **Start a new run** (web UI). When the current run is cancelled, is of the old format, or there
+  is none yet, Start asks for the run's name. It sets `folders.run` to that name in the same runs
+  folder (`../runs/` and `tcs3` make `../runs/tcs3`) and keeps the rest of the workflow file as it
+  is. Round 1 runs in the new folder.
+- **History** (web UI) lists every run of the runs folder, newest first: its name, whether it is
+  the current one, its state (running, paused, blocked, interrupted, stopped, finished, cancelled
+  or old format), when it was created and last active, its rounds, and the problems solved in each
+  round. **View** shows the run's index, or a summary of an old run's rounds.
+- **Delete** (web UI) is the only way a run leaves `runs/`. It moves the run's folder to
+  `archive/deleted-runs/<name>-<YYYYMMDD-HHMMSS>/`, with a `deleted.json` that says when and from
+  where. Nothing is erased. To bring a run back, move its folder back to `runs/<name>/`.
+- While a `run.py` works in a run's folder (it holds the `.lock`), the run cannot be cancelled or
+  deleted: pause it first. This is the lock rule, the same one that stops a second `run.py`.
+
+From a terminal:
+
+```bash
+.venv/bin/python -B runner/run.py check  --config workflows/workflow.local.yaml
+.venv/bin/python -B runner/run.py search --config workflows/workflow.local.yaml
+```
+
+- `check` says of a cancelled run: `cancelled <when> (after round N of M); a new run needs a new
+  records folder (folders.run)`. `check --json` gives the marker as `cancelled` (null for a run
+  that was not cancelled), and `next` still says what Continue would run.
+- `search` on a cancelled run continues it, as asked, with a warning. The runner never writes or
+  removes `cancelled.json`.
+- To undo a Cancel, delete `cancelled.json` from the run's folder (and set `folders.run` back to
+  that folder if a new run was started since). The web UI then offers Continue again.
+- For a new run, set `folders.run` in the workflow file to a new folder (`run: ../runs/tcs3`), then
+  run `search`. Round 1 runs there.
+
 ## What the runner does by itself
 
 The YAML decides the workflow. The runner decides the mechanics below, the same for every
@@ -301,6 +344,8 @@ workflow. Each call keeps its exact prompt (`prompt.txt`), command (`launch.json
   Skill and, unless the step has `ultracode`, Agent; deny reading the hidden paths; and enable the
   Bash sandbox with its filesystem rules and its network list (`runner.network_sites` when the
   step has `network: true`, else none).
+- A model's `fast: true`: Codex gets `-c service_tier="priority"` (its Fast tier; a goal thread's
+  config too), Claude Code `"fastMode": true` in `--settings`; `request.json` records `fast`.
 - A harness runs as `codex sandbox -P mh_harness -C <work> python -I -B -X utf8 boot.py harness.py`:
   it reads its bundle and writes its working folder, has no network and sees only a few variables
   of the environment.
@@ -465,6 +510,9 @@ A run of the old format (`runs/tcs` with `memory/harness1` ... `harnessN`) canno
 - `--to` defaults to `folders.run` of the YAML. The copy is built in `<to>.importing/` and renamed
   at the end. If `<to>` exists and is not empty, the result goes to `<to>-<date>-<time>` and the
   report says so. Point `folders.run` at it.
+- The copy's `run.json` names the old run (`imported.from_run`). While that copy is in the same
+  runs folder, `check`, a start and the web UI no longer warn about the old run next to a new
+  run's empty folder: its import is done.
 - Round 1 with a seed becomes `rounds/01/use_seed/`. A round the proposer wrote becomes
   `rounds/0k/proposal/`: every old `proposal-NNN/` as `call-NNN/`, and `rationale.md`. The old
   proposer's workspace becomes the new `workspace/`. The files the old runner wrote for the old

@@ -218,12 +218,14 @@ export function outsideSearch() {
 }
 
 // Where the search stands, in one word: broken (the YAML cannot be read), none (no run in the records folder), old
-// (a run of the old format there), running (a run.py holds the lock), paused, blocked, interrupted, stopped (now.json
-// says running but no run.py holds the lock: the process was killed) or finished.
+// (a run of the old format there), cancelled (Cancel run wrote cancelled.json there: the run ended for good, and the next
+// Start begins a new run under a new name), running (a run.py holds the lock), paused, blocked, interrupted, stopped
+// (now.json says running but no run.py holds the lock: the process was killed) or finished.
 export function runPhase() {
   if (store.context && store.context.error) return 'broken';
   if (isLive()) return 'running';
   const run = runOf();
+  if (run && run.cancelled) return 'cancelled';
   if (!run || !run.exists) return run && run.format === 1 ? 'old' : 'none';
   const now = run.now || {};
   if (now.state === 'finished') return 'finished';
@@ -349,6 +351,8 @@ export function statusWords() {
     text = `Stopped in round ${now.round}${of}: no run.py works on it · Continue goes on from the records`;
   } else if (phase === 'old') {
     text = `${folderName(run.folder)} holds a run of the old format: import it to see it`;
+  } else if (phase === 'cancelled') {
+    text = `Cancelled${run.after_round ? ` after round ${run.after_round}${of}` : ''} · ${folderName(run.folder)} stays in History; Start a new run begins one under a new name`;
   } else if (job && job.status === 'failed') {
     dot = 'bad';
     text = 'The last start failed';
@@ -367,7 +371,8 @@ export function warningCount() {
   return run && run.warnings ? Number(run.warnings.count) || 0 : 0;
 }
 
-// The one main action of the search, by where it stands (11.2): start, pause (and its later forms), continue, more.
+// The one main action of the search, by where it stands (11.2): start, pause (and its later forms), continue, more, and
+// new (Start a new run, after the run was cancelled).
 export function mainAction() {
   const phase = runPhase();
   if (phase === 'running') {
@@ -375,8 +380,38 @@ export function mainAction() {
     return asked ? (asked.forced ? 'forcing' : asked.late ? 'force' : 'pausing') : 'pause';
   }
   if (phase === 'finished') return 'more';
+  if (phase === 'cancelled') return 'new';
   if (['paused', 'blocked', 'interrupted', 'stopped'].includes(phase)) return 'continue';
   return 'start';
+}
+
+// ------------------------------------------------------------------ runs: names, the runs folder, Cancel
+// A run keeps its records in a folder of its own; the workflow file's folders.run names the current one, and the folder
+// that holds it is the runs folder (runs/). A run's name is its folder's name.
+
+// The workflow file's folders.run entry ({ path, value, resolved, ... }), or null.
+export function runFolderField() {
+  const section = outline() && outline().sections && outline().sections.folders;
+  return ((section && section.fields) || []).find((item) => item.key === 'run') || null;
+}
+
+// The folder that holds a folder: the runs folder of a run ('' when there is none).
+export function runsFolderOf(folder) {
+  const text = String(folder || '').replace(/[\\/]+$/, '');
+  const cut = Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\'));
+  return cut > 0 ? text.slice(0, cut) : '';
+}
+
+// A folder as the pages name it: inside the repository, relative to it ("runs/tcs2"); elsewhere, the whole path.
+export function placeOf(folder) {
+  return fmt.path(folder, store.boot && store.boot.root);
+}
+
+// What the pages say of a cancelled run (its cancelled.json): when, where it stays, and what Start does now.
+export function cancelledWords(run) {
+  const when = fmt.epoch(((run && run.cancelled) || {}).at);
+  return `This run was cancelled${when ? ` at ${fmt.time(when)}` : ''}; it stays in ${placeOf(run && run.folder)} (History). `
+    + 'Start a new run begins round 1 under a new name.';
 }
 
 // ------------------------------------------------------------------ who is called, and whose usage limits it uses
@@ -445,7 +480,7 @@ export function providerRoutes(names) {
 }
 
 // ------------------------------------------------------------------ research
-// `run.py research` (the research flow): papers/ goes to the macOS Trash, then one researcher session keeps the top
+// `run.py research` (the research flow): papers/ goes to the archive, then one researcher session keeps the top
 // keep_top sources there with an index.md. Pause keeps the session; Continue research resumes it.
 export function researchInfo() {
   return (store.run && store.run.research) || null;
@@ -501,13 +536,15 @@ export function pauseWords(round) {
 // What runs next, from run.py check: the next node and the rest of its round, each with what its steps do. Of the steps of
 // the first node only those from the next one on are named; a later step that has an `if` says when it runs, since a
 // step the `if` leaves out (the seed copy after round 1, the proposal in round 1 with a seed) is not run.
-export function nextWords() {
+// With `fresh` it is the first round of a new run instead (the run in the records folder, cancelled or of the old format, is
+// not continued): the first node of the dry walk, every step of it with its `if`.
+export function nextWords(fresh) {
   const flow = searchFlow();
   const entry = searchPlan();
-  const next = entry && entry.next;
-  if (!flow || !next || !next.node) return '';
   // The dry walk: [node, round] pairs (an entry written as {node, round} is read the same way).
-  const walk = (Array.isArray(entry.walk) ? entry.walk : []).map((item) => (Array.isArray(item) ? item : [item.node, item.round]));
+  const walk = (entry && Array.isArray(entry.walk) ? entry.walk : []).map((item) => (Array.isArray(item) ? item : [item.node, item.round]));
+  const next = fresh ? (walk.length ? { node: walk[0][0], round: walk[0][1], step: null } : null) : entry && entry.next;
+  if (!flow || !next || !next.node) return '';
   const start = walk.findIndex(([node, round]) => node === next.node && round === next.round);
   const coming = start >= 0 ? walk.slice(start).filter(([, round]) => round === next.round).map(([node]) => node) : [next.node];
   const problems = store.plan.problems ? store.plan.problems.count : null;
@@ -542,7 +579,8 @@ export function callWords() {
 
 // What the page says about a run of the old format: where it is, what Start does there, and the command that imports it (the
 // server writes it: run.import_command when the records folder itself holds the old run, old_format_next_to_it.command when
-// the old run is in the folder beside an empty records folder). Each note is {text, command}; the command may be missing.
+// the old run is in the folder beside an empty records folder and no run there was imported from it). Each note is {text,
+// command}; the command may be missing.
 export function oldFormatNotes(run) {
   const notes = [];
   const paused = (after) => (after ? `, paused after round ${after}` : '');
@@ -550,14 +588,14 @@ export function oldFormatNotes(run) {
   if (run && run.format === 1) {
     notes.push({ command: run.import_command || '',
       text: `${folderName(run.folder)} holds a run of the old format${paused(run.after_round)}: import it to see it. run.py cannot continue it: `
-        + 'Start begins a NEW run in that folder from round 1, and the old run\'s files stay as they are. '
+        + 'Start begins a new run under a new name, and the old run\'s files stay as they are. '
         + `To continue that run, import it into a new folder and point folders.run at the copy${ending(run.import_command)}` });
   }
   const old = run && run.old_format_next_to_it;
   if (old && !run.exists) {
     notes.push({ command: old.command || '',
       text: `${folderName(old.folder)} next to it holds a run of the old format${paused(old.after_round)}: import it to see it. `
-        + `Start begins round 1 again in ${folderName(run.folder)}. To continue that run instead, import it first${ending(old.command)}` });
+        + `Start begins a new run in ${folderName(run.folder)}, from round 1. To continue that run instead, import it first${ending(old.command)}` });
   }
   return notes;
 }

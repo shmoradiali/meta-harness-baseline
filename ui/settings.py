@@ -36,6 +36,9 @@ RUNNER = ROOT / "runner"
 TEMPLATES = ("workflow.yaml", "workflow.smoke.yaml")
 
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+# The efforts each program takes: Codex also has ultra (for the models whose models_cache.json
+# lists it, see model_efforts); Claude Code's --effort ends at max.
+EFFORTS_BY_BACKEND = {"codex": EFFORTS + ["ultra"], "claude": list(EFFORTS)}
 CLAUDE_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-haiku-4-5-20251001"]
 CODEX_MODELS = ["gpt-6.1-sol"]  # when this machine's Codex lists none
 # Why a shipped file asks before it is written (the page then sends confirm_shipped).
@@ -65,19 +68,44 @@ def runner_module(name):
         return module
 
 
+def codex_models():
+    """The model entries of this machine's Codex (CODEX_HOME or ~/.codex, models_cache.json); []
+    when there is no such file or it cannot be read."""
+    cache = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "models_cache.json"
+    try:
+        models = json.loads(cache.read_text(encoding="utf-8"))["models"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    if not isinstance(models, list):
+        return []
+    return [entry for entry in models if isinstance(entry, dict)]
+
+
 def model_suggestions():
     """The names the model dropdown offers (any name the CLI accepts works, through "Other"): the
     Codex models this machine lists (its models_cache.json), and the Claude models."""
-    cache = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "models_cache.json"
-    try:
-        listed = [
-            entry["slug"]
-            for entry in json.loads(cache.read_text(encoding="utf-8"))["models"]
-            if entry.get("visibility") == "list"
-        ]
-    except (OSError, ValueError, KeyError, TypeError):
-        listed = []
+    listed = [
+        entry["slug"]
+        for entry in codex_models()
+        if entry.get("visibility") == "list" and isinstance(entry.get("slug"), str)
+    ]
     return {"codex": listed or list(CODEX_MODELS), "claude": list(CLAUDE_MODELS)}
+
+
+def model_efforts():
+    """{model: [effort, ...]}: the efforts each Codex model of this machine supports, as its
+    models_cache.json lists them (supported_reasoning_levels; ultra only where the model has it),
+    limited to the ones run.py knows. A model without such a list is left out. Never raises."""
+    found = {}
+    for entry in codex_models():
+        levels = entry.get("supported_reasoning_levels")
+        if not isinstance(entry.get("slug"), str) or not isinstance(levels, list):
+            continue
+        named = [level.get("effort") for level in levels if isinstance(level, dict)]
+        efforts = [effort for effort in EFFORTS_BY_BACKEND["codex"] if effort in named]
+        if efforts:
+            found[entry["slug"]] = efforts
+    return found
 
 
 # ------------------------------------------------------------------ reading a workflow file

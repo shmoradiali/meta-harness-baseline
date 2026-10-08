@@ -2470,6 +2470,82 @@ class GoldenArgvTests(unittest.TestCase):
         without = {k: v for k, v in setup.overrides.items() if not k.startswith("agents.")}
         self.assertNotIn("agents", goal.thread_config(without))
 
+    def fast_golden(self, name):
+        """The golden command of `name` in fast mode: one -c setting more, the service tier Fast
+        ("priority"), right after hide_agent_reasoning, the last of the model's own settings."""
+        golden = GOLDEN[name]["command"]
+        at = golden.index("hide_agent_reasoning") + 2  # after its value
+        return [*golden[:at], "-c", "service_tier", "priority", *golden[at:]]
+
+    def test_fast_mode_of_a_codex_exec_call(self):
+        """A model's fast: true is one -c setting more, service_tier "priority" (Codex's Fast);
+        false, or a value that is not true or false, is none: the golden command. request.json
+        records fast either way."""
+        work = self.root / "work"
+        golden = GOLDEN["base-codex"]["command"]
+        for fast, expected in ((True, self.fast_golden("base-codex")), (False, golden),
+                               ("true", golden)):
+            with self.subTest(fast=fast):
+                folder = self.root / "base-codex"  # the golden command names this folder
+                model = {**TARGET, "fast": fast}
+                call = lambda: runtime.codex_once(  # noqa: E731
+                    model, "PROMPT", folder, work, base_session(work), sandbox=True
+                )
+                self.assertEqual(self.canonical(self.run_call(call)["command"]), expected)
+                request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
+                self.assertIs(request["fast"], fast is True)
+                tier = request["requested_overrides"].get("service_tier")
+                self.assertEqual(tier, "priority" if fast is True else None)
+
+    def test_fast_mode_of_a_goal_session(self):
+        """The same for the app-server of a goal session; the thread's config gets the tier too,
+        as it gets the effort (the thread's config is how the settings reach the thread)."""
+        work = self.root / "work"
+        access = runtime.Access(write=(work,))
+        golden = GOLDEN["goal-appserver"]
+        setup = goal.make_setup({**TARGET, "fast": True}, work, access, True)
+        self.assertEqual(self.canonical(setup.command), self.fast_golden("goal-appserver"))
+        self.assertEqual(goal.thread_config(setup.overrides),
+                         {**golden["thread_config"], "service_tier": "priority"})
+        self.assertEqual(setup.sandbox_param, golden["sandbox_param"])
+        for fast in (False, 1):
+            with self.subTest(fast=fast):
+                setup = goal.make_setup({**TARGET, "fast": fast}, work, access, True)
+                self.assertEqual(self.canonical(setup.command), golden["command"])
+                self.assertEqual(goal.thread_config(setup.overrides), golden["thread_config"])
+
+    def test_fast_mode_of_claude_code(self):
+        """A Claude model's fast: true is "fastMode": true in the --settings JSON (the flag
+        settings: the opt-in a --print session needs), for a base model and for an ask session
+        (the researcher) alike. Nothing else in the command or its environment changes; false, or
+        a value that is not true or false, is the golden command. request.json records fast."""
+        work = self.root / "work"
+        hidden = (self.root / "memory", self.root / "answers")
+        access = runtime.Access(write=(self.root / "papers",), network=True)
+        researcher = ask_session("researcher", tools=True, ultracode=True, access=access,
+                                 hidden=(self.root / "judgefolder",))
+        cases = (
+            ("base-claude", TARGET2, "PROMPT", work, base_session(work, hidden=hidden)),
+            ("researcher-claude", PROPOSER, "ultracode\n\nPROMPT", self.root / "ws3", researcher),
+        )
+        for name, model, prompt, workspace, session in cases:
+            golden = GOLDEN[name]["command"]
+            at = golden.index("--settings") + 1
+            for fast in (True, False, "yes"):
+                with self.subTest(name, fast=fast):
+                    folder = self.root / f"{name}-fast-{fast}"
+                    entry = {**model, "fast": fast}
+                    call = lambda: runtime.claude_once(  # noqa: E731
+                        entry, prompt, folder, workspace, session
+                    )
+                    captured = self.run_call(call)
+                    settings = {**golden[at], **({"fastMode": True} if fast is True else {})}
+                    expected = [*golden[:at], settings, *golden[at + 1 :]]
+                    self.assertEqual(self.canonical(captured["command"]), expected)
+                    self.assertEqual(captured["env"], GOLDEN[name].get("env"))
+                    request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
+                    self.assertIs(request["fast"], fast is True)
+
     @unittest.skipUnless(runtime.sandbox_available(), "needs codex on PATH (and not Windows)")
     def test_harness_launch(self):
         episode = self.root / "episode"

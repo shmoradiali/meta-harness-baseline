@@ -15,6 +15,7 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import struct
 import subprocess
@@ -226,6 +227,24 @@ class AccessTests(ServerCase):
         for gone in ("schema", "student_defaults"):
             self.assertNotIn(gone, boot)
         self.assertTrue(any(item["template"] for item in boot["configs"]))
+
+    def test_the_bootstrap_gives_the_efforts_of_each_program_and_of_each_codex_model(self):
+        """Codex takes ultra as well; each Codex model offers the efforts its models_cache.json lists."""
+        cache = {"models": [
+            {"slug": "gpt-x", "visibility": "list", "supported_reasoning_levels": [
+                {"effort": name} for name in ("low", "medium", "high", "xhigh", "max", "ultra")]},
+            {"slug": "gpt-y", "visibility": "list", "supported_reasoning_levels": [{"effort": "low"}, {"effort": "max"}]},
+        ]}  # fmt: skip
+        write_json(self.root / "codex-home" / "models_cache.json", cache)
+        with mock.patch.dict(os.environ, {"CODEX_HOME": str(self.root / "codex-home")}):
+            boot = self.ok("/api/bootstrap")
+        self.assertEqual(boot["efforts"], ["low", "medium", "high", "xhigh", "max"])
+        self.assertEqual(boot["efforts_by_backend"], {
+            "codex": ["low", "medium", "high", "xhigh", "max", "ultra"], "claude": ["low", "medium", "high", "xhigh", "max"]})
+        self.assertEqual(boot["model_efforts"], {"gpt-x": ["low", "medium", "high", "xhigh", "max", "ultra"], "gpt-y": ["low", "max"]})
+        self.assertEqual(boot["model_suggestions"]["codex"], ["gpt-x", "gpt-y"])
+        with mock.patch.dict(os.environ, {"CODEX_HOME": str(self.root / "no-codex")}):
+            self.assertEqual(self.ok("/api/bootstrap")["model_efforts"], {})
 
 
 class WorkflowApiTests(ServerCase):
@@ -652,35 +671,350 @@ class PauseAfterTests(ServerCase):
         self.assertEqual(plan["flows"]["search"]["next"]["round"], 3)
 
 
+ISO_TIME = r"^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$"
+BUSY = "A run.py works in this records folder: pause it first."
+RUN_KEYS = ["name", "folder", "current", "format", "state", "now", "cancelled", "created", "last",
+            "after_round", "rounds", "lock_pid", "workflow"]
+ROUND_KEYS = ["round", "problems", "solved", "pass", "pass_with_fix", "reject", "harness_failures",
+              "limit_exceeded", "tokens_weighted", "seconds"]
 
 
-class CancelRunTests(ServerCase):
-    def test_a_paused_run_is_moved_to_the_archive_and_the_next_start_is_round_1(self):
-        config = self.config(rounds=3)
-        self.posted("/api/run/pause-after", config=str(config), round=1)
-        self.run_flow(config, "search")
-        records = self.root / "runs" / "search"
+class RunsTests(ServerCase):
+    """Named runs (RUNS_HISTORY.md): Cancel leaves a run where it is, with its cancelled.json; History
+    (/api/runs, /api/runs/view) lists every run of the runs folder (the folder that holds folders.run);
+    Delete moves one run to archive/deleted-runs/ and is the only way a run leaves the runs folder. The
+    archive is the temporary folder's: server.ROOT is patched, so nothing is written in the checkout."""
+
+    def setUp(self):
+        super().setUp()
+        self.runs = self.root / "runs"
+        patched = mock.patch.object(server, "ROOT", self.root)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def paused_run(self, **options):
+        """The workflow file, once run.py search paused after round 1 in runs/search."""
+        config = self.config(**options)
+        self.run_flow(config, "search", pause_after=1)
+        return config
+
+    def old_run(self, name="tcs"):
+        """A run of the old format (v1) in the runs folder: run.json, paused.json and rounds.json."""
+        folder = self.runs / name
+        write_json(folder / "run.json", {"id": "5b87", "identity": {}})
+        write_json(folder / "paused.json", {"after_round": 1, "next_round": 2, "iterations": 10,
+                                            "reason": "interrupted", "at": "2026-10-07T21:33:41+00:00"})
+        figures = {"problems": 20, "solved": 10, "pass": 10, "pass_with_fix": 0, "reject": 0,
+                   "harness_failures": 0, "limit_exceeded": 10, "tokens_weighted": 139455509.6,
+                   "seconds": 533852.3, "mean_score": 0.5}
+        write_json(folder / "rounds.json", [{"iteration": 1, "challenger_scores": figures}])
+        return folder
+
+    def not_runs(self):
+        """What the runs folder holds besides runs: the research flow's records folder (with a now.json
+        of its own, so that only its name keeps it out), folders and files of anything else, a folder
+        whose run.json says version 2 but has no now.json, and a link to a run."""
+        write_json(self.runs / "research" / "now.json", {"state": "finished"})
+        write_json(self.runs / "research" / "20261008-101500" / "now.json", {"state": "finished"})
+        write(self.runs / "notes" / "readme.txt", "notes")
+        (self.runs / "empty").mkdir()
+        write_json(self.runs / "v2-without-now" / "run.json", {"version": 2, "id": "x"})
+        write(self.runs / "launch.log", "a log")
+        os.symlink(self.runs / "search", self.runs / "link")
+
+    # ------------------------------------------------------------------ Cancel
+    def test_cancel_writes_its_marker_moves_nothing_and_says_the_same_the_second_time(self):
+        config = self.paused_run()
+        records = self.runs / "search"
+        before = sorted(path.relative_to(records) for path in records.rglob("*"))
+        now = (records / "now.json").read_bytes()
+        self.ok("/api/plan", path=str(config))  # cached for a few seconds ...
+        asked = set(self.app.plans)
+        answer = self.posted("/api/run/cancel", config=str(config))
+        marker = answer["cancelled"]
+        self.assertEqual(answer["folder"], str(records))
+        self.assertEqual(sorted(marker), ["after_round", "at", "by", "state"])
+        self.assertEqual((marker["by"], marker["after_round"], marker["state"]), ("web UI", 1, "paused (requested)"))
+        self.assertRegex(marker["at"], ISO_TIME)
+        self.assertEqual(json.loads((records / "cancelled.json").read_text(encoding="utf-8")), marker)
+        # The run stays where it was, whole: only the marker is new, and nothing went to an archive.
+        after = sorted(path.relative_to(records) for path in records.rglob("*"))
+        self.assertEqual(after, sorted(before + [Path("cancelled.json")]))
+        self.assertEqual((records / "now.json").read_bytes(), now)
+        self.assertFalse((self.root / "archive").exists())
+        # Cancelling again changes nothing: the marker that is there is the answer.
+        written = (records / "cancelled.json").read_bytes()
+        self.assertEqual(self.posted("/api/run/cancel", config=str(config)), answer)
+        self.assertEqual((records / "cancelled.json").read_bytes(), written)
+        # The page sees it in the state, and the plan is asked again (... and not once the run was cancelled).
+        self.assertEqual(self.ok("/api/state", config=str(config))["run"]["cancelled"], marker)
+        self.ok("/api/plan", path=str(config))
+        self.assertTrue(set(self.app.plans) - asked, "the plan of a cancelled run is not the cached one")
+
+    def test_cancel_needs_a_run_and_waits_for_no_run_py(self):
+        config = self.config()
+        records = self.runs / "search"
+        self.assertIsNone(self.ok("/api/state", config=str(config))["run"]["cancelled"])
+        status, answer = self.post("/api/run/cancel", config=str(config))
+        self.assertEqual((status, answer["error"]), (404, "There is no run to cancel."))
+        self.posted("/api/run/pause-after", config=str(config), round=2)  # A folder that holds no run yet.
+        self.assertEqual(self.post("/api/run/cancel", config=str(config))[0], 404)
+        write_json(records / "now.json", {"state": "paused", "reason": "blocked", "round": 2, "after_round": 1})
+        with HeldLock(records / ".lock"):
+            status, answer = self.post("/api/run/cancel", config=str(config))
+            self.assertEqual((status, answer["error"]), (409, BUSY))
+        self.assertFalse((records / "cancelled.json").exists())
+        marker = self.posted("/api/run/cancel", config=str(config))["cancelled"]
+        self.assertEqual((marker["after_round"], marker["state"]), (1, "paused (blocked)"))
+        # A run of the old format in folders.run can be cancelled as well.
+        old = self.config(**{"folders.run": "../runs/tcs"})
+        self.old_run("tcs")
+        marker = self.posted("/api/run/cancel", config=str(old))["cancelled"]
+        self.assertEqual((marker["after_round"], marker["state"]), (1, "old format"))
+        self.assertTrue((self.runs / "tcs" / "rounds.json").is_file())
+
+    def test_after_cancel_the_next_start_is_a_new_run_under_a_new_name(self):
+        config = self.paused_run()
+        old = self.runs / "search"
+        self.posted("/api/run/cancel", config=str(config))
+        # What the Start dialog does with a new run name: folders.run = the same prefix + the name.
+        sha = self.ok("/api/workflow", path=str(config))["sha256"]
+        self.posted("/api/workflow/save", path=str(config), base_sha256=sha, changes={"folders.run": "../runs/tcs3"})
+        plan = self.ok("/api/plan", path=str(config), fresh=1)
+        self.assertEqual(Path(plan["flows"]["search"]["records"]).resolve(), self.runs / "tcs3")
+        self.assertEqual(plan["flows"]["search"]["next"]["round"], 1)
+        self.run_flow(config, "search", pause_after=1)
+        listing = self.ok("/api/runs", config=str(config))
+        self.assertEqual(listing["current"], str(self.runs / "tcs3"))
+        states = {entry["name"]: (entry["current"], entry["state"]) for entry in listing["runs"]}
+        self.assertEqual(states, {"tcs3": (True, "paused"), "search": (False, "cancelled")})
+        self.assertTrue((old / "rounds" / "01").is_dir(), "the cancelled run stays as it was")
+
+    # ------------------------------------------------------------------ History
+    def test_history_lists_every_run_of_the_runs_folder_newest_first(self):
+        config = self.paused_run()
+        records = self.runs / "search"
+        # A copy of it, made long ago and cancelled; a run of the old format; and what is not a run.
+        other = self.runs / "tcs2"
+        shutil.copytree(records, other)
+        run = json.loads((other / "run.json").read_text(encoding="utf-8"))
+        write_json(other / "run.json", dict(run, created="2001-10-01T10:00:00+00:00"))
+        marker = {"at": "2026-10-08T18:00:00+02:00", "by": "web UI", "after_round": 1, "state": "paused (requested)"}
+        write_json(other / "cancelled.json", marker)
+        self.old_run("tcs")
+        self.not_runs()
+        answer = self.ok("/api/runs", config=str(config))
+        self.assertEqual(sorted(answer), ["current", "parent", "runs"])
+        self.assertEqual((answer["parent"], answer["current"]), (str(self.runs), str(records)))
+        # Newest first: the old run's folder was made now (it has no "created"), the copy long ago.
+        self.assertEqual([entry["name"] for entry in answer["runs"]], ["tcs", "search", "tcs2"])
+        found = {entry["name"]: entry for entry in answer["runs"]}
+        for name, entry in found.items():
+            self.assertEqual(sorted(entry), sorted(RUN_KEYS), name)
+            self.assertEqual(entry["folder"], str(self.runs / name))
+            self.assertRegex(entry["last"], ISO_TIME)
+        search = found["search"]
+        self.assertEqual((search["current"], search["format"], search["state"], search["after_round"]), (True, 2, "paused", 1))
+        self.assertEqual((search["now"]["state"], search["now"]["reason"]), ("paused", "requested"))
+        self.assertEqual((search["cancelled"], search["lock_pid"]), (None, None))
+        self.assertEqual(search["created"], run["created"])
+        self.assertTrue(os.path.samefile(search["workflow"], config))
+        self.assertEqual([row["round"] for row in search["rounds"]], [1])
+        self.assertEqual(sorted(search["rounds"][0]), sorted(ROUND_KEYS))
+        self.assertEqual(search["rounds"][0]["problems"], 3)
+        tcs2 = found["tcs2"]
+        self.assertEqual((tcs2["current"], tcs2["format"], tcs2["state"], tcs2["cancelled"]), (False, 2, "cancelled", marker))
+        self.assertEqual(tcs2["created"], "2001-10-01T10:00:00+00:00")
+        tcs = found["tcs"]
+        self.assertEqual((tcs["current"], tcs["format"], tcs["state"], tcs["now"]), (False, 1, "old", None))
+        self.assertEqual((tcs["after_round"], tcs["workflow"], tcs["cancelled"]), (1, None, None))
+        self.assertRegex(tcs["created"], ISO_TIME)
+        figures = {"round": 1, "problems": 20, "solved": 10, "pass": 10, "pass_with_fix": 0, "reject": 0,
+                   "harness_failures": 0, "limit_exceeded": 10, "tokens_weighted": 139455509.6, "seconds": 533852.3}
+        self.assertEqual(tcs["rounds"], [figures])
+        # A run.py at work in a run makes it running, cancelled or not.
+        with HeldLock(other / ".lock"):
+            entry = next(e for e in self.ok("/api/runs", config=str(config))["runs"] if e["name"] == "tcs2")
+        self.assertEqual((entry["state"], entry["lock_pid"]), ("running", str(os.getpid())))
+
+    def test_the_view_of_a_run_is_its_run_index_or_a_table_of_the_old_format(self):
+        config = self.paused_run()
+        records = self.runs / "search"
+        self.old_run("tcs")
+        self.not_runs()
+        index = (records / "rounds" / "index.md").read_text(encoding="utf-8")
+        self.assertTrue(index)
+        view = self.ok("/api/runs/view", config=str(config), name="search")
+        self.assertEqual(view, {"name": "search", "folder": str(records), "format": 2, "markdown": index})
+        old = self.ok("/api/runs/view", config=str(config), name="tcs")
+        self.assertEqual(sorted(old), ["folder", "format", "markdown", "name"])
+        self.assertEqual((old["name"], old["folder"], old["format"]), ("tcs", str(self.runs / "tcs"), 1))
+        self.assertIn("| round | problems | solved | pass | reject | limit_exceeded |\n|---|", old["markdown"])
+        self.assertIn("\n| 1 | 20 | 10 | 10 | 0 | 10 |\n", old["markdown"])
+        self.assertIn("Paused after round 1 of 10 (interrupted), 2026-10-07T21:33:41+00:00.", old["markdown"])
+        # Only a name that the runs folder lists as a run: nothing else, no path.
+        for bad in ("", ".", "..", "../runs/search", "search/", str(records), "nothing", "notes", "empty",
+                    "research", "v2-without-now", "launch.log", "link", "SEARCH"):
+            status, answer = self.get("/api/runs/view", config=str(config), name=bad)
+            self.assertEqual(status, 404, bad)
+            self.assertIn("There is no run", answer["error"])
+        self.assertEqual(self.get("/api/runs/view", config=str(config), name="a\x00b")[0], 400)
+
+    # ------------------------------------------------------------------ Delete
+    def test_delete_moves_the_run_whole_to_the_archive_and_only_a_run(self):
+        config = self.paused_run()
+        records = self.runs / "search"
+        self.old_run("tcs")
+        self.not_runs()
+        answer = self.posted("/api/run/delete", config=str(config), name="tcs")
+        self.assertEqual(sorted(answer), ["moved_to", "was_current"])
+        moved = Path(answer["moved_to"])
+        self.assertEqual((moved.parent, answer["was_current"]), (self.root / "archive" / "deleted-runs", False))
+        self.assertRegex(moved.name, r"^tcs-\d{8}-\d{6}$")
+        self.assertFalse((self.runs / "tcs").exists())
+        self.assertEqual(json.loads((moved / "rounds.json").read_text(encoding="utf-8"))[0]["iteration"], 1)
+        self.assertTrue((moved / "paused.json").is_file() and (moved / "run.json").is_file(), "moved whole")
+        note = json.loads((moved / "deleted.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(note), ["at", "by", "from"])
+        self.assertEqual((note["from"], note["by"]), (str(self.runs / "tcs"), "web UI"))
+        self.assertRegex(note["at"], ISO_TIME)
+        self.assertEqual([entry["name"] for entry in self.ok("/api/runs", config=str(config))["runs"]], ["search"])
+        # Not what is not a run (the research flow's records, a link, a path), not a run a run.py holds.
+        for bad in ("tcs", "notes", "empty", "research", "v2-without-now", "launch.log", "link", "..",
+                    "../runs/search", str(records), ""):
+            status, answer = self.post("/api/run/delete", config=str(config), name=bad)
+            self.assertEqual(status, 404, bad)
+        self.assertTrue((self.runs / "research" / "20261008-101500" / "now.json").is_file())
+        self.assertTrue((self.runs / "link").is_symlink() and (self.runs / "notes" / "readme.txt").is_file())
+        with HeldLock(records / ".lock"):
+            status, answer = self.post("/api/run/delete", config=str(config), name="search")
+            self.assertEqual((status, answer["error"]), (409, BUSY))
         self.assertTrue((records / "now.json").is_file())
-        with mock.patch.object(server, "ROOT", self.root):
-            moved = Path(self.posted("/api/run/cancel", config=str(config))["moved_to"])
-        self.assertFalse(records.exists(), "the run's folder left the working tree")
-        self.assertEqual(moved.parent, self.root / "archive" / "cancelled-runs")
-        self.assertTrue(moved.name.startswith("search-"))
-        self.assertTrue((moved / "rounds" / "01").is_dir(), "everything was moved, nothing deleted")
-        note = json.loads((moved / "cancelled.json").read_text(encoding="utf-8"))
-        self.assertEqual(note["from"], str(records))
+        # The current run may go too: folders.run then names a folder that is not there.
+        answer = self.posted("/api/run/delete", config=str(config), name="search")
+        self.assertTrue(answer["was_current"])
+        self.assertFalse(records.exists())
+        self.assertTrue((Path(answer["moved_to"]) / "rounds" / "01").is_dir())
+        listing = self.ok("/api/runs", config=str(config))
+        self.assertEqual((listing["current"], listing["runs"]), (str(records), []))
+        self.assertEqual(self.ok("/api/state", config=str(config))["run"]["exists"], False)
         plan = self.ok("/api/plan", path=str(config), fresh=1)
         self.assertEqual(plan["flows"]["search"]["next"]["round"], 1)
 
-    def test_not_while_a_run_py_holds_the_folder_and_not_without_a_run(self):
+    def test_two_runs_of_one_name_deleted_in_the_same_second_keep_both(self):
         config = self.config()
-        records = self.root / "runs" / "search"
-        with mock.patch.object(server, "ROOT", self.root):
-            self.assertEqual(self.post("/api/run/cancel", config=str(config))[0], 404)
-            with HeldLock(records / ".lock"):
-                self.assertEqual(self.post("/api/run/cancel", config=str(config))[0], 409)
-        self.assertTrue(records.is_dir())
-        self.assertFalse((self.root / "archive" / "cancelled-runs").exists())
+        real = time.strftime
+
+        def same_second(form, *moment):
+            return "20261008-120000" if form == "%Y%m%d-%H%M%S" else real(form, *moment)
+
+        moved = []
+        with mock.patch.object(server.time, "strftime", same_second):
+            for number in (1, 2):
+                write_json(self.runs / "twin" / "now.json", {"state": "finished", "round": number})
+                moved.append(Path(self.posted("/api/run/delete", config=str(config), name="twin")["moved_to"]))
+        self.assertEqual([path.name for path in moved], ["twin-20261008-120000", "twin-20261008-120000-2"])
+        self.assertEqual([json.loads((path / "now.json").read_text())["round"] for path in moved], [1, 2])
+
+    def test_cancel_and_delete_wait_for_a_search_that_is_starting(self):
+        """A search this UI started a moment ago has not taken the folder's lock yet: Cancel, and
+        Delete of the current run, answer 409 all the same, as Start does. Another run can go."""
+        config = self.paused_run()
+        records = self.runs / "search"
+        shutil.copytree(records, self.runs / "tcs2")
+        starting = [{"id": "j1", "kind": "search", "status": "running", "run_dir": str(records)}]
+        self.swap(self.app.jobs, "running", lambda kinds=None: list(starting))
+        status, answer = self.post("/api/run/cancel", config=str(config))
+        self.assertEqual((status, answer["error"]), (409, BUSY))
+        status, answer = self.post("/api/run/delete", config=str(config), name="search")
+        self.assertEqual((status, answer["error"]), (409, BUSY))
+        self.assertFalse((records / "cancelled.json").exists())
+        self.assertTrue((records / "now.json").is_file())
+        self.assertFalse(self.posted("/api/run/delete", config=str(config), name="tcs2")["was_current"])
+        starting.clear()  # run.py has ended
+        self.assertEqual(self.posted("/api/run/cancel", config=str(config))["folder"], str(records))
+
+    def test_an_old_run_that_a_run_beside_it_was_imported_from_is_not_offered_again(self):
+        """runs/tcs (the old format) was imported into runs/tcs2, which was then cancelled, and
+        folders.run names a new, empty folder: neither /api/state nor the plan offers to import
+        runs/tcs again, and History's View of it names the run it was imported as."""
+        config = self.config(**{"folders.run": "../runs/tcs3"})
+        old = self.old_run("tcs")
+        copy = self.runs / "tcs2"
+        write_json(copy / "now.json", {"state": "paused", "reason": "requested", "round": 2, "after_round": 1})
+        record = {"version": 2, "id": "5b87", "flow": "search", "created": "2026-10-05T19:43:00+00:00"}
+        write_json(copy / "run.json", dict(record, imported={"from_run": str(old), "by": "import_v1_run.py"}))
+        write_json(copy / "cancelled.json", {"at": "2026-10-08T18:00:00+02:00", "by": "web UI", "after_round": 1,
+                                             "state": "paused (requested)"})
+        run = self.ok("/api/state", config=str(config))["run"]
+        self.assertEqual((run["exists"], run["old_format_next_to_it"]), (False, None))
+        plan = self.ok("/api/plan", path=str(config), fresh=1)
+        self.assertEqual([item["text"] for item in plan["warnings"] if "old format" in item["text"]], [])
+        self.assertIsNone(plan["flows"]["search"]["old_format_next_to_it"])
+        view = self.ok("/api/runs/view", config=str(config), name="tcs")["markdown"]
+        self.assertIn("run.py cannot continue it. It was imported as **tcs2**", view)
+        # Without the import record, the state names it again, with the command that imports it.
+        write_json(copy / "run.json", record)
+        found = self.ok("/api/state", config=str(config))["run"]["old_format_next_to_it"]
+        self.assertEqual(found["folder"], str(old))
+        self.assertIn("--from-run runs/tcs --from-memory memory --to runs/tcs3", found["command"])
+        view = self.ok("/api/runs/view", config=str(config), name="tcs")["markdown"]
+        self.assertIn("run.py cannot continue it. `runner/import_v1_run.py` copies it", view)
+
+
+class LibraryArchiveTests(ServerCase):
+    """The archived libraries: listed newest first, and Restore brings one back into papers/."""
+
+    def setUp(self):
+        super().setUp()
+        self.config_path = self.config()
+        self.papers = self.root / "papers"
+        self.archive = self.root / "archive" / "papers"
+
+    def archived(self, name, files, at="2026-10-08T10:00:00+02:00"):
+        folder = self.archive / name
+        folder.mkdir(parents=True)
+        for file, text in files.items():
+            (folder / file).write_text(text, encoding="utf-8")
+        (folder / "archived.json").write_text(json.dumps({"from": str(self.papers), "at": at, "names": sorted(files)}), encoding="utf-8")
+        return folder
+
+    def test_the_archive_lists_the_folders_newest_first_with_what_they_hold(self):
+        self.archived("2026-10-08 10.00.00", {"index.md": "# Older\n", "a.pdf": "x"})
+        self.archived("2026-10-08 12.00.00", {"index.md": "# Newer\n"})
+        answer = self.ok("/api/library/archive", config=str(self.config_path))
+        self.assertEqual(answer["folder"], str(self.archive))
+        self.assertEqual([item["name"] for item in answer["items"]], ["2026-10-08 12.00.00", "2026-10-08 10.00.00"])
+        newer, older = answer["items"]
+        self.assertEqual((newer["names"], older["names"]), (["index.md"], ["a.pdf", "index.md"]))
+        self.assertIn("# Newer", newer["index"])
+        self.assertEqual(older["from"], str(self.papers))
+
+    def test_no_archive_yet_is_an_empty_list(self):
+        answer = self.ok("/api/library/archive", config=str(self.config_path))
+        self.assertEqual((answer["exists"], answer["items"]), (False, []))
+
+    def test_restore_archives_the_current_library_first_and_moves_the_old_one_back(self):
+        self.papers.mkdir(exist_ok=True)
+        (self.papers / ".gitkeep").write_text("")
+        (self.papers / "index.md").write_text("# Current\n")
+        old = self.archived("2026-10-08 10.00.00", {"index.md": "# Old\n", "a.pdf": "pdf"})
+        answer = self.posted("/api/library/restore", config=str(self.config_path), name=old.name)
+        self.assertEqual(answer["restored"], old.name)
+        self.assertEqual((self.papers / "index.md").read_text(), "# Old\n")
+        self.assertTrue((self.papers / "a.pdf").is_file() and (self.papers / ".gitkeep").is_file())
+        self.assertFalse(old.exists(), "the restored folder left the archive")
+        swapped = self.archive / answer["archived_current_as"]
+        self.assertEqual((swapped / "index.md").read_text(), "# Current\n")
+        self.assertEqual(json.loads((swapped / "archived.json").read_text())["names"], ["index.md"])
+
+    def test_restore_into_an_empty_papers_folder_and_bad_names(self):
+        old = self.archived("2026-10-08 10.00.00", {"index.md": "# Old\n"})
+        answer = self.posted("/api/library/restore", config=str(self.config_path), name=old.name)
+        self.assertIsNone(answer["archived_current_as"])
+        self.assertEqual((self.papers / "index.md").read_text(), "# Old\n")
+        for bad in ("", "..", "../papers", "nope", ".hidden"):
+            self.assertEqual(self.post("/api/library/restore", config=str(self.config_path), name=bad)[0], 404, bad)
 
 
 class StateTests(ServerCase):

@@ -27,7 +27,7 @@
 #               compute      work out named values with formulas
 #               copy         copy a folder into the step's records
 #               choose       pick one round by ordered figures, and copy one of its folders
-#               trash        move a folder's contents to the macOS Trash (never a delete)
+#               trash        move a folder's contents to the macOS Trash, or with `to:` into an archive folder
 #               for_each     do a list of steps for every item of a list, several at once
 #             The comment above each step says how run.py runs it, what it records, what it outputs.
 #   FORMULAS  if:, items:, values:, set:, compute:, save:, summary:, ... hold formulas: names
@@ -85,6 +85,9 @@ folders:
   # The research library: index.md and the papers it keeps. The research flow rebuilds it; the
   # proposer only reads it.
   papers: ../papers
+  # Where Start research puts the old library first: one dated folder per archiving. The web
+  # UI's Library page lists them and brings one back into papers/.
+  papers_archive: ../archive/papers
   # The research flow's records: one dated folder per research session.
   research: ../runs/research
 
@@ -93,11 +96,15 @@ folders:
 #   backend            codex (the Codex CLI) or claude (Claude Code)
 #   command            the program and its first arguments; run.py adds the rest (README, "What the
 #                      runner does by itself"), and every call's launch.json holds the full command
-#   model, effort      the model; effort is low, medium, high, xhigh or max
+#   model, effort      the model; effort is low, medium, high, xhigh or max; codex also ultra (the
+#                      models that offer it)
 #   reasoning_summary  codex: auto, concise, detailed or none; claude: auto or none
 #   timeout_seconds    one call; 0 = no limit
 #   web_search         live or disabled: the provider's hosted web search
 #   env                environment variables given to the CLI's process (optional)
+#   fast               true: fast mode (default false). codex: the service tier Fast, about 1.5-2x
+#                      speed for more usage; claude: Claude Code's fast mode (Opus models only,
+#                      uses usage faster; off where the model or the account does not have it)
 # A base model (one that a harness calls with llm()) also has:
 #   tools              file tools in the episode's working folder (codex: a shell too)
 #   shell              claude only: a Bash tool as well
@@ -272,13 +279,13 @@ flows:
   # RESEARCH                                         run.py research  /  Start research (web UI)
   #
   #         +-------------------------------------------------------+
-  #   ----> |  Research: papers/ to the Trash, then collect papers  | --> end
+  #   ----> |  Research: papers/ to the archive, then collect papers | --> end
   #         +-------------------------------------------------------+
   #
   # Rebuilds the research library from scratch, before a search. Each session has its own folder,
   # <folders.research>/<YYYYMMDD-HHMMSS>/ (new_folder_each_start). `run.py research` continues the
   # newest session if it is paused; otherwise, or with --new, it starts a new session, which first
-  # moves the contents of papers/ to the Trash. A session started while another one runs gets a
+  # moves the contents of papers/ into folders.papers_archive. A session started while another one runs gets a
   # warning (both would rebuild papers/) and runs anyway. The Start research dialog may change
   # task, keep_top and models.researcher; it saves them in this file before it starts.
   # ------------------------------------------------------------------------------------------------
@@ -640,17 +647,18 @@ steps:
     copy: harness
 
   # ---- clear_papers (node Research) --------------------------------------------------------------
-  # How run.py runs it: everything in `folder` except the names in `keep` is moved, in one rename,
-  # into a new folder next to it, "<name> removed <YYYY-MM-DD HH.MM.SS>", which then goes to the
-  # macOS Trash (/usr/bin/trash): nothing is ever deleted, and Finder's Put Back restores it. If the
-  # Trash refuses it, that folder stays next to papers/, with a warning, and the research goes on.
+  # How run.py runs it: everything in `folder` except the names in `keep` is moved into a new
+  # folder "<to>/<YYYY-MM-DD HH.MM.SS>" (with archived.json: where it came from and when). Nothing
+  # is deleted: the Library page of the web UI lists the archived folders and brings one back into
+  # papers/. Without `to` the contents would go to the macOS Trash instead (the kind trash).
   # Continue never runs this step again in the same session.
   # Records: clear_papers.json (the names moved, and where they went).
-  # Outputs: moved (the names), trash_name, in_trash (true, or false when it stayed next to it).
+  # Outputs: moved (the names), trash_name (the archive folder's name), in_trash (true).
   clear_papers:
-    title: Move papers/ to the Trash
+    title: Archive papers/
     kind: trash
     folder: folders.papers
+    to: folders.papers_archive
     keep: [.gitkeep]                   # tracked by git
 
   # ---- find_papers (node Research) ---------------------------------------------------------------

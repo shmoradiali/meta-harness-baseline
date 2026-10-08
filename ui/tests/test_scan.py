@@ -17,6 +17,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 import types
 import unittest
 from pathlib import Path
@@ -389,11 +390,13 @@ class RunStateTests(unittest.TestCase):
                     "warnings",
                     "pausing",
                     "pause_after",
+                    "cancelled",
                     "old_format_next_to_it",
                     "lock_pid",
                 ]
             ),
         )
+        self.assertIsNone(state["cancelled"])
         self.assertEqual((state["exists"], state["format"], state["flow"]), (True, 2, "search"))
         self.assertEqual(state["folder"], str(records))
         self.assertEqual(state["now"]["state"], "finished")
@@ -666,6 +669,242 @@ class RunIndexTests(unittest.TestCase):
                 self.assertEqual(scan.run_index(folder), {})
         self.assertEqual(scan.run_index(folder / "missing"), {})
         self.assertEqual(scan.run_index(""), {})
+
+
+# ------------------------------------------------------------------------- the runs folder (History)
+def make_v2(folder, now, created="2001-10-01T10:00:00+00:00", **files):
+    """A run of this version made by hand: its now.json, a run.json with "created", and `files`
+    ({path inside the folder: JSON value})."""
+    write_json(folder / "now.json", now)
+    run = {"version": 2, "id": folder.name, "flow": "search", "created": created, "workflow": "/w/x.yaml"}
+    write_json(folder / "run.json", run)
+    for name, value in files.items():
+        write_json(folder / name, value)
+    return folder
+
+
+class RunsFolderTests(unittest.TestCase):
+    """The History page (scan.runs, run_entry, run_folder, run_view) and the facts of Cancel's marker
+    (where_it_stands): every run of the runs folder, each with one word for its state, newest first,
+    and nothing else of the folder."""
+
+    def test_a_real_search_and_the_marker_cancel_wrote(self):
+        records = search_of("paused", build_paused, copy=True)
+        entry = scan.run_entry(records, current=True)
+        self.assertEqual(
+            (entry["name"], entry["format"], entry["state"], entry["current"]), ("search", 2, "paused", True)
+        )
+        self.assertEqual([row["round"] for row in entry["rounds"]], [1])
+        self.assertEqual((entry["rounds"][0]["problems"], entry["after_round"]), (2, 1))
+        self.assertEqual(entry["created"], read(records / "run.json")["created"])
+        marker = {"at": "2026-10-08T18:00:00+02:00", "by": "web UI", "after_round": 1, "state": "paused (requested)"}
+        self.assertEqual(scan.where_it_stands(records), {"after_round": 1, "state": "paused (requested)"})
+        write_json(records / "cancelled.json", marker)
+        self.assertEqual((scan.cancelled(records), scan.run_state(records)["cancelled"]), (marker, marker))
+        self.assertEqual(scan.run_entry(records)["state"], "cancelled")
+        for odd in ("[]", "null", "{", '"x"'):
+            write(records / "cancelled.json", odd)
+            self.assertIsNone(scan.run_state(records)["cancelled"], odd)
+            self.assertEqual(scan.run_entry(records)["state"], "paused", odd)
+
+    @needs_flock
+    def test_each_run_has_one_word_for_its_state(self):
+        parent = fakerun.temporary("mh-scan-words-")
+        expected = {  # now.json -> (state, after_round)
+            "finished": ({"state": "finished", "round": 3}, "finished", 3),
+            "planned": ({"state": "paused", "reason": "requested", "round": 2, "after_round": 2}, "paused", 2),
+            "blocked": ({"state": "paused", "reason": "blocked", "round": 2, "after_round": 1}, "blocked", 1),
+            "interrupted": (
+                {"state": "paused", "reason": "interrupted", "round": 2, "after_round": 1}, "interrupted", 1
+            ),
+            "odd-reason": ({"state": "paused", "reason": "new", "round": 1}, "paused", None),
+            "killed": ({"state": "running", "round": 2}, "stopped", 1),
+            "damaged": ("{", "paused", None),
+        }
+        for name, (now, _, _) in expected.items():
+            folder = make_v2(parent / name, {} if isinstance(now, str) else now)
+            if isinstance(now, str):
+                write(folder / "now.json", now)
+        make_v1(parent / "old", after=4)
+        for name, (_, word, after) in expected.items():
+            with self.subTest(run=name):
+                entry = scan.run_entry(parent / name)
+                self.assertEqual((entry["format"], entry["state"], entry["after_round"]), (2, word, after))
+        old = scan.run_entry(parent / "old")
+        self.assertEqual((old["format"], old["state"], old["now"], old["after_round"]), (1, "old", None, 4))
+        # Cancelled, unless a run.py works in it again: running, whatever the files say.
+        write_json(parent / "blocked" / "cancelled.json", {"at": "t", "by": "web UI"})
+        self.assertEqual(scan.run_entry(parent / "blocked")["state"], "cancelled")
+        for name in ("blocked", "finished", "old"):
+            holder = Holder(parent / name)
+            try:
+                entry = scan.run_entry(parent / name)
+            finally:
+                holder.close()
+            self.assertEqual((entry["state"], entry["lock_pid"]), ("running", str(os.getpid())), name)
+        self.assertIsNone(scan.run_entry(parent / "finished")["lock_pid"])
+
+    def test_newest_first_by_created_then_by_name_and_an_unknown_time_last(self):
+        parent = fakerun.temporary("mh-scan-order-")
+        now = {"state": "finished", "round": 1}
+        make_v2(parent / "a", now, created="2001-01-02T00:00:00+00:00")
+        make_v2(parent / "b", now, created="2001-01-02T02:00:00+02:00")  # the same moment as a
+        make_v2(parent / "c", now, created="2001-01-03T00:00:00Z")
+        make_v2(parent / "d", now, created="not a time")
+        make_v2(parent / "e", now)
+        write_json(parent / "e" / "run.json", {"version": 2, "id": "e"})  # no "created": its folder's
+        found = scan.runs(parent)
+        self.assertEqual([entry["name"] for entry in found], ["e", "c", "b", "a", "d"])
+        self.assertEqual((found[1]["created"], found[-1]["created"]), ("2001-01-03T00:00:00Z", "not a time"))
+        self.assertEqual((scan.runs(""), scan.runs(parent / "missing")), ([], []))
+
+    def test_only_the_runs_of_the_folder_are_listed_and_reached_by_name(self):
+        parent = fakerun.temporary("mh-scan-only-")
+        current = make_v2(parent / "tcs3", {"state": "paused", "reason": "requested", "round": 1, "after_round": 1})
+        make_v1(parent / "tcs")
+        research = parent / "research"
+        write_json(research / "now.json", {"state": "finished"})  # only being named keeps it out
+        write_json(research / "20261008-101500" / "now.json", {"state": "finished"})
+        write(parent / "notes" / "readme.txt", "notes")
+        (parent / "empty").mkdir()
+        write_json(parent / "v2-only" / "run.json", {"version": 2, "id": "x"})
+        write(parent / "launch.log", "log")
+        os.symlink(current, parent / "link")
+        found = scan.runs(parent, parent / "x" / ".." / "tcs3", skip=[research])
+        self.assertEqual({entry["name"]: entry["current"] for entry in found}, {"tcs": False, "tcs3": True})
+        self.assertIn("research", [entry["name"] for entry in scan.runs(parent)])
+        self.assertTrue(scan.is_run(current) and scan.is_run(parent / "tcs"))
+        for folder in (parent / "notes", parent / "empty", parent / "v2-only", parent / "launch.log",
+                       parent / "missing", "", None):
+            self.assertFalse(scan.is_run(folder), folder)
+        self.assertEqual(scan.run_folder(parent, "tcs3", [research]), str(current))
+        self.assertEqual(scan.run_folder(parent, "tcs", [research]), str(parent / "tcs"))
+        for bad in ("", ".", "..", "../%s/tcs3" % parent.name, str(current), "tcs3/", "TCS3", "research",
+                    "notes", "empty", "v2-only", "launch.log", "link", "missing", None):
+            self.assertIsNone(scan.run_folder(parent, bad, [research]), bad)
+        self.assertIsNone(scan.run_folder("", "tcs3"))
+
+    def test_the_figures_of_each_round_that_has_them(self):
+        parent = fakerun.temporary("mh-scan-figures-")
+        evaluation = {"problems": 4, "solved": 2, "pass": 1, "pass_with_fix": 1, "reject": 1,
+                      "harness_failures": 0, "limit_exceeded": 1, "tokens_weighted": 12.5, "seconds": 30.25,
+                      "calls": 9}
+        figures = dict({key: evaluation[key] for key in scan.FIGURES}, round=1)
+        index = {
+            "rounds": [
+                {"round": 1, "summary": {"evaluation": evaluation}},
+                {"round": 2, "summary": {}},  # no evaluation yet: no figures
+                {"round": 3, "summary": {"judge_all": {"problems": 4, "solved": "x", "pass": True}}},
+                "odd",
+                5,
+                {"round": "a", "summary": []},
+                {"summary": {"evaluation": {"problems": 1}}},
+            ]
+        }
+        folder = make_v2(parent / "run", {"state": "paused", "after_round": 3}, **{"rounds/index.json": index})
+        rows = scan.run_entry(folder)["rounds"]
+        self.assertEqual([row["round"] for row in rows], [1, 3, None])
+        self.assertEqual(rows[0], figures)
+        self.assertEqual(sorted(rows[1]), sorted(figures))
+        self.assertEqual((rows[1]["problems"], rows[1]["solved"], rows[1]["pass"], rows[1]["seconds"]), (4, None, None, None))
+        # A run of the old format: rounds.json's challenger_scores, by iteration.
+        old = make_v1(parent / "old")
+        scores = [{"iteration": 1, "challenger_scores": evaluation}, {"iteration": 2, "challenger_scores": None},
+                  "x", {"iteration": 3}]
+        write_json(old / "rounds.json", scores)
+        self.assertEqual(scan.run_entry(old)["rounds"], [figures])
+        for odd in ("{", "[]", "null", '{"rounds": 5}', '{"rounds": [1, "a"]}', "[1, {}]"):
+            write(folder / "rounds" / "index.json", odd)
+            write(old / "rounds.json", odd)
+            self.assertEqual((scan.run_entry(folder)["rounds"], scan.run_entry(old)["rounds"]), ([], []), odd)
+
+    def test_created_and_the_last_activity(self):
+        parent = fakerun.temporary("mh-scan-times-")
+        folder = make_v2(parent / "run", {"state": "finished", "round": 1}, created="2026-10-05T19:43:00+00:00",
+                         **{"rounds/index.json": {"rounds": []}})
+        os.utime(folder / "now.json", (1_000_000_000, 1_000_000_000))
+        os.utime(folder / "rounds" / "index.json", (1_100_000_000, 1_100_000_000))
+        entry = scan.run_entry(folder)
+        self.assertEqual((entry["created"], entry["workflow"]), ("2026-10-05T19:43:00+00:00", "/w/x.yaml"))
+        self.assertEqual(entry["last"], scan._iso(1_100_000_000))
+        old = make_v1(parent / "old")  # no "created": when its folder was made
+        os.utime(old / "paused.json", (1_200_000_000, 1_200_000_000))
+        entry = scan.run_entry(old)
+        self.assertLess(abs(scan._seconds(entry["created"]) - time.time()), 600)
+        self.assertEqual((entry["last"], entry["workflow"]), (scan._iso(1_200_000_000), None))
+        (old / "paused.json").unlink()
+        os.utime(old, (1_300_000_000, 1_300_000_000))
+        self.assertEqual(scan.run_entry(old)["last"], scan._iso(1_300_000_000), "the folder's own")
+
+    def test_where_a_run_stands_for_the_cancel_marker(self):
+        parent = fakerun.temporary("mh-scan-stands-")
+        cases = [
+            ({"state": "paused", "reason": "interrupted", "round": 2, "after_round": 1}, 1, "paused (interrupted)"),
+            ({"state": "finished", "round": 3}, 3, "finished"),
+            ({"state": "running", "round": 2}, 1, "running"),
+            ({}, None, "unknown"),
+        ]
+        for number, (now, after, words) in enumerate(cases):
+            folder = make_v2(parent / str(number), now)
+            self.assertEqual(scan.where_it_stands(folder), {"after_round": after, "state": words}, now)
+        old = make_v1(parent / "old", after=2)
+        self.assertEqual(scan.where_it_stands(old), {"after_round": 2, "state": "old format"})
+
+    def test_the_view_is_the_run_index_or_a_table_of_the_old_format(self):
+        records = search_of("finished", build_finished)
+        index = (records / "rounds" / "index.md").read_text(encoding="utf-8")
+        self.assertEqual(scan.run_view(records, "runs/search"), {"format": 2, "markdown": index})
+        parent = fakerun.temporary("mh-scan-view-")
+        bare = make_v2(parent / "bare", {"state": "running", "round": 1})
+        self.assertEqual(scan.run_view(bare, "x"), {"format": 2, "markdown": ""})
+        write(bare / "rounds" / "index.md", "# Run index\n" + "x" * 50)
+        with mock.patch.object(scan, "TEXT_LIMIT", 20):
+            text = scan.run_view(bare, "x")["markdown"]
+        self.assertEqual(text, "# Run index\nxxxxxxxx\n\n(index.md has 62 bytes; the first 20 are shown.)\n")
+        old = make_v1(parent / "tcs", after=1, rounds=10)
+        scores = {"problems": 20, "solved": 10, "pass": 9, "reject": 1, "limit_exceeded": 10}
+        write_json(old / "rounds.json", [{"iteration": 1, "challenger_scores": scores}])
+        view = scan.run_view(old, "runs/tcs")
+        self.assertEqual(view["format"], 1)
+        lines = view["markdown"].splitlines()
+        self.assertEqual(lines[0], "# A run of the old format: runs/tcs")
+        self.assertIn("Paused after round 1 of 10 (stop_after).", lines)
+        table = ["| round | problems | solved | pass | reject | limit_exceeded |", "|---|---|---|---|---|---|",
+                 "| 1 | 20 | 10 | 9 | 1 | 10 |"]
+        self.assertEqual(lines[-3:], table)
+        (old / "paused.json").unlink()
+        (old / "rounds.json").unlink()
+        text = scan.run_view(old, "runs/tcs")["markdown"]
+        self.assertNotIn("Paused", text)
+        self.assertTrue(text.endswith("## Rounds\nrounds.json lists no round.\n"))
+
+    def test_an_old_run_that_a_run_beside_it_was_imported_from(self):
+        """A run of the old format that a run of this version beside it was imported from (its
+        run.json's imported.from_run, however the path is spelled) is no run to import next to an
+        empty folder any more, and its view names the run it was imported as."""
+        parent = fakerun.temporary("mh-scan-imported-")
+        old = make_v1(parent / "tcs", after=1, rounds=10)
+        copy = make_v2(parent / "tcs2", {"state": "paused", "after_round": 1})
+        write_json(copy / "cancelled.json", {"at": "2026-10-08T18:00:00+02:00", "by": "web UI"})
+        run = read(copy / "run.json")
+        self.assertEqual(scan.run_state(parent / "tcs3")["old_format_next_to_it"]["folder"], str(old))
+        write_json(copy / "run.json", dict(run, imported={"from_run": str(parent / "tcs2" / ".." / "tcs")}))
+        self.assertIsNone(scan.run_state(parent / "tcs3")["old_format_next_to_it"])
+        lines = scan.run_view(old, "runs/tcs")["markdown"].splitlines()
+        self.assertEqual(lines[2], "run.py cannot continue it. It was imported as **tcs2**: "
+                                   "`runner/import_v1_run.py` copied it into that run of this version.")
+        # Another run of the old format beside them, not imported, is still named.
+        later = make_v1(parent / "tcs-later", after=5)
+        self.assertEqual(scan.run_state(parent / "tcs3")["old_format_next_to_it"]["folder"], str(later))
+        shutil.rmtree(later)
+        # An import record that names nothing (or something else) counts for nothing, and so does
+        # one in a folder that holds no run (an import that stopped half-way has no now.json).
+        for odd in ("x", None, {"from_run": 5}, {"from_run": ""}, {"from_run": str(parent / "missing")}):
+            write_json(copy / "run.json", dict(run, imported=odd))
+            self.assertEqual(scan.run_state(parent / "tcs3")["old_format_next_to_it"]["folder"], str(old), odd)
+        write_json(parent / "tcs2.importing" / "run.json", dict(run, imported={"from_run": str(old)}))
+        self.assertEqual(scan.run_state(parent / "tcs3")["old_format_next_to_it"]["folder"], str(old))
+        self.assertIn("copies it into a records folder", scan.run_view(old, "runs/tcs")["markdown"])
 
 
 # ----------------------------------------------------------------------------------- rounds_view
@@ -2106,6 +2345,9 @@ class OddFilesTests(unittest.TestCase):
             lambda: scan.run_index(records),
             lambda: scan.research_state(base, papers),
             lambda: scan.library(papers, base),
+            lambda: scan.runs(records.parent, records),
+            lambda: scan.run_view(records, "runs/search"),
+            lambda: scan.where_it_stands(records),
         ]
 
     @needs_flock
@@ -2150,6 +2392,11 @@ class OddFilesTests(unittest.TestCase):
                 scan.run_index,
                 lambda p: scan.research_state(p, p),
                 scan.library,
+                scan.runs,
+                scan.run_entry,
+                lambda p: scan.run_view(p, "x"),
+                scan.where_it_stands,
+                lambda p: scan.run_folder(p, "inside"),
             ):
                 try:
                     json.dumps(call(path))

@@ -30,8 +30,10 @@
 //                   judge_v1, goal (goal.turn_inputs);  evaluation.json: imported and v2;  ledger.json, library.json, problems.json,
 //                   usage.json (an /api/usage answer with a weekly limit), texts.json (the texts of workflow.json by key), boot.json,
 //                   flows_generic.json (evaluate_first, propose_then_end, counter: the flows of other YAMLs)
+//   runs.json       hand-written: /api/runs of the runs folder that holds paused.json's run (run: current, paused) with a cancelled run
+//                   (tcs4), a finished one (run-2) and one of the old format (tcs-v1), newest first; /api/runs/view of each by name
 // The tests set up what they need of any other state by changing a copy of these (see setup()).
 
 // The areas run one after the other (importing a module that waits at its top level returns when it has finished). Each file is
 // a list of tests; every test starts from setup(), so none depends on the one before it.
-for (const area of ['overview', 'dialogs', 'research', 'rounds', 'settings', 'calls', 'pages', 'contract']) await import(`./${area}.mjs`);
+for (const area of ['overview', 'dialogs', 'research', 'rounds', 'settings', 'calls', 'pages', 'history', 'contract']) await import(`./${area}.mjs`);

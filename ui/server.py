@@ -11,6 +11,7 @@ process of the runner's Python. Jobs (a search, a research) are detached `runner
 from __future__ import annotations
 
 import calendar
+import contextlib
 import csv
 import io
 import json
@@ -105,6 +106,10 @@ YAML_ERROR = (
     "The workflow file cannot be read as YAML, so nothing started. The YAML tab of Settings shows "
     "the line and column; fix it there and start again."
 )
+# Cancel and Delete change a run's folder only while no run.py works there (the folder's lock).
+BUSY = "A run.py works in this records folder: pause it first."
+# Where Delete moves a run (below the repository's ROOT): nothing is ever erased.
+DELETED_RUNS = ("archive", "deleted-runs")
 
 # (text to look for at the end of a failed job's console, what to tell the user). {python} and {module} in a
 # hint are filled in with the interpreter that ran the job and the package it missed.
@@ -265,6 +270,47 @@ def shown(path):
 def now_text():
     """The local time with its offset, as the runner writes it (2026-10-07T09:12:03+02:00)."""
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")[:-2] + ":" + time.strftime("%z")[-2:]
+
+
+def write_marker(path, value):
+    """A small JSON file that a person may read (cancelled.json, deleted.json), written through a
+    temporary file and a rename, so that a reader never sees half of it."""
+    try:
+        data = (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    except UnicodeEncodeError:  # A folder name with a broken character: written with \u escapes.
+        data = (json.dumps(value, indent=2) + "\n").encode("ascii")
+    temporary = str(path) + ".tmp"
+    try:
+        with open(temporary, "wb") as stream:
+            stream.write(data)
+        os.replace(temporary, str(path))
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+        raise
+
+
+@contextlib.contextmanager
+def folder_lock(folder):
+    """Hold <folder>/.lock the way run.py does (an exclusive flock, taken without waiting) while the
+    UI changes a run's folder; 409 when a run.py works there. A run.py that starts meanwhile finds
+    the folder locked and stops before it does anything. Without flock (Windows) the pid in the
+    file says whether a run.py works there."""
+    path = os.path.join(folder, scan.LOCK_FILE)
+    if fcntl is None:
+        if scan.lock_held(path):
+            raise ApiError(409, BUSY)
+        yield
+        return
+    handle = open(path, "a+", encoding="utf-8")  # noqa: SIM115 -- held while the folder changes
+    try:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ApiError(409, BUSY) from None
+        yield
+    finally:
+        handle.close()
 
 
 class FileAnswer:
@@ -513,6 +559,7 @@ class App:
             "problems": folders.get("problems", ""),
             "answers": folders.get("answers", ""),
             "papers": folders.get("papers", ""),
+            "papers_archive": folders.get("papers_archive", ""),
         }
         # Which models entries are offline stand-in programs, by the program each command starts.
         # Each is judged on its own: one stand-in does not make the other calls free.
@@ -567,7 +614,7 @@ class App:
         path = context["path"]
         marks = [python, path, context["modified"]]
         for folder in (context["paths"]["run"], context["paths"]["research"]):
-            for name in ("now.json", "run.json", "rounds/index.json"):
+            for name in ("now.json", "run.json", "rounds/index.json", scan.CANCELLED):
                 try:
                     info = os.stat(os.path.join(folder, name))
                     marks.append((info.st_mtime_ns, info.st_size))
@@ -742,6 +789,9 @@ class App:
             "platform": sys.platform,
             "ui_python": {"executable": sys.executable, "version": sys.version.split()[0]},
             "efforts": settings.EFFORTS,
+            # The efforts each program takes (Codex has ultra too), and each Codex model's own.
+            "efforts_by_backend": settings.EFFORTS_BY_BACKEND,
+            "model_efforts": settings.model_efforts(),
             "model_suggestions": settings.model_suggestions(),
             "configs": configs,
             "selected": selected,
@@ -882,6 +932,50 @@ class App:
             raise ApiError(404, "This workflow file names no papers folder.")
         return scan.library(papers, context["paths"]["research"])
 
+    def api_library_archive(self, query):
+        """The archived libraries (folders.papers_archive): the old contents of papers/ that Start
+        research put away, newest first: {folder, items: [{name, at, from, names, size, index}]}."""
+        context = self.context(one(query, "config"))
+        return scan.papers_archive(context["paths"]["papers_archive"])
+
+    def post_library_restore(self, body):
+        """Bring an archived library back into papers/. What papers/ holds now (but .gitkeep) goes
+        to the archive first, so nothing is lost; then the archived folder's files move in, and the
+        emptied archive folder goes. Not while a research works on the papers folder (409)."""
+        context = self.context(body.get("config"))
+        papers, archive = context["paths"]["papers"], context["paths"]["papers_archive"]
+        name = clean(body.get("name") or "")
+        if not papers or not archive:
+            raise ApiError(404, "This workflow file names no papers folder or no papers_archive folder.")
+        source = os.path.join(archive, name)
+        if not name or "/" in name or "\\" in name or name.startswith(".") or not os.path.isdir(source):
+            raise ApiError(404, "That archived library does not exist.")
+        research = context["paths"]["research"]
+        for session in scan.unfinished_research_sessions(research):
+            if scan.lock_held(os.path.join(session, scan.LOCK_FILE)):
+                raise ApiError(409, "A research session is running: pause it first.")
+        os.makedirs(papers, exist_ok=True)
+        swapped = None
+        current = [n for n in os.listdir(papers) if n != ".gitkeep"]
+        if current:
+            swapped = time.strftime("%Y-%m-%d %H.%M.%S")
+            while os.path.exists(os.path.join(archive, swapped)):
+                swapped += "+"
+            target = os.path.join(archive, swapped)
+            os.makedirs(target)
+            for entry in current:
+                os.rename(os.path.join(papers, entry), os.path.join(target, entry))
+            with open(os.path.join(target, "archived.json"), "w", encoding="utf-8") as stream:
+                stream.write(json.dumps({"from": papers, "at": now_text(), "names": current, "by": "restore of " + name}) + "\n")
+        for entry in os.listdir(source):
+            if entry != "archived.json":
+                os.rename(os.path.join(source, entry), os.path.join(papers, entry))
+        marker = os.path.join(source, "archived.json")
+        if os.path.exists(marker):
+            os.unlink(marker)
+        os.rmdir(source)
+        return {"restored": name, "archived_current_as": swapped}
+
     def api_library_file(self, query):
         """One file of papers/, as bytes (the page opens it as a blob)."""
         context = self.context(one(query, "config"))
@@ -917,34 +1011,99 @@ class App:
         os.replace(temporary, file)
         return {"round": wanted}
 
+    # ------------------------------------------------------------ the runs: History, Cancel, Delete
+    # A run is one search in a records folder of its own, named by the folder. folders.run names the
+    # current run; the folder that holds it is the runs folder, where every run stays until Delete.
+    def runs_folder(self, context):
+        """(the runs folder, the current run's folder): the folder that holds folders.run, and the
+        folder folders.run names (which need not exist yet)."""
+        current = context["paths"]["run"]
+        if not current:
+            raise ApiError(404, "This workflow file names no records folder for its search.")
+        return os.path.dirname(current), current
+
+    def run_named(self, context, name):
+        """The folder of the run `name` of the runs folder: a folder right inside it that holds a
+        run; never the research flow's records, a link, or a path that leads anywhere else (404)."""
+        parent, _ = self.runs_folder(context)
+        folder = scan.run_folder(parent, name, skip=[context["paths"]["research"]])
+        if folder is None:
+            raise ApiError(404, f'There is no run "{name}" in {shown(parent)}.')
+        return folder
+
+    def api_runs(self, query):
+        """The History page: every run of the runs folder, newest first (scan.runs), with the runs
+        folder (parent) and the folder that folders.run names now (current)."""
+        context = self.context(one(query, "config"))
+        parent, current = self.runs_folder(context)
+        found = scan.runs(parent, current, skip=[context["paths"]["research"]])
+        return {"parent": parent, "current": current, "runs": found}
+
+    def api_runs_view(self, query):
+        """One run of the History page as Markdown: its run index (rounds/index.md), or for a run of
+        the old format a short table made from its rounds.json and paused.json."""
+        context = self.context(one(query, "config"))
+        name = clean(one(query, "name", ""))
+        folder = self.run_named(context, name)
+        view = scan.run_view(folder, shown(folder))
+        return {"name": name, "folder": folder, **view}
+
     def post_run_cancel(self, body):
-        """Cancel the search's run: its records folder is moved, whole, to
-        archive/cancelled-runs/<folder name>-<YYYYMMDD-HHMMSS>/ (nothing is deleted), so that the next
-        Start search begins a new run from round 1 in the same folder. Not while a run.py works there:
-        the move holds the folder's lock itself, so a run.py starting meanwhile waits at the lock."""
+        """Cancel the current run for good: <records>/cancelled.json says when, by whom, after which
+        round and in what state. Nothing is moved or deleted: the run stays in the runs folder
+        (History lists it; only Delete moves it out), and the page's next Start asks for a new run
+        name, that is a new records folder. Cancelling again changes nothing: the marker that is
+        there is the answer. Not while a run.py works in the folder, or a search on it is starting
+        (409): the marker is written holding the folder's lock."""
         context = self.context(body.get("config"))
         run = context["paths"]["run"]
-        if not run or not os.path.isdir(run):
-            raise ApiError(404, "There is no run to cancel: its records folder does not exist.")
-        lock_path = os.path.join(run, scan.LOCK_FILE)
-        handle = open(lock_path, "a+", encoding="utf-8")  # noqa: SIM115 -- held during the move
-        try:
-            if fcntl is not None:
-                try:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    raise ApiError(409, "A run.py works in this records folder: pause it first.") from None
-            elif scan.lock_held(lock_path):
-                raise ApiError(409, "A run.py works in this records folder: pause it first.")
-            place = ROOT / "archive" / "cancelled-runs"
+        if not run or not scan.is_run(run):
+            raise ApiError(404, "There is no run to cancel.")
+        self._not_while_live(context)
+        with folder_lock(run):
+            marker = scan.cancelled(run)
+            if marker is None:
+                marker = {"at": now_text(), "by": "web UI", **scan.where_it_stands(run)}
+                write_marker(os.path.join(run, scan.CANCELLED), marker)
+        return {"cancelled": marker, "folder": run}
+
+    def post_run_delete(self, body):
+        """Delete a run: its folder is moved, whole, to the repository's
+        archive/deleted-runs/<name>-<YYYYMMDD-HHMMSS>/, with a deleted.json there (when, from where,
+        by whom). Nothing is erased, and this is the only way a run leaves the runs folder. Not
+        while a run.py works there, or a search on the current run is starting (409): the move
+        holds the folder's lock. The current run may be deleted too: folders.run then names a
+        folder that is not there, and the next Start begins a new run in it."""
+        context = self.context(body.get("config"))
+        name = clean(body.get("name"))
+        folder = self.run_named(context, name)
+        was_current = same_place(folder, context["paths"]["run"])
+        if was_current:
+            self._not_while_live(context)
+        place = ROOT.joinpath(*DELETED_RUNS)
+        with folder_lock(folder):
             place.mkdir(parents=True, exist_ok=True)
-            target = place / f"{os.path.basename(os.path.normpath(run))}-{time.strftime('%Y%m%d-%H%M%S')}"
-            shutil.move(run, str(target))
-        finally:
-            handle.close()
-        with open(target / "cancelled.json", "w", encoding="utf-8") as stream:
-            stream.write(json.dumps({"at": now_text(), "from": run, "config": str(self.config_path(body.get("config")))}) + "\n")
-        return {"moved_to": str(target)}
+            stamp = f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
+            target, number = place / stamp, 1
+            while os.path.lexists(str(target)):  # Two runs of one name deleted in the same second.
+                number += 1
+                target = place / f"{stamp}-{number}"
+            shutil.move(folder, str(target))
+        note = {"at": now_text(), "from": folder, "by": "web UI"}
+        try:
+            write_marker(target / "deleted.json", note)
+        except OSError as error:
+            message = f"The run was moved to {target}, but its deleted.json was not written: {error}"
+            raise ApiError(500, message) from None
+        return {"moved_to": str(target), "was_current": was_current}
+
+    def _not_while_live(self, context):
+        """409 while a search works on the current run, as for Start: one this UI started a moment
+        ago has not taken the folder's lock yet (the lock alone would let Cancel or Delete in), and
+        one started outside the UI is found in a fresh process table."""
+        jobs.process_table(fresh=True)  # A search started a moment ago must be seen.
+        if self.live(context):
+            raise ApiError(409, BUSY)
 
     def diagnose(self, job, context=None):
         """Turn the end of a failed job's console into a plain explanation and a next step."""
@@ -2137,6 +2296,7 @@ class App:
             "folders.problems": "jobs",
             "folders.answers": "answers",
             "folders.papers": "papers",
+            "folders.papers_archive": "papers-archive",
             "folders.research": "research",
             "flows.search.variables.rounds": int(rounds),
             "flows.search.variables.seed_harness": str(ROOT / "seeds" / "goal"),
@@ -2300,8 +2460,11 @@ GET_ROUTES = {
     "/api/plan": App.api_plan,
     "/api/state": App.api_state,
     "/api/rounds": App.api_rounds,
+    "/api/runs": App.api_runs,
+    "/api/runs/view": App.api_runs_view,
     "/api/library": App.api_library,
     "/api/library/file": App.api_library_file,
+    "/api/library/archive": App.api_library_archive,
     "/api/ledger": App.api_ledger,
     "/api/usage": App.api_usage,
     "/api/limits": App.api_limits,
@@ -2339,6 +2502,8 @@ POST_ROUTES = {
     "/api/run/retry-now": App.post_retry_now,
     "/api/run/pause-after": App.post_run_pause_after,
     "/api/run/cancel": App.post_run_cancel,
+    "/api/library/restore": App.post_library_restore,
+    "/api/run/delete": App.post_run_delete,
 }
 
 

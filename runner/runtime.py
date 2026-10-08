@@ -1412,6 +1412,21 @@ def uses_ultracode(model, session):
     return bool(session.ultracode) if session.kind == "ask" else bool(model.get("ultracode", False))
 
 
+# A model's `fast: true` (the workflow file). Codex: the service tier "priority", which Codex calls
+# Fast (~/.codex/models_cache.json: about 1.5-2x speed for more usage; for a model that does not
+# offer it, Codex leaves the tier out of its requests and says so in its log). Claude Code: the
+# fastMode setting in --settings, the opt-in a --print session needs (Opus models only, where the
+# account has fast mode; elsewhere the CLI keeps it off and the call goes on as usual). The model
+# is told nothing.
+CODEX_FAST_TIER = "priority"
+
+
+def fast_mode(model):
+    """Whether a call runs in fast mode: its model's `fast` is true. Any other value is false
+    (run.py check warns about one that is not true or false). request.json records it."""
+    return model.get("fast") is True
+
+
 def claude_warnings(model, shell):
     """What looks wrong in a Claude Code model, as warnings (SPEC 7.2 row 54): a gpt- model, and a
     shell on native Windows, where Claude Code cannot sandbox it (a `command` that starts with wsl
@@ -1456,6 +1471,10 @@ def claude_warnings(model, shell):
 #   ultracode: including the keyword "ultracode" in a prompt opts that turn into the Workflow
 #     tool (the keyword trigger is on by default). The `ultracode` settings key would instead
 #     switch the session to xhigh effort, below the max we want, so it is not used.
+#   fastMode (2.1.289): a non-interactive session is in fast mode only when the flag settings
+#     (--settings) have "fastMode": true, the model has it (Opus) and the account allows it;
+#     otherwise the CLI keeps it off (its result says fast_mode_state) and the call goes on.
+#     --effort takes low, medium, high, xhigh or max (no ultra).
 #   CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 strips most environment variables from Bash subprocesses.
 #   CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: in --print mode, once the session's turn has ended, the
 #     CLI waits for its background sub-agents and workflows (and the session wakes again when they
@@ -1865,6 +1884,9 @@ def claude_once(
     }
     if ultracode:
         settings["enableWorkflows"] = True
+    fast = fast_mode(model)
+    if fast:
+        settings["fastMode"] = True
     # Environment variables added to the CLI's own (request.json records them; see the notes
     # above): runner.claude_env, then the model's env and the session's.
     environment = {**CLAUDE_ENV, **text_values(model.get("env")), **text_values(session.env)}
@@ -1923,6 +1945,7 @@ def claude_once(
         "cli_path": cli_path(model["command"]),
         "tools": allowed,
         "ultracode": ultracode,
+        "fast": fast,
         "environment": environment,
         "session": {"id": session_id, "resume": session.resume, "kept": session_id is not None},
         "resumed_from": session.resumed_from,
@@ -2169,6 +2192,9 @@ def codex_once(
         "model_reasoning_summary": model.get("reasoning_summary", "auto"),
         "hide_agent_reasoning": False,
     }
+    fast = fast_mode(model)
+    if fast:
+        overrides["service_tier"] = CODEX_FAST_TIER
     if (model.get("compact_tokens") or 0) > 0:
         overrides["model_auto_compact_token_limit"] = model["compact_tokens"]
     if sys.platform == "win32":
@@ -2243,6 +2269,7 @@ def codex_once(
             "model_name": session.model_name,
             "backend": "codex",
             "cli_path": cli_path(model["command"]),
+            "fast": fast,
             "access": {**resolved, "requested": access.describe()},
             "hidden": [str(path) for path in session.hidden],
             "output_schema": str(session.schema) if session.schema else None,

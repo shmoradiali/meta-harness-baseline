@@ -5,7 +5,7 @@
 import { get, post } from '../api.js';
 import { h, button, badge, note, replace, fmt, plural, kv, confirmAction, reportError, toast, emptyState, spinner, preserve, activate } from '../ui.js';
 import { document_ } from '../text.js';
-import { store, configPath, navigate, refreshPlan } from '../store.js';
+import { store, configPath, navigate, refreshPlan, runPhase } from '../store.js';
 
 // What a new problem or answer file may end in; '' is a file without an extension.
 const EXTENSIONS = ['.md', '.txt', '.tex', ''];
@@ -46,11 +46,19 @@ function eachRoundText() {
 }
 
 // ------------------------------------------------------------------ notes above the table
+// Whether the run in the records folder goes on: it does unless it was cancelled (Cancel run), and then the next Start
+// begins a new run under a new name instead.
+const goesOn = () => Boolean(data && data.run) && runPhase() !== 'cancelled';
+
 // What the run in the records folder makes of this folder. Problems may change between rounds: every evaluation takes
 // the folder as it is when it starts, and a difference from the round before is a warning of that round, never a refusal.
 function runNotes() {
   const check = data.run;
   if (!check) return [];
+  if (!goesOn()) {
+    return [note('info', h('strong', null, `The run in the search's records folder${check.path ? ` (${check.path})` : ''} was cancelled. `),
+      'The next Start begins a new run under a new name: its first evaluation takes this folder as it is then.')];
+  }
   const items = [note('info', h('strong', null, `The search's records folder holds a run${check.path ? ` (${check.path})` : ''}. `),
     'Problems may change between its rounds: the next evaluation takes this folder as it is when it starts, and lists what was added, removed or changed since the round before as a warning. ',
     'Problems change between runs too, so compare rounds of one run on the same problem (the Rounds page). Reference answers may change at any time; the proposer reads them as they are at its next session.')];
@@ -164,11 +172,11 @@ function textarea(value, label, focus) {
 }
 
 function runReminder() {
-  return data.run ? note('info', 'The run in the records folder goes on with the folder as it is: its next evaluation takes this change and warns that the problems differ from the round before.') : null;
+  return goesOn() ? note('info', 'The run in the records folder goes on with the folder as it is: its next evaluation takes this change and warns that the problems differ from the round before.') : null;
 }
 
 function addReminder() {
-  return data.run ? note('info', 'The next evaluation of the run in the records folder includes a new problem (with a warning that the problems changed); earlier rounds keep the problems they had.') : null;
+  return goesOn() ? note('info', 'The next evaluation of the run in the records folder includes a new problem (with a warning that the problems changed); earlier rounds keep the problems they had.') : null;
 }
 
 function drawAdd() {
@@ -278,7 +286,7 @@ function drawAnswerEdit(row) {
       h('p', null, 'A reference answer for ', h('strong', { class: 'mono' }, row.id), ': a proof, notes, or a strong model\'s trajectory. Only the proposer reads it.'))),
     suffix ? field('Extension', suffix, 'Only the name differs: all are read as plain text. A folder answers/<id>/ can hold several files; create it by hand.') : null,
     field('Answer', textarea(draft.text, 'Reference answer', 'answer-text'), h('span', null, 'Written to ', label, '.')),
-    data.run ? note('info', 'The proposer of the run in the records folder reads the new text at its next session.') : null,
+    goesOn() ? note('info', 'The proposer of the run in the records folder reads the new text at its next session.') : null,
     h('div', { class: 'row' },
       button({ label: 'Save', icon: 'save', kind: 'primary', tip: 'Write the answer file.', onClick: () => saveAnswer(row) }),
       button({ label: 'Cancel', tip: 'Close the editor without writing anything.', onClick: () => { mode = 'view'; draft = {}; drawDetail(); } })));
@@ -338,7 +346,7 @@ async function change(endpoint, body, done, problemSet = true) {
     const answer = await post(endpoint, { config: configPath(), ...body });
     data = answer;
     toast(done);
-    if (problemSet && answer.run) toast('The next evaluation of the run takes the folder as it is now, and warns that its problems changed.');
+    if (problemSet && goesOn()) toast('The next evaluation of the run takes the folder as it is now, and warns that its problems changed.');
     return answer;
   } catch (error) {
     reportError(error);
@@ -383,7 +391,7 @@ async function deleteProblem(row) {
     lines: [
       h('p', null, 'This deletes ', h('span', { class: 'mono' }, `${shown(data.path)}/${row.file}`), ' from the disk. The UI cannot bring it back.'),
       row.answers.length ? `Its answer files stay in the answers folder: ${row.answers.join(', ')}.` : null,
-      data.run ? note('info', 'The run in the records folder goes on: its next evaluation leaves this problem out and warns that the problems changed.') : null,
+      goesOn() ? note('info', 'The run in the records folder goes on: its next evaluation leaves this problem out and warns that the problems changed.') : null,
       'To leave a problem out without deleting it, rename its file to start with _ in a file manager: run.py skips such files.',
     ].filter(Boolean),
     confirm: 'Delete problem', tip: `Delete ${row.file}.`, danger: true,
@@ -412,7 +420,7 @@ async function deleteAnswer(row, file) {
     title: `Delete answers/${name}?`,
     lines: [
       h('p', null, 'This deletes ', h('span', { class: 'mono' }, `${shown(data.answers_dir)}/${name}`), ' from the disk. The UI cannot bring it back.'),
-      data.run ? 'The proposer reads the answers as they are at its next session.' : null,
+      goesOn() ? 'The proposer reads the answers as they are at its next session.' : null,
     ].filter(Boolean),
     confirm: 'Delete answer', tip: `Delete answers/${name}.`, danger: true,
   });

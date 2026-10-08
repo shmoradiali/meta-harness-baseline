@@ -90,14 +90,14 @@ function stateNotice(model, researcher, since, buttons) {
     [buttons.continue, buttons.start('Start new research'), buttons.call]];
   }
   if (model.state === 'abandoned') {
-    // run.py research skips an abandoned session: pressing Continue would begin a new one (and move the papers to the Trash).
+    // run.py research skips an abandoned session: pressing Continue would begin a new one (and archive the papers).
     return [note('warn', h('strong', null, 'Research abandoned. '), session.message || '',
-      ` It is not resumed: Start research begins a new session, after the contents of ${where} go to the Trash.`),
+      ` It is not resumed: Start research begins a new session, after the contents of ${where} are archived.`),
     [buttons.start('Start new research'), buttons.call]];
   }
   if (model.state === 'v1') {
     return [note('info', h('strong', null, 'The newest research session is of the old format. '),
-      `It is shown as it was, read only. Start research begins a session of this version, after the contents of ${where} go to the Trash.`),
+      `It is shown as it was, read only. Start research begins a session of this version, after the contents of ${where} are archived.`),
     [buttons.start('Start research')]];
   }
   return [note('info', `No research session yet. ${holdsWords(model.papers)}.`), [buttons.start('Start research')]];
@@ -114,9 +114,9 @@ export function researchCard(model) {
   const buttons = {
     call: session && session.call ? named('research-call', button({ label: 'Open the call', icon: 'ledger', small: true, kind: 'ghost', onClick: () => openCall(session.call),
       tip: `Open the ${researcher}'s call: the exact prompt sent, every event of the session (searches, fetches, sub-agents), its tokens and its files.` })) : null,
-    start: (text) => named('research-start', button({ label: text, icon: 'search', small: true, onClick: startResearch, tip: 'Open the Start research dialog: task, keep top, model, and what goes to the Trash.' })),
+    start: (text) => named('research-start', button({ label: text, icon: 'search', small: true, onClick: startResearch, tip: 'Open the Start research dialog: task, keep top, model, and what goes to the archive.' })),
     continue: named('research-continue', button({ label: 'Continue research', icon: 'play', small: true, kind: 'primary', onClick: continueResearch,
-      tip: 'Resume the saved session (run.py research): nothing goes to the Trash.' })),
+      tip: 'Resume the saved session (run.py research): nothing goes to the archive.' })),
   };
   const [notice, row] = stateNotice(model, researcher, since, buttons);
   return h('div', { class: 'stack' },

@@ -42,7 +42,10 @@ STRUCTURE = ("version", "flows", "steps")
 ENGINE_SECTIONS = ("folders", "models", "texts", "runner")  # sections with a meaning for run.py
 
 BACKENDS = ("codex", "claude")
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
+EFFORTS = ("low", "medium", "high", "xhigh", "max")  # Claude Code's --effort
+# The efforts each CLI takes: Codex also ultra (the models that offer it; ~/.codex/models_cache.json
+# lists each model's), Claude Code low to max.
+BACKEND_EFFORTS = {"codex": EFFORTS + ("ultra",), "claude": EFFORTS}
 SUMMARIES = {"codex": ("auto", "concise", "detailed", "none"), "claude": ("auto", "none")}
 WEB_SEARCH = ("live", "disabled")
 PRICES = ("price_input", "price_cached_input", "price_cache_write", "price_output")
@@ -73,6 +76,7 @@ MODEL_KEYS = {
     "timeout_seconds": 0,
     "web_search": REQUIRED,
     "env": {},
+    "fast": False,  # codex: the service tier Fast (priority); claude: Claude Code's fast mode
     "tools": True,  # base models only
     "shell": False,  # base models only, claude only
     "windows_sandbox": "unelevated",  # codex only
@@ -110,7 +114,7 @@ KIND_KEYS = {
             "retry_previous": None, "resume_session": False, "continue_prompt": None},
     "compute": {"compute": REQUIRED, "outputs": None},
     "choose": {"candidates": REQUIRED, "order": REQUIRED, "copy": None},
-    "trash": {"folder": REQUIRED, "keep": []},
+    "trash": {"folder": REQUIRED, "keep": [], "to": None},
 }
 # What a default of None means where run.py works it out itself.
 WORKED_OUT = {
@@ -683,6 +687,13 @@ def check_models(workflow, warn):
                      "pause", place)
 
 
+def efforts_of(backend):
+    """The efforts the CLI of a backend takes (BACKEND_EFFORTS); for a backend that is not one,
+    Codex's, which hold Claude Code's."""
+    return BACKEND_EFFORTS.get(backend if isinstance(backend, str) else "codex",
+                               BACKEND_EFFORTS["codex"])
+
+
 def check_model(workflow, warn, name, entry, used, priced):
     where = f"models.{name}"
     for key in entry:
@@ -711,9 +722,17 @@ def check_model(workflow, warn, name, entry, used, priced):
                 shown = "missing" if key not in entry else "empty"
                 warn(f"{where}.{key} is {shown}: a step that uses this model will pause",
                      child_path(where, key) if key in entry else where)
-        elif key == "effort" and value not in EFFORTS:
-            warn(f"{where}.effort `{value}` is not one of {', '.join(EFFORTS)}: the CLI gets it "
-                 "as written", f"{where}.effort")
+        elif key == "effort" and value not in efforts_of(backend):
+            if backend == "claude":
+                why = "; ultra is for Codex models" if value == "ultra" else ""
+                warn(f"{where}.effort `{value}` is not an effort of Claude Code (Claude Code "
+                     f"accepts {', '.join(EFFORTS)}{why}): the CLI gets it as written",
+                     f"{where}.effort")
+            else:
+                warn(f"{where}.effort `{value}` is not one of {', '.join(efforts_of(backend))}: "
+                     "the CLI gets it as written", f"{where}.effort")
+    if "fast" in entry and not isinstance(entry["fast"], bool):
+        warn(f"{where}.fast must be true or false: it counts as false", f"{where}.fast")
     allowed = SUMMARIES.get(backend if isinstance(backend, str) else "codex", SUMMARIES["codex"])
     if "reasoning_summary" in entry and entry["reasoning_summary"] not in allowed:
         warn(f"{where}.reasoning_summary must be one of {', '.join(allowed)}",
@@ -2234,7 +2253,8 @@ def walk_text(workflow, flow, path):
 # ==================================================================================================
 # The outline: what the web UI draws (Settings, the diagrams, the Texts tab, the Guide)
 # ==================================================================================================
-CHOICES = {"backend": list(BACKENDS), "effort": list(EFFORTS), "web_search": list(WEB_SEARCH)}
+CHOICES = {"backend": list(BACKENDS), "web_search": list(WEB_SEARCH)}
+# (An effort's and a reasoning_summary's choices are the model's backend's: efforts_of, SUMMARIES.)
 # Mappings whose values are fields of their own (values.round, retries.waits_seconds, ...).
 FLATTENED = ("values", "compute", "set", "save", "index", "goal_session", "retry_previous",
              "retries", "goal_sessions", "variables")
@@ -2255,7 +2275,7 @@ def outline(text, path=None):
                  other plain section with their fields; models, flows, steps, texts without,
      "models": {name: {path, line, comment, backend, model, effort, web_search,
                 reasoning_summary, timeout_seconds, tools, shell, compact_tokens, ultracode,
-                fields, used_by}},
+                fast, fields, used_by}} (the settings the file gives; effort choices by backend),
      "flows": {name: {path, line, end_line, comment, title, records, new_folder_each_start,
                variables, start, fields, walk: [[node, round]], walk_text,
                nodes: [{id, path, title, steps, new_round, next: [{if, go, label}], line, comment,
@@ -2300,7 +2320,8 @@ def outline(text, path=None):
         model = {"path": f"models.{name}", "line": key.start_mark.line + 1,
                  "comment": comment_above(lines, key.start_mark.line, key.start_mark.column)}
         for setting in ("backend", "model", "effort", "web_search", "reasoning_summary",
-                        "timeout_seconds", "tools", "shell", "compact_tokens", "ultracode"):
+                        "timeout_seconds", "tools", "shell", "compact_tokens", "ultracode",
+                        "fast"):
             if setting in entry:
                 model[setting] = workflow.data["models"][name][setting]
         model["fields"] = fields(workflow, lines, node, f"models.{name}",
@@ -2366,6 +2387,8 @@ def field(workflow, lines, path, key_node, value_node, parents, backend=None):
              "trailing": comment_after(lines, value_node)}
     if kind in CHOICES:
         entry["choices"] = list(CHOICES[kind])
+    elif kind == "effort":
+        entry["choices"] = list(efforts_of(backend))
     elif kind == "reasoning_summary":
         entry["choices"] = list(SUMMARIES.get(backend if isinstance(backend, str) else "codex",
                                               SUMMARIES["codex"]))

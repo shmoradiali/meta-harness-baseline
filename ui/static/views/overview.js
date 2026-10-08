@@ -6,7 +6,7 @@ import { h, button, action, badge, note, replace, fmt, plural, emptyState, prese
 import {
   store, isLive, navigate, configPath, configLabel, pausingSearch, runOf, runPhase, runningAt, mainAction, nodeTitle, nextWords, nextStep, roundsPlanned,
   interruptionText, outline, searchFlow, searchPlan, pauseAfter, lateAfterWords, folderName, statusWords, elapsedSince, handoverOf, handoverRule,
-  oldFormatNotes, pauseWords,
+  oldFormatNotes, pauseWords, cancelledWords,
 } from '../store.js';
 import {
   mainActionOptions, cancelRun, runCheck, runDemo, setPauseAfter, startResearch,
@@ -90,21 +90,27 @@ function mainExplain(offer) {
     return 'Goes on with the next round. Shows what runs next and asks before anything is sent.';
   }
   if (offer === 'more') return 'All rounds are done. Asks for the new number of rounds, saves it into the workflow file, and continues.';
-  return phase === 'old' ? 'The records folder holds a run of the old format: Start begins a new run there (its warning says how to import the old one instead).'
+  if (offer === 'new') return 'Asks for the new run\'s name (its folder in the runs folder), saves it as folders.run, and begins round 1 there. Asks before anything is sent.';
+  return phase === 'old' ? 'The records folder holds a run of the old format: Start begins a new run under a new name (its warning says how to import the old one instead).'
     : `${walkSummary() || 'Walks the flow of the workflow file.'} Asks before anything is sent.`;
 }
 
+// Cancel run is offered for a run in the records folder that is not cancelled (while one runs, it waits for a pause).
+const CANCELLABLE = ['running', 'paused', 'blocked', 'interrupted', 'stopped', 'finished'];
+
 function actionBar() {
   const busy = isLive() ? (pausingSearch() ? 'The search is pausing: wait until it has finished saving.' : 'A search is running. Pause it first.') : false;
+  const phase = runPhase();
   return h('div', { class: 'actions' },
     named('main', action({ ...mainActionOptions(), explain: mainExplain(mainAction()) })),
-    pauseAfterField(),
-    runPhase() !== 'none' ? named('cancel', action({ label: 'Cancel run', icon: 'stop', kind: 'danger', disabled: busy,
-      tip: 'Move this run\'s records folder to archive/cancelled-runs/ (nothing is deleted), so that Start search begins a new run from round 1.',
-      explain: 'Ends this run for good, for example after the problem set changed: its folder goes to the archive, and the next Start begins round 1.', onClick: cancelRun })) : null,
+    // A run that is not continued (cancelled, or of the old format) has no round to pause after: the Start dialog asks.
+    phase === 'cancelled' || phase === 'old' ? null : pauseAfterField(),
+    CANCELLABLE.includes(phase) ? named('cancel', action({ label: 'Cancel run', icon: 'stop', kind: 'danger', disabled: busy,
+      tip: 'End this run for good: it stays in the runs folder with all its records (History), and the next Start begins a new run under a new name.',
+      explain: 'Ends this run for good, for example after the problem set changed: it stays in History, and Start then begins a new run under a new name.', onClick: cancelRun })) : null,
     named('research', action({ label: 'Start research', icon: 'search',
-      tip: 'Run `run.py research`: move the papers folder\'s contents to the Trash, then let the researcher collect papers for a task and write index.md. You confirm first.',
-      explain: 'Rebuilds the research library (papers/) for a task: its contents go to the Trash first. A running search is warned about, not refused.', onClick: startResearch })),
+      tip: 'Run `run.py research`: move the papers folder\'s contents to the archive, then let the researcher collect papers for a task and write index.md. You confirm first.',
+      explain: 'Rebuilds the research library (papers/) for a task: its contents go to the archive first. A running search is warned about, not refused.', onClick: startResearch })),
     named('check', action({ label: 'Check setup', icon: 'check',
       tip: 'Run `run.py check`: read this workflow file, walk its flows dry, count the problems and list the warnings. Makes no model call and writes nothing.',
       explain: 'Reads the workflow file, walks the flows, counts the problems, lists the warnings. No model call.', onClick: runCheck })),
@@ -243,6 +249,10 @@ function nowPanel() {
   } else if (phase === 'old') {
     title = 'A run of the old format';
     lines.push(...oldFormatNotes(run).map(({ text, command }) => withCommand(text, command, 'the import command')));
+  } else if (phase === 'cancelled') {
+    title = `Cancelled${run.after_round ? ` after round ${run.after_round}${of}` : ''}`;
+    lines.push(note('info', cancelledWords(run),
+      h('div', { class: 'row' }, named('history', button({ label: 'Open History', icon: 'history', small: true, tip: 'Every run of the runs folder: View its run index, or Delete it (to the archive).', onClick: () => navigate('history') })))));
   } else if (phase === 'running') {
     if (runningAt()) {
       title = `Running round ${now.round}${of}: ${nodeTitle(now.node)}${now.step ? ` (${now.step})` : ''}`;
@@ -287,7 +297,8 @@ function nowPanel() {
     h('strong', null, title),
     lines.map((line) => h('span', null, line)),
     blocked,
-    phase === 'finished' ? handoverBlock() : null,
+    // A run cancelled after it had finished keeps its handover: the harness it chose is still the result of its rounds.
+    phase === 'finished' || (phase === 'cancelled' && now.state === 'finished') ? handoverBlock() : null,
     phase !== 'running' && phase !== 'finished' && data.diagnosis && job && job.status !== 'stopped' ? diagnosisNote(data.diagnosis) : null);
 }
 
@@ -350,9 +361,10 @@ function roundsStrip() {
     h('span', { class: 'row' }, running ? badge('running', 'accent live') : totals ? badge('done', 'good', 'check') : null,
       handover && entry.round === handover.round ? badge('handover', 'good', 'crown') : null));
   });
-  // The round under way, or the one that comes next, has no finished step yet, so the run index has no row for it.
+  // The round under way, or the one that comes next, has no finished step yet, so the run index has no row for it. A cancelled
+  // run has no next round.
   const next = nextStep();
-  const coming = runningAt() ? { round: now.round, node: now.node, words: 'at work' } : next && phase !== 'finished' ? { ...next, words: 'next' } : null;
+  const coming = runningAt() ? { round: now.round, node: now.node, words: 'at work' } : next && phase !== 'finished' && phase !== 'cancelled' ? { ...next, words: 'next' } : null;
   const last = rounds.length ? rounds[rounds.length - 1].round : 0;
   if (coming && coming.round > last) {
     rows.push(h('div', { class: 'round-row pending' }, h('strong', null, String(coming.round)), h('span', { class: 'small muted' }, '—'),
@@ -437,7 +449,7 @@ export async function render(container, params) {
         parts.figure, parts.now),
       card('Rounds', 'One line per round: where its harness came from, how many problems it solved, what that used.', parts.rounds,
         button({ label: 'Open the rounds view', icon: 'grid', small: true, tip: 'Every problem in every round, side by side.', onClick: () => navigate('rounds') })),
-      card('Research library', 'Start research rebuilds papers/ for a task: its contents go to the Trash first, then one researcher session keeps the top sources there with an index.md. The proposer reads it, read-only.', parts.research),
+      card('Research library', 'Start research rebuilds papers/ for a task: its contents go to the archive first, then one researcher session keeps the top sources there with an index.md. The proposer reads it, read-only.', parts.research),
       parts.warningsCard,
       card('Tokens used so far', 'What this run has used, by kind of token, by role and by base model; calls still running are estimated apart.', parts.spend,
         button({ label: 'Open the LLM ledger', icon: 'ledger', small: true, tip: 'See every call with its full prompt, reply and tokens.', onClick: () => navigate('ledger') })),
@@ -480,7 +492,8 @@ export function update(topic) {
   // The panel carries clocks, so compare what would be shown: an unchanged panel stays as it is.
   const now = nowPanel();
   if (changed('now', now.outerHTML)) preserve(parts.now, () => replace(parts.now, now));
-  if (changed('rounds', [run.rounds, run.handover, run.now, roundsData && roundsData.live, store.plan && store.plan.flows])) preserve(parts.rounds, () => replace(parts.rounds, roundsStrip()));
+  // The phase counts too: a run that was cancelled keeps its rounds, but no longer has a next one.
+  if (changed('rounds', [run.rounds, run.handover, run.now, roundsData && roundsData.live, store.plan && store.plan.flows, runPhase()])) preserve(parts.rounds, () => replace(parts.rounds, roundsStrip()));
   const research = researchState();
   if (changed('research', [research, outline() && outline().flows && Object.keys(outline().flows)])) preserve(parts.research, () => replace(parts.research, research ? researchCard(research) : note('info', 'The server did not report the research library.')));
   if (changed('warnings', run.warnings)) preserve(parts.warnings, () => replace(parts.warnings, warningsBody()));

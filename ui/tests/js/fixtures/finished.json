@@ -246,6 +246,7 @@
       },
       "pausing": null,
       "pause_after": null,
+      "cancelled": null,
       "old_format_next_to_it": null,
       "lock_pid": null
     },

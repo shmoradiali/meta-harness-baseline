@@ -14,8 +14,8 @@ module imports runtime at its top):
                        record=None)
 
   model         the base model's entry, the dict codex_once takes: command (the Codex command,
-                a list), model, effort, reasoning_summary, web_search, tools, compact_tokens, env
-                and the price_* settings that turn tokens into weighted tokens. Its
+                a list), model, effort, reasoning_summary, web_search, tools, compact_tokens, env,
+                fast and the price_* settings that turn tokens into weighted tokens. Its
                 timeout_seconds does not apply: a goal runs until it is complete (limits belong
                 to the episode).
   prompt        the input of the first turn; the same for every attempt (prompt.txt)
@@ -304,6 +304,8 @@ def config_overrides(model):
         "model_reasoning_summary": model.get("reasoning_summary", "auto"),
         "hide_agent_reasoning": False,
     }
+    if runtime.fast_mode(model):  # as for exec: the model's fast is the service tier Fast
+        overrides["service_tier"] = runtime.CODEX_FAST_TIER
     if (model.get("compact_tokens") or 0) > 0:
         overrides["model_auto_compact_token_limit"] = model["compact_tokens"]
     return overrides
@@ -376,6 +378,8 @@ def thread_config(overrides):
     config.update(notify=[], include_apps_instructions=False)
     if "model_auto_compact_token_limit" in overrides:
         config["model_auto_compact_token_limit"] = overrides["model_auto_compact_token_limit"]
+    if "service_tier" in overrides:  # the model's fast: the thread's tier, as the flag's
+        config["service_tier"] = overrides["service_tier"]
     return config
 
 
@@ -645,6 +649,7 @@ class GoalSession:
             "model_name": record.get("model_name", ""),
             "backend": "codex",
             "cli_path": runtime.cli_path(self.model["command"]),
+            "fast": runtime.fast_mode(self.model),
             "transport": "app-server",
             "access": self.setup.access,
             "hidden": record.get("hidden", []),

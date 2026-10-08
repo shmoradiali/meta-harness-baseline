@@ -13,6 +13,7 @@ const TREE = `runs/tcs2/                    a search's records folder (folders.r
   now.json                   where the flow is: running, paused (and why) or finished; round, node, step
   pause-after.json           a planned "Pause after round N" (only while it is planned)
   pausing.json               a pause in progress
+  cancelled.json             written by Cancel run: the run ended for good (it stays here; Start then asks for a new run's name)
   warnings.jsonl             every warning, one JSON object per line
   .lock                      held while a run.py works here (its pid inside)
   monitor.jsonl, limits_baseline.json, waiting.json   the weekly limit and memory samples; calls waiting to be retried
@@ -43,6 +44,7 @@ const TREE = `runs/tcs2/                    a search's records folder (folders.r
 runs/research/<time>/        one research session: run.json, now.json, clear_papers.json, find_papers/ (session.json,
                              workspace/, call-001/, call-002/ a resumed session), find_papers.json; abandoned.json
                              when a newer session replaced it (it is not resumed)
+archive/deleted-runs/        the runs History's Delete moved out of runs/: <name>-<time>/ with deleted.json; nothing is erased
 papers/                      the research library (folders.papers): index.md and the papers kept; read-only for the proposer
 prompts/                     the long texts the workflow file names with file: (hidden from every model session)
 jobs/                        the problems (folders.problems): <id>.md, .txt, .tex or a file without an extension

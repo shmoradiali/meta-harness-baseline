@@ -1,5 +1,6 @@
-// What the user can start from the page: Start search and Continue (one dialog), Pause and Force stop (and the one main
-// button that offers them), Pause after round, Start research and Continue research, Check setup and the offline demo.
+// What the user can start from the page: Start search and Continue (one dialog, which names a new run), Pause and Force
+// stop (and the one main button that offers them), Cancel run, Pause after round, Start research and Continue research,
+// Check setup and the offline demo.
 // The UI is a window and a remote control: it starts run.py as detached jobs, passes on one interrupt when asked, and
 // never stops anything on its own.
 
@@ -9,7 +10,7 @@ import {
   store, configPath, configLabel, outline, shipped, navigate, selectConfig, reloadContext, reloadConfigs, refreshState, refreshPlan, unsavedEdits, folderName,
   searchFlow, roundsPlanned, runOf, runPhase, isLive, searchJob, outsideSearch, nodeTitle, pausingOf, lateAfterWords, interruptionText,
   standIn, routeOf, offlineDemo, providerRoutes, researchInfo, researchJob, researchOutside, researchFlowName, researchStep, modelChoices,
-  nextWords, callWords, oldFormatNotes, moreRoundsWords, pauseWords, mainAction,
+  nextWords, callWords, oldFormatNotes, moreRoundsWords, pauseWords, mainAction, runFolderField, runsFolderOf, placeOf,
 } from './store.js';
 import { flowOf, stepOf, modelOf, field, modelsOfFlow, searchFlowName, BACKENDS } from './flow.js';
 
@@ -91,35 +92,119 @@ export function startSearch() {
 }
 
 // ------------------------------------------------------------------ Cancel run
-// Cancel the search's run (paused, blocked or finished): its records folder is moved, whole, to
-// archive/cancelled-runs/<name>-<time>/ (nothing is deleted), and the next Start search begins a new run from round 1
-// in the same folder, for example after the problem set changed. Not while it runs: pause it first.
+// Cancel ends the search's run for good (paused, blocked, interrupted, stopped or finished): the server writes
+// cancelled.json into its folder, and nothing is moved or deleted. The run stays in the runs folder with all its records
+// (History shows it; only its Delete there moves it to the archive), the search does not continue it, and the next Start
+// begins a new run under a new name. Not while a run.py works in it: pause it first.
 export async function cancelRun() {
   if (isLive()) { toast('The search is running: pause it first, then cancel it.', 'bad'); return; }
   const run = runOf() || {};
+  if (run.cancelled) { toast('This run is cancelled already: Start a new run begins one under a new name.'); return; }
   if (!run.exists && run.format !== 1) { toast('There is no run to cancel: Start search begins a new one.', 'bad'); return; }
-  const records = folderName(run.folder) || 'the records folder';
+  const name = folderName(run.folder) || 'the records folder';
+  const place = placeOf(run.folder);
   const done = run.after_round || 0;
   const choice = await openDialog({
-    title: `Cancel the run in ${records}?`,
+    title: `Cancel the run ${name}?`,
     body: h('div', { class: 'stack' },
-      note('warn', h('strong', null, done ? `This run has finished ${plural(done, 'round')}. ` : 'This run has no finished round. '),
-        `Its records folder is moved to archive/cancelled-runs/ with the date and time in its name: nothing is deleted, but the run cannot be continued from the page any more.`),
-      h('p', null, `The next Start search then begins a new run from round 1 in ${records}, with the problems and settings as they are now.`)),
+      note('info', h('strong', null, `It stays in ${place} with all its records `), '(History shows it): nothing is moved or deleted.'),
+      h('p', null, `${done ? `It has finished ${plural(done, 'round')}. ` : 'It has no finished round. '}The search will not continue it: `
+        + 'the next Start begins a new run under a new name you choose, from round 1, with the problems and settings as they are then.'),
+      h('p', { class: 'small muted' }, `To remove it from the runs folder later, use Delete on the History page: that moves its folder to archive/deleted-runs/.`)),
     actions: [
       { label: 'Keep the run', tip: 'Close this dialog without changing anything.', value: null },
-      { label: 'Cancel run', kind: 'danger', value: 'go', tip: `Move ${records} to archive/cancelled-runs/.` },
+      { label: 'Cancel run', kind: 'danger', value: 'go', tip: `Mark ${name} as cancelled (cancelled.json in its folder). Nothing is moved or deleted.` },
     ],
   }).closed;
   if (choice !== 'go') return;
   try {
     const answer = await post('/api/run/cancel', { config: configPath() });
-    toast(`The run was moved to ${answer.moved_to}. Start search begins a new run.`);
+    toast(`${name} is cancelled: it stays in ${placeOf((answer && answer.folder) || run.folder)} (History). Start a new run begins one under a new name.`);
   } catch (error) {
     reportError(error);
   }
   await refreshState().catch(() => {});
   await refreshPlan().catch(() => {});
+}
+
+// ------------------------------------------------------------------ the name of a new run
+// A new run gets a folder of its own in the runs folder (the folder that holds folders.run), under a name the Start dialog
+// asks for. A name that differs from the current folder's is saved first: folders.run = the same prefix + the name
+// ("../runs/" + "tcs3"). The name of a run of the runs folder is taken (/api/runs lists them), the current folder's
+// included when it holds a run (cancelled, or of the old format): only a folder that holds no run is started in.
+const RUN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+// The first name after `current` that no run has: its trailing number plus one (tcs2 -> tcs3, run09 -> run10), else -2, -3, ...
+// `taken` holds the names in lower case (see runNameField).
+function freeName(current, taken) {
+  const base = current || 'run';
+  const found = base.match(/^(.*?)(\d+)$/);
+  const stem = found ? found[1] : `${base}-`;
+  const width = found ? found[2].length : 1;
+  let number = found ? Number(found[2]) : 1;
+  let name = '';
+  do {
+    number += 1;
+    name = stem + String(number).padStart(width, '0');
+  } while (taken.has(name.toLowerCase()));
+  return name;
+}
+
+// The Run name field: { element, value(), problem() ('' when the name can be used), changes() (what to save first, {} for
+// none) }, or null when the workflow file names no folders.run. `runs` is the /api/runs answer, null when it failed (`failed`
+// says why); `onInput` runs when the name changes.
+function runNameField(phase, run, runs, failed, onInput) {
+  const entry = runFolderField();
+  if (!entry || typeof entry.value !== 'string' || !entry.value.trim()) return null;
+  const value = entry.value.trim().replace(/[\\/]+$/, '');
+  const prefix = value.slice(0, value.lastIndexOf('/') + 1);
+  const current = folderName(run.folder) || value.slice(prefix.length);
+  const parent = (runs && runs.parent) || runsFolderOf(run.folder || entry.resolved);
+  const names = ((runs && runs.runs) || []).map((item) => item.name);
+  // Names are compared without their letter case: on the disk of a Mac, TCS2 is the folder tcs2.
+  const key = (name) => name.toLowerCase();
+  const taken = new Set(names.map(key));
+  // The current folder is started in only while it holds no run.
+  if (phase === 'none') taken.delete(key(current));
+  else taken.add(key(current));
+  // The other folders the file names (the research flow's records, the problems, ...): a run there would mix its records in.
+  const fields = ((outline().sections.folders || {}).fields || []).filter((item) => item.key !== 'run' && item.resolved);
+  const others = new Map(fields.filter((item) => runsFolderOf(item.resolved) === parent).map((item) => [key(folderName(item.resolved)), item]));
+  const placeFor = (name) => placeOf(parent ? `${parent}/${name}` : name);
+  // A typed name as the run that has it spells it (TCS4 is tcs4).
+  const spelled = (typed) => [...names, current].find((item) => key(item) === key(typed)) || typed;
+  const input = h('input', { type: 'text', id: 'runName', spellcheck: 'false', autocomplete: 'off', style: { maxWidth: '22em' },
+    value: phase === 'none' ? current : freeName(current, new Set([...taken, ...others.keys()])) });
+  const where = h('div', { class: 'field-help' });
+  const name = () => input.value.trim();
+  const say = () => {
+    const changed = name() && name() !== current;
+    replace(where, changed
+      ? `Its records go to ${placeFor(name())}: folders.run is saved as ${prefix + name()} into the workflow file first, then the search starts.`
+      : `Its records go to ${placeFor(current)} (folders.run). Another name starts it in a new folder there: folders.run is saved first.`,
+    names.length ? ` Runs there now: ${names.join(', ')} (History).` : null);
+  };
+  input.addEventListener('input', () => { say(); onInput(); });
+  say();
+  return {
+    element: h('div', { class: 'field' }, h('label', { for: 'runName' }, 'Run name'), input, where,
+      failed ? note('warn', `The runs of ${placeOf(parent) || 'the runs folder'} could not be listed (${failed}): choose a name that no run has.`) : null),
+    value: name,
+    problem() {
+      const typed = name();
+      if (!typed) return 'Run name: enter a name for the new run (it names its folder).';
+      if (!RUN_NAME.test(typed)) return 'Run name: use letters, digits, ".", "_" and "-", starting with a letter or a digit.';
+      if (taken.has(key(typed))) {
+        const same = spelled(typed);
+        return `Run name: ${placeFor(same)} holds a run already (History lists it${same !== typed ? '; letter case does not count' : ''}). Choose another name.`;
+      }
+      // The file's own folders.run is never refused here: only a new name is checked against the other folders.
+      const other = others.get(key(typed));
+      if (other && key(typed) !== key(current)) return `Run name: ${placeFor(folderName(other.resolved))} is the folder of ${other.path}. Choose another name.`;
+      return '';
+    },
+    changes: () => (name() !== current ? { [entry.path]: prefix + name() } : {}),
+  };
 }
 
 // The "Pause after round" field: { element, value(): null (empty), NaN (not a whole number from 1) or N }.
@@ -169,9 +254,14 @@ async function showRunning() {
 function phaseNote(phase, run, ask) {
   const now = run.now || {};
   const { done, total, records } = ask;
+  if (phase === 'cancelled') {
+    const at = fmt.epoch((run.cancelled || {}).at);
+    return note('info', h('strong', null, `${records} was cancelled${at ? ` at ${fmt.time(at)}` : ''}. `), ask.unnamed ? `It stays in ${placeOf(run.folder)} (History).`
+      : `It stays in ${placeOf(run.folder)} (History) and is not continued: Start begins a new run from round 1 under the name below.`);
+  }
   if (phase === 'paused') {
     return note('info', h('strong', null, `Paused after round ${done}${total ? ` of ${total}` : ''}. `), now.message || '',
-      h('div', { class: 'small' }, `Continue goes on with this run in ${records}; a new run needs a new folder (folders.run in Settings).`));
+      h('div', { class: 'small' }, `Continue goes on with this run in ${records}. For a new run instead, use Cancel run on the Overview: the run stays in History, and Start a new run asks for the new one's name.`));
   }
   if (phase === 'blocked') {
     // run.py's own message ends with what to do ("Fix it, then Continue runs that step again."): said once.
@@ -190,28 +280,52 @@ function phaseNote(phase, run, ask) {
     return [note('info', h('strong', null, `Finished: all ${plural(now.round || done, 'round')} are done. `), moreRoundsWords(now.round || done)),
       h('div', { class: 'field' }, h('label', { for: 'moreRounds' }, 'Rounds in this run'), ask.roundsInput)];
   }
-  return phase === 'none' ? h('p', null, `${records} holds no run yet: Start begins round 1 there.`) : null;
+  return phase === 'none' ? h('p', null, `${records} holds no run yet: Start begins round 1 there, or under another name you give below.`) : null;
 }
 
-// A note about what changed in the file since the last start (never blocking), and the warnings of run.py check.
-function planNotes(plan, run) {
+// A run that is not continued (cancelled, or of the old format) when the workflow file has no folders.run the page can change:
+// no name can be given to a new run here, and Start runs run.py search in the records folder as it is. Said, never refused;
+// Settings gives the search a records folder of its own first.
+function unnamedNote(phase, run) {
+  const place = placeOf(run.folder);
+  return note('warn', h('strong', null, 'No name for a new run can be set here: '), 'this workflow file has no folders.run that the page can change. ',
+    phase === 'cancelled' ? `Start runs run.py search in ${place}, which continues the cancelled run (run.py warns about it).`
+      : `Start begins a new run in ${place} itself, beside the old run's files (they stay as they are).`,
+    ' For a new run in a folder of its own, set the search\'s records folder in Settings first (Edit in Settings).');
+}
+
+// A note about what changed in the file since the last start (never blocking), and the warnings of run.py check. A new run
+// (`fresh`: the run in the records folder is not continued) has no last start, so the note is left out. A new run in another
+// folder (`elsewhere`: under a new name) also leaves out what run.py check says about the records folder and about the steps
+// changed since its last start: that is about the run there, not the new one, whose folder run.py checks when it starts.
+function planNotes(plan, run, fresh, elsewhere) {
   const notes = [];
-  const changed = (plan && plan.changed_since_last_start) || [];
+  const changed = (!fresh && plan && plan.changed_since_last_start) || [];
   if (changed.length) {
     notes.push(note('info', h('strong', null, 'Changed since the last start (a note): '), changed.length === 1 ? changed[0] : '',
       changed.length > 1 ? bullets(changed) : null,
       h('div', { class: 'small' }, 'Finished steps keep what they ran with; the steps still to run use the file as it is now.')));
   }
+  const search = `flows.${searchFlowName(outline())}`;
+  const about = (item, part) => item.where === `${search}.${part}` || String(item.where || '').startsWith(`${search}.${part}.`);
+  const all = (plan && plan.warnings) || [];
+  const found = elsewhere ? all.filter((item) => !about(item, 'records') && !about(item, 'nodes')) : all;
   // run.py check warns about a run of the old format too, in its own words: the page's sentence is then left out.
-  const told = ((plan && plan.warnings) || []).some((item) => /run of the old format/.test(item.text));
+  const told = found.some((item) => /run of the old format/.test(item.text));
   const old = oldFormatNotes(run);
-  const warnings = [...(told ? [] : old.map(({ text, command }) => withCommand(text, command, 'the import command'))), ...((plan && plan.warnings) || []).map(warningLine)];
+  const warnings = [...(told ? [] : old.map(({ text, command }) => withCommand(text, command, 'the import command'))), ...found.map(warningLine)];
   if (warnings.length) {
     // The runner's own sentence is not copyable: its command is offered below the list.
     const command = told ? (old.find((item) => item.command) || {}).command : '';
     notes.push(note('warn', h('strong', null, `Warnings (${warnings.length})`), bullets(warnings),
       command ? withCommand('To import the old run:', command, 'the import command') : null,
       h('div', { class: 'small' }, 'None of them stops anything: they are what run.py check found that looks wrong.')));
+  }
+  // What was left out (the page's own note says what the runner says of a run of the old format).
+  const left = all.filter((item) => !found.includes(item) && !/run of the old format/.test(item.text)).length;
+  if (left) {
+    notes.push(h('p', { class: 'small muted' }, `Left out: ${plural(left, 'warning')} of run.py check about ${placeOf(run.folder)} and the run there, `
+      + 'which is not continued. run.py checks the new run\'s folder when it starts and records what it finds there.'));
   }
   return notes;
 }
@@ -228,6 +342,8 @@ function costNote() {
 
 // Why the typed values cannot be used ('' when they can).
 function startProblem(ask) {
+  const badName = ask.name ? ask.name.problem() : '';
+  if (badName) return badName;
   const typed = ask.pause.value();
   if (Number.isNaN(typed)) return 'Pause after round: enter a whole number of rounds from 1 up, or leave it empty.';
   if (ask.more) {
@@ -238,8 +354,11 @@ function startProblem(ask) {
   return '';
 }
 
-// After the dialog: the new number of rounds goes into the file first, then the job starts.
+// After the dialog: the new run's folder (folders.run) or the new number of rounds goes into the file first, then the job
+// starts. run.py reads the file when it starts, so it begins in the folder just saved.
 async function sendStart(path, ask) {
+  const renamed = ask.name ? ask.name.changes() : {};
+  if (Object.keys(renamed).length && !(await saveChanges(renamed, 'Start a new run'))) return;
   if (ask.more) {
     const wanted = Number(ask.roundsInput.value);
     const at = ((searchFlow() && searchFlow().fields) || []).find((item) => /\.variables\.rounds$/.test(item.path));
@@ -252,7 +371,8 @@ async function sendStart(path, ask) {
   try {
     await post('/api/job/start', body);
     const kept = store.route.name === 'settings' && unsavedEdits();
-    toast((ask.starting ? 'Search started.' : 'Search continued.') + (typed ? ` It pauses after round ${typed}.` : '') + (kept ? ' Your unsaved edits are still in the form.' : ''));
+    const started = ask.name ? `Search started: the run ${ask.name.value()}.` : 'Search started.';
+    toast((ask.goesOn ? 'Search continued.' : started) + (typed ? ` It pauses after round ${typed}.` : '') + (kept ? ' Your unsaved edits are still in the form.' : ''));
     if (!kept) navigate('overview');  // Leaving Settings would ask to discard the edits the user chose to keep.
     await refreshState();
   } catch (error) {
@@ -260,9 +380,13 @@ async function sendStart(path, ask) {
   }
 }
 
+// The phases in which Start begins a new run: no run in the records folder yet, or one that is not continued (cancelled,
+// or of the old format). The dialog then asks for the run's name.
+const STARTING = ['none', 'old', 'cancelled'];
+
 async function confirmStart() {
   const before = runPhase();
-  if (!(await settleUnsaved(before === 'none' || before === 'old' ? 'Start search' : 'Continue'))) return;
+  if (!(await settleUnsaved(STARTING.includes(before) ? 'Start search' : 'Continue'))) return;
   const path = configPath();
   const plan = await refreshPlan().catch((error) => ({ ok: false, error: error.message }));
   await refreshState().catch(() => {});
@@ -271,25 +395,53 @@ async function confirmStart() {
   const run = runOf() || {};
   if (phase === 'broken' || (plan && plan.ok === false)) return showUnreadable(plan);
   if (phase === 'running') return showRunning();
-  const done = run.after_round || 0;
+  const starting = STARTING.includes(phase);
+  // A new run is named, and the names of the runs of the runs folder are taken.
+  let runs = null;
+  let failed = '';
+  if (starting) {
+    try {
+      runs = await get('/api/runs', { config: path });
+    } catch (error) {
+      failed = error.message || String(error);
+    }
+    if (path !== configPath()) return;
+  }
   const total = roundsPlanned();
   const more = phase === 'finished';
-  const ask = { phase, done, total, more, starting: phase === 'none' || phase === 'old', records: folderName(run.folder) || 'its records folder' };
+  const ask = { phase, total, more, records: folderName(run.folder) || 'its records folder' };
   const said = h('div');
-  ask.pause = pauseField(more ? 0 : total, done, () => replace(said));  // with more rounds the total is the number typed below
-  ask.roundsInput = more ? h('input', { type: 'number', id: 'moreRounds', min: String(done + 1), step: '1', value: String(Math.max(total, done) + 1), style: { maxWidth: '10em' } }) : null;
-  const next = nextWords();
-  const lines = [phaseNote(phase, run, ask),
-    ask.starting && run.exists === false && run.format !== 1 && run.folder ? h('p', { class: 'small muted' }, `Records: ${run.folder}`) : null,
-    next ? h('p', null, next) : null, ask.pause.element, said, ...planNotes(plan, run), costNote(),
+  let opened = null;
+  // The title names the run, as typed.
+  const heading = () => (ask.goesOn ? (more ? 'Continue with more rounds' : `Continue the search in ${ask.records}`)
+    : `Start a new run: ${ask.name ? ask.name.value() || '…' : ask.records}`);
+  const retitle = () => {
+    if (!opened) return;
+    opened.dialog.setAttribute('aria-label', heading());
+    const title = opened.dialog.querySelector('h2');
+    if (title) title.textContent = heading();
+  };
+  ask.name = starting ? runNameField(phase, run, runs, failed, () => { replace(said); retitle(); }) : null;
+  // A run that is not continued (cancelled, or of the old format) is followed by a new run under a new name. Without a
+  // folders.run the page can change there is no name field: Start then runs run.py search in the records folder as it is.
+  ask.unnamed = (phase === 'cancelled' || phase === 'old') && !ask.name;
+  ask.goesOn = !starting || (ask.unnamed && phase === 'cancelled');  // run.py goes on with the run in the records folder
+  const fresh = !ask.goesOn && phase !== 'none';  // round 1 of a new run runs next, not the next step of the run in the folder
+  ask.done = ask.goesOn ? run.after_round || 0 : 0;
+  ask.pause = pauseField(more ? 0 : total, ask.done, () => replace(said));  // with more rounds the total is the number typed below
+  ask.roundsInput = more ? h('input', { type: 'number', id: 'moreRounds', min: String(ask.done + 1), step: '1', value: String(Math.max(total, ask.done) + 1), style: { maxWidth: '10em' } }) : null;
+  const next = nextWords(fresh);
+  const lines = [phaseNote(phase, run, ask), ask.unnamed ? unnamedNote(phase, run) : null, ask.name ? ask.name.element : null,
+    next ? h('p', null, next) : null, ask.pause.element, said, ...planNotes(plan, run, fresh, fresh && Boolean(ask.name)), costNote(),
     h('p', { class: 'small muted' }, `Runs \`run.py search --config ${configLabel()}\` in the background. Pause (stop and save) pauses it at any time with everything saved; Continue goes on from there.`)];
-  const choice = await openDialog({
-    title: ask.starting ? `Start the search in ${ask.records}` : more ? 'Continue with more rounds' : `Continue the search in ${ask.records}`,
+  opened = openDialog({
+    title: heading(),
     body: h('div', { class: 'stack' }, lines.flat().filter(Boolean)),
     actions: [
       { label: 'Cancel', tip: 'Close this dialog without doing anything.', value: null },
+      ask.unnamed ? { label: 'Edit in Settings', tip: 'Open Settings, to give the search a new records folder (folders.run) first.', value: 'settings' } : null,
       {
-        label: ask.starting ? 'Start search' : 'Continue', kind: 'primary', value: 'go',
+        label: ask.goesOn ? 'Continue' : 'Start a new run', kind: 'primary', value: 'go',
         tip: `Run \`run.py search --config ${configLabel()}\` in the background.`,
         onClick: () => {
           const problem = startProblem(ask);
@@ -297,8 +449,10 @@ async function confirmStart() {
           return !problem;
         },
       },
-    ],
-  }).closed;
+    ].filter(Boolean),
+  });
+  const choice = await opened.closed;
+  if (choice === 'settings') navigate('settings');
   if (choice === 'go' && path === configPath()) await sendStart(path, ask);
 }
 
@@ -424,6 +578,9 @@ export function mainActionOptions(offer = mainAction()) {
     case 'more':
       return { label: 'Continue with more rounds', icon: 'play', kind: 'primary', onClick: startSearch,
         tip: 'Raise the number of rounds in the workflow file and go on (`run.py search`).' };
+    case 'new':  // the run was cancelled: it stays as it is, and a new one gets a name and a folder of its own
+      return { label: 'Start a new run', icon: 'play', kind: 'primary', onClick: startSearch,
+        tip: 'Begin a new run from round 1 under a new name (`run.py search` in a new folder of the runs folder). You name it and see what runs first.' };
     default:
       return { label: 'Start search', icon: 'play', kind: 'primary', onClick: startSearch,
         tip: 'Run the search of this workflow file (`run.py search`). You see what runs and the warnings first.' };
@@ -468,7 +625,7 @@ export async function setPauseAfter(round) {
 }
 
 // ------------------------------------------------------------------ Start research
-// `run.py research` (the research flow): papers/ goes to the macOS Trash, then one researcher session keeps the top
+// `run.py research` (the research flow): papers/ goes to the archive, then one researcher session keeps the top
 // keep_top sources there with an index.md. Pause keeps the session; Continue research resumes it.
 export function startResearch() {
   return askOnce(confirmResearch);
@@ -509,14 +666,62 @@ async function researchDefaults(path, flow, source) {
   return { task: ending ? task.slice(0, -1) : task, ending, keep: Number(flow.variables && flow.variables.keep_top) || 10 };
 }
 
+// The efforts the dialog offers: Claude Code's (low .. max), or for Codex the chosen model's own levels as this machine's
+// Codex lists them (the boot data's model_efforts), else every Codex effort (low .. ultra).
+const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+function effortsFor(program, name) {
+  const boot = store.boot || {};
+  const own = program === 'codex' ? (boot.model_efforts || {})[name] : null;
+  if (own && own.length) return own;
+  const listed = (boot.efforts_by_backend || {})[program];
+  if (listed && listed.length) return listed;
+  return program === 'codex' ? [...CLAUDE_EFFORTS, 'ultra'] : CLAUDE_EFFORTS;
+}
+
+// The effort kept when the list changes: the chosen one while it is offered, else max (ultra after a switch to Claude Code),
+// else the highest one offered.
+const effortIn = (list, wanted) => (list.includes(wanted) ? wanted : list.includes('max') ? 'max' : list[list.length - 1] || '');
+
+// What fast mode (models.<name>.fast) is in each program.
+const FAST_WORDS = { codex: 'service tier Fast: about 2x speed, more usage', claude: 'fast mode, Opus models only, uses usage faster' };
+
 // The inputs of the dialog and the exact prompt, which the runner renders (the page never fills placeholders itself).
 function researchForm(path, step, defaults, model) {
   const taskArea = h('textarea', { id: 'researchTask', rows: '8', spellcheck: 'false' });
   taskArea.value = defaults.task;
   const keep = h('input', { type: 'number', id: 'keepTop', min: '1', step: '1', value: String(defaults.keep), style: { maxWidth: '8em' } });
-  const models = modelPicker({ id: 'researchModel', names: modelChoices(model.backend, model.model), value: model.model });
-  const efforts = (store.boot && store.boot.efforts) || ['low', 'medium', 'high', 'xhigh', 'max'];
-  const effort = h('select', { id: 'researchEffort', style: { width: 'auto' } }, efforts.map((name) => h('option', { value: name, selected: name === model.effort }, name)));
+  // The program that runs the researcher: Claude Code (Anthropic's models) or Codex (OpenAI's models). Choosing the other one
+  // lists that program's models; Start saves models.<researcher>.backend and .command with the model.
+  const firstBackend = model.backend || 'claude';
+  const backend = h('select', { id: 'researchBackend', style: { width: 'auto' } },
+    Object.keys(BACKENDS).map((key) => h('option', { value: key, selected: key === firstBackend }, `${BACKENDS[key]} (${key === 'codex' ? 'OpenAI' : 'Anthropic'})`)));
+  const effort = h('select', { id: 'researchEffort', style: { width: 'auto' } });
+  const pickerBox = h('span');
+  let picker = null;
+  // The efforts follow the program and the model (effortsFor); the chosen one stays while it is offered (effortIn).
+  const fillEfforts = (wanted) => {
+    const list = effortsFor(backend.value, picker ? picker.value() : '');
+    const chosen = effortIn(list, wanted);
+    replace(effort, list.map((name) => h('option', { value: name, selected: name === chosen }, name)));
+    effort.value = chosen;
+  };
+  const pickFor = (name, value) => {
+    picker = modelPicker({ id: 'researchModel', names: modelChoices(name, value), value, onChange: () => fillEfforts(effort.value) });
+    replace(pickerBox, picker.element);
+  };
+  pickFor(firstBackend, model.model);
+  fillEfforts(model.effort);
+  backend.addEventListener('change', () => {
+    const names = modelChoices(backend.value, '');
+    pickFor(backend.value, backend.value === firstBackend ? model.model : (names[0] || ''));
+    fillEfforts(effort.value);
+  });
+  const models = { element: pickerBox, value: () => (picker ? picker.value() : '') };
+  // Fast mode (models.<researcher>.fast) and the step's ultracode (Claude Code only), as the file has them until changed here.
+  const fast = h('input', { type: 'checkbox', id: 'researchFast', checked: field(model, 'fast') === true });
+  fast.checked = field(model, 'fast') === true;  // the property, not only the attribute: the change is worked out from it
+  const ultracode = h('input', { type: 'checkbox', id: 'researchUltracode', checked: Boolean(field(step, 'ultracode')) });
+  ultracode.checked = Boolean(field(step, 'ultracode'));
   const promptBox = h('pre', { class: 'code wrap', tabindex: '0' }, 'Rendering…');
   const promptSize = h('span', null, '');
   const promptName = (String(field(step, 'prompt') || '').match(/texts\.([A-Za-z_]\w*)/) || [])[1] || 'research_prompt';
@@ -534,10 +739,10 @@ function researchForm(path, step, defaults, model) {
   taskArea.addEventListener('input', later);
   keep.addEventListener('input', later);
   render();
-  return { taskArea, keep, models, effort, promptBox, promptSize, stop: () => clearTimeout(timer) };
+  return { taskArea, keep, backend, models, effort, fast, ultracode, promptBox, promptSize, stop: () => clearTimeout(timer) };
 }
 
-// The notes of the dialog: what goes to the Trash, what else runs, what a paused session holds, the warnings.
+// The notes of the dialog: what goes to the archive, what else runs, what a paused session holds, the warnings.
 function researchNotes(flow, session) {
   const papers = (researchInfo() || {}).papers || { items: 0, names: [] };
   const folder = papers.folder || '';
@@ -550,15 +755,14 @@ function researchNotes(flow, session) {
     papers.items
       ? note('warn', h('strong', null, `${where}/ (${folder}) holds ${plural(papers.items, 'item')}${papers.bytes ? ` (${fmt.bytes(papers.bytes)})` : ''}: `),
         `${(papers.names || []).slice(0, 12).join(', ')}${papers.items > (papers.names || []).length ? ', …' : ''}. `,
-        `They are moved to the macOS Trash, in one folder named "${where} removed <date and time>". Nothing is deleted: Finder's Put Back restores them. `
-          + `If the Trash refuses, that folder stays next to ${where}/ and the research goes on.`)
-      : note('info', `${where || 'papers'}/ holds nothing but .gitkeep: nothing is moved to the Trash.`),
+        `They are moved to the archive, into a folder named by the date and time. Nothing is deleted: the Library page lists the archived libraries and brings one back. `)
+      : note('info', `${where || 'papers'}/ holds nothing but .gitkeep: nothing is moved to the archive.`),
     isLive() ? note('warn', h('strong', null, `A search is running in ${folderName(run.folder)}${run.now && run.now.round ? ` (round ${run.now.round}, ${nodeTitle(run.now.node)})` : ''}. `),
       `Its proposer reads ${where}/: a proposal that starts while research works sees a half-built library. Research starts anyway if you go on.`) : null,
     otherResearch ? note('warn', h('strong', null, 'Another research session is running and rebuilding papers/. '),
       'The two would remove or mix each other\'s papers. It starts anyway if you go on; pause the other one first to avoid that.') : null,
     session && session.state === 'paused' ? note('info', h('strong', null, `A paused research session (started ${fmt.time(fmt.epoch(session.started))}) holds a partial library. `),
-      'Starting a new one moves it to the Trash too. To go on with it, use Continue research.') : null,
+      'Starting a new one archives it too. To go on with it, use Continue research.') : null,
     warned.length ? note('warn', h('strong', null, `Warnings (${warned.length})`), bullets(warned),
       h('div', { class: 'small' }, 'None of them stops anything: they are what run.py check and the last session found that looks wrong.')) : null,
   ];
@@ -573,8 +777,9 @@ function researchProblem(form, modelName) {
   return '';
 }
 
-// What the dialog changed: the task, keep_top and the researcher's model and effort, as dotted paths of the file.
-function researchChanges(form, defaults, source, flow, modelName, model) {
+// What the dialog changed: the task, keep_top, the researcher's program, model, effort and fast mode, and the step's ultracode,
+// as dotted paths of the file.
+function researchChanges(form, defaults, source, flow, modelName, model, step) {
   const changes = {};
   if (source && form.taskArea.value !== defaults.task) changes[source.path] = form.taskArea.value + (source.text ? defaults.ending : '');
   const top = Number(form.keep.value.trim());
@@ -582,9 +787,17 @@ function researchChanges(form, defaults, source, flow, modelName, model) {
     const at = (flow.fields || []).find((item) => /\.variables\.keep_top$/.test(item.path));
     changes[at ? at.path : `flows.${researchFlowName()}.variables.keep_top`] = top;
   }
+  const program = form.backend.value;
+  if (program && program !== (model.backend || 'claude')) {
+    changes[`models.${modelName}.backend`] = program;
+    changes[`models.${modelName}.command`] = [program];
+  }
   const chosen = form.models.value();
   if (chosen && chosen !== model.model) changes[`models.${modelName}.model`] = chosen;
   if (form.effort.value && form.effort.value !== model.effort) changes[`models.${modelName}.effort`] = form.effort.value;
+  if (form.fast.checked !== (field(model, 'fast') === true)) changes[`models.${modelName}.fast`] = form.fast.checked;
+  // Ultracode is Claude Code's: with Codex the step keeps what it has (run.py ignores it there).
+  if (program === 'claude' && form.ultracode.checked !== Boolean(field(step, 'ultracode'))) changes[`${step.path}.ultracode`] = form.ultracode.checked;
   return changes;
 }
 
@@ -616,22 +829,45 @@ async function confirmResearch() {
   const startNew = Boolean(session && session.state !== 'finished');
   const form = researchForm(path, step, defaults, model);
   const said = h('div');
-  const words = [BACKENDS[model.backend] || model.backend, field(step, 'ultracode') ? 'ultracode' : null, model.web_search === 'live' ? 'web search live' : 'no web search',
-    field(step, 'network') ? 'shell network and WebFetch' : 'no network'].filter(Boolean).join(' · ');
+  // What the chosen program gives the session (fast mode in both, ultracode in Claude Code only); it follows the Program choice
+  // and the switches.
+  const wordsOf = (program) => [BACKENDS[program] || program, form.fast.checked ? 'fast mode' : null,
+    form.ultracode.checked && program === 'claude' ? 'ultracode' : null,
+    model.web_search === 'live' ? 'web search live' : 'no web search',
+    field(step, 'network') ? (program === 'claude' ? 'shell network and WebFetch' : 'shell network') : 'no network'].filter(Boolean).join(' · ');
+  const words = h('span', null, wordsOf(form.backend.value));
+  const route = h('span', null, routeOf(modelName));
+  const fastWords = h('span', { class: 'small muted' });
+  const ultracodeRow = h('div', { class: 'row' }, h('label', { class: 'switch' }, form.ultracode, h('span', null, 'Ultracode')),
+    h('span', { class: 'small muted' }, `sub-agents (Claude Code's Agent and Workflow tools): the line \`ultracode\` goes first in the prompt (${step.path}.ultracode)`));
+  const follow = () => {
+    const program = form.backend.value;
+    words.textContent = wordsOf(program);
+    fastWords.textContent = `${FAST_WORDS[program] || 'fast mode'} (models.${modelName}.fast)`;
+    ultracodeRow.hidden = program !== 'claude';
+  };
+  follow();
+  form.backend.addEventListener('change', () => {
+    follow();
+    route.textContent = form.backend.value === 'codex' ? 'Codex CLI to OpenAI' : 'Claude Code to Anthropic';
+  });
+  form.fast.addEventListener('change', follow);
+  form.ultracode.addEventListener('change', follow);
   const lines = [
     standIn(modelName)
       ? note('info', h('strong', null, 'Offline. '), `The ${modelName} is a local stand-in program: nothing is sent to a provider and no usage limit is used.`)
-      : note('warn', h('strong', null, 'This makes real model calls: '), `one long agent session of the ${modelName} through ${routeOf(modelName)}. It can run for a long time, uses tokens and counts against that account's usage limits.`),
+      : note('warn', h('strong', null, 'This makes real model calls: '), `one long agent session of the ${modelName} through `, route, '. It can run for a long time, uses tokens and counts against that account\'s usage limits.'),
     h('div', { class: 'field' }, h('label', { for: 'researchTask' }, 'Task'), form.taskArea,
       h('div', { class: 'field-help' }, `What the ${modelName} searches for: {task} of ${source && source.text ? source.path : 'the research prompt'}.`)),
     h('div', { class: 'field' }, h('label', { for: 'keepTop' }, 'Keep the top'), form.keep,
       h('div', { class: 'field-help' }, 'papers and open-source libraries, ranked together; only these are kept ({keep_top}).')),
     h('div', { class: 'field' }, h('label', { for: 'researchModel' }, `Model (models.${modelName})`),
-      h('div', { class: 'row' }, form.models.element, h('span', { class: 'small' }, 'effort'), form.effort), h('div', { class: 'field-help' }, words)),
+      h('div', { class: 'row' }, form.backend, form.models.element, h('span', { class: 'small' }, 'effort'), form.effort), h('div', { class: 'field-help' }, words),
+      h('div', { class: 'row' }, h('label', { class: 'switch' }, form.fast, h('span', null, 'Fast mode')), fastWords), ultracodeRow),
     ...researchNotes(flow, session),
     h('details', null, h('summary', { style: { cursor: 'pointer' } }, 'The exact prompt', form.promptSize), form.promptBox),
     said,
-    h('p', { class: 'small muted' }, `Task, keep top and model are saved into ${configLabel()} first (${source ? source.path : 'the task'}, flows.${researchFlowName()}.variables.keep_top, models.${modelName}), so the file says what ran. `
+    h('p', { class: 'small muted' }, `Task, keep top, model and (with Claude Code) ultracode are saved into ${configLabel()} first (${source ? source.path : 'the task'}, flows.${researchFlowName()}.variables.keep_top, models.${modelName}, ${step.path}.ultracode), so the file says what ran. `
       + `Runs \`run.py research --config ${configLabel()}${startNew ? ' --new' : ''}\` in the background; Pause keeps the session, and Continue research resumes it.`),
   ];
   const choice = await openDialog({
@@ -640,8 +876,8 @@ async function confirmResearch() {
     actions: [
       { label: 'Cancel', tip: 'Close this dialog without doing anything.', value: null },
       {
-        label: papers.items ? 'Move papers to the Trash and start research' : 'Start research', kind: 'danger', value: 'go',
-        tip: `Save the values, move what ${folderName(papers.folder)}/ holds (but .gitkeep) to the Trash, then run \`run.py research\`.`,
+        label: papers.items ? 'Archive papers and start research' : 'Start research', kind: 'danger', value: 'go',
+        tip: `Save the values, move what ${folderName(papers.folder)}/ holds (but .gitkeep) to the archive, then run \`run.py research\`.`,
         onClick: () => {
           const problem = researchProblem(form, modelName);
           if (problem) replace(said, note('bad', problem));
@@ -652,7 +888,7 @@ async function confirmResearch() {
   }).closed;
   form.stop();
   if (choice !== 'go' || path !== configPath()) return;
-  if (!(await saveChanges(researchChanges(form, defaults, source, flow, modelName, model), 'Start research'))) return;
+  if (!(await saveChanges(researchChanges(form, defaults, source, flow, modelName, model, step), 'Start research'))) return;
   try {
     await post('/api/job/start', { kind: 'research', config: path, new: startNew });
     toast('Research started. The Overview shows how it goes.');
@@ -663,7 +899,7 @@ async function confirmResearch() {
   }
 }
 
-// Continue research: the paused (or force-stopped) session is resumed with its saved session id; nothing goes to the Trash.
+// Continue research: the paused (or force-stopped) session is resumed with its saved session id; nothing goes to the archive.
 export async function continueResearch() {
   const session = ((researchInfo() || {}).session) || null;
   const modelName = field(researchStep(), 'model');
@@ -671,7 +907,7 @@ export async function continueResearch() {
     title: 'Continue the research session?',
     lines: [
       session && session.message ? note('info', session.message) : null,
-      `run.py research resumes the saved session (Claude Code --resume) with the continue text of the workflow file; nothing is moved to the Trash, and what the ${modelName || 'researcher'} already wrote stays.`,
+      `run.py research resumes the saved session (Claude Code --resume) with the continue text of the workflow file; nothing is archived, and what the ${modelName || 'researcher'} already wrote stays.`,
       standIn(modelName) ? 'The researcher is a local stand-in: nothing is sent to a provider.' : 'This makes real model calls, until the session ends.',
     ].filter(Boolean),
     confirm: 'Continue research',

@@ -16,6 +16,7 @@ export const NAV = [
   { id: 'harnesses', label: 'Harnesses', icon: 'harness', tip: 'The harness each round evaluated: its files, its rationale, where it came from, the proposal\'s call, and a diff against any other round\'s harness.' },
   { id: 'ledger', label: 'LLM ledger', icon: 'ledger', tip: 'Every model call: the exact prompt sent, the settings, the reply, its tokens by kind and time.' },
   { id: 'library', label: 'Library', icon: 'book', tip: 'The research library (papers/): index.md and the papers Start research kept. The proposer reads it, read-only.' },
+  { id: 'history', label: 'History', icon: 'history', tip: 'Every run of the runs folder, newest first: its state, its rounds and what each solved. View a run\'s index; Delete moves a run\'s folder to the archive.' },
   { group: 'Configure' },
   { id: 'problems', label: 'Problems', icon: 'list', tip: 'The problem folder (jobs/): one file per problem, its statement and its reference answers. Add, edit, rename and delete them.' },
   { id: 'settings', label: 'Settings', icon: 'settings', tip: 'The workflow file itself: a form made of its own comments, its texts, the YAML, and the commands. Saving keeps every other byte.' },
@@ -76,11 +77,11 @@ export function renderStatus() {
   if (actions.dataset.shown === signature) return;
   actions.dataset.shown = signature;
   const buttons = [button(mainActionOptions(offer))];
-  // Collecting papers comes before a search goes on, so it sits next to Start search and Continue (the Overview offers it at
-  // any time: a running search is warned about, never a reason to refuse).
-  if (['start', 'continue', 'more'].includes(offer)) {
+  // Collecting papers comes before a search goes on, so it sits next to Start search, Continue and Start a new run (the
+  // Overview offers it at any time: a running search is warned about, never a reason to refuse).
+  if (['start', 'continue', 'more', 'new'].includes(offer)) {
     buttons.push(button({ label: 'Start research', icon: 'search',
-      tip: 'Move the papers folder\'s contents to the Trash, then let the researcher collect papers for a task and write index.md (`run.py research`). You see what it will do and confirm first.',
+      tip: 'Move the papers folder\'s contents to the archive, then let the researcher collect papers for a task and write index.md (`run.py research`). You see what it will do and confirm first.',
       onClick: startResearch }));
   }
   replace(actions, buttons);

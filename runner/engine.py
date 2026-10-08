@@ -47,20 +47,26 @@ PAUSING = "pausing.json"  # a pause in progress
 WARNINGS = "warnings.jsonl"  # every warning, one JSON object per line
 LOCK = ".lock"  # held while a run.py works in the folder
 ABANDONED = "abandoned.json"  # a session that `--new` left paused
+CANCELLED = "cancelled.json"  # the web UI's Cancel: the run is over (the engine only reads it)
 # The runner's own files in a records folder that holds no run yet (the web UI may plan a pause
 # before the first start; the monitor and the waits write theirs): not "other files".
 STATE_FILES = (LOCK, PAUSING, PAUSE_AFTER, WARNINGS, "monitor.jsonl", "limits_baseline.json",
                "waiting.json", "retry-now")
 LIMITS_EVERY = 60  # seconds between two readings of the Codex weekly limit
 OLD_FORMAT = (
-    "{folder} holds a run of the old format{state}. run.py cannot continue it: Start begins a NEW "
-    "run in that folder from round 1, and the old run's files stay as they are. To continue that "
-    "run, import it (import_v1_run.py, README) and point folders.run at the copy."
+    "{folder} holds a run of the old format{state}. run.py cannot continue it: started there, it "
+    "begins a new run from round 1 beside the old run's files, which stay as they are. For a new "
+    "run, set {setting} to a new folder instead (the web UI's Start asks for a name). To continue "
+    "the old run, import it (import_v1_run.py, README) and point {setting} at the copy."
 )
 OLD_NEXT_TO_IT = (
-    "{old} next to it holds a run of the old format{state}: Start begins round 1 again in "
-    "{folder}. To continue that run instead, import it first: .venv/bin/python -B runner/import_v1_run.py "
-    "--config {config} --from-run {old} --from-memory memory --to {folder}"
+    "{old} next to it holds a run of the old format{state}: Start begins a new run in {folder}, "
+    "from round 1. To continue that run instead, import it first: .venv/bin/python -B "
+    "runner/import_v1_run.py --config {config} --from-run {old} --from-memory memory --to {folder}"
+)
+CANCELLED_RUN = (
+    "This run was cancelled{at} (cancelled.json). run.py continues it as asked; for a new run, set "
+    "{setting} to a new folder (the web UI's Start asks for a name)."
 )
 STOPPING = (
     "Pausing: the work in progress is being saved, so that Continue goes on from here. Press "
@@ -317,21 +323,72 @@ def shown_path(path):
 
 
 def old_runs_next_to(records):
-    """(folder, state words) of the runs of the old format next to a records folder."""
+    """(folder, state words) of the runs of the old format next to a records folder, but for those
+    that a run of this version beside them was imported from: their import is done."""
     found = []
     parent = Path(records).parent
     if parent.is_dir():
+        sources = imported_from(parent)
         for folder in sorted(parent.iterdir()):
             if folder.is_dir() and folder != Path(records):
                 state = old_format(folder)
-                if state is not None:
+                if state is not None and not any(same_folder(folder, source) for source in sources):
                     found.append((folder, state))
     return found
+
+
+def imported_from(parent):
+    """The folders that the runs of this version in `parent` were imported from: the
+    imported.from_run of their run.json, which import_v1_run.py writes."""
+    found = []
+    for folder in sorted(Path(parent).iterdir()):
+        if folder.is_dir() and holds_run(folder):
+            imported = (read_marker(folder / RUN) or {}).get("imported")
+            source = imported.get("from_run") if isinstance(imported, dict) else None
+            if isinstance(source, str) and source:
+                found.append(Path(source))
+    return found
+
+
+def same_folder(first, second):
+    """Whether two paths name one folder on disk, however each is spelled."""
+    try:
+        return os.path.samefile(first, second)
+    except (OSError, ValueError):
+        return False
 
 
 def holds_run(records):
     """Whether a records folder holds a run of this runner (a now.json)."""
     return (Path(records) / NOW).is_file()
+
+
+def cancel_marker(records):
+    """The marker of a run that the web UI's Cancel ended for good (cancelled.json: at, by,
+    after_round, state), or None. A new run then needs a new records folder. The engine never
+    writes or removes the marker: a run.py started there continues the run, with a warning."""
+    return read_marker(Path(records) / CANCELLED)
+
+
+def records_setting(workflow, flow):
+    """What names a flow's records folder in the workflow file, the setting to change for a new
+    folder: the flow's `records` (folders.run for the search)."""
+    text = workflow.flows[flow].get("records")
+    return text if isinstance(text, str) and text.strip() else f"flows.{flow}.records"
+
+
+def rounds_over(state):
+    """The last round that is over, from now.json, as the web UI counts it: a paused flow says so
+    (after_round), a finished one is over in its last round, a stopped one in the round before
+    the one at work; None when now.json does not tell."""
+    after, number = state.get("after_round"), state.get("round")
+    if isinstance(after, int):
+        return after
+    if not isinstance(number, int):
+        return None
+    if state.get("state") == "finished":
+        return number
+    return max(number - 1, 0) if state.get("state") == "running" else None
 
 
 # --- The copy of the workflow file, and what changed (SPEC_v2 7.3; U1) ------------------------------
@@ -826,11 +883,14 @@ def finish(workflow, flow, records, names, counter):
 
 def start_records(workflow, flow, records, notes):
     """now.json says running; run.json is written once; the copy of the workflow file and its
-    note; the load-time warnings; the warnings about the folder and about other running flows."""
+    note; the load-time warnings; the warnings about the folder (a run of the old format, files
+    that are not a run's, a run the web UI cancelled) and about other running flows."""
     spec = workflow.flows[flow]
     old = old_format(records)
+    cancelled = cancel_marker(records)
     if old is not None:
-        warn(records, OLD_FORMAT.format(folder=shown_path(records), state=old), source="flow")
+        words = dict(folder=shown_path(records), state=old, setting=records_setting(workflow, flow))
+        warn(records, OLD_FORMAT.format(**words), source="flow")
     elif not holds_run(records):
         others = sorted(path.name for path in records.iterdir() if path.name not in STATE_FILES)
         if others:
@@ -841,6 +901,11 @@ def start_records(workflow, flow, records, notes):
                 "the run starts there, and they stay as they are",
                 source="flow",
             )
+    elif cancelled is not None and not spec.get("new_folder_each_start"):
+        # Cancel ended this run for good, but run.py was asked to continue it: it does, and says so.
+        at = f" at {cancelled['at']}" if cancelled.get("at") else ""
+        text = CANCELLED_RUN.format(at=at, setting=records_setting(workflow, flow))
+        warn(records, text, source="flow")
     if old is None and not holds_run(records) and not spec.get("new_folder_each_start"):
         for folder, state in old_runs_next_to(records):
             warn(
@@ -1300,11 +1365,14 @@ def plan_next(workflow, flow_name, records):
 
 
 def flow_status(workflow, flow, records, plan, rounds):
-    """One line about a flow's records folder: its state and what Continue does next."""
+    """One line about a flow's records folder: its state and what Continue does next. For a run
+    that the web UI cancelled, when no run.py works on it: when it was cancelled, how far it got,
+    and that a new run needs a new records folder."""
     label = shown_path(records)
     old = old_format(records)
     if old is not None:
-        return f"{label}: " + OLD_FORMAT.format(folder=label, state=old)
+        setting = records_setting(workflow, flow)
+        return f"{label}: " + OLD_FORMAT.format(folder=label, state=old, setting=setting)
     state = read_marker(records / NOW)
     nodes = workflow.flows[flow].get("nodes") or {}
     nxt = plan.get("next")
@@ -1321,6 +1389,13 @@ def flow_status(workflow, flow, records, plan, rounds):
     holder = lock_holder(records)
     if state.get("state") == "running" and holder is not None:
         return f"{label}: running (pid {holder['pid']}): round {state.get('round')}, {state.get('node')} ({state.get('step')})"
+    cancelled = cancel_marker(records)
+    if cancelled is not None:
+        at = f" {cancelled['at']}" if cancelled.get("at") else ""
+        over = rounds_over(state)
+        after = f" (after round {over}{of})" if over is not None else ""
+        setting = records_setting(workflow, flow)
+        return f"{label}: cancelled{at}{after}; a new run needs a new records folder ({setting})"
     if state.get("state") == "finished" and plan.get("end"):
         return f"{label}: finished (round {state.get('round')}{of})"
     if state.get("state") == "paused" and state.get("after_round") is not None:
@@ -1398,7 +1473,9 @@ def calls_per_round(workflow, flow, counts):
 
 def flow_entry(workflow, flow, warnings):
     """What `check --json` says of one flow (flows.<name>): its dry walk, its records folder's
-    state and what Continue does next. Warnings it finds are added to `warnings`."""
+    state, `cancelled` (the marker of the web UI's Cancel, or None) and what Continue does next,
+    for a cancelled run too (run.py can still continue it). Warnings it finds are added to
+    `warnings`."""
     spec = workflow.flows[flow]
     walk, walk_notes = workflow_file.dry_walk(workflow, flow)
     warnings.extend(warning_dict(*note) for note in walk_notes)
@@ -1407,6 +1484,7 @@ def flow_entry(workflow, flow, warnings):
         "records": None,
         "new_folder_each_start": bool(spec.get("new_folder_each_start")),
         "state": None,
+        "cancelled": None,
         "format": None,
         "rounds": max(numbers) if numbers else None,
         "next": None,
@@ -1437,6 +1515,7 @@ def flow_entry(workflow, flow, warnings):
     plan = plan_next(workflow, flow, folder)
     old = old_format(folder)
     entry["state"] = read_marker(folder / NOW)
+    entry["cancelled"] = cancel_marker(folder)
     entry["format"] = 2 if holds_run(folder) else (1 if old is not None else None)
     entry["next"] = plan.get("next")
     entry["status"] = flow_status(workflow, flow, folder, plan, entry["rounds"])
@@ -1447,7 +1526,8 @@ def flow_entry(workflow, flow, warnings):
             warnings.append(warning_dict(words, f"flows.{flow}.nodes"))
     where = f"flows.{flow}.records"
     if old is not None:
-        warnings.append(warning_dict(OLD_FORMAT.format(folder=shown_path(folder), state=old), where))
+        words = dict(folder=shown_path(folder), state=old, setting=records_setting(workflow, flow))
+        warnings.append(warning_dict(OLD_FORMAT.format(**words), where))
     elif not holds_run(folder) and not spec.get("new_folder_each_start"):
         for other, state in old_runs_next_to(folder):
             entry["old_format_next_to_it"] = str(other)

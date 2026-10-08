@@ -135,6 +135,42 @@ class ReadingTests(Temporary):
         os.environ["CODEX_HOME"] = str(self.root / "no-codex")
         self.assertEqual(settings.model_suggestions()["codex"], settings.CODEX_MODELS)
 
+    def test_codex_has_ultra_and_each_codex_model_offers_the_efforts_this_machine_lists_for_it(self):
+        self.assertEqual(settings.EFFORTS_BY_BACKEND["claude"], ["low", "medium", "high", "xhigh", "max"])
+        self.assertEqual(settings.EFFORTS_BY_BACKEND["codex"], settings.EFFORTS + ["ultra"])
+        self.assertEqual(settings.EFFORTS, ["low", "medium", "high", "xhigh", "max"])
+        home = self.root / "codex"
+        home.mkdir()
+
+        def levels(*names):
+            return [{"effort": name, "description": "..."} for name in names]
+
+        models = [
+            {"slug": "gpt-x", "visibility": "list",
+             "supported_reasoning_levels": levels("low", "medium", "high", "xhigh", "max", "ultra")},
+            # Hidden models count too (a file may name one); a level run.py does not know is left out.
+            {"slug": "gpt-y", "visibility": "hide", "supported_reasoning_levels": levels("minimal", "max", "low")},
+            {"slug": "gpt-z", "visibility": "list"},
+            {"slug": "gpt-w", "visibility": "list", "supported_reasoning_levels": [{"effort": ["odd"]}, "low"]},
+            "not a model",
+        ]
+        (home / "models_cache.json").write_text(json.dumps({"models": models}), encoding="utf-8")
+        old = os.environ.get("CODEX_HOME")
+        os.environ["CODEX_HOME"] = str(home)
+        self.addCleanup(lambda: os.environ.pop("CODEX_HOME") if old is None else os.environ.update(CODEX_HOME=old))
+        self.assertEqual(
+            settings.model_efforts(),
+            {"gpt-x": ["low", "medium", "high", "xhigh", "max", "ultra"], "gpt-y": ["low", "max"]},
+        )
+        self.assertEqual(settings.model_suggestions()["codex"], ["gpt-x", "gpt-z", "gpt-w"])
+        for broken in ("{", json.dumps({"models": {"gpt-x": {}}}), json.dumps(["gpt-x"])):
+            with self.subTest(cache=broken):
+                (home / "models_cache.json").write_text(broken, encoding="utf-8")
+                self.assertEqual(settings.model_efforts(), {})
+                self.assertEqual(settings.model_suggestions()["codex"], settings.CODEX_MODELS)
+        os.environ["CODEX_HOME"] = str(self.root / "no-codex")
+        self.assertEqual(settings.model_efforts(), {})
+
 
 class EditingTests(Temporary):
     def test_a_change_replaces_exactly_its_value_and_keeps_every_comment(self):

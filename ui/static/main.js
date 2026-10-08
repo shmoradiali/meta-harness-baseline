@@ -16,9 +16,10 @@ import * as ledger from './views/ledger.js';
 import * as system from './views/system.js';
 import * as guide from './views/guide.js';
 import * as problems from './views/problems.js';
+import * as historyView from './views/history.js';  // not `history`: that name is the browser's own history object here
 import { pickPath } from './views/picker.js';
 
-const VIEWS = { overview, rounds, harnesses, library, ledger, problems, settings, system, guide };
+const VIEWS = { overview, rounds, harnesses, library, ledger, history: historyView, problems, settings, system, guide };
 let current = null;
 let timer = null;
 let ready = false;          // false until the page is signed in, and again while the sign-in gate is up
