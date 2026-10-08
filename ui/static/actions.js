@@ -90,6 +90,51 @@ export function startSearch() {
   return askOnce(confirmStart);
 }
 
+// ------------------------------------------------------------------ New run
+// A search goes on in the folder that folders.run names. A new run (for example after the problem set changed) is the
+// same search in a new, empty folder: this saves the new folder into the workflow file, then opens Start search. The
+// old run's records stay where they are; setting folders.run back to that folder continues it.
+function nextFolder(current) {
+  const found = current.match(/^(.*?)(\d+)$/);
+  return found ? found[1] + String(Number(found[2]) + 1) : `${current}-2`;
+}
+
+export async function newRun() {
+  if (isLive()) { toast('A search is running on this workflow file: pause it first.', 'bad'); return; }
+  if (!(await settleUnsaved('New run'))) return;
+  const section = outline() && outline().sections && outline().sections.folders;
+  const run = ((section && section.fields) || []).find((item) => item.key === 'run');
+  if (!run) { toast('This workflow file has no folders.run, the folder a search keeps its records in.', 'bad'); return; }
+  const current = String(run.value);
+  const input = h('input', { type: 'text', id: 'newRunFolder', value: nextFolder(current), spellcheck: 'false' });
+  const said = h('div');
+  const choice = await openDialog({
+    title: 'Start a new run',
+    body: h('div', { class: 'stack' },
+      h('p', null, `The search keeps its records in folders.run, now ${current}. A new run starts from round 1 in a new folder: `
+        + 'the current run\'s records stay where they are, and setting folders.run back to that folder continues it.'),
+      h('div', { class: 'field' }, h('label', { for: 'newRunFolder' }, 'New records folder (relative to the workflow file)'), input),
+      said,
+      h('p', { class: 'small muted' }, 'This saves folders.run into the workflow file, then opens Start search, where you see what runs and can set Pause after round.')),
+    actions: [
+      { label: 'Cancel', tip: 'Close this dialog without changing anything.', value: null },
+      { label: 'Save and start…', kind: 'primary', value: 'go', tip: 'Write the new folders.run into the workflow file, then open Start search.',
+        onClick: () => {
+          const value = input.value.trim();
+          const problem = !value ? 'Name a folder.' : value === current ? 'That is the current folder: choose a new one.'
+            : /[\n\r]/.test(value) ? 'A folder name cannot hold a line break.' : '';
+          if (problem) replace(said, note('bad', problem));
+          return !problem;
+        } },
+    ],
+  }).closed;
+  if (choice !== 'go') return;
+  if (!(await saveChanges({ 'folders.run': input.value.trim() }, 'New run'))) return;
+  await refreshState().catch(() => {});
+  await refreshPlan().catch(() => {});
+  return startSearch();
+}
+
 // The "Pause after round" field: { element, value(): null (empty), NaN (not a whole number from 1) or N }.
 function pauseField(total, done, onInput) {
   const input = h('input', { type: 'number', min: String(done + 1), step: '1', id: 'pauseAfter', placeholder: total ? `empty: run all ${total} rounds` : 'empty: run to the end',
