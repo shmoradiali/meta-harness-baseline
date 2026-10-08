@@ -115,13 +115,21 @@ def read_json(path):
         return None
 
 
+def write_count(path, count):
+    """A counter file of the working folder, replaced at once: a call that runs at the same time
+    (calls in parallel share the folder) never reads it empty, half written."""
+    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    temporary.write_text(str(count))
+    os.replace(temporary, path)
+
+
 def first_runs(name, limit):
     """Whether this run is one of the first `limit` in the working folder (counted in name)."""
     path = Path.cwd() / name
     done = int(path.read_text()) if path.exists() else 0
     if done >= limit:
         return False
-    path.write_text(str(done + 1))
+    write_count(path, done + 1)
     return True
 
 
@@ -270,7 +278,7 @@ if mode == "fail-then-ok":
     failures = workspace / "fake-failures.txt"
     failed = int(failures.read_text()) if failures.exists() else 0
     if failed < int(option("fake-failures", "1")):
-        failures.write_text(str(failed + 1))
+        write_count(failures, failed + 1)
         status = option("fake-status")
         if status == "403":
             # What Codex printed while the provider's edge network refused its websocket
@@ -404,7 +412,7 @@ elif proposal is not None:
 else:
     scratch = workspace / "counter.txt"
     count = int(scratch.read_text()) + 1 if scratch.exists() else 1
-    scratch.write_text(str(count))
+    write_count(scratch, count)
     response = f"fake proof {count}"
 
 if "--fake-echo-prompt" in arguments:

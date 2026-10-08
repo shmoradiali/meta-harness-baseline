@@ -1120,20 +1120,17 @@ class OutsideSearchTests(Scratch):
         self.assertTrue(jobs.same_workflow(entry(str(self.root / "link.yaml")), here))
         gone = self.root / "project" / "deleted.yaml"
         self.assertTrue(jobs.same_workflow(entry("deleted.yaml", str(here.parent)), gone))
-        # Without --config run.py uses the repository's workflows/workflow.yaml: next to run.py (an older
-        # layout), or next to the runner/ folder run.py is in.
+        # Without --config run.py uses the repository's workflows/workflow.yaml, next to the runner/
+        # folder run.py is in.
         checkout = self.root / "checkout"
         default = write(checkout / "workflows" / "workflow.yaml")
-        write(checkout / "run.py")
         write(checkout / "runner" / "run.py")
-        self.assertTrue(jobs.same_workflow(entry("", str(checkout)), default))
+        self.assertTrue(jobs.same_workflow(entry("", str(checkout / "runner")), default))
         in_runner = entry("", "/", command=f"python {checkout}/runner/run.py search")
         self.assertTrue(jobs.same_workflow(in_runner, default))
         self.assertFalse(jobs.same_workflow(entry("", str(checkout)), here))
         self.assertFalse(jobs.same_workflow(entry("", str(here.parent)), here))
         self.assertFalse(jobs.same_workflow(entry(""), default))
-        absolute = entry("", "/", command=f"python {checkout}/run.py search --resume")
-        self.assertTrue(jobs.same_workflow(absolute, default))
 
     def test_a_terminal_search_is_listed_with_its_folder_and_can_be_stopped(self):
         folder = self.root / "term dir"
@@ -1212,7 +1209,7 @@ class OutsideSearchTests(Scratch):
         self.assertTrue(jobs.same_workflow(entry, workflow))
         self.assertFalse(jobs.same_workflow(entry, same_name))
         # Without --config it names the repository's workflow, as a search does.
-        nameless = dict(entry, config="", command=f"python {folder}/run.py research", cwd="/")
+        nameless = dict(entry, config="", command=f"python {folder}/runner/run.py research", cwd="/")
         self.assertTrue(jobs.same_workflow(nameless, write(folder / "workflows" / "workflow.yaml")))
         # A research is not a search, and a search is not a research.
         self.assertEqual(listed(manager.external_searches), [])

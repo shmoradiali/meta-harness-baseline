@@ -101,13 +101,13 @@ function drawTools() {
     h('div', { class: 'table-wrap' }, h('table', null,
       h('thead', null, h('tr', null, h('th', null, 'Program'), h('th', null, 'Status'), h('th', null, 'Version'), h('th', null, 'Location'), h('th', null, 'Used for'))),
       h('tbody', null,
-        tool('codex', 'Every models entry whose backend is codex (in the shipped files the judge and the base model, goal sessions included), and the OS sandboxes (runner.sandbox). Sign in with "codex login". '
-          + 'Which models it can use depends on the version and the account: ~/.codex/models_cache.json lists the ones the CLI knows.'),
-        tool('claude', 'Every models entry whose backend is claude (in the shipped files the proposer, the researcher and the second base model). Sign in by running "claude" once. '
-          + 'A new Claude model can need a newer Claude Code (the provider then refuses the request): update it with "claude update".'),
+        tool('codex', 'Models whose backend is codex (shipped: the base model and the judge) and the OS sandboxes (runner.sandbox). Sign in with "codex login". '
+          + '~/.codex/models_cache.json lists the models the CLI knows.'),
+        tool('claude', 'Models whose backend is claude (shipped: the proposer and the researcher). Sign in by running "claude" once. '
+          + 'A new Claude model can need a newer Claude Code: "claude update".'),
         tool('pdftotext', 'Only if the papers folder contains PDFs.'),
         tool('git', 'Not needed to run anything; shown for the version only.')))),
-    note('info', 'Being on PATH is all that is checked here. Whether you are signed in and whether your account can use the configured models is only known when a real call is made; "Check setup" does not test it either.'),
+    note('info', 'Only being on PATH is checked here. Whether you are signed in and your account can use the models shows at the first real call; Check setup does not test it either.'),
     kv([
       ['OPENAI_API_KEY', doctor.environment.OPENAI_API_KEY ? 'set in the environment the UI was started from' : 'not set (not needed: every model runs through the codex and claude CLIs)'],
       ['UI runs on', `Python ${doctor.ui_python.version} (${doctor.ui_python.executable})`],

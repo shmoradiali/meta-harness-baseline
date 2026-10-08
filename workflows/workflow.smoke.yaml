@@ -98,8 +98,11 @@ folders:
 #   command            the program and its first arguments; run.py adds the rest (README, "What the
 #                      runner does by itself"), and every call's launch.json holds the full command
 #   model, effort      the model; effort is low, medium, high, xhigh or max; codex also ultra (the
-#                      models that offer it), Codex's sub-agent mode: while runner.codex_settings
-#                      switches its sub-agents off (as below), ultra runs as xhigh or max
+#                      models that offer it): Codex's sub-agent mode, xhigh (gpt-6.1-sol,
+#                      gpt-6-astra) or max (gpt-6-sol and the others) with automatic task
+#                      delegation; run.py switches Codex's sub-agents on for that model's calls
+#                      (runner.codex_settings switches them off for the others). The sub-agents'
+#                      tokens are not counted: Codex does not report them in the call's usage
 #   reasoning_summary  codex: auto, concise, detailed or none; claude: auto or none
 #   timeout_seconds    one call; 0 = no limit
 #   web_search         live or disabled: the provider's hosted web search
@@ -831,6 +834,7 @@ runner:
 
   # Given to every Codex call and goal session as -c key=value. Each switches off a part of Codex's
   # own instructions or tools that these steps never use; delete a line and Codex adds it back.
+  # The calls of a model whose effort is ultra get agents.enabled and features.multi_agent true.
   codex_settings:
     agents.enabled: false
     features.multi_agent: false

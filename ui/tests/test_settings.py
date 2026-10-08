@@ -57,18 +57,17 @@ class ReadingTests(Temporary):
         self.assertEqual(found["sha256"], settings.sha256(found["text"]))
 
     def test_a_flow_node_has_the_comment_of_its_own_and_none_borrowed_from_the_next_section(self):
-        nodes = {
-            (flow, node["id"]): node["comment"]
-            for flow, entry in settings.read_config(SHIPPED)["outline"]["flows"].items()
-            for node in entry["nodes"]
-        }
-        # Written inside the node, above its steps: the node's own, up to the rule that ends it.
-        found = nodes[("search", "final_evaluate")]
-        self.assertTrue(found.startswith("PROVISIONAL, to be designed later"), found)
-        self.assertNotIn("RESEARCH", found)
-        self.assertNotRegex(found, r"-{5,}")
-        # A continuation of the comment of a value, and the header of the next section, are nobody's comment of a node.
-        self.assertEqual((nodes[("search", "propose")], nodes[("search", "evaluate")], nodes[("research", "research")]), ("", "", ""))
+        flows = settings.read_config(SHIPPED)["outline"]["flows"]
+        nodes = {(flow, node["id"]): node for flow, entry in flows.items() for node in entry["nodes"]}
+        # No node of the shipped file has a comment right above its key; a continuation of the comment of a value,
+        # the lines inside a node and the header of the next section are nobody's comment of a node.
+        self.assertEqual({place: node["comment"] for place, node in nodes.items()}, {
+            ("search", "propose"): "", ("search", "evaluate"): "", ("search", "final_evaluate"): "", ("research", "research"): ""})
+        # Written inside final_evaluate, above its steps: the comment of that field, up to the rule that ends it.
+        steps = next(item for item in nodes[("search", "final_evaluate")]["fields"] if item["key"] == "steps")
+        self.assertTrue(steps["comment"].startswith("PROVISIONAL, to be designed later"), steps["comment"])
+        self.assertNotIn("RESEARCH", steps["comment"])
+        self.assertNotRegex(steps["comment"], r"-{5,}")
 
     def test_the_comment_right_above_a_node_is_its_comment(self):
         text = (
@@ -79,9 +78,11 @@ class ReadingTests(Temporary):
             "# The next section.\nsteps: {}\n"
         )
         path = self.root / "w.yaml"
-        outline = settings.outline_of(text, path)
-        comments = {node["id"]: node["comment"] for node in outline["flows"]["f"]["nodes"]}
-        self.assertEqual(comments, {"a": "Above the first node.", "b": "Inside b, above its title."})
+        path.write_text(text, encoding="utf-8")
+        nodes = {node["id"]: node for node in settings.read_config(path)["outline"]["flows"]["f"]["nodes"]}
+        self.assertEqual({name: node["comment"] for name, node in nodes.items()}, {"a": "Above the first node.", "b": ""})
+        # A comment inside a node is the comment of the field below it.
+        self.assertEqual([item["comment"] for item in nodes["b"]["fields"] if item["key"] == "title"], ["Inside b, above its title."])
 
     def test_the_folders_are_the_files_own_resolved_against_its_folder(self):
         folders = settings.folders_of(settings.read_config(SHIPPED)["workflow"])

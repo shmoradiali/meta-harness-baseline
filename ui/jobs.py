@@ -493,8 +493,8 @@ def workflow_candidates(entry):
     The path after --config is resolved against that process's working directory, as run.py
     does. `ps` joins the arguments with spaces, so a path that contains spaces cannot be told
     from the arguments after it: every prefix that ends where an argument could end is a
-    candidate. Without --config, run.py uses workflows/workflow.yaml of the repository: next to
-    the script (v1) or next to the runner/ folder it is in (v2).
+    candidate. Without --config, run.py uses workflows/workflow.yaml of the repository, next to
+    the runner/ folder it is in.
     """
     cwd = entry.get("cwd")
 
@@ -514,10 +514,7 @@ def workflow_candidates(entry):
         if not script:
             return []
         folder = os.path.dirname(os.path.realpath(script))
-        candidates = [
-            os.path.join(folder, "workflows", "workflow.yaml"),
-            os.path.join(os.path.dirname(folder), "workflows", "workflow.yaml"),
-        ]
+        candidates = [os.path.join(os.path.dirname(folder), "workflows", "workflow.yaml")]
     return [path for path in (absolute(candidate) for candidate in candidates) if path]
 
 

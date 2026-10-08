@@ -1,5 +1,6 @@
 """Offline stand-in for the Claude Code CLI (`claude --print --output-format stream-json`), used
-only by the UI's demo: as the proposer, the researcher and the second base model.
+only by the UI's demo: as the proposer, the researcher and (when a workflow file chooses Claude
+Code for it) the base model.
 
 It never opens a network connection and never contacts a model provider. It accepts every flag
 runtime.claude_once passes, reads the prompt from stdin and prints the same kind of stream-json

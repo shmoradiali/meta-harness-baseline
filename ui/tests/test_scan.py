@@ -37,6 +37,8 @@ import scan  # noqa: E402
 
 needs_flock = unittest.skipUnless(fcntl, "holds an flock, which Windows does not have")
 FIXTURES = UI / "tests" / "js" / "fixtures"
+# The start of the shipped research task (prompts/research_task.md), which a research of the tests sends.
+TASK = (fakerun.ROOT / "prompts" / "research_task.md").read_text(encoding="utf-8").strip()[:40]
 
 
 def write(path, text):
@@ -1422,7 +1424,7 @@ class ResearchTests(unittest.TestCase):
             (shown["folder"], shown["format"], shown["state"]), (str(session), 2, "finished")
         )
         self.assertEqual((shown["model"], shown["keep_top"]), ("claude-opus-5-5", 10))
-        self.assertTrue(shown["task"].startswith("A harness for mathematical research"))
+        self.assertTrue(shown["task"].startswith(TASK))
         self.assertEqual(shown["call"], "research:%s/find_papers/call-001" % session.name)
         self.assertEqual(shown["started"], read(session / "run.json")["created"])
         self.assertEqual(shown["ended"], read(session / "now.json")["at"])
@@ -1488,7 +1490,7 @@ class ResearchTests(unittest.TestCase):
         self.assertIsNone(shown["result"])
         self.assertEqual(shown["ended"], read(session / "now.json")["at"])
         self.assertEqual(shown["call"], "research:%s/find_papers/call-001" % session.name)
-        self.assertEqual((shown["task"] or "")[:9], "A harness")  # from inputs.json, not now.json
+        self.assertTrue((shown["task"] or "").startswith(TASK))  # from inputs.json, not now.json
 
     def test_a_session_that_met_the_usage_limit_is_paused_interrupted(self):
         base, papers, _ = research_of("research-interrupted", build_research_interrupted)
@@ -1617,11 +1619,11 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual((shown["task"], shown["keep_top"]), ("from inputs", 3))
         inputs.unlink()  # the call's request.json keeps the task cut to 2,000 characters
         shown = scan.research_state(base, papers)["session"]
-        self.assertTrue(shown["task"].startswith("A harness for mathematical research"))
+        self.assertTrue(shown["task"].startswith(TASK))
         self.assertEqual(shown["keep_top"], 10)
         shutil.rmtree(session / "find_papers")
         shown = scan.research_state(base, papers)["session"]
-        self.assertTrue(shown["task"].startswith("A harness for mathematical research"))  # now.json
+        self.assertTrue(shown["task"].startswith(TASK))  # now.json
         # the marker has it
         self.assertEqual((shown["call"], shown["model"]), (None, "claude-opus-5-5"))
         write_json(session / "now.json", {"state": "paused", "reason": "blocked", "message": "m"})

@@ -7,7 +7,7 @@ it), whoever makes it:
   <records>/rounds/NN/proposal/call-NNN, <records>/private/rounds/NN/evaluation/problem_X/judge-NNN/
   call-NNN (private: no model reads it), a research session's <session>/find_papers/call-NNN;
 * a base model's call, made by a harness through llm(): <records>/rounds/NN/evaluation/problem_X/
-  solver-NNN/call-NNN, on one or two base models and possibly in parallel;
+  solver-NNN/call-NNN, possibly several in parallel;
 * a retried session's failed attempts, call-NNN/failed-NN: runtime keeps only the CLI's own files
   there and tries the same request again in call-NNN, which describes them (described_by).
 
@@ -1198,7 +1198,8 @@ def _codex_item(timeline, item, line_number, limit, only):
         timeline.errors.append(str(item.get("message"))[:400])
         holder.add(line_number, "meta", "error", "Error item", str(item.get("message") or item))
     else:
-        # runtime refuses any other item (an MCP or collaboration tool) and fails the call.
+        # Any other item: a sub-agent tool (collab_tool_call) at effort ultra, else a tool the call
+        # was not given, which runtime keeps as a warning (unexpected_tools).
         timeline.tool(item_type)
         holder.add(line_number, "in", "tool_call", f"Tool call: {item_type}", item, tool=item_type)
     return holder
@@ -2252,7 +2253,7 @@ def _prune(root, seen):
 
 
 def _slots(solver, seen):
-    """{model: 1 or 2}: which of the episode's base models each model is, from its launch.json."""
+    """{model: 1, 2, ...}: which of the episode's base models each model is, from its launch.json."""
     listed = _steady(solver, "launch.json", seen).get("students")
     slots = {}
     for index, student in enumerate(listed if isinstance(listed, list) else [], 1):
@@ -2658,7 +2659,7 @@ EXPORT_COLUMNS = (
     "problem",
     "attempt",
     "call",
-    "student",
+    "base_model",  # which of the workflow's base models (the row's "student" index)
     "provider",
     "via",
     "backend",
@@ -2707,6 +2708,7 @@ def export_row(call):
         tokens = breakdown(usage, call.get("weights"))
     weights = call.get("weights") if isinstance(call.get("weights"), dict) else {}
     row = {key: call.get(key) for key in EXPORT_COLUMNS}
+    row["base_model"] = call.get("student")
     row.update({key: (tokens or {}).get(key) for key in TOKEN_KEYS})
     row.update(
         input=usage.get("input") if usage else None,

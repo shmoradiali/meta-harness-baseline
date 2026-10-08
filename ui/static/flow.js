@@ -32,26 +32,12 @@ export function modelOf(outline, name) {
   return (outline && outline.models && outline.models[name]) || null;
 }
 
-// Whether the file's runner.codex_settings switches Codex's sub-agents off (agents.enabled or features.multi_agent false, as
-// the shipped files do; dotted keys or mappings), as run.py check reads it. Codex's effort ultra is its sub-agent mode.
-export function codexSubAgentsOff(outline) {
-  const settings = field(outline && outline.sections && outline.sections.runner, 'codex_settings');
-  if (!settings || typeof settings !== 'object') return false;
-  const value = (dotted) => {
-    if (Object.prototype.hasOwnProperty.call(settings, dotted)) return settings[dotted];
-    const [head, ...rest] = dotted.split('.');
-    return settings[head] && typeof settings[head] === 'object' ? settings[head][rest.join('.')] : undefined;
-  };
-  return value('agents.enabled') === false || value('features.multi_agent') === false;
-}
-
-// What the effort ultra does with Codex, in the words of the dialogs ('' for any other effort or program).
-export function ultraWords(outline, program, effort) {
-  if (program !== 'codex' || effort !== 'ultra') return '';
-  return codexSubAgentsOff(outline)
-    ? 'ultra is Codex\'s sub-agent mode (automatic task delegation). runner.codex_settings switches its sub-agents off, so ultra runs as '
-      + 'one session at xhigh or max, never above max: max gives the most reasoning here.'
-    : 'ultra is Codex\'s sub-agent mode (automatic task delegation): the model may start sub-agents, which use more usage.';
+// What the effort ultra does with Codex, in the words of the dialogs ('' for any other effort or program). run.py switches
+// Codex's sub-agents on for the calls of a model with ultra; Codex runs it as xhigh or max (by model) and does not report the
+// sub-agents' tokens in a call's usage.
+export function ultraWords(program, effort) {
+  return program === 'codex' && effort === 'ultra'
+    ? 'ultra: Codex\'s sub-agent mode (xhigh or max, by model, with automatic task delegation); uses more tokens, and the sub-agents\' tokens are not counted.' : '';
 }
 
 // The arrows of a node: `next` is a list of {if, go, label}; the first whose `if` holds is taken.
@@ -210,7 +196,10 @@ export function stepSentence(outline, step, problems) {
   if (step.kind === 'ask') return `${title} (${field(step, 'model') || 'no model'}: ${modelWords(outline, field(step, 'model'))}${field(step, 'ultracode') ? ' · ultracode' : ''})`;
   if (step.kind === 'for_each') {
     const inner = (step.do || []).map((child) => {
-      if (child.kind === 'run_harness') return `${titleOf(child)} (base models ${[].concat(field(child, 'models') || []).map((name) => (modelOf(outline, name) || {}).model || name).join(', ')})`;
+      if (child.kind === 'run_harness') {
+        const names = [].concat(field(child, 'models') || []).map((name) => (modelOf(outline, name) || {}).model || name);
+        return `${titleOf(child)} (${names.length === 1 ? 'base model' : 'base models'} ${names.join(', ')})`;
+      }
       if (child.kind === 'ask') return `${titleOf(child)} (${modelWords(outline, field(child, 'model'))})`;
       return titleOf(child);
     });

@@ -45,6 +45,7 @@ runs/research/<time>/        one research session: run.json, now.json, clear_pap
                              workspace/, call-001/, call-002/ a resumed session), find_papers.json; abandoned.json
                              when a newer session replaced it (it is not resumed)
 archive/deleted-runs/        the runs History's Delete moved out of runs/: <name>-<time>/ with deleted.json; nothing is erased
+archive/papers/              the old libraries Start research moved out of papers/ (folders.papers_archive); Library restores one
 papers/                      the research library (folders.papers): index.md and the papers kept; read-only for the proposer
 prompts/                     the long texts the workflow file names with file: (hidden from every model session)
 jobs/                        the problems (folders.problems): <id>.md, .txt, .tex or a file without an extension
@@ -141,11 +142,11 @@ export async function render(container) {
           [b('Interruptions pause too. '), 'A reached usage limit, a sign-out, or an outage that outlasts runner.retries saves everything and pauses the whole flow. After a usage limit, press Continue once it is reset.'],
           [b('Continue '), 'walks the flow from its start: a step whose marker exists is never run again (its outputs are read back), and the first unfinished step goes on from its own records. The workflow file is read again: an edit applies from the next step that runs, and the Continue dialog lists what changed.'],
           [b('More rounds. '), 'A finished search offers "Continue with more rounds". ', moreRoundsWords()],
-          [b('Research '), 'pauses and continues the same way: Continue research resumes the same Claude session.'])),
+          [b('Research '), 'pauses and continues the same way: Continue research resumes the same session.'])),
 
       section('What a harness is',
         p('A harness is a folder with harness.py, which defines ', c('solve(problem, llm)'), ', plus .md or .txt files it reads. Each ', c('llm(prompt, model=None, goal=False)'),
-          ' call is one session of a base model; the string ', c('solve'), ' returns is the proof. The runner adds nothing to the text passed to ', c('llm'), ': the harness alone decides what the base models are told. ',
+          ' call is one session of a base model; the string ', c('solve'), ' returns is the proof. The runner adds nothing to the text passed to ', c('llm'), ': the harness alone decides what the base model is told. ',
           'With runner.sandbox on, it runs in ', c('codex sandbox'), ' and sees only its episode\'s folders. After a pause, ', c('solve'), ' starts again and the calls that had finished are answered from the records, so a harness must be deterministic given the model replies.')),
 
       section('Files on disk', p('Everything is plain files. This is what the pages of this UI read; the step folders are named after the steps of the shipped workflow.yaml, another file names its own.'), h('pre', { class: 'tree', tabindex: '0' }, TREE)),

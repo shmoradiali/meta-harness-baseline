@@ -29,7 +29,6 @@ EMPTY_FOLDER = (
     ": add one file per problem (.md, .txt, .tex or no extension; the file name without its "
     "extension is the id)"
 )
-NOT_TEXT = "a problem file must hold the statement as plain text (Markdown or LaTeX)"
 
 
 _digests = {}  # (path, size, mtime_ns) -> sha256, so that unchanged files are not read again

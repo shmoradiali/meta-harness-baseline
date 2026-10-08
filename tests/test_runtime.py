@@ -560,6 +560,59 @@ class CodexCallTests(Folder):
         self.assertFalse(runtime.retryable(caught.exception))
         self.assertFalse((self.root / "no-id" / "launch.json").exists())
 
+    def test_a_kept_session_whose_cli_dies_at_once_still_tells_its_thread(self):
+        """ui-to-core request 1: a Codex CLI that names its thread and dies before execute's first
+        look at the stream fails the call, and codex_once's failure path still tells on_session
+        the thread id, so that Continue resumes that thread instead of starting a new one. Here
+        execute gets no watch at all: only the failure path can tell it."""
+        real = runtime.execute
+
+        def without_watch(command, directory, **kwargs):
+            kwargs.pop("watch", None)
+            return real(command, directory, **kwargs)
+
+        heard = []
+        kept = ask_session("researcher", tools=True, keep=True)
+        with patch.object(runtime, "execute", side_effect=without_watch):
+            with self.assertRaisesRegex(runtime.InfrastructureError, "exited 7"):
+                runtime.codex_once(
+                    codex_student("exit"), "first", self.root / "dies", self.work, kept,
+                    on_session=heard.append,
+                )
+            (started,) = runtime.read_json(self.work / "fake-sessions.json")
+            self.assertEqual(heard, [started["session_id"]])
+            self.assertTrue((self.root / "dies" / "error.json").is_file())
+            # A session that is not kept has no thread to tell.
+            with self.assertRaises(runtime.InfrastructureError):
+                runtime.codex_once(
+                    codex_student("exit"), "x", self.root / "not-kept", self.work, ask_session(),
+                    on_session=heard.append,
+                )
+        self.assertEqual(len(heard), 1)
+
+    def test_with_the_effort_ultra_codexs_sub_agent_tools_are_its_own(self):
+        """Codex's ultra is its sub-agent mode: the call gets agents.enabled and
+        features.multi_agent true (runner.codex_settings switches them off for the others), its
+        collaboration tool items (collab_tool_call: spawn_agent, wait, ...) are no warning, and
+        request.json records sub_agents. With max the same item is an unexpected tool."""
+        seen = caught_warnings(self)
+        model = {**codex_student("collab"), "effort": "ultra"}
+        self.assertTrue(self.call(model, "ultra").startswith("fake proof"))
+        self.assertFalse((self.root / "ultra" / "warnings.json").exists())
+        self.assertEqual(seen, [])
+        values = overrides(self.command("ultra"))
+        self.assertIs(values["agents.enabled"], True)
+        self.assertIs(values["features.multi_agent"], True)
+        self.assertEqual(values["model_reasoning_effort"], "ultra")
+        request = runtime.read_json(self.root / "ultra" / "request.json")
+        self.assertIs(request["sub_agents"], True)
+        self.assertIs(request["requested_overrides"]["agents.enabled"], True)
+        self.call(codex_student("collab"), "max")
+        warnings = runtime.read_json(self.root / "max" / "warnings.json")
+        self.assertEqual(warnings["unexpected_tools"], ["collab_tool_call"])
+        self.assertIs(runtime.read_json(self.root / "max" / "request.json")["sub_agents"], False)
+        self.assertIs(overrides(self.command("max"))["agents.enabled"], False)
+
     def test_the_models_env_reaches_the_codex_process_and_its_record(self):
         captured = {}
 
@@ -2344,7 +2397,7 @@ class GoldenArgvTests(unittest.TestCase):
 
     def test_claude_base_model(self):
         """With and without ultracode (SPEC_v2_UPDATES U10 c), and with a shell. A model with
-        ultracode, as the shipped second_base_model is, differs from one without by the keyword
+        ultracode differs from one without by the keyword
         in the prompt (not in the command), --forward-subagent-text, the sub-agent tools and
         enableWorkflows; its env, from the YAML, has the background wait ceiling at 0, which v1
         forced in code."""
@@ -2545,6 +2598,101 @@ class GoldenArgvTests(unittest.TestCase):
                     self.assertEqual(captured["env"], GOLDEN[name].get("env"))
                     request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
                     self.assertIs(request["fast"], fast is True)
+
+    def effort_golden(self, name, effort):
+        """The golden command of `name` with another effort. With ultra (Codex's sub-agent mode)
+        Codex's sub-agents are switched on as well: agents.enabled and features.multi_agent true
+        where runner.codex_settings has them false (each -c key is given once, so this value is
+        the one Codex gets)."""
+        golden = list(GOLDEN[name]["command"])
+        changes = {"model_reasoning_effort": effort}
+        if effort == "ultra":
+            changes.update({"agents.enabled": True, "features.multi_agent": True})
+        for key, value in changes.items():
+            golden[golden.index(key) + 1] = value
+        return golden
+
+    def test_ultra_of_a_codex_exec_call(self):
+        """A Codex model whose effort is ultra gets Codex's sub-agents for its calls, after
+        runner.codex_settings (which switches them off): a base model's call and an ask session's
+        (a Codex proposer) alike; nothing else changes. Every other effort keeps them off.
+        request.json records sub_agents and the settings asked for."""
+        work = self.root / "work"
+        access = runtime.Access(read=self.reads, network=True)
+        proposer = {**PROPOSER, "backend": "codex", "command": ["codex"], "model": "gpt-6.1-sol"}
+        del proposer["env"]
+        cases = (
+            ("base-codex", TARGET, work, base_session(work)),
+            ("proposer-codex", proposer, self.root / "ws",
+             ask_session("proposer", tools=True, access=access)),
+        )
+        for name, model, workspace, session in cases:
+            for effort in ("ultra", "xhigh", "max"):
+                with self.subTest(name, effort=effort):
+                    folder = self.root / name  # the golden command names this folder
+                    entry = {**model, "effort": effort}
+                    call = lambda: runtime.codex_once(  # noqa: E731
+                        entry, "PROMPT", folder, workspace, session, sandbox=True
+                    )
+                    command = self.canonical(self.run_call(call)["command"])
+                    self.assertEqual(command, self.effort_golden(name, effort))
+                    request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
+                    self.assertIs(request["sub_agents"], effort == "ultra")
+                    asked = request["requested_overrides"]
+                    for key in runtime.CODEX_SUB_AGENTS:
+                        self.assertIs(asked[key], effort == "ultra", key)
+
+    def test_ultra_wins_over_codex_settings_written_as_mappings(self):
+        """runner.codex_settings may write the sub-agents off as mappings (agents = {enabled =
+        false}) or leave them out: the sub-agent settings of an ultra model then come after them
+        on the command line (Codex applies -c settings in order, the later one wins), and the
+        thread of a goal session gets them in its config."""
+        work = self.root / "work"
+        for settings in ({"agents": {"enabled": False}, "features": {"multi_agent": False}}, {}):
+            with self.subTest(settings=settings):
+                runtime.configure(SHIPPED_RETRIES, settings, SHIPPED_NETWORK_SITES,
+                                  SHIPPED_CLAUDE_ENV, 20, sandbox=True)
+                model = {**TARGET, "effort": "ultra"}
+                call = lambda: runtime.codex_once(  # noqa: E731
+                    model, "PROMPT", self.root / "mapped", work, base_session(work), sandbox=True
+                )
+                command = self.run_call(call)["command"]
+                flags = [command[at + 1] for at, word in enumerate(command) if word == "-c"]
+                keys = [flag.partition("=")[0] for flag in flags]
+                last = max((keys.index(key) for key in settings), default=-1)
+                self.assertLess(last, keys.index("agents.enabled"))
+                self.assertLess(last, keys.index("features.multi_agent"))
+                self.assertIn("agents.enabled=true", flags)
+                self.assertIn("features.multi_agent=true", flags)
+                setup = goal.make_setup(model, work, runtime.Access(write=(work,)), True)
+                config = goal.thread_config(setup.overrides)
+                self.assertEqual(config["agents"], {"enabled": True})
+                self.assertIs(config["features"]["multi_agent"], True)
+
+    def test_ultra_of_a_goal_session(self):
+        """The same for a goal session: the app-server's -c settings, and the thread's config,
+        whose features and agents tables Codex takes whole (the flags alone would be dropped).
+        Each goal session starts its own app-server for its own model, so only the sessions of
+        the ultra model get the sub-agents."""
+        work = self.root / "work"
+        access = runtime.Access(write=(work,))
+        golden = GOLDEN["goal-appserver"]
+        setup = goal.make_setup({**TARGET, "effort": "ultra"}, work, access, True)
+        self.assertEqual(self.canonical(setup.command),
+                         self.effort_golden("goal-appserver", "ultra"))
+        features = {**golden["thread_config"]["features"], "multi_agent": True}
+        expected = {**golden["thread_config"], "model_reasoning_effort": "ultra",
+                    "features": features, "agents": {"enabled": True}}
+        self.assertEqual(goal.thread_config(setup.overrides), expected)
+        self.assertEqual(setup.sandbox_param, golden["sandbox_param"])
+        for effort in ("max", "xhigh"):
+            with self.subTest(effort=effort):
+                setup = goal.make_setup({**TARGET, "effort": effort}, work, access, True)
+                self.assertEqual(self.canonical(setup.command),
+                                 self.effort_golden("goal-appserver", effort))
+                config = goal.thread_config(setup.overrides)
+                self.assertEqual(config, {**golden["thread_config"],
+                                          "model_reasoning_effort": effort})
 
     @unittest.skipUnless(runtime.sandbox_available(), "needs codex on PATH (and not Windows)")
     def test_harness_launch(self):

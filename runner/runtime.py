@@ -53,7 +53,8 @@ TOOL_ROOTS = (
 # code that never calls configure() (a test, a script) gets the same calls as before.
 #
 # runner.codex_settings: `-c key=value` for every Codex call and goal session; each switches off
-# a part of Codex's own instructions or tools (prefix trims from tcs-prover's cheap workflow).
+# a part of Codex's own instructions or tools (prefix trims from tcs-prover's cheap workflow). A
+# model whose effort is ultra gets Codex's sub-agents back for its own calls (CODEX_SUB_AGENTS).
 CODEX_TRIMS = {
     "agents.enabled": False,
     "features.multi_agent": False,
@@ -1406,10 +1407,28 @@ class Session:
 def uses_ultracode(model, session):
     """Whether a Claude Code call has the sub-agent tools: an ask session's own setting
     (Session.ultracode, from its step), a base model's its entry's `ultracode` setting (as its
-    tools and shell are). Never for Codex, whose sub-agents runner.codex_settings switches off."""
+    tools and shell are). Never for Codex, which has no ultracode: a Codex call has sub-agents
+    when its model's effort is ultra (codex_sub_agents)."""
     if model.get("backend") != "claude":
         return False
     return bool(session.ultracode) if session.kind == "ask" else bool(model.get("ultracode", False))
+
+
+# Codex's effort ultra (on the models that offer it; ~/.codex/models_cache.json) is its sub-agent
+# mode, "maximum reasoning with automatic task delegation": the model gets the collaboration tools
+# (spawn_agent, wait_agent, ...) and is told to delegate. runner.codex_settings switches Codex's
+# sub-agents off (agents.enabled and features.multi_agent false), and with them off Codex 0.160.0
+# sends ultra as a plain xhigh (gpt-6.1-sol, gpt-6-astra) or max, without those tools. So the calls
+# of a model whose effort is ultra get these settings after runner.codex_settings, so that they win:
+# exec calls and goal sessions (the app-server's -c flags and the thread's config) alike. The
+# calls of every other model keep runner.codex_settings as it is.
+CODEX_SUB_AGENTS = {"agents.enabled": True, "features.multi_agent": True}
+
+
+def codex_sub_agents(model):
+    """Whether the Codex calls of a model run with Codex's sub-agents: its effort is ultra.
+    request.json records it (sub_agents)."""
+    return model.get("effort") == "ultra"
 
 
 # A model's `fast: true` (the workflow file). Codex: the service tier "priority", which Codex calls
@@ -2163,8 +2182,11 @@ def codex_once(
     Windows; sandbox None means runner.sandbox), or Codex's own --sandbox modes otherwise; a
     profile is an allowlist, so session.hidden needs no rule. session.schema is passed as
     --output-schema. A kept session (Session.kept) runs without --ephemeral and reports its thread
-    id (on_session, as soon as Codex prints it, and the result's session_id); session.resume
-    continues the thread session.session_id (`codex exec ... resume <id> -`).
+    id (on_session, as soon as Codex prints it, also when the CLI fails at once, and the result's
+    session_id); session.resume continues the thread session.session_id (`codex exec ... resume
+    <id> -`). A model whose effort is ultra gets Codex's sub-agents (codex_sub_agents): their
+    collab_tool_call items are its own tools, and their tokens are not in the usage Codex reports
+    at turn.completed (Codex 0.160.0), so usage.json leaves them out.
 
     What Codex reports about a call that still completed (an unexpected tool item, its error
     notices, tool actions the sandbox denied, an ask session's empty final message) is a warning
@@ -2181,12 +2203,14 @@ def codex_once(
     access = session.access
     local_tools = session.tools if ask else model.get("tools", True)
     web = model.get("web_search", "disabled" if ask else "live")
+    sub_agents = codex_sub_agents(model)
     overrides = {
         "approval_policy": "never",
         "history.persistence": "none",
         "check_for_update_on_startup": False,
         "features.shell_tool": local_tools,
         **CODEX_TRIMS,
+        **(CODEX_SUB_AGENTS if sub_agents else {}),  # effort ultra: after codex_settings, to win
         "web_search": web,
         "model_reasoning_effort": model["effort"],
         "model_reasoning_summary": model.get("reasoning_summary", "auto"),
@@ -2270,6 +2294,7 @@ def codex_once(
             "backend": "codex",
             "cli_path": cli_path(model["command"]),
             "fast": fast,
+            "sub_agents": sub_agents,
             "access": {**resolved, "requested": access.describe()},
             "hidden": [str(path) for path in session.hidden],
             "output_schema": str(session.schema) if session.schema else None,
@@ -2287,7 +2312,9 @@ def codex_once(
     )
     warnings = {}
     if session.ultracode:
-        warnings["ultracode_unavailable"] = "Codex has no sub-agent tools: ultracode is ignored."
+        warnings["ultracode_unavailable"] = (
+            "Codex has no ultracode: it is ignored (Codex's sub-agents come with the effort ultra)."
+        )
     told = []  # the kept session's thread id, once on_session has heard it
 
     def watch():
@@ -2332,6 +2359,8 @@ def codex_once(
             allowed |= {"command_execution", "file_change"}
         if web != "disabled":
             allowed |= {"web_search", "web_search_call"}
+        if sub_agents:  # effort ultra: Codex's sub-agent tools (spawn_agent, wait_agent, ...)
+            allowed.add("collab_tool_call")
         # A top-level error event (e.g. "Reconnecting...") or an error item is not fatal when the
         # turn completes; keep them as warnings.
         errors, unexpected = [], []
@@ -2850,7 +2879,7 @@ def cost_of(directory, profile):
     return price(usage_of(directory), profile)
 
 
-# --- Tokens by category, and weighted tokens (the selection's "cost") ------------------------
+# --- Tokens by category, and weighted tokens (the token limit's and the handover's unit) ------
 
 TOKEN_KEYS = ("fresh_input", "cached_input", "cache_write", "output", "reasoning")
 # Weights when a base model's price_input is not above 0: fresh input 1, cached input 0.1, cache

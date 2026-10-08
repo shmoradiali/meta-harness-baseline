@@ -135,7 +135,8 @@ INITIALIZE = {
     "clientInfo": {"name": "mh_goal", "title": "meta-harness goal session", "version": "1"},
     "capabilities": {"experimentalApi": True, "optOutNotificationMethods": SUPPRESSED},
 }
-# What the model may do: think, answer, run commands, change files, search the web, keep a plan.
+# What the model may do: think, answer, run commands, change files, search the web, keep a plan,
+# and with the effort ultra use sub-agents (SUB_AGENT_ITEMS below).
 # Anything else (an MCP tool, a dynamic tool, a subagent ...) is a warning: its item is written to
 # stdout.jsonl, and the session goes on (SPEC 7.2 row 53). The other items are not tools that
 # reach anything: two echo what we said and what Codex did to the context, and `sleep` (the
@@ -144,6 +145,11 @@ INITIALIZE = {
 # there.)
 TOOL_ITEMS = {"agentMessage", "reasoning", "commandExecution", "fileChange", "webSearch", "plan"}
 QUIET_ITEMS = {"userMessage", "contextCompaction", "sleep"}
+# The items of Codex's sub-agents (a model whose effort is ultra: runtime.codex_sub_agents), as
+# Codex 0.160.0 sends them on the session's own thread: its collaboration tools (spawn_agent,
+# wait_agent, ...) and what its sub-agents do. A sub-agent's own items, turns and tokens come on
+# the sub-agent's thread, which handle() leaves out.
+SUB_AGENT_ITEMS = {"collabAgentToolCall", "subAgentActivity"}
 # Failures that trying again cannot fix; the others are transient ("when in doubt, retry").
 PERMANENT_ERRORS = {
     "badRequest",
@@ -294,12 +300,16 @@ def flags(settings):
 def config_overrides(model):
     """The settings of an exec call (codex_once), as -c flags of the app-server. The user's own
     config cannot be left out (there is no --ignore-user-config): its notify hook is emptied here,
-    its MCP servers are disabled one by one in make_setup."""
+    its MCP servers are disabled one by one in make_setup. Each goal session starts its own
+    app-server for its own model, so a model whose effort is ultra gets Codex's sub-agents for its
+    sessions alone (runtime.codex_sub_agents; the thread's config too, see thread_config)."""
+    sub_agents = runtime.codex_sub_agents(model)
     overrides = {
         "approval_policy": "never",
         "check_for_update_on_startup": False,
         "features.shell_tool": model.get("tools", True),  # as for exec: the shell comes with tools
         **runtime.CODEX_TRIMS,
+        **(runtime.CODEX_SUB_AGENTS if sub_agents else {}),  # as for exec: after codex_settings
         "notify": [],
         "web_search": model.get("web_search", "live"),
         "model_reasoning_effort": model["effort"],
@@ -365,9 +375,10 @@ def table(overrides, name):
 
 def thread_config(overrides):
     """The thread's own config. Codex replaces whole tables here, so features and agents carry
-    every setting of theirs from the -c settings (runner.codex_settings; the flags alone would be
-    dropped). Fixed: features.goals = true, notify = [] and include_apps_instructions = false
-    (the workflow file's RUNNER comment and README list them)."""
+    every setting of theirs from the -c settings (runner.codex_settings, and the sub-agents of a
+    model whose effort is ultra; the flags alone would be dropped). Fixed: features.goals = true,
+    notify = [] and include_apps_instructions = false (the workflow file's RUNNER comment and
+    README list them)."""
     config = {
         "model_reasoning_effort": overrides["model_reasoning_effort"],
         "model_reasoning_summary": overrides["model_reasoning_summary"],
@@ -652,6 +663,7 @@ class GoalSession:
             "backend": "codex",
             "cli_path": runtime.cli_path(self.model["command"]),
             "fast": runtime.fast_mode(self.model),
+            "sub_agents": runtime.codex_sub_agents(self.model),
             "transport": "app-server",
             "access": self.setup.access,
             "hidden": record.get("hidden", []),
@@ -1026,7 +1038,9 @@ class GoalSession:
             return
         params = message.get("params") or {}
         if params.get("threadId") not in (None, self.thread_id):
-            return  # another thread of the server (there should be none)
+            # another thread of the server: a sub-agent's (effort ultra), whose answer and tokens
+            # are not the session's
+            return
         handlers = {
             "turn/started": self.on_turn_started,
             "turn/completed": self.on_turn_completed,
@@ -1166,6 +1180,8 @@ class GoalSession:
             allowed -= {"webSearch"}
         if not self.model.get("tools", True):  # no shell, no file edits (tools: false)
             allowed -= {"commandExecution", "fileChange"}
+        if runtime.codex_sub_agents(self.model):
+            allowed |= SUB_AGENT_ITEMS
         kind = item.get("type")
         if kind not in allowed:
             self.stream.event(event, item=exec_item(item))

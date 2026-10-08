@@ -326,7 +326,7 @@ class ProblemApiTests(ServerCase):
         )
         renamed = self.change("/api/problem/rename", file="p1.tex", id="cut-lemma")
         self.assertEqual(sorted(os.listdir(self.jobs)), ["cut-lemma.tex"])
-        self.assertEqual(renamed["answer_moved"], "cut-lemma.md")
+        self.assertEqual(renamed["answers_moved"], ["cut-lemma.md"])
         self.assertEqual(os.listdir(self.answers), ["cut-lemma.md"])
         self.assertEqual(renamed["problems"][0]["answers"], ["cut-lemma.md"])
         status, detail = self.get("/api/problem", config=self.workflow, file="cut-lemma.tex")
@@ -404,7 +404,6 @@ class ProblemApiTests(ServerCase):
         renamed = self.change("/api/problem/rename", file="01_det_par_reach", id="01_par_reach")
         self.assertEqual(os.listdir(self.jobs), ["01_par_reach"])
         self.assertEqual(renamed["answers_moved"], ["01_par_reach", "01_par_reach.tex"])
-        self.assertEqual(renamed["answer_moved"], "01_par_reach")
         self.assertEqual(renamed["answers_left"], ["01_det_par_reach.pdf"])
         self.assertEqual(
             sorted(os.listdir(self.answers)),

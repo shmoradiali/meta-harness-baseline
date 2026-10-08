@@ -1008,6 +1008,24 @@ class LibraryArchiveTests(ServerCase):
         self.assertEqual((swapped / "index.md").read_text(), "# Current\n")
         self.assertEqual(json.loads((swapped / "archived.json").read_text())["names"], ["index.md"])
 
+    def test_restore_leaves_papers_gitkeep_in_place(self):
+        """git tracks papers/.gitkeep: it is not archived with the current papers, and an archived
+        .gitkeep does not come back over it (it moves in only when papers/ has none)."""
+        self.papers.mkdir(exist_ok=True)
+        (self.papers / ".gitkeep").write_text("tracked\n")
+        (self.papers / "index.md").write_text("# Current\n")
+        old = self.archived("2026-10-08 10.00.00", {"index.md": "# Old\n", ".gitkeep": "archived\n"})
+        answer = self.posted("/api/library/restore", config=str(self.config_path), name=old.name)
+        self.assertEqual((self.papers / ".gitkeep").read_text(), "tracked\n")
+        self.assertEqual(sorted(path.name for path in self.papers.iterdir()), [".gitkeep", "index.md"])
+        self.assertFalse(old.exists())
+        swapped = self.archive / answer["archived_current_as"]
+        self.assertEqual(sorted(path.name for path in swapped.iterdir()), ["archived.json", "index.md"])
+        (self.papers / ".gitkeep").unlink()
+        newer = self.archived("2026-10-08 11.00.00", {".gitkeep": "archived\n"})
+        self.posted("/api/library/restore", config=str(self.config_path), name=newer.name)
+        self.assertEqual((self.papers / ".gitkeep").read_text(), "archived\n")
+
     def test_restore_into_an_empty_papers_folder_and_bad_names(self):
         old = self.archived("2026-10-08 10.00.00", {"index.md": "# Old\n"})
         answer = self.posted("/api/library/restore", config=str(self.config_path), name=old.name)

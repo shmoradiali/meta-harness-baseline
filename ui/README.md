@@ -52,7 +52,7 @@ once round N's evaluation is over, before round N + 1's Propose. Any other YAML 
 | History | Every run of the runs folder, newest first: its name (the current one marked), state, when it was created and last active, the rounds done and the problems solved in each. **View** shows a run's index; **Delete** moves a run to `archive/deleted-runs/`. See [Runs](#runs-names-cancel-history-delete). |
 | Harnesses | Every round's harness: files, rationale, where it came from, the proposal's call, and the changes against any other round's harness. |
 | LLM ledger | Every model call: the exact prompt, requested settings, the full event stream including what tools returned to the model, the reply, its tokens by kind (fresh input, cached input, cache write, visible output, reasoning) and weighted tokens, time; goal sessions with their thread, turns and goal status changes. Filter, chart, export. |
-| Library | `papers/`: `index.md` rendered, the papers with Open, the research session it came from. The proposer reads it read-only. |
+| Library | `papers/`: `index.md` rendered, the papers with Open, the research session it came from. The proposer reads it read-only. Below it the archived libraries (`archive/papers/`), each with **Restore**. |
 | Problems | The problem folder (`jobs/`: one file per problem, `.md`, `.txt`, `.tex` or no extension) and the reference answers (`answers/<id>.md`, `.txt`, `.tex` or `answers/<id>`): add, edit, rename, delete. |
 | Settings | The workflow file as a **Form** (one card per folder group, model, flow and step, each headed by the YAML's own comment), its **Texts** (placeholders as chips, the final line break as a switch, a preview rendered by the runner), the raw **YAML**, and the **Commands** for this file. Saving keeps every byte it does not change. |
 | System | Interpreter choice and setup, installed CLIs, the offline test suites, background jobs. |
@@ -110,19 +110,20 @@ this records folder: pause it first*.
 
 **Start research** collects papers and open-source libraries for a task into `papers/`, as a step before a run.
 The dialog shows the task (prefilled from the file's `research_task` text), **Keep the top** (default 10), the
-researcher's model and effort, how many items `papers/` holds and that **they are moved to the macOS Trash, in one
-dated folder, never deleted**, the exact prompt (rendered by the runner), and a warning when a search or another
-research is running. The values are saved into the workflow file first, so that the file says what ran; then
-`runner/run.py research --config F [--new]` runs in the background: Pause keeps the session, **Continue research**
-resumes the same Claude session without moving anything to the Trash, **Start new research** abandons a paused one.
-The Overview's research card shows the session by state (running with live counts, paused with the reason, finished
-with its sources and files against *keep top*, abandoned); the Library page shows `papers/`.
+researcher's model and effort, how many items `papers/` holds and that **they are moved into one dated folder of
+`archive/papers/` (`folders.papers_archive`), never deleted** (`papers/.gitkeep` stays), the exact prompt (rendered by
+the runner), and a warning when a search or another research is running. The values are saved into the workflow file
+first, so that the file says what ran; then `runner/run.py research --config F [--new]` runs in the background: Pause
+keeps the session, **Continue research** resumes the same session without archiving anything, **Start new
+research** abandons a paused one. The Overview's research card shows the session by state (running with live counts,
+paused with the reason, finished with its sources and files against *keep top*, abandoned); the Library page shows
+`papers/` and the archive. **Restore** there brings an archived library back: what `papers/` holds then is archived
+first, and `papers/.gitkeep`, which git tracks, stays as it is.
 
 The model row chooses the **Program** (Claude Code or Codex; Start saves `models.<researcher>.backend`, `command` and
 `model`) and an effort from what that program takes for that model (a Codex model's own levels from
-`~/.codex/models_cache.json`). Codex's `ultra` is its sub-agent mode: while `runner.codex_settings` switches Codex's
-sub-agents off, as the shipped files do, it runs as one session at `xhigh` or `max`, never above `max`, and the dialog
-and `run.py check` say so. **Fast mode** (`models.<researcher>.fast`) is Codex's service tier Fast, or Claude Code's
+`~/.codex/models_cache.json`). Codex's `ultra` is its sub-agent mode: run.py switches Codex's sub-agents on for
+that model's calls. **Fast mode** (`models.<researcher>.fast`) is Codex's service tier Fast, or Claude Code's
 fast mode (Opus models only; it draws on the account's usage credits, which the note on real calls then says).
 **Ultracode** (`steps.<step>.ultracode`) is offered for Claude Code only: with Codex the step keeps its value, and the
 dialog says that Codex ignores it. With Codex, Continue research resumes the Codex session (`codex exec resume`).
@@ -134,8 +135,8 @@ dialog says that Codex ignores it. With Codex, Continue research resumes the Cod
   in the words of its program; off when the file does not say); the model
   dropdown (the Codex models this machine lists in `~/.codex/models_cache.json`, or the Claude models, and **Other…**);
   a dropdown of the `models` entries for a step's `model`; numbers, switches, folders with Browse; a base model's
-  `ultracode`; a one-line field for formulas; anything it does not know is shown read-only with its line. There is no
-  `max_calls`: the limits are the time, the weighted tokens and the calls in flight.
+  `ultracode`; a one-line field for formulas; anything it does not know is shown read-only with its line. The limits are the time, the
+  weighted tokens and the calls in flight.
 - **Texts.** A long text lives in a file (`prompts/*.md`, `{file: ../prompts/…}` in the YAML) and is edited as that file,
   exactly as typed; a short text is a span of the YAML.
 - **Saving.** Edits are drafts. *Review and save* asks the server to build the new text with `yamledit.splice` (each
@@ -171,11 +172,11 @@ answer as it gave it is shown apart, so a raw "pass" that the workflow's rules t
 
 Call ids are paths: `run:rounds/02/proposal/call-001`, `run:rounds/01/evaluation/problem_07_x/solver-001/call-003`,
 `run:private/rounds/01/evaluation/problem_07_x/judge-001/call-001`, `research:20261007-101500/find_papers/call-001`.
-Records of an imported v1 run (roles proposer, student, judge; `attempt-K` folders) are read too.
+Records of an imported v1 run (a role in place of the kind; `attempt-K` folders) are read too.
 
 The pages name the models by their roles: the **proposer** (writes each harness), the **base model** (what a harness calls
-with `llm(prompt)`; a workflow file can name more), the **judge** and the **researcher**. The records keep the older name
-`student` as a key and a value; the pages put it into their own words wherever they write a sentence.
+with `llm(prompt)`), the **judge** and the **researcher**. The records keep an older name of the base model as a key and a
+value; the pages always say "base model".
 
 ## Tokens, the weekly limit and memory
 
@@ -221,12 +222,12 @@ says.
 of every model (`ui/demo/`), in its own folder under `runs/ui-demo/`: a copy of the shipped file with the Settings splice
 applied (every model's command a stand-in and its timeout 600 s, the folders the demo's own, the rounds, parallelism and limits
 the dialog chose), the prompt files copied beside it (editing a prompt there never changes the repository's), its own problems,
-a reference answer, papers and records. Nothing is sent to a provider; a research there moves `papers/` into a Trash folder of
-the demo's own. Round 1 runs the real seed (`seeds/goal`), so its goal sessions talk to the app-server stand-in; the Claude Code stand-in plays
+a reference answer, papers and records. Nothing is sent to a provider; a research there archives `papers/` into the demo's own
+`papers-archive/`. Round 1 runs the real seed (`seeds/goal`), so its goal sessions talk to the app-server stand-in; the Claude Code stand-in plays
 the proposer (it reads `inputs.json`, the run index and the previous rounds' verdicts, and writes a harness and a rationale that
-speak only of this run's rounds), the researcher (it fills `papers/` with `keep top N` made-up papers and an `index.md`) and a base
-model; the judge stand-in passes, fixes or rejects by the canned proof's stated quality, so a demo of a few rounds shows several
-categories (a seeded demo of 3 rounds and 3 problems solves 3, 1 and 3 of them, and hands over round 3).
+speak only of this run's rounds) and the researcher (it fills `papers/` with `keep top N` made-up papers and an `index.md`); the
+Codex stand-in plays the base model and the judge, and its judge passes, fixes or rejects by the canned proof's stated quality, so a
+demo of a few rounds shows several categories (a seeded demo of 3 rounds and 3 problems solves 3, 1 and 3 of them, and hands over round 3).
 `MH_DEMO_SPEED` scales every pause (0 = none, as in the tests). `MH_DEMO_SCENARIO` (words separated by spaces) rehearses failures:
 `failpropose2` (the round 2 proposer meets an outage, then succeeds), `invalid2` (a harness that breaks its contract),
 `crash3` (a harness that raises), `usagelimit` (a goal session meets the usage limit once: the run pauses, Continue resumes the same
@@ -256,8 +257,8 @@ long job, so the Mac does not go to sleep when idle while the job runs (closing 
   `MH_UI_STATE`) only holds what it needs to find its jobs again: each job's record and log, which processes it asked to pause
   (`jobs/relays.json`), the preferences.
 - **The UI never escalates by itself.** Nothing is waited for, frozen or killed, however long the saving takes.
-- It recognises `runner/run.py search` and `research` processes started in a terminal (and v1's `run.py search|research` of older
-  runs, read only), shows them with a Pause button, and pauses them with the same one SIGINT.
+- It recognises `runner/run.py search` and `research` processes started in a terminal, shows them with a Pause button, and
+  pauses them with the same one SIGINT.
 
 Other jobs (checks, tests) keep the short grace (`STOP_GRACE_SECONDS`, 6 s): their Stop interrupts them, then terminates every
 process they started.
@@ -272,7 +273,7 @@ the prompt files that file names (exactly as typed), `workflows/<name>.yaml` for
 `<records>/cancelled.json` (Cancel run), problem and answer files from the Problems page (inside the problem and answers folders
 only), `.venv/` when you ask for it, the demo folder under `runs/ui-demo/`, and its own state in `ui/.state/` (git-ignored).
 Delete (History) moves a run's folder to `archive/deleted-runs/` and writes its `deleted.json` there. The research job it starts
-moves `papers/` to the macOS Trash (never a delete).
+moves what `papers/` holds into `archive/papers/` (never a delete); Restore (Library) moves an archived library back.
 
 ## The API
 
@@ -288,9 +289,9 @@ moves `papers/` to the macOS Trash (never a delete).
 | `GET /api/runs/view?config=F&name=N` | one run as Markdown: `{name, folder, format, markdown}` (`rounds/index.md`, or a table made from an old-format run's `rounds.json` and `paused.json`) |
 | `POST /api/run/cancel {config}` | writes `<records>/cancelled.json` and answers `{cancelled, folder}`; nothing is moved; the same marker when cancelled already |
 | `POST /api/run/delete {config, name}` | moves the run's folder to `archive/deleted-runs/<name>-<YYYYMMDD-HHMMSS>/` with a `deleted.json`: `{moved_to, was_current}` |
-| `GET /api/library`, `/api/library/file` | `papers/` and one file's bytes |
+| `GET /api/library`, `/api/library/file`, `/api/library/archive`, `POST /api/library/restore {config, name}` | `papers/`, one file's bytes, the archived libraries (newest first), and Restore: `{restored, archived_current_as}` |
 | `GET /api/evaluation?dir=D` | one problem of one round: solver calls, judge calls, the verdict |
-| `GET /api/ledger`, `/api/call`, `/api/call/timeline`, `/api/call/line`, `/api/usage`, `/api/limits`, `/api/memory`, `POST /api/export` | calls (the call page reads its timeline in parts) and what they used |
+| `GET /api/ledger`, `/api/call`, `/api/call/timeline`, `/api/call/line`, `/api/usage`, `/api/memory`, `POST /api/export` | calls (the call page reads its timeline in parts) and what they used |
 | `POST /api/run/pause-after {config, round or null}` | writes or removes `<records>/pause-after.json` |
 | `POST /api/job/start {kind: "search", config, pause_after}` / `{kind: "research", config, new}` / `check` / `demo` / `tests` / `ui-tests` / `setup` | the argv of `runner/run.py <flow>` |
 | `POST /api/job/stop`, `/force-stop`, `/kill-strays`, `/api/external/stop`, `/force-stop` | the one SIGINT; the confirmed kill |
@@ -302,7 +303,7 @@ moves `papers/` to the macOS Trash (never a delete).
 
 ```console
 cd <repository>
-PYTHONPATH=runner MH_UI_STATE=$(mktemp -d) .venv/bin/python -B -m unittest discover -s ui/tests
+PYTHONPATH=runner MH_UI_STATE=$(mktemp -d) MH_TRASH_DIR=$(mktemp -d) .venv/bin/python -B -m unittest discover -s ui/tests
 node ui/tests/js/test.mjs
 ```
 
@@ -314,7 +315,7 @@ start the real server on a free port with its state in a temporary folder (`ui/t
 | --- | --- |
 | `test_settings.py` | reading, editing (every byte kept), rendering and listing workflow files |
 | `test_scan.py`, `test_ledger.py` | the records folder, the runs folder (History) and the research sessions; model calls, tokens, live estimates, event streams |
-| `test_server.py` | the HTTP API: access, workflow, plan, state, pause-after, runs (Cancel, History, Delete), jobs, demo, run pages, outside processes |
+| `test_server.py` | the HTTP API: access, workflow, plan, state, pause-after, runs (Cancel, History, Delete), the library's archive and Restore, jobs, demo, run pages, outside processes |
 | `test_jobs.py`, `test_detached.py` | starting, watching, adopting, pausing and force-stopping processes (also after the UI restarts) |
 | `test_usage.py`, `test_problems.py`, `test_streams.py` | the weekly limit and memory, the problem folder, event-stream parsing |
 | `test_demo.py` | the offline demo's stand-ins run a whole search and a whole research, and their failure scenarios |

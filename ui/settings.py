@@ -36,8 +36,9 @@ RUNNER = ROOT / "runner"
 TEMPLATES = ("workflow.yaml", "workflow.smoke.yaml")
 
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
-# The efforts each program takes: Codex also has ultra (for the models whose models_cache.json
-# lists it, see model_efforts); Claude Code's --effort ends at max.
+# The efforts each program takes: Codex also has ultra, its sub-agents, which run.py switches on for
+# that model's calls (for the models whose models_cache.json lists it, see model_efforts); Claude
+# Code's --effort ends at max.
 EFFORTS_BY_BACKEND = {"codex": EFFORTS + ["ultra"], "claude": list(EFFORTS)}
 CLAUDE_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-haiku-4-5-20251001"]
 CODEX_MODELS = ["gpt-6.1-sol"]  # when this machine's Codex lists none
@@ -137,57 +138,6 @@ def sha256(text):
     return hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
 
 
-def indentation(line):
-    return len(line) - len(line.lstrip())
-
-
-def node_comment(lines, line):
-    """The comment of a flow node, from the file's lines: the comment block right above its key, else the first
-    block of comment lines inside the node that stand at the indentation of its fields. A comment written to
-    the right of a value (or the lines that continue it), and the comments after the node, belong to
-    something else; runner/workflow.py's outline reads some of them as the node's, so the UI does not take
-    its answer."""
-    if not isinstance(line, int) or not 0 < line <= len(lines):
-        return ""
-    key = line - 1
-    column = indentation(lines[key])
-    above = runner_module("workflow").comment_above(lines, key, column)
-    if above:
-        return above
-    inner, found = None, []
-    for text in lines[key + 1 :]:
-        stripped = text.strip()
-        if not stripped:
-            if found:
-                break
-            continue
-        here = indentation(text)
-        if inner is None:
-            if here <= column:
-                break  # The node has no body.
-            inner = here
-        if stripped.startswith("#"):
-            if here == inner:
-                words = stripped[1:]
-                found.append(words[1:] if words.startswith(" ") else words)
-            elif found:
-                break
-        elif found or here <= column:
-            break
-    return "\n".join(found)
-
-
-def outline_of(text, path):
-    """runner/workflow.py's outline of a workflow file, with the comment of each flow node taken from the
-    node itself (node_comment)."""
-    outline = runner_module("workflow").outline(text, path)
-    lines = text.splitlines()
-    for flow in (outline.get("flows") or {}).values():
-        for node in flow.get("nodes") or []:
-            node["comment"] = node_comment(lines, node.get("line"))
-    return outline
-
-
 def read_config(path):
     """A workflow file as the page needs it:
 
@@ -207,7 +157,7 @@ def read_config(path):
         "text": text,
         "sha256": sha256(text),
         "error": None,
-        "outline": outline_of(text, path) if not trouble else None,
+        "outline": module.outline(text, path) if not trouble else None,
         "workflow": None,
         "modified": None,
     }
@@ -217,9 +167,9 @@ def read_config(path):
         pass
     if trouble and not text:
         found["error"] = {"line": None, "column": None, "message": trouble}
-        found["outline"] = outline_of("", path)
+        found["outline"] = module.outline("", path)
         return found
-    outline = found["outline"] or outline_of(text, path)
+    outline = found["outline"] or module.outline(text, path)
     found["outline"] = outline
     if outline.get("error"):
         found["error"] = outline["error"]
@@ -375,7 +325,7 @@ def edit(path, text, changes, blocks):
             new_text = editor.replace_block(new_text, str(dotted), block)
     except editor.EditError as error:
         raise EditError(str(error)) from None
-    outline = outline_of(new_text, path)
+    outline = module.outline(new_text, path)
     listed, diff = [], diff_of(text, new_text, short_label(path))
     for name in files:
         file, new = files[name]

@@ -47,9 +47,9 @@ export function roleName(value) {
   return key ? key.replace(/_/g, ' ').replace(/^./, (first) => first.toUpperCase()) : 'Model';
 }
 
-// Which of the workflow's base models made a call: the number the records give (1 is the first base model, 2 the second).
+// Which of the workflow's base models made a call: the number the records give (2 is a second one, in older runs).
 export function baseModelWords(number) {
-  return number === 1 ? 'first base model' : number === 2 ? 'second base model' : '';
+  return number === 1 ? 'base model' : number === 2 ? 'second base model' : '';
 }
 
 // Which call of its step this is: 'solver-001/call-006' -> 'call 6'; 'judge-001/call-002' -> 'judge attempt 2';
@@ -162,7 +162,7 @@ function headerView(record, detail) {
       record.goal ? badge('goal session', 'info') : null,
       routeName(record) ? badge(routeName(record), record.fake ? 'info' : '') : null,
       record.model ? badge(record.model + (record.effort ? ' · ' + record.effort : '')) : null,
-      baseModelWords(record.student) ? badge(baseModelWords(record.student)) : null,
+      record.student === 2 ? badge(baseModelWords(2)) : null,
       record.verdict ? badge(VERDICTS[record.verdict] || record.verdict, record.verdict === 'REJECT' ? 'warn' : 'good') : null,
       record.warnings ? badge(`${record.warnings} warning${record.warnings === 1 ? '' : 's'}`, 'warn', 'alert') : null),
     kv([
@@ -510,7 +510,7 @@ function settingsView(record, detail) {
       ['Step', record.step || null],
       ['Model', settings.model || record.model || null],
       ['Effort', effort ? effort + (configured ? ` (chosen for this call by the harness; the base model's setting is ${configured})` : '') : null],
-      ['Base model', baseModelWords(record.student) || null],
+      ['Base model', record.student === 2 ? baseModelWords(2) : null],
       ['CLI', record.via || null],
       ['Reasoning summary', settings.reasoning_summary || null],
       ['Tools', settings.tools && settings.tools.length ? settings.tools.join(', ') : 'none'],

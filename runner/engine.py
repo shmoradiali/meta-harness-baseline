@@ -883,8 +883,9 @@ def finish(workflow, flow, records, names, counter):
 
 def start_records(workflow, flow, records, notes):
     """now.json says running; run.json is written once; the copy of the workflow file and its
-    note; the load-time warnings; the warnings about the folder (a run of the old format, files
-    that are not a run's, a run the web UI cancelled) and about other running flows."""
+    note; the file's warnings that concern this flow (workflow.flow_notes); the warnings about the
+    folder (a run of the old format, files that are not a run's, a run the web UI cancelled) and
+    about other running flows."""
     spec = workflow.flows[flow]
     old = old_format(records)
     cancelled = cancel_marker(records)
@@ -944,7 +945,9 @@ def start_records(workflow, flow, records, notes):
     for text in step_changes(workflow, flow, previous, records):
         warn(records, text, source="flow")
     seen = set()
-    for note in notes:
+    # The file's warnings about what this flow uses, and the file-wide ones (run.py check lists
+    # them all): not those about another flow's steps and models.
+    for note in workflow_file.flow_notes(workflow, flow, notes):
         key = (note.text, getattr(note, "where", ""), getattr(note, "line", None))
         if key in seen:
             continue

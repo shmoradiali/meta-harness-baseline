@@ -226,8 +226,7 @@ function seedField(onInput) {
   const value = () => (mode.value === 'none' ? '' : folder.value.trim());
   return {
     element: h('div', { class: 'field' }, h('label', { for: 'seedMode' }, 'Seed harness'), h('div', { class: 'row' }, mode, folder),
-      h('div', { class: 'field-help' }, `Saved as ${entry.path}. With a seed, round 1's Propose only copies it and Evaluate runs it; with none, round 1's Propose is a proposer session `
-        + 'that reads the papers and the problems and writes the first harness.')),
+      h('div', { class: 'field-help' }, `Saved as ${entry.path}. With a seed, round 1's Propose copies it; with none, a proposer session writes the first harness from the papers and the problems.`)),
     problem: () => (mode.value === 'seed' && !folder.value.trim() ? 'Seed harness: name the folder of the seed harness, or choose "No seed".' : ''),
     changes: () => (value() !== current ? { [entry.path]: value() } : {}),
   };
@@ -240,7 +239,7 @@ function pauseField(total, done, onInput) {
   return {
     element: h('div', { class: 'field' }, h('label', { for: 'pauseAfter' }, 'Pause after round'), input,
       h('div', { class: 'field-help' }, `Empty: run ${total ? `all ${total} rounds` : 'to the end'}. A number N pauses the search ${pauseWords()} `
-        + '(run.py search --pause-after N); Continue goes on from there. It can also be set, moved or cleared on the Overview while the search runs.')),
+        + '(--pause-after N); Continue goes on from there. The Overview can set, move or clear it while the search runs.')),
     value() {
       const raw = input.value.trim();
       if (!raw) return null;
@@ -496,9 +495,9 @@ const JOBS = {
     sent: 'The pause was sent already: run.py is saving everything and exits by itself.',
     pausing: 'Pausing the search: it is saving everything…',
     explain: () => [
-      'run.py is interrupted once: no new step or problem starts, and the running ones get runner.retries.pause_grace_seconds to save themselves (each goal session\'s thread, the working folders, the calls that finished). It then exits by itself; nothing is frozen or killed meanwhile.',
-      'Continue goes on from the records: finished work is not repeated, a goal goes on in its thread, and a session that was running is started again (or resumed, where the step keeps its session).',
-      `The UI only passes the interrupt on and shows how it goes: it never kills run.py by itself. If saving takes unusually long (past ${lateAfterWords()}), the page says so and offers Force stop, which you can confirm or leave.`,
+      'run.py is interrupted once: no new step or problem starts, and the running ones get runner.retries.pause_grace_seconds to save themselves (goal threads, working folders, finished calls). Then it exits by itself.',
+      'Continue goes on from the records: finished work is not repeated, a goal goes on in its thread, and a session that was running starts again (or is resumed, where the step keeps its session).',
+      `The UI never kills run.py by itself. If saving takes longer than ${lateAfterWords()}, the page offers Force stop, which asks first.`,
     ],
   },
   research: {
@@ -508,8 +507,8 @@ const JOBS = {
     sent: 'The pause was sent already: run.py research is saving the session and exits by itself.',
     pausing: 'Pausing the research: it is saving the session…',
     explain: () => [
-      'run.py research is interrupted once: it saves the session and exits by itself. The papers folder keeps what was downloaded so far, and Continue research resumes the same session.',
-      `The UI never kills it by itself; if saving takes unusually long (past ${lateAfterWords()}), the card says so and offers Force stop.`,
+      'run.py research is interrupted once: it saves the session and exits by itself. The papers folder keeps what was downloaded so far; Continue research resumes the session.',
+      `The UI never kills it by itself; if saving takes longer than ${lateAfterWords()}, the card offers Force stop.`,
     ],
   },
 };
@@ -630,7 +629,7 @@ export function forceStopQuestion(what, program, entry, asked) {
       what === 'research'
         ? 'The papers folder keeps what was downloaded so far. The session id was saved before the CLI started, so Continue research can still resume the session.'
         : 'Everything saved before is kept, and Continue goes on from the records: what was in flight since then runs again, and a goal session whose thread was not saved starts over.',
-      'Nothing has been done to it but the one interrupt you asked for. If you are not sure it is stuck, keep waiting: the pause finishes by itself, also when this page or the UI is closed.',
+      'It got only the one interrupt you asked for. If you are not sure it is stuck, keep waiting: the pause finishes by itself, even with this page or the UI closed.',
     ],
     confirm: 'Force stop (unsaved work is lost)',
     cancel: 'Keep waiting',
@@ -735,7 +734,7 @@ function researchForm(path, step, defaults, model) {
   // What ultra does with Codex (ultraWords), said while it is the chosen effort.
   const effortNote = h('div', { class: 'field-help', id: 'researchEffortNote' });
   const sayEffort = () => {
-    effortNote.textContent = ultraWords(outline(), backend.value, effort.value);
+    effortNote.textContent = ultraWords(backend.value, effort.value);
     effortNote.hidden = !effortNote.textContent;
   };
   effort.addEventListener('change', sayEffort);
@@ -956,7 +955,7 @@ export async function continueResearch() {
     title: 'Continue the research session?',
     lines: [
       session && session.message ? note('info', session.message) : null,
-      `run.py research resumes the saved session (Claude Code --resume) with the continue text of the workflow file; nothing is archived, and what the ${modelName || 'researcher'} already wrote stays.`,
+      `run.py research resumes the saved session with the continue text of the workflow file; nothing is archived, and what the ${modelName || 'researcher'} already wrote stays.`,
       standIn(modelName) ? 'The researcher is a local stand-in: nothing is sent to a provider.' : 'This makes real model calls, until the session ends.',
     ].filter(Boolean),
     confirm: 'Continue research',
@@ -1009,11 +1008,11 @@ export async function runDemo() {
   const ok = await confirmAction({
     title: 'Run the offline demo?',
     lines: [
-      note('info', 'The demo copies the shipped workflow.yaml into a folder of its own and runs its flows there (run.py, the seed harness, the judge\'s texts and rules, and the OS sandbox when the codex CLI is installed), '
-        + 'but replaces every model (the proposer, both base models, the judge and the researcher) with a small local program. '
+      note('info', 'The demo runs the shipped workflow.yaml\'s flows (run.py, the seed harness, the judge\'s texts and rules, and the OS sandbox when the codex CLI is installed), '
+        + 'with every model (the proposer, the base model, the judge and the researcher) replaced by a small local program. '
         + 'Nothing is sent to any provider and no usage limit is used. The proofs and verdicts are canned text.'),
-      h('p', null, 'It creates a new folder under runs/ui-demo/ with that copy of workflows/workflow.yaml (its models, folders and limits changed for the demo), its own problems (jobs/), a reference answer, papers and records, and selects it here. '
-        + 'Start research there works the same way, with the local researcher.'),
+      h('p', null, 'It creates a new folder under runs/ui-demo/ with a copy of workflows/workflow.yaml (models, folders and limits changed for the demo), its own problems, a reference answer, papers and records, and selects it here. '
+        + 'Start research works there too, with the local researcher.'),
       h('div', { class: 'field-grid' },
         h('div', { class: 'field' }, h('label', { for: 'demoRounds' }, 'Rounds'), rounds),
         h('div', { class: 'field' }, h('label', { for: 'demoBatch' }, 'Problems (every round evaluates all)'), problems),

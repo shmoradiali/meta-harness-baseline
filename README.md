@@ -1,10 +1,11 @@
 # TCS meta-harness
 
 This project searches for a better proof-writing harness. A harness is a small Python program,
-`solve(problem, llm)`, that drives base models (Codex and Claude Code) to prove open problems of
-theoretical computer science. A proposer model writes harnesses. Each harness runs on every problem
-in `jobs/`. A judge model reviews every proof that comes back. The proposer of the next round reads
-the records of all earlier rounds and writes a better harness.
+`solve(problem, llm)`, that drives a base model (a Codex model in the shipped files; a Claude
+Code model works too) to prove open problems of theoretical computer science. A proposer model
+writes harnesses. Each harness runs on every problem in `jobs/`. A judge model reviews every proof
+that comes back. The proposer of the next round reads the records of all earlier rounds and writes
+a better harness.
 
 The method is not in the Python code. One YAML file, the workflow file, says which models do what,
 the order of the work (its loops and conditions), the limits and every text a model is given.
@@ -84,7 +85,7 @@ value is hidden.
 | Section | What it holds |
 | --- | --- |
 | `folders` | names for paths: `run` (the search's records), `problems`, `answers`, `papers`, `research`. A relative path is relative to the folder of the YAML file |
-| `models` | how each model is called: `backend` (`codex` or `claude`), `command`, `model`, `effort` (`low` to `max`; Codex also `ultra`, its sub-agent mode, which runs as `xhigh` or `max` while `runner.codex_settings` switches Codex's sub-agents off, as the shipped files do), `reasoning_summary`, `timeout_seconds`, `web_search`, `env`, `fast`. A base model also has `tools`, `shell`, `ultracode`, `compact_tokens` and the four `price_*` token weights |
+| `models` | how each model is called: `backend` (`codex` or `claude`), `command`, `model`, `effort` (`low` to `max`; Codex also `ultra` on the models that offer it: Codex's sub-agent mode, `xhigh` (gpt-6.1-sol, gpt-6-astra) or `max` (gpt-6-sol and the others) with automatic task delegation. `run.py` switches Codex's sub-agents on for that model's calls; `runner.codex_settings` switches them off for the others), `reasoning_summary`, `timeout_seconds`, `web_search`, `env`, `fast`. A base model also has `tools`, `shell`, `ultracode`, `compact_tokens` and the four `price_*` token weights |
 | `limits` | the limits of one harness run: `problem_timeout_seconds`, `problem_token_limit`, `max_parallel_calls` (0 means no cap). There is no limit on the number of calls |
 | `flows` | the graphs: `search` and `research` |
 | `steps` | what the nodes do |
@@ -239,7 +240,8 @@ or `finished`. A pause has a `reason` (`requested`, `interrupted`, `blocked`), a
 problem file that cannot be read, problems that changed since the last round, a harness that breaks
 its contract, a CLI finding such as a denied tool. Only two things stop a command at once: the
 YAML file cannot be read, or another `run.py` already works in the same records folder (its
-`.lock`).
+`.lock`). A start keeps the file's warnings about what its flow uses (its steps, their models)
+and the file-wide ones; `run.py check` lists every warning of the file.
 
 **A step that cannot run** pauses the flow with the reason, and Continue runs it again after you
 fix it. Examples: no `harness.py`, no problems, a CLI that is not installed, the judge failing every
@@ -329,8 +331,10 @@ workflow. Each call keeps its exact prompt (`prompt.txt`), command (`launch.json
 - `codex exec`: `--ephemeral` (unless the step keeps the session), `--ignore-user-config`,
   `--ignore-rules`, `--skip-git-repo-check`, `--json`, `--output-schema` when the step has a schema,
   and `-c` settings: `approval_policy="never"`, no history, no update check, the model's effort
-  and web search, `runner.codex_settings`. With `runner.sandbox: true`, a Codex permission profile
-  gives the call the folders it may read and write. Without it, Codex's own `--sandbox` mode.
+  and web search, `runner.codex_settings`. A model whose effort is `ultra` also gets
+  `agents.enabled=true` and `features.multi_agent=true` after `runner.codex_settings`: Codex's
+  sub-agents. With `runner.sandbox: true`, a Codex permission profile gives the call the folders
+  it may read and write. Without it, Codex's own `--sandbox` mode.
 - `codex app-server` (goal sessions): the same settings, `--enable goals`, no MCP server of your
   Codex configuration (each is switched off by name), `approvalPolicy` never. When the server asks
   the runner something, the runner answers with the error "This client answers no request from
@@ -412,7 +416,7 @@ environment of every Claude Code process. They are in the workflow file, and eac
 | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` | the runner, for a Claude session with tools | the session's shell does not see the CLI's environment |
 
 For Codex, `runner.codex_settings` switches off parts of Codex's own instructions and tools that
-no step uses.
+no step uses (Codex's sub-agents too, except for a model whose effort is `ultra`).
 
 A call that ends but had background tasks killed (`killed_tasks`), sub-agents or workflow agents
 that failed (`failed_tasks`), or web searches past the budget is a warning, and the call's
@@ -430,8 +434,10 @@ What remains:
   retries in about 6 seconds, and the runner retries the call.
 - Compaction: Codex at `compact_tokens` (150,000 for the base model in the shipped files, 244,800
   without it). Claude near its 1M-token window.
-- A Codex base model has no sub-agents (`runner.codex_settings` switches them off). A Claude base
-  model has them only with `ultracode: true`.
+- A Codex model has sub-agents only when its effort is `ultra`. Their tokens are not counted:
+  Codex leaves them out of a call's usage (`codex exec --json`), and a goal session's app-server
+  reports them on the sub-agent's own thread, which the runner does not count. A Claude base model
+  has sub-agents only with `ultracode: true`.
 
 ## The judge
 

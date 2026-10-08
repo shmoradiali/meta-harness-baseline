@@ -289,8 +289,8 @@ const FAST_HELP = {
 function modelFields(model) {
   const program = backendOf({ path: `${model.path}.fast` });
   const help = FAST_HELP[program] || 'Fast mode: true or false.';
-  // A Codex model's effort says what ultra does there (ultraWords), whichever effort the file has.
-  const ultra = program === 'codex' ? ultraWords(outline(), 'codex', 'ultra') : '';
+  // A Codex model's effort says what ultra does there, whichever effort the file has.
+  const ultra = ultraWords(program, 'ultra');
   const listed = (model.fields || []).map((item) => (item.key === 'fast' ? { ...item, help }
     : item.key === 'effort' && ultra ? { ...item, help: [item.help, ultra].filter(Boolean).join('\n') } : item));
   if (listed.some((item) => item.key === 'fast')) return listed;
@@ -833,7 +833,7 @@ export async function render(container, params) {
   root = { tabs: h('div'), toolbar: h('div', { class: 'stack', style: { marginBottom: '16px' } }), body: h('div') };
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Settings'),
-      h('p', null, 'The workflow file itself: its folders, models, limits, flows, steps and texts, each with the file\'s own comment. Saving changes exactly the values you edited; every other byte, comments included, stays. Nothing is refused: what looks wrong is a warning next to its line.'))),
+      h('p', null, 'The workflow file itself, each part with its own comment. Saving changes only the values you edited; every other byte stays. What looks wrong is a warning next to its line, never a refusal.'))),
     root.tabs, root.toolbar, root.body);
   draw();
 }

@@ -34,9 +34,9 @@ function parseRoute() {
 
 let leaving = false;
 
-// The Settings page reports unsaved edits through the store; hasUnsaved() is its older way of saying so.
+// The Settings page reports unsaved edits through the store.
 function settingsDirty() {
-  return current === settings && (Boolean(unsavedEdits()) || (typeof settings.hasUnsaved === 'function' && Boolean(settings.hasUnsaved())));
+  return current === settings && Boolean(unsavedEdits());
 }
 
 async function keepUnsaved() {

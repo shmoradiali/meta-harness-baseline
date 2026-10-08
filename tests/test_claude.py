@@ -21,8 +21,9 @@ import runtime
 
 # The stand-in's answer as a base model (it counts its calls in the working folder).
 PROOF = r"^fake Claude proof \d+$"
-# What the shipped models.second_base_model sets (SPEC_v2_UPDATES U10 c): its background sub-agents
-# are waited for, not killed 600 s after its turn ends.
+# What a Claude base model with ultracode sets in its env (SPEC_v2_UPDATES U10 c; the shipped
+# proposer and researcher set it too): its background sub-agents are waited for, not killed 600 s
+# after its turn ends.
 WAIT_FOR_BACKGROUND = {"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"}
 
 
@@ -31,7 +32,7 @@ def model(mode="ok"):
 
 
 def ultracode(mode="ok", **changes):
-    """A Claude base model with sub-agents, as the shipped second_base_model is."""
+    """A Claude base model with sub-agents (ultracode), and the env that waits for them."""
     return {**model(mode), "ultracode": True, "env": WAIT_FOR_BACKGROUND, **changes}
 
 
@@ -255,7 +256,7 @@ class ClaudeTests(Folder):
 
     def test_background_work_is_waited_for_with_the_models_env_and_lost_without_it(self):
         """The 600 s ceiling after which the CLI kills background sub-agents is removed by the
-        model's own env (the YAML's models.second_base_model.env), never by the runtime: with it
+        model's own env (a YAML's models.<name>.env), never by the runtime: with it
         the session wakes again and finishes, without it the killed work is a warning."""
         seen = caught_warnings(self)
         self.assertRegex(self.call(ultracode("background"), "waited"), PROOF)

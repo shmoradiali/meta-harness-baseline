@@ -11,6 +11,7 @@ What is here, top to bottom:
   ParseError, Note, Missing        what reading the file can give besides values
   load, Workflow                   reading the file: its values, the line of each, texts from files
   check, defaults_used             every warning about the file (nothing is ever refused)
+  flow_notes                       the warnings that a start of one flow keeps
   parse, formula, FUNCTIONS        the small formula language (README.md, "Formulas")
   render, placeholders             texts and their {placeholders}
   problems_in, item_folder_name    the problems of a folder; the folder name of a for_each item
@@ -45,8 +46,9 @@ BACKENDS = ("codex", "claude")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")  # Claude Code's --effort
 # The efforts each CLI takes: Codex also ultra (the models that offer it; ~/.codex/models_cache.json
 # lists each model's), Claude Code low to max. Codex's ultra is its sub-agent mode ("maximum
-# reasoning with automatic task delegation"): with its sub-agents switched off (runner.codex_settings,
-# see codex_sub_agents_off) Codex 0.160.0 sends it as xhigh (gpt-6.1-sol, gpt-6-astra) or max.
+# reasoning with automatic task delegation"; in Codex 0.160.0 xhigh for gpt-6.1-sol and gpt-6-astra,
+# max for gpt-6-sol and the others): run.py switches Codex's sub-agents on for that model's calls
+# (runtime.codex_sub_agents).
 BACKEND_EFFORTS = {"codex": EFFORTS + ("ultra",), "claude": EFFORTS}
 SUMMARIES = {"codex": ("auto", "concise", "detailed", "none"), "claude": ("auto", "none")}
 WEB_SEARCH = ("live", "disabled")
@@ -665,6 +667,32 @@ def every_step(workflow):
     return found
 
 
+def flow_notes(workflow, flow, notes):
+    """The notes that a start of `flow` keeps in its records (warnings.jsonl): those about the
+    flow itself, the steps its nodes name (inner steps included) and the models those steps
+    call, and those about the rest of the file that are about no flow, step or model (folders,
+    texts, runner, ...). The notes about another flow, or about a step or a model that only
+    another flow uses, are left out; `run.py check` lists every note."""
+    spec = workflow.flows.get(flow)
+    nodes = spec.get("nodes") if isinstance(spec, dict) else None
+    steps = set()
+    for node in (nodes.values() if isinstance(nodes, dict) else ()):
+        if isinstance(node, dict) and isinstance(node.get("steps"), list):
+            steps.update(name for name in node["steps"] if isinstance(name, str))
+    models = {name for name, places in used_models(workflow).items()
+              if any(place.split(".")[1] in steps for place in places)}
+    kept = []
+    for note in notes:
+        section, _, rest = (getattr(note, "where", "") or "").partition(".")
+        name = rest.split(".")[0]
+        if rest and ((section == "flows" and name != flow)
+                     or (section == "steps" and name not in steps)
+                     or (section == "models" and name not in models)):
+            continue
+        kept.append(note)
+    return kept
+
+
 def check_models(workflow, warn):
     models = workflow.data.get("models")
     if not isinstance(models, dict):
@@ -694,24 +722,6 @@ def efforts_of(backend):
     Codex's, which hold Claude Code's."""
     return BACKEND_EFFORTS.get(backend if isinstance(backend, str) else "codex",
                                BACKEND_EFFORTS["codex"])
-
-
-def codex_sub_agents_off(workflow):
-    """Whether runner.codex_settings switches Codex's sub-agents off: agents.enabled or
-    features.multi_agent false (the shipped files' trims), written as a dotted key or as a
-    mapping. A file without codex_settings leaves them on (Codex's own default)."""
-    settings = workflow.runner.get("codex_settings")
-    if not isinstance(settings, dict):
-        return False
-
-    def value(dotted):
-        if dotted in settings:
-            return settings[dotted]
-        head, _, rest = dotted.partition(".")
-        part = settings.get(head)
-        return part.get(rest) if isinstance(part, dict) else None
-
-    return value("agents.enabled") is False or value("features.multi_agent") is False
 
 
 def check_model(workflow, warn, name, entry, used, priced):
@@ -751,11 +761,6 @@ def check_model(workflow, warn, name, entry, used, priced):
             else:
                 warn(f"{where}.effort `{value}` is not one of {', '.join(efforts_of(backend))}: "
                      "the CLI gets it as written", f"{where}.effort")
-    if backend == "codex" and entry.get("effort") == "ultra" and codex_sub_agents_off(workflow):
-        warn(f"{where}.effort ultra is Codex's sub-agent mode (automatic task delegation), but "
-             "runner.codex_settings switches Codex's sub-agents off: Codex then runs it as one "
-             "session at xhigh or max, never above max (xhigh for gpt-6.1-sol and gpt-6-astra in "
-             "Codex 0.160.0); max gives the most reasoning here", f"{where}.effort")
     if "fast" in entry and not isinstance(entry["fast"], bool):
         warn(f"{where}.fast must be true or false: it counts as false", f"{where}.fast")
     allowed = SUMMARIES.get(backend if isinstance(backend, str) else "codex", SUMMARIES["codex"])
@@ -2472,12 +2477,6 @@ def comment_above(lines, line_index, column):
     return "\n".join(text)
 
 
-def comments_inside(lines, first, last):
-    """The comment lines between two lines (from 1, both included), without their #."""
-    found = [line.strip()[1:] for line in lines[first - 1:last] if line.strip().startswith("#")]
-    return "\n".join(line[1:] if line.startswith(" ") else line for line in found)
-
-
 def comment_after(lines, node):
     """The comment written after a value on its line, with the comment lines below it that
     continue it (their # in the same column). Empty for a value written over several lines."""
@@ -2554,6 +2553,9 @@ def outline_flow(workflow, lines, name, flow):
         if not isinstance(node, dict) or node_key is None:
             continue
         place = f"flows.{name}.nodes.{node_name}"
+        # A node's comment is the comment block right above its key, else none: a comment line
+        # inside the node belongs to the field below it (or continues the comment after a value),
+        # and the lines after the node's last field belong to what follows it.
         above = comment_above(lines, node_key.start_mark.line, node_key.start_mark.column)
         nodes.append({
             "id": node_name,
@@ -2564,8 +2566,7 @@ def outline_flow(workflow, lines, name, flow):
             "next": [{"if": arrow.get("if"), "go": arrow.get("go"), "label": arrow.get("label")}
                      for arrow in arrows(node)],
             "line": node_key.start_mark.line + 1,
-            "comment": above or comments_inside(lines, node_key.start_mark.line + 2,
-                                                end_line(node_value)),
+            "comment": above,
             "fields": fields(workflow, lines, node_value, place)
             if isinstance(node_value, yaml.MappingNode) else [],
         })

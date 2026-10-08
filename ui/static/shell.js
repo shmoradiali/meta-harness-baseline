@@ -81,7 +81,7 @@ export function renderStatus() {
   // Overview offers it at any time: a running search is warned about, never a reason to refuse).
   if (['start', 'continue', 'more', 'new'].includes(offer)) {
     buttons.push(button({ label: 'Start research', icon: 'search',
-      tip: 'Move the papers folder\'s contents to the archive, then let the researcher collect papers for a task and write index.md (`run.py research`). You see what it will do and confirm first.',
+      tip: 'Archive the papers folder, then let the researcher collect papers for a task and write index.md (`run.py research`). You confirm first.',
       onClick: startResearch }));
   }
   replace(actions, buttons);

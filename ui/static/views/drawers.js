@@ -117,7 +117,7 @@ function solverView(solver, dir) {
         `${wait.from ? fmt.time(wait.from) : '?'} to ${wait.to ? fmt.time(wait.to) : 'now'}${wait.from && wait.to ? ` (${fmt.seconds(wait.to - wait.from)})` : ''}: ${wait.reason || 'waiting'}`
         + (wait.calls && wait.calls.length ? `, ${wait.calls.join(', ')}` : '')))) : null) : null,
     kv([
-      ['Base models', solver.students.map((student) => `${student.model} (${student.backend}, effort ${student.effort})`).join('; ')],
+      [solver.students.length === 1 ? 'Base model' : 'Base models', solver.students.map((student) => `${student.model} (${student.backend}, effort ${student.effort})`).join('; ')],
       ['Sandbox', solver.sandbox === 'codex' ? 'codex sandbox: the harness could write only its work folder' : solver.sandbox === 'none' ? 'none: the harness ran unsandboxed' : solver.sandbox],
       ['Limits', limitsText(solver.limits) || null],
       ['Active time', saved && saved.active_seconds !== null && saved.active_seconds !== undefined ? `${fmt.seconds(saved.active_seconds)} (time paused or spent waiting is not counted)` : null],

@@ -10,8 +10,8 @@ appends a line to the tracker's `resources.jsonl` and keeps the running summary 
 A sample line: {"t", "total_mb", "by_role": {"harness", "sandbox", "student", "tool": MB},
 "processes", "top": [{"pid", "name", "role", "mb"}, ...]}. Roles: "sandbox" the `codex sandbox`
 wrapper (and helpers it starts), "harness" the harness interpreter and what it starts, "student"
-a base model CLI process, "tool" everything a base model CLI starts (its tool commands and
-helpers).
+a base model CLI process (the records keep that older name for the base model's role), "tool"
+everything a base model CLI starts (its tool commands and helpers).
 
 Memory is resident memory (RSS) as `ps` reports it (KB on macOS and Linux): pages shared between
 processes are counted in each, so a sum is an upper bound. A sampler that cannot run `ps` (Windows,
@@ -173,7 +173,8 @@ def write_summary(folder, summary):
 
 
 def read_summary(folder):
-    """A solver folder's resources.json (written by run.py or monitor.py), or None."""
+    """A solver folder's resources.json (the episode writes it when it ends; in a run of the old
+    format, v1's separate memory monitor may have written it), or None."""
     if folder is None:
         return None
     try:
@@ -187,8 +188,8 @@ def read_summary(folder):
 
 def episode_summary(folder):
     """The memory summary of an ended episode's solver folder: its resources.json, else one made
-    from its resources.jsonl samples (an external monitor may have stopped before it wrote the
-    summary), else None. Nothing is written."""
+    from its resources.jsonl samples (an episode stopped before it wrote the summary, or a run of
+    the old format whose memory monitor stopped first), else None. Nothing is written."""
     if folder is None:
         return None
     summary = read_summary(folder)

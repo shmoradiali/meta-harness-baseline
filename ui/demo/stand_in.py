@@ -108,7 +108,7 @@ def quality(text):
 
 
 def next_call(folder):
-    """This call's number within its episode, counted across both base models and parallel calls:
+    """This call's number within its episode, counted across parallel calls:
     each call claims the first free marker file in folder/.demo-calls."""
     marks = Path(folder) / ".demo-calls"
     marks.mkdir(exist_ok=True)
@@ -267,8 +267,8 @@ def put(path, text):
 
 
 def agent(description, prompt, steps, report):
-    """A sub-agent (ultracode) that does `steps` and reports. A player without sub-agents (Codex)
-    does the steps itself."""
+    """A sub-agent (ultracode) that does `steps` and reports. A player that plays no sub-agents (the
+    Codex stand-in) does the steps itself."""
     return {
         "kind": "agent",
         "description": description,
@@ -335,11 +335,11 @@ def solve(problem, llm):
 )
 CHECKED = Design(
     name="draft, check, revise",
-    summary="a draft, a check by the second base model and one revision",
+    summary="a draft, a check by a fresh call and one revision",
     marker="Demo harness (draft, check, revise)",
     files={
         "harness.py": '''\
-"""Demo harness (draft, check, revise): a draft, a check by another model, a revision."""
+"""Demo harness (draft, check, revise): a draft, a check by a fresh call, a revision."""
 
 from pathlib import Path
 
@@ -356,9 +356,8 @@ def prompt(name, **values):
 def solve(problem, llm):
     statement = problem.strip()
     draft = llm(prompt("draft.md", statement=statement))
-    # The second base model (when there is one) checks the draft: another model family sees
-    # other gaps.
-    report = llm(prompt("check.md", statement=statement, proof=draft), model=llm.models[-1])
+    # A fresh call, without the draft's reasoning, checks it: it sees other gaps.
+    report = llm(prompt("check.md", statement=statement, proof=draft))
     if report.strip().upper().startswith("OK"):
         return draft
     return llm(prompt("revise.md", statement=statement, proof=draft, report=report))
@@ -378,8 +377,8 @@ def solve(problem, llm):
         ),
     },
     idea=(
-        "A draft by the default base model, a check of the draft by the second base model (another "
-        "model family), and one revision when the check finds gaps."
+        "A draft by the base model, a check of the draft by a fresh call of the base model, and "
+        "one revision when the check finds gaps."
     ),
     gadgets=[
         (
@@ -389,9 +388,9 @@ def solve(problem, llm):
             "goal 3",
         ),
         (
-            "Check by the second base model",
+            "Check by a fresh call",
             "solve() in harness.py, with the prompt check.md",
-            "a second model family as the checker of a proof",
+            "a fresh session as the checker of a proof",
             "goals 1 and 2 (the proofs the judge rejects)",
         ),
         (
@@ -409,7 +408,7 @@ PARALLEL = Design(
     marker="Demo harness (two drafts at once)",
     files={
         "harness.py": '''\
-"""Demo harness (two drafts at once): two models draft in parallel, one combines."""
+"""Demo harness (two drafts at once): two calls draft in parallel, a third combines."""
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -428,7 +427,7 @@ def solve(problem, llm):
     statement = problem.strip()
     request = prompt("draft.md", statement=statement)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        drafts = [pool.submit(llm, request, model=name) for name in llm.models[:2]]
+        drafts = [pool.submit(llm, request) for _ in range(2)]
         texts = [draft.result() for draft in drafts]
     return llm(prompt("combine.md", statement=statement, first=texts[0], second=texts[-1]))
 ''',
@@ -443,8 +442,8 @@ def solve(problem, llm):
         ),
     },
     idea=(
-        "Both base models write a draft at the same time (limits.max_parallel_calls allows two "
-        "calls at once) and the default base model combines them."
+        "The base model writes two drafts at the same time (limits.max_parallel_calls allows two "
+        "calls at once) and a third call combines them."
     ),
     gadgets=[
         (
@@ -657,8 +656,8 @@ def proposal(values, work, ultracode):
         search(
             "verification and revision loops for LLM proof writing",
             "Search results (offline demo: canned): 1. Draft, check and revise loops for informal "
-            "proofs (https://example.org/demo/draft-check-revise). 2. A second model family as "
-            "the checker of a proof (https://example.org/demo/second-family).",
+            "proofs (https://example.org/demo/draft-check-revise). 2. A fresh session as the "
+            "checker of a proof (https://example.org/demo/fresh-session).",
         )
     )
     design = next_design(sum(1 for each in past if each["made_by"] == "proposal"))
@@ -848,19 +847,19 @@ CANNED = (
         "Draft, check and revise loops for informal proofs",
         "A. Demo",
         "a separate check finds gaps the author missed",
-        "check with the second base model, revise once",
+        "check with a fresh call, revise once",
     ),
     (
-        "A second model family as the checker of a proof",
+        "A fresh session as the checker of a proof",
         "B. Demo",
-        "another family sees other gaps",
-        "let the second base model check",
+        "a reader without the author's reasoning sees other gaps",
+        "let a fresh call of the base model check",
     ),
     (
         "Running drafts in parallel and merging them",
         "C. Demo",
         "two drafts combined beat one",
-        "draft with both base models at once",
+        "draft twice at once",
     ),
     (
         "Goal sessions for long reasoning and their token use",
@@ -953,8 +952,8 @@ def library_index(task, today, rows):
         "",
         f"Date: {today}. Offline demo: nothing was searched and nothing was downloaded; the "
         f"{len(rows)} sources below are made up. They are ranked by quality + relevance + 2 x date "
-        "(at most 40). The first rows are about checking and revising a draft with a second model "
-        "family; the later ones are about the size and the token use of a harness.",
+        "(at most 40). The first rows are about checking and revising a draft with a fresh call of "
+        "the base model; the later ones are about the size and the token use of a harness.",
         "",
         HEADER,
     ]
@@ -988,7 +987,7 @@ def research(values, work):
         thought += f" {len(have)} papers are already in {papers}: this is a resumed session."
     sweep = [
         search("LLM harness for research-level proofs, informal mathematics", "8 hits (demo)"),
-        search("proof checking with a second model family", "6 hits (demo)"),
+        search("proof checking by a fresh session", "6 hits (demo)"),
         fetch("https://example.org/demo/survey", "Survey page (offline demo: canned text)."),
     ]
     report = f"Sub-agent report (offline demo): {keep} sources are worth keeping."

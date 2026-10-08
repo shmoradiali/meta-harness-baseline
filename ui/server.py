@@ -57,7 +57,6 @@ MIME = {
     ".ico": "image/x-icon",
 }
 SEARCH_KINDS = ("search", "demo")
-MINIMUM = (3, 11)  # run.py needs Python 3.11
 # What `python -c` runs to find out whether an interpreter can run run.py (cwd runner/): its version,
 # the packages the UI shows on System, and whether the runner's modules import.
 PROBE = """
@@ -97,11 +96,6 @@ STOPPED_RESEARCH = (
     "The research was paused or stopped. The papers folder keeps what was downloaded so far, and "
     "the session id was saved before the CLI started: Continue research resumes the session."
 )
-PROBLEM_SET = (
-    "run.py leaves a file of the problem set out (a warning in the run's records). The Problems page "
-    "marks it and says why; fix or delete it there (a leading _ parks a problem file without "
-    "deleting it)."
-)
 YAML_ERROR = (
     "The workflow file cannot be read as YAML, so nothing started. The YAML tab of Settings shows "
     "the line and column; fix it there and start again."
@@ -110,6 +104,9 @@ YAML_ERROR = (
 BUSY = "A run.py works in this records folder: pause it first."
 # Where Delete moves a run (below the repository's ROOT): nothing is ever erased.
 DELETED_RUNS = ("archive", "deleted-runs")
+# What /api/usage tells of each call in flight.
+FLYING = ("id", "kind", "model_name", "step", "sub", "model", "backend", "student", "problem", "round",
+          "iteration", "started", "activity", "live")
 
 # (text to look for at the end of a failed job's console, what to tell the user). {python} and {module} in a
 # hint are filled in with the interpreter that ran the job and the package it missed.
@@ -202,9 +199,7 @@ def utf8(text):
     try:
         return text.encode("utf-8")
     except UnicodeEncodeError:
-        raise ApiError(
-            400, "The text contains a character that cannot be stored as UTF-8."
-        ) from None
+        raise ApiError(400, "The text contains a character that cannot be stored as UTF-8.") from None
 
 
 def csv_cell(value):
@@ -408,9 +403,7 @@ class App:
                 names.append(found)
         unique = []
         for name in names:
-            path = os.path.abspath(
-                name
-            )  # Not realpath: a venv's python is a link that must stay a link.
+            path = os.path.abspath(name)  # Not realpath: a venv's python is a link that must stay a link.
             if path not in unique and os.path.isfile(path):
                 unique.append(path)
         return unique
@@ -423,21 +416,10 @@ class App:
         try:
             # Run in runner/, where the modules of run.py are, so that "can this Python start the
             # runner" is asked of the runner's own imports.
-            completed = subprocess.run(
-                [python, "-B", "-c", PROBE],
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=120,
-                check=False,
-                cwd=str(settings.RUNNER),
-            )
+            completed = subprocess.run([python, "-B", "-c", PROBE], capture_output=True, text=True,
+                                       errors="replace", timeout=120, check=False, cwd=str(settings.RUNNER))
             lines = [line for line in completed.stdout.splitlines() if line.startswith("{")]
-            result = (
-                json.loads(lines[-1])
-                if lines
-                else {"error": (completed.stderr or "no output").strip()[-400:]}
-            )
+            result = json.loads(lines[-1]) if lines else {"error": (completed.stderr or "no output").strip()[-400:]}
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             result = {"error": str(error)}
         result["python"] = python
@@ -457,9 +439,7 @@ class App:
             result = self.probe(python)
             if result.get("usable"):
                 return python
-            if result.get(
-                "version_ok"
-            ):  # New enough but missing packages: prefer the one that has PyYAML.
+            if result.get("version_ok"):  # New enough but missing packages: prefer the one that has PyYAML.
                 has_yaml = ((result.get("modules") or {}).get("yaml") or {}).get("ok")
                 partial.append((0 if has_yaml else 1, len(partial), python))
         return min(partial)[2] if partial else None
@@ -478,17 +458,9 @@ class App:
             entry = {"path": path, "version": ""}
             if path and name != "pdftotext":
                 try:
-                    completed = subprocess.run(
-                        [path, "--version"],
-                        capture_output=True,
-                        text=True,
-                        errors="replace",
-                        timeout=20,
-                        check=False,
-                    )
-                    entry["version"] = (
-                        (completed.stdout or completed.stderr).strip().splitlines()[0][:120]
-                    )
+                    completed = subprocess.run([path, "--version"], capture_output=True, text=True,
+                                               errors="replace", timeout=20, check=False)
+                    entry["version"] = (completed.stdout or completed.stderr).strip().splitlines()[0][:120]
                 except (OSError, IndexError, subprocess.SubprocessError) as error:
                     entry["version"] = f"could not run: {error}"
             found[name] = entry
@@ -569,7 +541,6 @@ class App:
             for name, entry in entries.items()
         }
         used = [name for name, entry in (outline.get("models") or {}).items() if entry.get("used_by")]
-        recent = self.prefs.get("recent_configs", [])
         in_demo = settings.same_file(path.parent.parent, settings.DEMO_PARENT)
         context = {
             "path": str(path),
@@ -587,7 +558,6 @@ class App:
             "demo": bool(in_demo or (used and all(stand_ins.get(name) for name in used))),
             "template": settings.is_template(path),
             "read_only": settings.shipped_note(path),
-            "not_writable": settings.writable_config(path, recent + [str(path)]),
             "modified": found["modified"],
             "pause_late_after_seconds": settings.pause_grace(workflow) + jobs.PAUSE_LATE_SECONDS,
         }
@@ -607,10 +577,7 @@ class App:
         nothing written. Cached for a few seconds."""
         python = self.runner()
         if not python:
-            return {
-                "ok": False,
-                "error": "No Python 3.11+ interpreter was found. Open System to choose or create one.",
-            }
+            return {"ok": False, "error": "No Python 3.11+ interpreter was found. Open System to choose or create one."}
         path = context["path"]
         marks = [python, path, context["modified"]]
         for folder in (context["paths"]["run"], context["paths"]["research"]):
@@ -627,23 +594,13 @@ class App:
                 return cached[1]
         argv = [python, "-B", str(settings.RUNNER / "run.py"), "check", "--config", path, "--json"]
         try:
-            completed = subprocess.run(
-                argv,
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=240,
-                check=False,
-                cwd=str(ROOT),
-            )
+            completed = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=240,
+                                       check=False, cwd=str(ROOT))
             start = completed.stdout.find("{")
             if start >= 0:
                 result = json.loads(completed.stdout[start:])
             else:
-                result = {
-                    "ok": False,
-                    "error": (completed.stderr or "The runner printed nothing.").strip()[-800:],
-                }
+                result = {"ok": False, "error": (completed.stderr or "The runner printed nothing.").strip()[-800:]}
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             result = {"ok": False, "error": f"Could not ask the runner: {error}"}
         result["runner"] = python
@@ -770,11 +727,8 @@ class App:
         last = self.prefs.get("last_config")
         selected = last if last and os.path.isfile(last) else None
         local = settings.WORKFLOWS / "workflow.local.yaml"
-        chosen = bool(
-            selected
-            and self.explicit_config
-            and os.path.abspath(selected) == os.path.abspath(self.explicit_config)
-        )
+        chosen = bool(selected and self.explicit_config
+                      and os.path.abspath(selected) == os.path.abspath(self.explicit_config))
         if local.is_file() and not chosen and (not selected or settings.is_template(selected)):
             # The workflow file for real runs: a shipped template left from an earlier session does not hide
             # it, but one asked for in this session (--config, or picked in the page) stays selected.
@@ -789,7 +743,8 @@ class App:
             "platform": sys.platform,
             "ui_python": {"executable": sys.executable, "version": sys.version.split()[0]},
             "efforts": settings.EFFORTS,
-            # The efforts each program takes (Codex has ultra too), and each Codex model's own.
+            # The efforts each program takes, and each Codex model's own. Codex has ultra too: its
+            # sub-agents, which run.py switches on for that model's calls.
             "efforts_by_backend": settings.EFFORTS_BY_BACKEND,
             "model_efforts": settings.model_efforts(),
             "model_suggestions": settings.model_suggestions(),
@@ -843,13 +798,9 @@ class App:
         late = context["pause_late_after_seconds"]
         # One look at the process table per request. `here` marks the processes that use this workflow file:
         # only those make the run live, and only those may be stopped from its page.
-        external = [
-            dict(entry, here=bool(self.ours(entry, context))) for entry in self.jobs.external_searches()
-        ]
-        research_outside = [
-            dict(entry, here=jobs.same_workflow(entry, context["path"]))
-            for entry in self.jobs.external_research()
-        ]
+        external = [dict(entry, here=bool(self.ours(entry, context))) for entry in self.jobs.external_searches()]
+        research_outside = [dict(entry, here=jobs.same_workflow(entry, context["path"]))
+                            for entry in self.jobs.external_research()]
         for entry in external + research_outside:
             # The page calls a pause late after the workflow file's own number, not the UI's default.
             if entry.get("interrupted_at"):
@@ -886,7 +837,6 @@ class App:
             "research": scan.research_state(paths["research"], paths["papers"]),
             "research_job": research_job,
             "external_research": research_outside,
-            "config_modified": context["modified"],
             # Read on every request, so the page follows edits made to the files after it selected them.
             "stand_ins": context["stand_ins"],
         }
@@ -941,7 +891,9 @@ class App:
     def post_library_restore(self, body):
         """Bring an archived library back into papers/. What papers/ holds now (but .gitkeep) goes
         to the archive first, so nothing is lost; then the archived folder's files move in, and the
-        emptied archive folder goes. Not while a research works on the papers folder (409)."""
+        emptied archive folder goes. papers/.gitkeep (tracked by git) stays as it is: an archived
+        .gitkeep moves in only when papers/ has none. Not while a research works on the papers
+        folder (409)."""
         context = self.context(body.get("config"))
         papers, archive = context["paths"]["papers"], context["paths"]["papers_archive"]
         name = clean(body.get("name") or "")
@@ -968,11 +920,10 @@ class App:
             with open(os.path.join(target, "archived.json"), "w", encoding="utf-8") as stream:
                 stream.write(json.dumps({"from": papers, "at": now_text(), "names": current, "by": "restore of " + name}) + "\n")
         for entry in os.listdir(source):
-            if entry != "archived.json":
+            if entry == "archived.json" or (entry == ".gitkeep" and os.path.lexists(os.path.join(papers, entry))):
+                os.unlink(os.path.join(source, entry))
+            else:
                 os.rename(os.path.join(source, entry), os.path.join(papers, entry))
-        marker = os.path.join(source, "archived.json")
-        if os.path.exists(marker):
-            os.unlink(marker)
         os.rmdir(source)
         return {"restored": name, "archived_current_as": swapped}
 
@@ -1198,25 +1149,13 @@ class App:
                 else:
                     # In flight: what its event stream says so far (a lower bound, never a bare 0).
                     stream = os.path.join(call["path"], "stdout.jsonl")
-                    call = dict(
-                        call,
-                        activity=ledger.last_activity(stream, call["backend"])
-                        if call.get("stream_bytes")
-                        else "",
-                        live=ledger.live_estimate(
-                            stream, call["backend"], call.get("prompt_bytes") or 0
-                        ),
-                    )
+                    activity = ledger.last_activity(stream, call["backend"]) if call.get("stream_bytes") else ""
+                    live_estimate = ledger.live_estimate(stream, call["backend"], call.get("prompt_bytes") or 0)
+                    call = dict(call, activity=activity, live=live_estimate)
             result.append(call)
         with self.lock:
             self.index[context["path"]] = {call.get("id"): call for call in result}
         return result, live
-
-    @staticmethod
-    def ledger_students(context):
-        """The base models whose weights the ledger applies: the workflow file's as it is now (see
-        ledger.weights_for)."""
-        return ledger.workflow_students(context.get("text"))
 
     def record(self, query, fresh=False):
         context = self.context(one(query, "config"))
@@ -1245,10 +1184,7 @@ class App:
             "runs": runs,
             "current_run": next(iter(runs), None),
             "records": run,
-            "students": self.ledger_students(context),
-            "default_weights": {
-                name: ledger.default_weights(name) for name in ledger.DEFAULT_PRICES
-            },
+            "students": ledger.workflow_students(context["text"]),
             "now": time.time(),
         }
 
@@ -1312,12 +1248,12 @@ class App:
                 names[os.path.basename(folder.rstrip("/\\"))] = {"label": label, "solver": solver}
         return names
 
-    def limits_of(self, calls, run_dir, episodes, live, wait=0.0):
+    def limits_of(self, calls, run_dir, episodes, live):
         """The weekly-limit panel: the Codex reading with its history and projection, and the 7-day
         utilization Claude Code reported last in one of the run's Claude Code calls. The running
         problems' time limits count only while a search runs."""
         deadlines = self.deadlines(calls, episodes) if live else []
-        found = measures.weekly(run_dir, deadlines, wait=wait)
+        found = measures.weekly(run_dir, deadlines)
         streams = [
             os.path.join(str(call["path"]), "stdout.jsonl")
             for call in sorted(calls, key=lambda c: c.get("started") or 0, reverse=True)
@@ -1331,9 +1267,7 @@ class App:
         return found
 
     def memory_of(self, run_dir, names):
-        found = measures.run_memory(
-            run_dir, {name: entry["label"] for name, entry in names.items()}
-        )
+        found = measures.run_memory(run_dir, {name: entry["label"] for name, entry in names.items()})
         if found:
             for entry in found["current"] + found["episodes"]:
                 known = names.get(entry["name"])
@@ -1344,7 +1278,7 @@ class App:
         """What the selected run has used so far, small enough to poll from the Overview every ~10 s:
         `totals` (overall, by role, by model, by harness and by problem: exact tokens by kind of the calls
         that have figures, and apart from them `in_flight`, the live estimate of the calls still running),
-        the calls in flight one by one, the weekly limit (see api_limits) and the memory (RAM) of the run.
+        the calls in flight one by one, the weekly limit (limits_of) and the memory (RAM) of the run.
         `unreported` counts calls that ended with no usage on record, `partial` those whose figures were
         read from their event stream and `lower_bound` those whose figures are only a lower bound."""
         context = self.context(one(query, "config"))
@@ -1356,27 +1290,7 @@ class App:
         for call in calls:
             if call.get("status") != "running":
                 continue
-            flying.append(
-                {
-                    key: call.get(key)
-                    for key in (
-                        "id",
-                        "kind",
-                        "model_name",
-                        "step",
-                        "sub",
-                        "model",
-                        "backend",
-                        "student",
-                        "problem",
-                        "round",
-                        "iteration",
-                        "started",
-                        "activity",
-                        "live",
-                    )
-                }
-            )
+            flying.append({key: call.get(key) for key in FLYING})
             flying[-1]["elapsed"] = max(0.0, now - call["started"]) if call.get("started") else None
         # A search makes calls that wait and have time limits.
         limits = self.limits_of(calls, run_dir, episodes, live)
@@ -1398,7 +1312,7 @@ class App:
             # Calls waiting to be tried again after a short outage (the runner's waiting.json); only
             # a search that runs now can have them.
             "waiting": measures.waiting(run_dir) if live else None,
-            "students": self.ledger_students(context),
+            "students": ledger.workflow_students(context["text"]),
             "series": not trimmed,
             "now": now,
         }
@@ -1418,17 +1332,6 @@ class App:
         with open(path, "a", encoding="utf-8"):
             pass
         return {"created": path}
-
-    def api_limits(self, query):
-        """The weekly limit: the Codex account's reading (`codex app-server`, cached for 30 s and taken in the
-        background; `wait=1` waits up to 25 s for a fresh one), the run's history of readings (monitor.jsonl)
-        and the reading before it started (limits_baseline.json), the points spent since, the burn rate, when
-        the limit would be reached at that rate, and Claude Code's own 7-day utilization. Account-wide."""
-        context = self.context(one(query, "config"))
-        calls, _, run_dir, live = self.run_calls(context)
-        wait = 25.0 if one(query, "wait") == "1" else 0.0
-        episodes = self.episodes_of(calls)
-        return self.limits_of(calls, run_dir, episodes, live, wait=wait)
 
     def api_memory(self, query):
         """The memory (RAM) of the run (monitor.jsonl: total, each episode, peak so far, series), or with
@@ -1450,9 +1353,7 @@ class App:
         return ledger.call_detail(self.record(query, fresh=True))
 
     def api_call_timeline(self, query):
-        return ledger.call_timeline(
-            self.record(query), max(0, number(query.get("offset"), "offset", 0))
-        )
+        return ledger.call_timeline(self.record(query), max(0, number(query.get("offset"), "offset", 0)))
 
     def api_call_line(self, query):
         return {"text": ledger.call_line(self.record(query), number(query.get("line"), "line", 0))}
@@ -1472,9 +1373,7 @@ class App:
     # ------------------------------------------------------------------ the problem set (Problems page)
     def problem_set(self, context):
         """The selected workflow's problem set as problems.listing reads it, with its answer files."""
-        return problems.listing(
-            context["paths"].get("problems") or "", answers=context["paths"].get("answers") or ""
-        )
+        return problems.listing(context["paths"].get("problems") or "", answers=context["paths"].get("answers") or "")
 
     def problems_answer(self, context):
         found = self.problem_set(context)
@@ -1489,8 +1388,7 @@ class App:
 
     def api_problems(self, query):
         """The problem set of the selected workflow: every problem with its file, statement and answer files,
-        what run.py would refuse, and whether the run in the run folder would still accept it. The Solve
-        page and the Scoreboard read the ids and statements from here too."""
+        what run.py would refuse, and whether the run in the run folder would still accept it."""
         return self.problems_answer(self.context(one(query, "config")))
 
     def _writable(self, folder, what):
@@ -1505,10 +1403,8 @@ class App:
             inside = os.pardir
         top = inside.split(os.sep)[0]
         if top != os.pardir and top not in ("jobs", "answers", "runs"):
-            return (
-                f"For safety the UI writes {what} inside this repository only in jobs/, answers/ and runs/; "
-                f"{real} is elsewhere in it."
-            )
+            return (f"For safety the UI writes {what} inside this repository only in jobs/, answers/ and runs/; "
+                    f"{real} is elsewhere in it.")
         if not self.allow(real):
             return (
                 f"For safety the UI does not write {what} in {real}: it is the top of a disk, your home folder "
@@ -1564,20 +1460,14 @@ class App:
         name = str(body.get("file") or "")
         row = next((row for row in found["problems"] if row["file"] == name), None)
         if row is None:
-            raise ApiError(
-                409,
-                f"{name or 'That problem'} is no longer in the problem folder. Refresh the page.",
-            )
+            raise ApiError(409, f"{name or 'That problem'} is no longer in the problem folder. Refresh the page.")
         return row
 
     @staticmethod
     def _statement_data(body, what):
         text = body.get("text")
         if not isinstance(text, str) or not text.strip():
-            raise ApiError(
-                400,
-                f"The {what} is empty. run.py refuses an empty problem file; write the text first.",
-            )
+            raise ApiError(400, f"The {what} is empty. run.py refuses an empty problem file; write the text first.")
         if "\x00" in text:
             # run.py refuses a problem file with a NUL byte, and with it the whole problem folder.
             raise ApiError(
@@ -1609,26 +1499,15 @@ class App:
         context = self.context(one(query, "config"))
         found = self.problem_set(context)
         name, identifier = str(one(query, "file", "")), str(one(query, "id", ""))
-        row = next(
-            (
-                r
-                for r in found["problems"]
-                if (r["file"] == name if name else r["id"] == identifier)
-            ),
-            None,
-        )
+        row = next((r for r in found["problems"] if (r["file"] == name if name else r["id"] == identifier)), None)
         if row is None:
             raise ApiError(404, "That problem is no longer in the problem set. Refresh the page.")
         answers = []
         root = os.path.realpath(found["answers_dir"]) if found["answers_dir"] else ""
         for relative in row["answers"]:
             path = os.path.join(root, relative)
-            entry = {
-                "path": relative,
-                "editable": problems.answer_editable(row["id"], relative),
-                "text": "",
-                "size": None,
-            }
+            editable = problems.answer_editable(row["id"], relative)
+            entry = {"path": relative, "editable": editable, "text": "", "size": None}
             if not within(os.path.realpath(path), root):
                 entry["note"] = "a link to a file outside the answers folder: not shown"
             else:
@@ -1640,12 +1519,7 @@ class App:
                 except OSError as error:
                     entry["note"] = f"cannot be read ({error.strerror or error})"
             answers.append(entry)
-        return {
-            "problem": row,
-            "answers": answers,
-            "answers_dir": found["answers_dir"],
-            "mode": found["mode"],
-        }
+        return {"problem": row, "answers": answers, "answers_dir": found["answers_dir"], "mode": found["mode"]}
 
     def post_problem_add(self, body):
         """A new problem file <id><suffix> in the problem folder: suffix .md (when left out), .txt, .tex,
@@ -1663,9 +1537,7 @@ class App:
         data = self._statement_data(body, "statement")
         other = self._id_clash(found, identifier)
         if other:
-            raise ApiError(
-                409, f"There is already a problem with the id {other['id']} ({other['file']})."
-            )
+            raise ApiError(409, f"There is already a problem with the id {other['id']} ({other['file']}).")
         self._changing(problems.write_text, folder, identifier + suffix, data, replace=False)
         return self._problems_changed(context, saved=identifier + suffix)
 
@@ -1703,9 +1575,7 @@ class App:
             raise ApiError(400, f"{row['file']} already has the id {identifier}.")
         other = self._id_clash(found, identifier, row)
         if other:
-            raise ApiError(
-                409, f"There is already a problem with the id {other['id']} ({other['file']})."
-            )
+            raise ApiError(409, f"There is already a problem with the id {other['id']} ({other['file']}).")
         name = identifier + extension
         self._changing(problems.rename, folder, row["file"], name)
         movable = [path for path in row["answers"] if problems.answer_editable(row["id"], path)]
@@ -1725,7 +1595,6 @@ class App:
         return self._problems_changed(
             context,
             saved=name,
-            answer_moved=moved[0] if moved else None,
             answers_moved=moved,
             answers_left=left,
         )
@@ -1901,9 +1770,7 @@ class App:
         return {"jobs": listed, "external": external, "now": time.time()}
 
     def api_job_log(self, query):
-        return self.jobs.tail(
-            str(one(query, "id", "")), max(0, number(query.get("offset"), "offset", 0))
-        )
+        return self.jobs.tail(str(one(query, "id", "")), max(0, number(query.get("offset"), "offset", 0)))
 
     # ------------------------------------------------------------------ POST handlers
     def _edit(self, context, body):
@@ -1913,7 +1780,7 @@ class App:
         if isinstance(body.get("text"), str):
             text = body["text"]
             utf8(text)
-            outline = settings.outline_of(text, path)
+            outline = settings.runner_module("workflow").outline(text, path)
             diff = settings.diff_of(context["text"], text, settings.short_label(path))
             return {"text": text, "files": [], "diff": diff, "outline": outline,
                     "warnings": outline.get("warnings") or []}
@@ -2023,9 +1890,7 @@ class App:
             raise ApiError(400, f"No such file: {python}")
         result = self.probe(python, fresh=True)
         if "error" in result and "version" not in result:
-            raise ApiError(
-                400, f"That file did not behave like a Python interpreter: {result['error']}"
-            )
+            raise ApiError(400, f"That file did not behave like a Python interpreter: {result['error']}")
         self.prefs.set("runner", python)
         with self.lock:
             self.plans.clear()
@@ -2034,10 +1899,7 @@ class App:
     def _require_runner(self):
         python = self.runner()
         if not python:
-            raise ApiError(
-                400,
-                "No Python 3.11+ interpreter is available for run.py. Open System to choose or create one.",
-            )
+            raise ApiError(400, "No Python 3.11+ interpreter is available for run.py. Open System to choose or create one.")
         return python
 
     @staticmethod
@@ -2056,8 +1918,8 @@ class App:
     def _stand_in_env(self, context, *models):
         """The environment of a job that may call stand-ins. MH_DEMO_SPEED paces the offline stand-in programs,
         so it is passed whenever one of the models a job uses is a stand-in (also in a workflow that mixes
-        stand-ins with real CLIs). In the offline demo the Trash is a folder of the demo too: the research
-        flow moves papers/ to the macOS Trash, and a demo must not touch the user's."""
+        stand-ins with real CLIs). In the offline demo the Trash is a folder of the demo too: a trash step
+        without `to` moves a folder's contents to the macOS Trash, and a demo must not touch the user's."""
         env = {}
         stand_ins = context.get("stand_ins") or {}
         if any(stand_ins.get(name) for name in models):
@@ -2161,9 +2023,10 @@ class App:
 
     def _start_research(self, python, context, body):
         """`run.py research`: continues the newest research session that has not finished, or with `new`
-        starts one (its first step moves the papers folder's contents to the Trash). The dialog has saved
-        the task, keep_top and the researcher's model into the workflow file first, so that the file says
-        what ran. A search or another session running meanwhile is a warning in the dialog, not a refusal."""
+        starts one (its first step moves the papers folder's contents into folders.papers_archive). The
+        dialog has saved the task, keep_top and the researcher's model into the workflow file first, so
+        that the file says what ran. A search or another session running meanwhile is a warning in the
+        dialog, not a refusal."""
         argv = [python, "-B", str(settings.RUNNER / "run.py"), "research", "--config", context["path"]]
         if body.get("new") not in (None, False):
             if not isinstance(body.get("new"), bool):
@@ -2265,9 +2128,9 @@ class App:
 
         The shipped workflows/workflow.yaml, copied and changed with the Settings splice (every byte that
         is not changed stays, comments included), so the demo shows the real flows and texts: every
-        model's command is a stand-in program of ui/demo (fake_claude.py for the proposer, the researcher
-        and the second base model; fake_codex.py for the first base model, which also serves the seed's
-        goal session through its app-server, and for the judge), every call times out after 600 s, and
+        model's command is the stand-in program of its backend in ui/demo (fake_claude.py for a Claude
+        Code model, fake_codex.py for a Codex one, which also serves the seed's goal session through its
+        app-server), every call times out after 600 s, and
         the folders are the demo's own: jobs/ (the first `problems` of DEMO_PROBLEMS), answers/, run/,
         papers/ and research/ inside `base`. The prompt files are copied to base/prompts/, so that
         editing a prompt in the demo never changes the repository's. The OS sandbox is on when the codex
@@ -2467,7 +2330,6 @@ GET_ROUTES = {
     "/api/library/archive": App.api_library_archive,
     "/api/ledger": App.api_ledger,
     "/api/usage": App.api_usage,
-    "/api/limits": App.api_limits,
     "/api/memory": App.api_memory,
     "/api/call": App.api_call,
     "/api/call/timeline": App.api_call_timeline,

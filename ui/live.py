@@ -518,10 +518,10 @@ def _duration(seconds):
     return f"{minutes // 60}h{minutes % 60:02d}m" if minutes >= 60 else f"{minutes}m"
 
 
-def weekly(run_dir, deadlines=(), now=None, wait=0.0):
+def weekly(run_dir, deadlines=(), now=None):
     """Everything the weekly-limit panel shows for a run folder (see the module docstring)."""
     now = time.time() if now is None else now
-    state = codex.get(wait)
+    state = codex.get()
     reading = state["reading"]
     rows = monitor_rows(run_dir)
     history = [(row["t"], row["codex"]) for row in rows if row["codex"]]

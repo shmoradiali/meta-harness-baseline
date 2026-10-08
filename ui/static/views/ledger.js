@@ -133,7 +133,7 @@ function filterRow() {
   return h('div', { class: 'filters' },
     h('label', null, 'Scope', scope),
     select('role', 'Role', calls.map(roleKey), 'All roles', 'Proposer, base model, judge, researcher or another models entry of the workflow file.', roleName),
-    select('model', 'Model', calls.map((c) => c.model), 'All models', 'Only calls made with this model. The workflow\'s base models are named first and second base model.', modelLabel),
+    select('model', 'Model', calls.map((c) => c.model), 'All models', 'Only calls made with this model.', modelLabel),
     select('round', 'Round', calls.map(roundOf), 'All rounds', 'Only calls made in the round with this number.'),
     select('step', 'Step', calls.map((c) => c.step), 'All steps', 'Only calls of this step of the workflow file (proposal, evaluation.solver, evaluation.judge, find_papers, ...).'),
     select('problem', 'Problem', calls.map((c) => c.problem), 'All problems', 'Only calls made for this problem.'),
@@ -212,15 +212,14 @@ function weightsCard(calls) {
   }
   const rows = [...groups.values()].sort((a, b) => b.weighted - a.weighted);
   const cell = (value) => h('td', { class: 'num' }, value === undefined || value === null ? '-' : String(Number(Number(value).toPrecision(4))));
-  const students = (data.students || []).map((item) => `${baseModelWords(item.student)} ${item.model}`).join(', ');
+  const students = (data.students || []).map((item) => item.model);
   return h('details', { class: 'card', open: view.prices ? true : null, ontoggle: (event) => { view.prices = event.target.open; } },
     h('summary', { style: { cursor: 'pointer', fontWeight: '650' } }, 'Token weights applied', h('span', { class: 'small muted', style: { fontWeight: '400' } },
       rows.length ? ` · ${plural(rows.length, 'set')} of weights in this filter` : '')),
     h('div', { class: 'stack', style: { marginTop: '10px' } },
-      h('p', { class: 'small' }, 'What one token of each kind counts against one fresh input token. They come from each base model\'s token-weight settings in the workflow file (price_input, price_cached_input, price_cache_write, price_output), '
-        + 'of which only the ratios matter. A harness run\'s weighted tokens are worked out when it ends, with the weights of that time; the rows here show the weights the page applied to each call. '
-        + 'Calls of other models entries are weighted like the base model that runs the same model, else with the default weights of their backend.'),
-      students ? h('p', { class: 'small muted' }, 'Base models of this run: ', students, '.') : null,
+      h('p', { class: 'small' }, 'What one token of each kind counts against one fresh input token: the ratios of the base model\'s price_* settings in the workflow file. '
+        + 'A harness run\'s own total uses the weights of the time it ended; the rows show those the page applied to each call. Other models entries are weighted like a base model that runs the same model, else with their backend\'s defaults.'),
+      students.length ? h('p', { class: 'small muted' }, `${students.length > 1 ? 'Base models' : 'Base model'} of this run: ${students.join(', ')}.`) : null,
       rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'dense' },
         h('thead', null, h('tr', null, h('th', null, 'Model'), h('th', null, 'Calls'), h('th', { class: 'num' }, 'Fresh input'), h('th', { class: 'num' }, 'Cached input'),
           h('th', { class: 'num' }, 'Cache write'), h('th', { class: 'num' }, 'Output'), h('th', null, 'Applied as'), h('th', { class: 'num' }, 'Weighted tokens'))),

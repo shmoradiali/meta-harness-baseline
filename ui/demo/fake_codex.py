@@ -1,5 +1,5 @@
 """Offline stand-in for the Codex CLI (`codex exec --json`), used only by the UI's demo: as the
-first base model, the judge, and (when a workflow file chooses Codex for them) the proposer and
+base model, the judge, and (when a workflow file chooses Codex for them) the proposer and
 the researcher.
 
 It never opens a network connection and never contacts a model provider. It accepts every flag
@@ -127,8 +127,9 @@ def open_thread(arguments, workspace, prompt):
 
 
 def play(stream, steps, settings, output):
-    """Turn the steps of a script (stand_in.py) into Codex events. Codex has no sub-agents: the
-    session does the steps of an agent itself. `output` is the final message file."""
+    """Turn the steps of a script (stand_in.py) into Codex events. The stand-in plays no
+    sub-agents (not even for ultra): the session does the steps of an agent itself. `output` is
+    the final message file."""
     for step in steps:
         kind = step["kind"]
         if kind == "think":

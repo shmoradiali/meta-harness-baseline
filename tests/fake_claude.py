@@ -227,13 +227,21 @@ def emit(event):
     print(json.dumps(event), flush=True)
 
 
+def write_count(path, count):
+    """A counter file of the working folder, replaced at once: a call that runs at the same time
+    (calls in parallel share the folder) never reads it empty, half written."""
+    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    temporary.write_text(str(count))
+    os.replace(temporary, path)
+
+
 def first_runs(name, limit):
     """Whether this run is one of the first `limit` in the working folder (counted in name)."""
     path = Path.cwd() / name
     done = int(path.read_text()) if path.exists() else 0
     if done >= limit:
         return False
-    path.write_text(str(done + 1))
+    write_count(path, done + 1)
     return True
 
 
@@ -580,7 +588,7 @@ elif proposal is not None:
             encoding="utf-8",
         )
 else:
-    counter.write_text(str(count))
+    write_count(counter, count)
     response = f"fake Claude proof {count}"
 result = {
     "type": "result",
