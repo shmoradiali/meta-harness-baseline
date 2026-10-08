@@ -45,9 +45,9 @@ following, prioritized in this order:
 
 2. For the unsolved problems: examine the trajectories of the previous harnesses and see what
    blocks them from solving these open problems: whether they are making progress or not, whether
-   they are blocked and wasting time (going round in circles, redoing work, or running on until a
-   limit stops them with nothing to show). The new harness should adapt the lessons learned
-   towards a higher chance of solving them.
+   they are blocked and wasting time (going round in circles, redoing work, or spending hours
+   without progress). The new harness should adapt the lessons learned towards a higher chance of
+   solving them.
 
 3. For the problems that have been solved: examine the trajectories and see whether the token
    consumption and the time can be reduced, by guiding the run towards the solution faster, or by
@@ -57,9 +57,6 @@ following, prioritized in this order:
 The order is the priority: one more solved problem matters more than any saving. The new harness
 should keep solving the problems already solved; save tokens and time only where solving does not
 suffer.
-
-You are encouraged to use the base models of more than one provider (llm.models lists them; your
-inputs give their settings), to make full use of the diversity of models.
 
 Moreover, read the papers in {papers} to learn ideas for addressing the above, or to apply and try
 their gadgets directly. You are encouraged to try ideas or gadgets from the papers and see their
@@ -140,10 +137,9 @@ Paths are relative to {records}:
         harness.log        the harness's print() output and tracebacks
         work/              the working folder as the base models left it: their notes, drafts,
                            scripts and experiments
-        call-NNN/          one attempt of an llm() call: prompt.txt (the text sent: the
-                           harness's prompt, after the line `ultracode` for a Claude base model
-                           with ultracode); response.txt (its final message; none when the attempt
-                           failed or was stopped, and error.json then says why); reasoning.md
+        call-NNN/          one attempt of an llm() call: prompt.txt (the text sent);
+                           response.txt (its final message; none when the attempt failed or was
+                           stopped, and error.json then says why); reasoning.md
                            (the reasoning summaries); stdout.jsonl (every event: messages,
                            reasoning, commands and their output, web searches, file changes);
                            usage.json; request.json. A goal call also has goal.json (its
@@ -164,27 +160,19 @@ token total (usage.updated).
 stdout.jsonl and appserver.jsonl files can be tens of megabytes: summarize them with python3 or
 grep instead of reading them whole.
 
-## What the judge accepts
+## Scoring
 
-Each returned text goes to a judge: one strict model call (a second one only when the first answer
-is not usable), with hosted web search but no files, that sees only the statement and the text.
-The text solves the problem only if, as written, it answers the exact statement, every step
-the conclusion depends on is correct and justified, and the conclusion is proved in the text
-itself (a cited result needs its exact statement and its hypotheses checked). The judge may repair
-a routine gap (PASS_WITH_FIX) but never supplies the main idea or the answer. It rejects a text
-that says the problem is open, unknown or hard, reduces it to another open problem, reports
-partial progress, a plan or a special case, or gives no definite answer. A result that assumes a
-well-established complexity conjecture (such as P != NP, FPT != W[1], ETH or SETH), stated
-explicitly, counts as a solution unless the statement explicitly asks for an unconditional result.
-So the returned text must be a complete, self-contained solution and nothing else, with no
-references to files or earlier messages. A pass whose repaired text is less than half as long as
-the returned text counts as REJECT (its verdict.json then says the judge's answer was not usable).
+Each returned text goes to a judge, a separate model that decides whether the text solves the
+problem. Its instructions and records are not readable for you, and the harness should not try to
+fit a judge: aim at correct, complete solutions of the problem as stated.
 
-Categories: PASS and PASS_WITH_FIX score 1; REJECT scores 0; LIMIT_EXCEEDED (the problem went
-over a limit: it was stopped at once, nothing it produced is used, and the judge never saw it) and
-HARNESS_FAILURE (the harness raised, crashed or returned no text) score 0 too. The judge's prompt
-and records are not readable for you: its feedback is verdict.json (why it rejected a text) and
-judge-fixed-proof.md (how it repaired one).
+Categories: PASS and PASS_WITH_FIX (the judge repaired a small gap) score 1. REJECT, LIMIT_EXCEEDED
+(the problem went over a limit: it was stopped at once, and nothing it produced is used) and
+HARNESS_FAILURE (the harness raised, crashed or returned no text) score 0, and they are equally
+bad: a timeout is no worse than a reject. Do not add deadlines, wrap-up phases or fallbacks whose
+only purpose is to return some text before a limit; if a run has not found a solution within the
+limit, it is fine for it to be stopped with no output. verdict.json records each judged text's
+category.
 
 ## The harness you deliver
 
@@ -207,12 +195,10 @@ price_input; reasoning is priced as output.
 llm(prompt, model=None, goal=False) -> str runs a new session of a base model in the problem's
 working folder and returns its final message. Calls share nothing but the files in that folder.
 
-- model: a name from llm.models (the default first; None means the default). Each call runs with
-  its model's settings in your inputs: the harness chooses only the model.
-- A Codex base model has a shell and file tools (no sub-agents). A Claude Code base model has file
-  tools, a shell when its shell setting is true, and sub-agents when its ultracode setting is true.
-- The base models reach nothing outside the working folder but hosted web search (when their
-  web_search is "live").
+- model: a name from llm.models; None means the default. Each call runs with its model's settings
+  in your inputs: the harness cannot change them.
+- The base model (Codex) has a shell and file tools in the working folder, no sub-agents, and
+  reaches nothing outside that folder but hosted web search (when its web_search is "live").
 - goal=True (a Codex base model only) runs a goal session: the model works turn after turn until
   it marks the goal complete, and llm returns that turn's final message. It has no cap of its own.
 - A goal call's prompt is also the goal's objective when it has at most {objective_max_chars}

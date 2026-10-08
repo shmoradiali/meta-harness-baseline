@@ -36,8 +36,8 @@ most of them as folders).
 ## Quick start
 
 You need Python 3.11 or newer, and the Codex and Claude Code command line programs, logged in.
-Claude Code runs the proposer and the second base model. Codex runs the default base model and the
-judge, and it also sets up the sandboxes. The seed uses Codex's goal feature through
+Claude Code runs the proposer and the researcher. Codex runs the base model and the judge, and it
+also sets up the sandboxes. The seed uses Codex's goal feature through
 `codex app-server`.
 
 ```bash
@@ -361,7 +361,7 @@ environment of every Claude Code process. They are in the workflow file, and eac
 | `CLAUDE_CODE_MAX_RETRIES=15` | `runner.claude_env` | the CLI retries a failed API request 10 times by default (about 160 s). After that the session ends and cannot be resumed |
 | `DISABLE_AUTOUPDATER=1` | `runner.claude_env` | no update during a run. Another Claude Code on this machine can still move the `claude` link. To pin the version, give `command:` the full path of one version's file |
 | `CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION=2000` | `runner.claude_env` | the default is 200 per session, sub-agents included. After that every search returns "Web search was not performed" as a normal result |
-| `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` | `models.proposer.env`, `researcher`, `second_base_model` | by default the CLI ends background sub-agents 600 s after the main turn ended, and still reports success |
+| `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` | `models.proposer.env`, `researcher` | by default the CLI ends background sub-agents 600 s after the main turn ended, and still reports success |
 | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` | the runner, for a Claude session with tools | the session's shell does not see the CLI's environment |
 
 For Codex, `runner.codex_settings` switches off parts of Codex's own instructions and tools that
