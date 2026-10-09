@@ -169,7 +169,7 @@ fit a judge: aim at correct, complete solutions of the problem as stated.
 Categories: PASS and PASS_WITH_FIX (the judge repaired a small gap) score 1. REJECT, LIMIT_EXCEEDED
 (the problem went over a limit: it was stopped at once, and nothing it produced is used) and
 HARNESS_FAILURE (the harness raised, crashed or returned no text) score 0, and they are equally
-bad: a timeout is no worse than a reject. Do not add deadlines, wrap-up phases or fallbacks whose
+bad: going over a limit is no worse than a reject. Do not add deadlines, wrap-up phases or fallbacks whose
 only purpose is to return some text before a limit; if a run has not found a solution within the
 limit, it is fine for it to be stopped with no output. verdict.json records each judged text's
 category.
@@ -185,10 +185,12 @@ UTF-8 .md or .txt prompt files may sit in src/ or its subfolders; read them via
 Path(__file__).parent. You may start from an earlier round's harness ({records}/NN/harness/) or
 write a new one.
 
-On each problem the harness has a time limit, limits.problem_timeout_seconds of active time
-(pauses and retry waits do not count), and a token limit, limits.problem_token_limit weighted
-tokens over all its calls; 0 means no limit. Past either limit the harness is stopped at once,
-with no output: the problem scores 0 as LIMIT_EXCEEDED, and the harness cannot catch this.
+On each problem the harness has a token limit, limits.problem_token_limit weighted tokens over all
+its calls, and a time limit, limits.problem_timeout_seconds of active time (pauses and retry waits
+do not count); 0 means no limit. The token limit, when set, is about what one plain goal session
+of the base model spends in 12 hours of work (measured on the seed harness): it is the problem's
+whole budget, and calls that run in parallel share it. Past either limit the harness is stopped at
+once, with no output: the problem scores 0 as LIMIT_EXCEEDED, and the harness cannot catch this.
 Weighted tokens weigh each token category by the model's price_* setting for it divided by its
 price_input; reasoning is priced as output.
 
