@@ -655,6 +655,23 @@ class RetryTests(Folders):
         ledger.forget()
         self.assertEqual(self.statuses()["solver-001/call-001"], ("error", False))
 
+    def test_the_waits_of_an_ended_harness_run_name_the_calls_tried_again(self):
+        """result.json's waits name the calls each wait was for: these were tried again, also when the warning that said
+        so was lost at a pause (as with problem 12 of tcs3's round 1). A later call must still be the retry."""
+        self.failed("call-003")
+        codex_call(self.solver / "call-004", codex_events())
+        wait = {"from": 1791491708.7, "to": 1791491738.7, "reason": "provider_unavailable", "calls": ["call-003"]}
+        resumed = "Resumed (stopped: you paused the run): the harness was started again"
+        episode(self.solver, {"status": "ok", "calls": 4, "warnings": [resumed], "waits": [wait]})
+        ledger.forget()
+        self.assertEqual(self.statuses()["solver-001/call-003"], ("retried", False))
+        # Without a later call that is its retry, a wait alone does not make the failure a retry.
+        other = episode(self.evaluation / "solver-002", {"status": "infrastructure_error", "error": "call-001 failed",
+                                                         "waits": [dict(wait, calls=["call-001"])]})  # fmt: skip
+        codex_call(other / "call-001", codex_events(completed=False), stored=False, response=None, error=FAILED)
+        ledger.forget()
+        self.assertEqual(self.statuses()["solver-002/call-001"], ("error", False))
+
     def test_a_retried_attempt_is_explained_as_one(self):
         self.failed("call-001")
         codex_call(self.solver / "call-002", codex_events())
@@ -1593,9 +1610,10 @@ class DetailTests(Folders):
             {"status": "ok", "calls": 1, "seconds": 3.0, "cost_usd": 0.5, "sandbox": "codex"},
         )
         row = self.row("base_model")
+        # Codex reconnecting by itself is no finding: the one warning is the sandbox's denial.
         self.assertEqual(
             (row["warnings"], row["effort"], row["sandbox"], row["network"]),
-            (2, "low", "mh_base_model", False),
+            (1, "low", "mh_base_model", False),
         )
         detail = ledger.call_detail(row)
         self.assertEqual(detail["warnings"], warnings)
@@ -1617,7 +1635,7 @@ class DetailTests(Folders):
         self.assertEqual(set(exported), set(ledger.EXPORT_COLUMNS))
         self.assertEqual(
             (exported["weight_output"], exported["weights_source"], exported["warnings"]),
-            (5.0, "call", 2),
+            (5.0, "call", 1),
         )
         self.assertEqual(
             (exported["model_name"], exported["step"], exported["round"]),
@@ -2750,6 +2768,48 @@ class ClaudeAskTests(Folders):
         ledger.forget()
         # The result events are for comparison only; they are not a problem.
         self.assertEqual(self.row("proposer")["warnings"], 2)
+
+    def test_a_refusal_counts_once_and_what_is_no_finding_counts_nothing(self):
+        """tcs3's round-2 proposer: 4 refusals (2 of them also as permission events) and 1 tool the CLI refused, which
+        counted 7. Each refusal counts once, by its tool_use_id; Codex reconnecting by itself, a tool the CLI refused,
+        the turns of each result and an empty list count nothing."""
+        call = claude_proposal(self.proposals / "call-001", claude_events())
+        denials = [{"tool_name": "Read", "tool_use_id": f"toolu_{n}", "tool_input": {"file_path": f"/x/{n}"}} for n in range(4)]
+        events = [{"type": "system", "subtype": "permission_denied", "tool_name": "Read", "tool_use_id": f"toolu_{n}",
+                   "message": "--restricted: path outside the working directory"} for n in (1, 2)]  # fmt: skip
+        write_json(call / "warnings.json", {"permission_denials": denials, "permission_events": events,
+                                            "unexpected_tools": ["SendMessage"]})  # fmt: skip
+        ledger.forget()
+        self.assertEqual(self.row("proposer")["warnings"], 5)
+        self.assertEqual(ledger._warning_count({"errors": ["Reconnecting... 2/5 (HTTP 503)"], "refused_requests": []}), 0)
+        quiet = {"errors": [{"message": "Reconnecting... 1/5"}, "stream disconnected"], "retries": ["Reconnecting... 2/5"],
+                 "refused_tools": ["SendMessage"], "result_events": [{}], "unexpected_tools": []}  # fmt: skip
+        self.assertEqual(ledger._warning_count(quiet), 1)
+
+    def test_a_session_the_weekly_limit_stopped_is_interrupted_not_failed(self):
+        """tcs3's round-2 proposer call-001: the CLI exited 1 (InfrastructureError) after a rate_limit_event that
+        rejected the request. The run paused: the call was stopped, not failed."""
+        events = claude_events(result="error_during_execution")
+        rejected = {"status": "rejected", "resetsAt": 1791907200, "rateLimitType": "seven_day", "overageStatus": "rejected"}
+        events.insert(-1, {"type": "rate_limit_event", "rate_limit_info": rejected})
+        error = {"type": "InfrastructureError", "error": "Process exited 1; see the call's folder"}
+        claude_proposal(self.proposals / "call-001", events, stored=False, response=None, error=error)
+        ledger.forget()
+        row = self.row("proposer")
+        self.assertEqual((row["status"], row["stopped_by"]), ("interrupted", "seven-day limit reached"))
+
+    def test_the_leftovers_of_a_call_are_in_its_detail(self):
+        """What the runner found still running when the call ended (leftovers.json), as the call page shows it."""
+        call = claude_proposal(self.proposals / "call-001", claude_events())
+        ledger.forget()
+        self.assertIsNone(ledger.call_detail(self.row("proposer"))["leftovers"])
+        stuck = {"pid": 2123, "command": "python3 y2_h_search.py 8", "cwd": "/w", "started": "2026-10-09T00:42:00+02:00",
+                 "state": "UE", "tag": {"MH_CALL": "c1"}, "why": ["tag"]}  # fmt: skip
+        write_json(call / "leftovers.json", {"found": [stuck], "killed": [], "stuck": [stuck], "gone": [], "errors": []})
+        ledger.forget()
+        shown = ledger.call_detail(self.row("proposer"))["leftovers"]
+        self.assertEqual((shown["stuck"], shown["killed"], shown["running"]), ([stuck], [], []))
+        self.assertIn("leftovers.json", [file["name"] for file in ledger.call_detail(self.row("proposer"))["files"]])
 
     def test_everything_runtime_finds_in_a_session_counts(self):
         call = claude_proposal(self.proposals / "call-001", claude_events())

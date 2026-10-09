@@ -11,7 +11,7 @@ module imports runtime at its top):
     outcome = run_goal(model, prompt, directory, workspace, *, texts, access=None, sandbox=True,
                        objective=None, cancel_event=None, interrupt=None, on_start=None,
                        on_usage=None, on_thread=None, resume_thread=None, resumed_from=None,
-                       record=None)
+                       record=None, env=None)
 
   model         the base model's entry, the dict codex_once takes: command (the Codex command,
                 a list), model, effort, reasoning_summary, web_search, tools, compact_tokens, env,
@@ -54,6 +54,8 @@ module imports runtime at its top):
                 thread, or the saved id is not one, a new one starts, with a warning.
                 resumed_from names the earlier call (goal.json only).
   record        more fields for request.json (runtime: kind, step, model_name, hidden)
+  env           more variables of the server's environment (runtime: the episode's MH_EPISODE,
+                and TMPDIR, the episode's temp folder, which Access.temp grants)
 
 Returns a GoalOutcome: text (the final answer), thread_id, usage (the same tokens block),
 status (the goal's last status, "complete"), turns, seconds. It never returns early. It raises:
@@ -67,7 +69,9 @@ status (the goal's last status, "complete"), turns, seconds. It never returns ea
       server crashed): the caller may retry after a wait, with resume_thread=thread_id_of(directory)
   goal.PermanentError (a runtime.PermanentError)   trying again cannot help: the provider refused
       the request, the context window or a budget is exhausted ...
-In every case the goal is left paused and the server (with the model's tool processes) is gone.
+In every case the goal is left paused and the server is gone, with everything below it and every
+process that carries the session's MH_CALL (runtime.end_of_call: Codex starts each command in a
+session of its own, which the server's process group does not hold).
 
 The safety guards. `codex exec` is started with --ignore-user-config and --ignore-rules; an
 app-server cannot be, so a goal session checks what would open its sandbox, and when it finds
@@ -252,6 +256,7 @@ class Options:
     resume_thread: object = None
     resumed_from: object = None
     record: object = None
+    env: object = None
 
 
 @dataclass
@@ -700,11 +705,13 @@ class GoalSession:
         self.compactions = 0
         self.percent = None  # the last whole percent of the account's window written
         self.warnings = []
+        self.retries = []  # Codex's notices that it tries a request again by itself (willRetry)
         self.unexpected = []  # the kinds of item the model used that are not its tools
         self.findings = []  # the warnings that also go to runtime.WARN
         self.refused = []  # the requests of the server that were refused
         self.hook_failed = False
         self.codex_home = None  # the Codex home the server reads (its answer to initialize)
+        self.tag = runtime.new_tag()  # MH_CALL of the server and of everything it starts
         # The clock and the end.
         self.started = time.monotonic()
         self.began = time.time()  # the wall clock of the start: Codex's session files are dated
@@ -744,12 +751,16 @@ class GoalSession:
     # --- Start ---------------------------------------------------------------------------
 
     def environment(self):
-        """What is added to the server's environment: quiet logs, no bytecode files, and the
-        model's env (a workflow file's models.<name>.env)."""
+        """What is added to the server's environment (runtime.cli_environment, the part of
+        run.py's own a CLI gets): quiet logs, no bytecode files, the model's env (a workflow
+        file's models.<name>.env), the caller's (Options.env: the episode's tag and temp folder)
+        and the tags (runtime.process_tags, with MH_CALL of this session)."""
         return {
             "RUST_LOG": "error",
             "PYTHONDONTWRITEBYTECODE": "1",
             **runtime.text_values(self.model.get("env")),
+            **runtime.text_values(self.options.env),
+            **runtime.process_tags(call=self.tag),
         }
 
     def write_inputs(self):
@@ -778,7 +789,8 @@ class GoalSession:
             **record,
         }
         runtime.write_json(self.directory / "request.json", request)
-        launch = {"command": self.setup.command, "cwd": str(self.workspace), "timeout_seconds": 0}
+        launch = {"command": self.setup.command, "cwd": str(self.workspace), "timeout_seconds": 0,
+                  "tag": self.tag}
         runtime.write_json(self.directory / "launch.json", launch)
         self.stream = StreamLog(self.directory / "stdout.jsonl")
 
@@ -803,7 +815,7 @@ class GoalSession:
 
     def launch(self):
         self.check_project_folder()
-        environment = {**os.environ, **self.environment()}
+        environment = {**runtime.cli_environment(), **self.environment()}
         try:
             self.server = appserver.AppServer(
                 self.setup.command,
@@ -1196,9 +1208,9 @@ class GoalSession:
 
     def on_error(self, params):
         error = params.get("error") or {}
-        if params.get("willRetry"):  # Codex retries by itself: a note, not a failure
-            text = classify(error)[2]
-            self.warnings.append(text)
+        if params.get("willRetry"):  # Codex retries by itself: a note, neither a failure nor a
+            text = classify(error)[2]  # warning (warnings.json "retries")
+            self.retries.append(text)
             self.stream.event("error", message=text)
         elif not self.closing and not self.finished():
             raise self.failure(error)
@@ -1433,8 +1445,10 @@ class GoalSession:
     # --- The end ---------------------------------------------------------------------------
 
     def shut_down(self):
-        """Leave the thread paused (so that it can be resumed), then kill the server and with it
-        everything the model started."""
+        """Leave the thread paused (so that it can be resumed), then stop the server with
+        everything below it and every process that carries this session's MH_CALL
+        (runtime.end_of_call: what the model left running; what still ran below the server of a
+        goal that was complete counts as left running too), then close it."""
         self.closing = True
         if self.server is None:
             return
@@ -1442,7 +1456,11 @@ class GoalSession:
             if self.goal_status not in (None, "complete") and self.server.alive():
                 self.pause_goal()
         finally:  # also when something that is not an Exception (a second Ctrl+C) cuts the pause
-            self.server.close()
+            try:
+                runtime.end_of_call(self.tag, self.directory, process=self.server.process,
+                                    since=self.began - 2, left=self.ending == "complete")
+            finally:
+                self.server.close()
 
     def pause_goal(self):
         """Best effort, a few seconds at most: pause the goal, interrupt the running turn, and
@@ -1506,10 +1524,10 @@ class GoalSession:
         process = {"elapsed_seconds": time.monotonic() - self.started, "exit_code": code}
         runtime.write_json(self.directory / "process.json", process)
         self.save()
-        if self.warnings or self.refused:
-            warnings = {"errors": self.warnings, "refused_requests": self.refused}
-            if self.unexpected:
-                warnings["unexpected_tools"] = self.unexpected
+        found = {"errors": self.warnings, "refused_requests": self.refused,
+                 "unexpected_tools": self.unexpected, "retries": self.retries}
+        warnings = {key: value for key, value in found.items() if value}  # only what it has
+        if warnings:
             runtime.write_json(self.directory / "warnings.json", warnings)
         findings = self.findings + [
             f"Codex asked this client {entry['method']}; it was refused" for entry in self.refused
@@ -1540,6 +1558,7 @@ def run_goal(
     resume_thread=None,
     resumed_from=None,
     record=None,
+    env=None,
 ):
     """Run one goal session to its end and return its GoalOutcome. See the top of this file."""
     if model.get("backend", "claude") != "codex":
@@ -1551,7 +1570,8 @@ def run_goal(
     if output.exists():
         raise runtime.InfrastructureError(f"Refusing to reuse model output: {output}")
     options = Options(
-        cancel_event, interrupt, on_start, on_usage, on_thread, resume_thread, resumed_from, record
+        cancel_event, interrupt, on_start, on_usage, on_thread, resume_thread, resumed_from, record,
+        env,
     )
     session = GoalSession(
         model,

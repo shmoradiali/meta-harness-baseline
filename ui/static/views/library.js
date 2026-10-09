@@ -8,6 +8,7 @@ import { document_ } from '../text.js';
 import { configPath, folderName } from '../store.js';
 import { startResearch } from '../actions.js';
 import { openCall } from './drawers.js';
+import { restoredWords } from './researchcard.js';
 
 let root = null;
 let data = null;
@@ -25,10 +26,13 @@ async function openPaper(name) {
   }
 }
 
-function sessionCard(session) {
+// The newest research session. Once Restore has brought another library back, papers/ no longer holds this session's own:
+// the card says so (restored).
+function sessionCard(session, restored, folder) {
   if (!session) return note('info', 'No research session of this workflow file is on record: what the folder holds was put there some other way (or by an older version).');
   return h('div', { class: 'card stack' },
-    h('div', { class: 'row' }, h('h3', null, 'The session it came from'), badge(session.state || 'unknown', session.state === 'finished' ? 'good' : 'warn')),
+    h('div', { class: 'row' }, h('h3', null, restored ? 'The newest research session' : 'The session it came from'), badge(session.state || 'unknown', session.state === 'finished' ? 'good' : 'warn')),
+    restored ? note('info', restoredWords(restored, folder)) : null,
     kv([
       ['Task', session.task ? fmt.short(session.task, 600) : null],
       ['Keep the top', session.keep_top],
@@ -88,7 +92,7 @@ function draw() {
     note('info', h('strong', null, 'Read-only for the proposer. '), `Every proposer session reads ${folderName(data.folder)}/ (index.md first); only the research flow writes it, and the next Start research moves it to the archive first (see the bottom of this page).`),
     data.older ? note('warn', h('strong', null, 'An older library. '), 'It was made by an earlier version (INDEX.md and notes/): it is shown as it is.') : null,
     h('div', { class: 'grid-2' },
-      sessionCard(data.session),
+      sessionCard(data.session, data.restored, data.folder),
       h('div', { class: 'card stack' },
         h('h3', null, `The papers (${files.length})`),
         files.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'dense' },

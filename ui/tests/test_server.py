@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -229,7 +230,8 @@ class AccessTests(ServerCase):
         self.assertTrue(any(item["template"] for item in boot["configs"]))
 
     def test_the_bootstrap_gives_the_efforts_of_each_program_and_of_each_codex_model(self):
-        """Codex takes ultra as well; each Codex model offers the efforts its models_cache.json lists."""
+        """Low to max for every program (Codex also takes ultra, which the pages do not offer); each Codex model offers
+        those of them that its models_cache.json lists."""
         cache = {"models": [
             {"slug": "gpt-x", "visibility": "list", "supported_reasoning_levels": [
                 {"effort": name} for name in ("low", "medium", "high", "xhigh", "max", "ultra")]},
@@ -240,8 +242,8 @@ class AccessTests(ServerCase):
             boot = self.ok("/api/bootstrap")
         self.assertEqual(boot["efforts"], ["low", "medium", "high", "xhigh", "max"])
         self.assertEqual(boot["efforts_by_backend"], {
-            "codex": ["low", "medium", "high", "xhigh", "max", "ultra"], "claude": ["low", "medium", "high", "xhigh", "max"]})
-        self.assertEqual(boot["model_efforts"], {"gpt-x": ["low", "medium", "high", "xhigh", "max", "ultra"], "gpt-y": ["low", "max"]})
+            "codex": ["low", "medium", "high", "xhigh", "max"], "claude": ["low", "medium", "high", "xhigh", "max"]})
+        self.assertEqual(boot["model_efforts"], {"gpt-x": ["low", "medium", "high", "xhigh", "max"], "gpt-y": ["low", "max"]})
         self.assertEqual(boot["model_suggestions"]["codex"], ["gpt-x", "gpt-y"])
         with mock.patch.dict(os.environ, {"CODEX_HOME": str(self.root / "no-codex")}):
             self.assertEqual(self.ok("/api/bootstrap")["model_efforts"], {})
@@ -1035,6 +1037,218 @@ class LibraryArchiveTests(ServerCase):
             self.assertEqual(self.post("/api/library/restore", config=str(self.config_path), name=bad)[0], 404, bad)
 
 
+# A stand-in for runner/leftovers.py (the runner writes the real one): sweep() as agreed between the runner and the UI,
+# answering from answers.json (by the run it is asked about, "*" for any other) and noting what it was asked.
+STUB_LEFTOVERS = """
+import json
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def sweep(*, run=None, episode=None, call=None, folders=(), dry_run=False):
+    asked = {"run": run, "episode": episode, "call": call, "folders": list(folders), "dry_run": dry_run}
+    with open(os.path.join(HERE, "asked.jsonl"), "a", encoding="utf-8") as stream:
+        stream.write(json.dumps(asked) + "\\n")
+    with open(os.path.join(HERE, "answers.json"), encoding="utf-8") as stream:
+        answers = json.load(stream)
+    answer = answers.get(run or "", answers.get("*"))
+    if answer == "crash":
+        raise OSError("proc_pidinfo failed")
+    return answer
+"""
+# A stand-in for runner/runtime.py's run_temps: the temp folders of a run's sessions, from temps.json (by run).
+STUB_RUNTIME = """
+import json
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def run_temps(records):
+    try:
+        with open(os.path.join(HERE, "temps.json"), encoding="utf-8") as stream:
+            temps = json.load(stream)
+    except OSError:
+        return []
+    return temps.get(str(records), [])
+"""
+NOTHING = {"found": [], "killed": [], "stuck": [], "gone": [], "errors": []}
+
+
+def process(pid, state="S", command="python3 tool.py"):
+    """One process of a sweep's answer, as the agreed API gives it."""
+    return {"pid": pid, "command": command, "cwd": "/w", "started": [1791491708, 5], "state": state, "tag": "MH_RUN"}
+
+
+class LeftoversTests(ServerCase):
+    """Stop leftovers covers every run of a workflow file, also one started in a terminal: runner/leftovers.py's sweep,
+    run by the runner's Python in a child process (a stand-in here), by the run's tag (MH_RUN: its records folder) and
+    its folder, as run.py sweeps a run when it starts. Looking stops nothing; a run that a run.py works on is neither
+    looked into nor stopped; the answer says what really happened."""
+
+    def setUp(self):
+        super().setUp()
+        self.stub = self.root / "stub-runner"
+        write(self.stub / "leftovers.py", STUB_LEFTOVERS)
+        write(self.stub / "runtime.py", STUB_RUNTIME)
+        self.swap(server, "SWEEP_FOLDER", self.stub)
+        self.workflow = self.config()
+        paths = self.app.context(self.workflow)["paths"]
+        self.current, self.research = Path(paths["run"]), Path(paths["research"])
+        self.runs = self.current.parent
+        self.session = self.research / "20261008-201738"
+        for folder in (self.current, self.runs / "tcs", self.session, self.runs / "tcs3"):
+            write_json(folder / "now.json", {"state": "paused", "reason": "requested"})
+            write_json(folder / "run.json", {"version": 2, "id": folder.name, "flow": "search"})
+        self.answer({"*": NOTHING})
+
+    def answer(self, answers):
+        write_json(self.stub / "answers.json", {str(key): value for key, value in answers.items()})
+
+    def asked(self):
+        path = self.stub / "asked.jsonl"
+        found = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+        path.unlink(missing_ok=True)
+        return found
+
+    @staticmethod
+    def sweep(folder, dry_run):
+        """What the UI asks runner/leftovers.py for a run: what run.py's own start sweeps."""
+        return {"run": str(folder), "episode": None, "call": None, "folders": [str(folder)], "dry_run": dry_run}
+
+    def test_looking_lists_every_run_without_stopping_anything_and_leaves_a_live_one_alone(self):
+        tcs = self.runs / "tcs"
+        # A run of the old format: its leftovers carry no tag, but were left behind in its folder.
+        old = self.runs / "tcs-v1"
+        write_json(old / "run.json", {"id": "5b87c5353d4c469ea8e8c1ba567d2f85", "identity": {}})
+        write_json(old / "paused.json", {"after_round": 1, "iterations": 10})
+        self.answer({tcs: dict(NOTHING, found=[process(97056), process(2123, "UE")]), "*": NOTHING})
+        with HeldLock(self.runs / "tcs3" / ".lock"):
+            found = self.ok("/api/leftovers", config=str(self.workflow))
+        asked = sorted(self.asked(), key=lambda item: item["run"])
+        self.assertEqual(asked, sorted([self.sweep(folder, True) for folder in (self.current, tcs, old, self.session)],
+                                       key=lambda item: item["run"]))  # fmt: skip
+        runs = {(run["kind"], run["name"]): run for run in found["runs"]}
+        self.assertEqual(sorted(runs), [("research", "20261008-201738"), ("search", "search"), ("search", "tcs"),
+                                        ("search", "tcs-v1"), ("search", "tcs3")])  # fmt: skip
+        shown = runs[("search", "tcs")]
+        self.assertEqual(([item["pid"] for item in shown["found"]], [item["pid"] for item in shown["stuck"]]), ([97056], [2123]))
+        self.assertEqual((shown["live"], shown["run"], shown["error"]), (False, str(tcs), None))
+        live = runs[("search", "tcs3")]
+        self.assertEqual((live["live"], live["lock_pid"], live["found"], live["stuck"]), (True, str(os.getpid()), [], []))
+        self.assertIn("Pause it first", found["live_words"])
+
+    def test_stop_leftovers_of_one_run_says_what_really_happened(self):
+        tcs = self.runs / "tcs"
+        tool, stuck = process(97056), process(2123, "UE")
+        errors = ["process 5 (python3 tool.py) is still running after SIGKILL"]
+        self.answer({tcs: dict(NOTHING, found=[tool, stuck, process(5)], killed=[tool], stuck=[stuck], errors=errors), "*": NOTHING})
+        answer = self.posted("/api/leftovers/stop", config=str(self.workflow), kind="search", name="tcs")
+        self.assertEqual(self.asked(), [self.sweep(tcs, False)])
+        result = answer["result"]
+        self.assertEqual((answer["kind"], answer["name"], answer["folder"]), ("search", "tcs", str(tcs)))
+        self.assertEqual([item["pid"] for item in result["killed"]], [97056])
+        self.assertEqual([item["pid"] for item in result["stuck"]], [2123])
+        # Found, and in none of the others: not stopped. The sweep's own words about it are not said twice.
+        self.assertEqual(([item["pid"] for item in result["running"]], result["errors"]), ([5], []))
+        # A research session is stopped by its own tag and folder.
+        self.posted("/api/leftovers/stop", config=str(self.workflow), kind="research", name="20261008-201738")
+        self.assertEqual(self.asked(), [self.sweep(self.session, False)])
+        # The temp folders of a run's sessions (runtime.run_temps) are swept too, as run.py's start sweeps them.
+        temp = "/private/tmp/mh-tcs-1a2b3c4d"
+        write_json(self.stub / "temps.json", {str(tcs): [temp]})
+        self.posted("/api/leftovers/stop", config=str(self.workflow), kind="search", name="tcs")
+        self.assertEqual(self.asked(), [dict(self.sweep(tcs, False), folders=[str(tcs), temp])])
+        # Without runtime.py the records folder is still swept, and the answer says what was not looked into.
+        write(self.stub / "runtime.py", "raise ImportError('no runtime here')\n")
+        self.answer({"*": NOTHING})
+        result = self.posted("/api/leftovers/stop", config=str(self.workflow), kind="search", name="tcs")["result"]
+        self.assertEqual(self.asked(), [self.sweep(tcs, False)])
+        self.assertEqual(result["errors"], ["the temp folders of the run's sessions were not looked into "
+                                             "(ImportError: no runtime here)"])  # fmt: skip
+
+    def test_a_run_whose_search_this_ui_is_starting_is_live_before_it_holds_its_lock(self):
+        tcs = self.runs / "tcs"
+        starting = [{"id": "j1", "kind": "search", "status": "running", "run_dir": str(tcs)},
+                    {"id": "j2", "kind": "research", "status": "running", "research_dir": str(self.research)}]  # fmt: skip
+        self.swap(self.app.jobs, "running", lambda kinds=None: [job for job in starting if kinds is None or job["kind"] in kinds])
+        found = {run["name"]: run for run in self.ok("/api/leftovers", config=str(self.workflow))["runs"]}
+        self.assertEqual([name for name, run in sorted(found.items()) if run["live"]], ["20261008-201738", "tcs"])
+        self.assertEqual(sorted(item["run"] for item in self.asked()), sorted([str(self.current), str(self.runs / "tcs3")]))
+        status, _ = self.post("/api/leftovers/stop", config=str(self.workflow), kind="search", name="tcs")
+        self.assertEqual((status, self.asked()), (409, []))
+
+    def test_a_live_run_an_unknown_one_and_a_sweep_that_cannot_run_are_said_so(self):
+        with HeldLock(self.runs / "tcs3" / ".lock"):
+            status, answer = self.post("/api/leftovers/stop", config=str(self.workflow), kind="search", name="tcs3")
+        self.assertEqual(status, 409)
+        self.assertIn("A run.py works on this run", answer["error"])
+        status, _ = self.post("/api/leftovers/stop", config=str(self.workflow), kind="search", name="../tcs")
+        self.assertEqual(status, 404)
+        self.assertEqual(self.asked(), [])
+        # A sweep that raises: its words come back as an error of that run, and nothing else is affected.
+        self.answer({self.runs / "tcs": "crash", "*": NOTHING})
+        result = self.posted("/api/leftovers/stop", config=str(self.workflow), kind="search", name="tcs")["result"]
+        self.assertEqual(result["errors"], ["OSError: proc_pidinfo failed"])
+        listed = {run["name"]: run for run in self.ok("/api/leftovers", config=str(self.workflow))["runs"]}
+        self.assertEqual((listed["tcs"]["error"], listed["search"]["error"]), ("OSError: proc_pidinfo failed", None))
+        # Without runner/leftovers.py nothing is looked for, and the page is told why.
+        self.swap(server, "SWEEP_FOLDER", self.root / "no-runner")
+        status, answer = self.post("/api/leftovers/stop", config=str(self.workflow), kind="search", name="tcs")
+        self.assertEqual((status, answer["error"]), (503, "runner/leftovers.py is not there, so nothing was looked for."))
+        listed = self.ok("/api/leftovers", config=str(self.workflow))["runs"]
+        self.assertTrue(all(run["error"] == "runner/leftovers.py is not there, so nothing was looked for." for run in listed))
+
+    @unittest.skipUnless(jobs.POSIX and (settings.RUNNER / "leftovers.py").is_file(), "needs runner/leftovers.py on macOS or Linux")
+    def test_the_runners_own_sweep_stops_what_carries_the_runs_tag_and_nothing_else(self):
+        """The real runner/leftovers.py, on two sleeping processes this test starts: one tagged with the run tcs, one
+        with the run search. Looking stops nothing; Stop leftovers of tcs stops its process only."""
+        self.swap(server, "SWEEP_FOLDER", None)
+        tcs = self.runs / "tcs"
+        sleeping = [sys.executable, "-c", "import time; time.sleep(300)"]
+        tagged = subprocess.Popen(sleeping, env=dict(os.environ, MH_RUN=str(tcs)), start_new_session=True)
+        other = subprocess.Popen(sleeping, env=dict(os.environ, MH_RUN=str(self.current)), start_new_session=True)
+        for process in (tagged, other):
+            self.addCleanup(process.wait)
+            self.addCleanup(process.kill)
+        time.sleep(0.5)  # until each has exec'd the program that carries the tag
+        found = {run["name"]: run for run in self.ok("/api/leftovers", config=str(self.workflow))["runs"]}
+        self.assertEqual([item["pid"] for item in found["tcs"]["found"]], [tagged.pid])
+        self.assertEqual(found["tcs"]["found"][0]["tag"], {"MH_RUN": str(tcs)})
+        self.assertEqual([item["pid"] for item in found["search"]["found"]], [other.pid])
+        self.assertEqual((tagged.poll(), other.poll()), (None, None))  # looking stops nothing
+        result = self.posted("/api/leftovers/stop", config=str(self.workflow), kind="search", name="tcs")["result"]
+        self.assertEqual(([item["pid"] for item in result["killed"]], result["stuck"], result["running"]), ([tagged.pid], [], []))
+        self.assertEqual(tagged.wait(timeout=10), -signal.SIGKILL)
+        self.assertIsNone(other.poll())  # the other run's process is left alone
+
+    def test_stop_leftovers_of_a_job_sweeps_its_run_once_it_has_ended(self):
+        tcs = self.runs / "tcs"
+        self.answer({tcs: dict(NOTHING, found=[process(97056)], killed=[process(97056)]), "*": NOTHING})
+        jobs_of = self.app.jobs
+        record = {"id": "20261005-214259-search-156f", "kind": "search", "title": "Search tcs", "status": "ended",
+                  "run_dir": str(tcs), "strays": [], "orphans": [], "seen": {}, "stop_requested": False,
+                  "started_at": time.time() - 60}  # fmt: skip
+        with jobs_of.lock:
+            jobs_of.jobs[record["id"]] = record
+        answer = self.posted("/api/job/kill-strays", id=record["id"])
+        self.assertEqual([item["pid"] for item in answer["stopped"]["killed"]], [97056])
+        self.assertEqual(self.asked(), [self.sweep(tcs, False)])
+        # While the job runs, its run is its own: nothing is swept (only what it orphaned is stopped, by its pid).
+        self.assertIsNone(self.app.sweep_job(dict(record, status="running")))
+        # Nor is a run that another run.py works on now, nor a job that has no run.
+        with HeldLock(tcs / ".lock"):
+            answer = self.posted("/api/job/kill-strays", id=record["id"])
+        self.assertEqual((answer["stopped"]["swept"], self.asked()), (None, []))
+        self.assertIsNone(self.app.sweep_job(dict(record, kind="tests", run_dir=None)))
+        self.assertEqual(self.asked(), [])
+        # A research job sweeps the sessions of its research folder.
+        research = dict(record, kind="research", run_dir=None, research_dir=str(self.research))
+        self.app.sweep_job(research)
+        self.assertEqual(self.asked(), [self.sweep(self.session, False)])
+
+
 class StateTests(ServerCase):
     """/api/state: where the search stands, read from the records folder and the process list."""
 
@@ -1327,6 +1541,10 @@ class DemoTests(ServerCase):
         config = Path(job["argv"][-1])
         self.assertEqual(config.parent.parent, self.root / "runs" / "ui-demo")
         self.assertEqual(job["env"], {"MH_DEMO_SPEED": "0.0", "MH_TRASH_DIR": str(config.parent / "trash")})
+        # The runner gives a model's CLI the model's env of the file: the stand-ins' pace is written there too.
+        models = settings.read_config(config)["workflow"].models
+        self.assertEqual({name: entry["env"]["MH_DEMO_SPEED"] for name, entry in models.items()}, dict.fromkeys(models, "0.0"))
+        self.assertEqual(models["proposer"]["env"]["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"], "0")  # kept
         self.assertEqual(job["key"], "run:" + jobs.folder_key(config.parent / "run"))
         self.assertEqual(answer["config"], str(config))
         self.assertEqual(self.get("/api/workflow", path=str(config))[1]["demo"], True)
@@ -1503,14 +1721,16 @@ class RealJobTests(ServerCase):
         self.assertEqual((job["kind"], job["status"]), ("search", "running"))
         self.assertIsInstance(job["pid"], int)
         ended = self.wait_for(job["id"])
-        self.assertEqual((ended["status"], ended["exit_code"]), ("finished", 0))
+        # It paused by itself after round 1, with exit code 0: its last words say so, and the job is paused.
+        self.assertEqual((ended["status"], ended["exit_code"]), ("paused", 0))
+        self.assertTrue(ended["pause_line"].startswith("Paused after round 1, as planned."), ended["pause_line"])
         state = self.ok("/api/state", config=str(config))
         self.assertEqual(state["job"]["id"], job["id"])
         self.assertEqual((state["run"]["now"]["reason"], state["run"]["after_round"]), ("requested", 1))
         self.assertFalse(state["live"])
         self.assertNotIn("diagnosis", state)
         again = self.posted("/api/job/start", kind="search", config=str(config))
-        self.wait_for(again["id"])
+        self.assertEqual(self.wait_for(again["id"])["status"], "finished")
         state = self.ok("/api/state", config=str(config))
         self.assertEqual(state["run"]["now"]["state"], "finished")
         self.assertEqual(state["run"]["handover"]["in_round"], 2)

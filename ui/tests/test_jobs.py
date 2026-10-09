@@ -283,6 +283,25 @@ class ProcessTableTests(Scratch):
             with self.assertRaisesRegex(ValueError, "could not be read"):
                 manager.kill_strays(job["id"])
 
+    def test_the_state_of_each_process_is_listed_and_one_stuck_while_exiting_is_known(self):
+        """`ps` state UE (an uninterruptible wait while the exit has begun) is a process no signal can end."""
+        listing = (
+            "  101     1   101 Rs   Thu Oct  9 14:28:49 2026 /usr/bin/python3 -c pass\n"
+            " 2123     1  2123 UEs  Thu Oct  9 00:42:00 2026 ./y2_h_search 8\n"
+            " 2124     1  2124 Z    Thu Oct  9 00:42:01 2026 (y2_h_search)\n"
+        )
+        done = subprocess.CompletedProcess([], 0, stdout=listing, stderr="")
+        with mock.patch.object(jobs.subprocess, "run", return_value=done):
+            table = jobs.process_table(fresh=True)
+        self.assertEqual(
+            table[2123],
+            {"ppid": 1, "pgid": 2123, "stat": "UEs", "started": "Thu Oct 9 00:42:00 2026", "command": "./y2_h_search 8"},
+        )  # fmt: skip
+        self.assertEqual([jobs.stuck(table[pid]) for pid in (101, 2123, 2124)], [False, True, True])
+        self.assertFalse(jobs.stuck(None))
+        self.assertEqual(jobs._stray(2123, table[2123])["state"], "UEs")
+        self.assertTrue(jobs._stray(2123, table[2123])["stuck"])
+
     def test_start_times_do_not_depend_on_the_time_zone(self):
         utc = subprocess.run(
             ["ps", "-o", "lstart=", "-p", str(os.getpid())],
@@ -503,6 +522,85 @@ class StopTests(Scratch):
         self.until(dropped, "the list to notice that it has exited")
         self.assertEqual(self.record(manager, job["id"])["strays"], [])
 
+    def test_stop_leftovers_says_what_really_happened(self):
+        """A process stuck while exiting is never said to be stopped: it stays listed, marked stuck. One that had ended
+        already is said to be gone. The sweep of the job's run (sweeper) is part of the answer, and when it cannot run
+        what the job was seen to start is still stopped."""
+        manager = self.manager()
+        job = manager.start("check", [sys.executable, "-c", "pass"], title="t", cwd=self.root)
+        self.wait_for(manager, job["id"], ("finished",))
+        leftover = subprocess.Popen(SLEEP)
+        self.addCleanup(leftover.wait)
+        self.addCleanup(leftover.kill)
+        table = jobs.fresh_table()
+        started = table[leftover.pid]["started"]
+        stuck_row = {"ppid": 1, "pgid": 2123, "stat": "UE", "started": "Thu Oct  9 00:42:00 2026", "command": "./search 8"}
+        ended = next(pid for pid in range(90000, 99999) if pid not in table and pid != 2123)
+        manager.jobs[job["id"]]["strays"] = [
+            {"pid": leftover.pid, "started": started, "command": "sleep"},
+            {"pid": 2123, "started": stuck_row["started"], "command": "./search 8"},
+            {"pid": ended, "started": "Thu Jan  1 00:00:00 1970", "command": "ended long ago"},
+        ]
+        real = jobs.fresh_table
+
+        def with_stuck(tries=3):
+            found = real(tries)
+            return None if found is None else {**found, 2123: stuck_row}
+
+        swept = {"found": [], "killed": [{"pid": 4242, "command": "python3 tool.py"}], "stuck": [], "gone": [], "errors": []}
+        manager.sweeper = lambda job: swept
+        with mock.patch.object(jobs, "fresh_table", with_stuck):
+            answer = manager.kill_strays(job["id"])
+        stopped = answer["stopped"]
+        self.assertEqual([item["pid"] for item in stopped["killed"]], [4242, leftover.pid])
+        self.assertEqual([(item["pid"], item["state"], item["stuck"]) for item in stopped["stuck"]], [(2123, "UE", True)])
+        self.assertEqual([item["command"] for item in stopped["gone"]], ["ended long ago"])
+        self.assertEqual((stopped["running"], stopped["errors"], stopped["swept"]), ([], [], swept))
+        self.assertIsNotNone(leftover.wait(timeout=10))
+        # The stuck one stays listed, marked stuck (it is not running for the page's banner).
+        with mock.patch.object(jobs, "fresh_table", with_stuck):
+            answer = manager.kill_strays(job["id"])
+        self.assertEqual([(item["pid"], item["stuck"]) for item in answer["strays"]], [(2123, True)])
+        self.assertEqual([item["pid"] for item in answer["stopped"]["stuck"]], [2123])
+        # A sweep that cannot run says why; what was listed is looked at all the same.
+        def broken(job):
+            raise ValueError("runner/leftovers.py is not there, so nothing was looked for.")
+
+        manager.sweeper = broken
+        with mock.patch.object(jobs, "fresh_table", with_stuck):
+            answer = manager.kill_strays(job["id"])
+        self.assertEqual(answer["stopped"]["errors"], ["runner/leftovers.py is not there, so nothing was looked for."])
+        self.assertEqual([item["pid"] for item in answer["stopped"]["stuck"]], [2123])
+        # A process the sweep could not stop (still there after SIGKILL: scan.sweep_shape's running) is said to be still
+        # running, never left out; one the sweep dealt with is not looked at again.
+        survivors = [{"pid": 999991, "command": "python3 tool.py", "state": "R"}, {"pid": 2123, "command": "./search 8", "state": "R"}]
+        manager.sweeper = lambda job: {"found": survivors, "killed": [], "stuck": [], "gone": [], "running": survivors,
+                                       "errors": []}  # fmt: skip
+        with mock.patch.object(jobs, "fresh_table", with_stuck):
+            answer = manager.kill_strays(job["id"])
+        stopped = answer["stopped"]
+        self.assertEqual([item["pid"] for item in stopped["running"]], [999991, 2123])
+        self.assertEqual((stopped["killed"], stopped["stuck"], stopped["errors"]), ([], [], []))
+
+    def test_a_search_that_paused_by_itself_is_paused_not_finished(self):
+        """run.py exits with 0 when it pauses by itself (Pause after round, the usage limit, a step that cannot run): its
+        last words say so. Not now.json: a later Continue from a terminal may have written it again."""
+        manager = self.manager()
+        cases = [
+            ("search", "Paused after round 1, as planned. Continue goes on with round 2. (/r/runs/tcs3)", "paused"),
+            ("research", "Blocked: the researcher wrote no papers/index.md. Fix it, then Continue runs that step again.", "paused"),
+            ("demo", "Finished: the flow search reached its end (round 3). (/r/runs/tcs3)", "finished"),
+            ("check", "Paused (usage_limit). Continue goes on from the records.", "finished"),
+        ]  # fmt: skip
+        for kind, line, status in cases:
+            with self.subTest(kind=kind):
+                script = f"print('Warning: a note'); print({line!r}); print('To continue: run.py search')"
+                job = manager.start(kind, [sys.executable, "-c", script], title=kind, cwd=self.root)
+                done = self.wait_for(manager, job["id"], ("finished", "paused"))
+                self.assertEqual((done["status"], done["exit_code"]), (status, 0))
+                self.assertEqual(done.get("pause_line"), line if status == "paused" else None)
+                self.assertEqual(self.record(manager, job["id"])["status"], status)
+
     def test_shutdown_finishes_a_stop_that_is_under_way(self):
         self.patch(jobs, "STOP_GRACE_SECONDS", 1.0)
         manager = self.manager()
@@ -634,6 +732,10 @@ class PauseTests(Scratch):
         self.assertEqual(len(self.live_sessions()), 1)  # Nobody ended it.
         cleaned = manager.kill_strays(job["id"])  # The user's click.
         self.assertEqual((cleaned["strays"], self.live_sessions()), ([], []))
+        # What it did, as the page says it: each process it stopped, nothing stuck, nothing that could not be stopped.
+        stopped = cleaned["stopped"]
+        self.assertEqual([item["pid"] for item in stopped["killed"]], self.sessions())
+        self.assertEqual((stopped["stuck"], stopped["running"], stopped["errors"], stopped["swept"]), ([], [], [], None))
 
     def test_the_demo_and_a_research_are_paused_too(self):
         self.assertEqual(sorted(jobs.PAUSING_KINDS), ["demo", "research", "search"])

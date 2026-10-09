@@ -64,6 +64,14 @@ from what its earlier turns reported (fake-totals.json).
                         event and turn.failed: "... you have since logged out or signed in to
                         another account. Please sign in again.", exit code 1)
 --fake-child-mb=MB      start a child process holding about MB of memory while answering
+--fake-session-file     (a kept thread, CODEX_HOME set) as soon as the thread starts, its session file
+                        in CODEX_HOME holds one request of the call (PARTIAL), which the thread's
+                        total includes from then on, as Codex keeps a request that a killed turn made
+--fake-env              write fake-env.json in the working folder: the environment variables this
+                        process got, among VISIBLE (the tags, TMPDIR, HOME, PATH, and names that must
+                        never reach a CLI: SSH_AUTH_SOCK, CLAUDE_CODE_MESSAGING_TOKEN, CLAUDECODE)
+--fake-detach           start stand-ins that outlive the call (tests/fake_detach.py: a background
+                        child, a setsid one, a nohup one, a double-forked daemon), then answer
 --fake-sub-agents=KIND  Codex's sub-agents, as Codex 0.160.0 shows them for a call without
                         --ephemeral: a collab_tool_call item (wait_agent) in the stream, and session
                         files in $CODEX_HOME/sessions/<local date>/ (only when CODEX_HOME is set,
@@ -98,7 +106,13 @@ import time
 import uuid
 from pathlib import Path
 
+import fake_detach
 import fake_sessions
+
+# The variables --fake-env writes (fake-env.json): the tags, the temp folders, the basics, and names
+# that must never reach a CLI.
+VISIBLE = ("MH_RUN", "MH_EPISODE", "MH_CALL", "TMPDIR", "CLAUDE_CODE_TMPDIR", "HOME", "PATH",
+           "SSH_AUTH_SOCK", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDECODE", "PYTHONPATH")
 
 # Inclusive counts, as Codex reports them: input includes cached and cache-write tokens, output
 # includes reasoning. At 10 / 1 / 12.5 / 50 USD per million: 0.003 + 0.0008 + 0.00125 + 0.015.
@@ -135,6 +149,14 @@ SUB_AGENT_USAGE = {
         "output_tokens": 630,
         "reasoning_output_tokens": 30,
     },
+}
+# What --fake-session-file's request spent (it lies in the session file before the turn ends).
+PARTIAL = {
+    "input_tokens": 5000,
+    "cached_input_tokens": 1000,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 500,
+    "reasoning_output_tokens": 200,
 }
 EARLIER = {
     "input_tokens": 9000,
@@ -410,6 +432,12 @@ def note(**fields):
 
 
 note()
+if "--fake-env" in arguments:
+    (Path.cwd() / "fake-env.json").write_text(
+        json.dumps({name: os.environ.get(name) for name in VISIBLE}), encoding="utf-8")
+if "--fake-detach" in arguments:
+    fake_detach.start(Path.cwd(), "mhtest-detached")
+    fake_detach.pids(Path.cwd(), count=4)
 
 if option("fake-stalls") and first_runs("fake-stalls.txt", int(option("fake-stalls"))):
     time.sleep(60)
@@ -423,6 +451,13 @@ if option("fake-child-mb"):
     )
     time.sleep(0.5)
 emit({"type": "thread.started", "thread_id": thread})
+if "--fake-session-file" in arguments and os.environ.get("CODEX_HOME") and "--ephemeral" not in arguments:
+    moment = time.time()
+    meta = {"session_id": thread, "source": "exec", "thread_source": "user"}
+    lines = [usage_record(moment, thread, thread, f"turn-{uuid.uuid4().hex[:8]}", PARTIAL)]
+    write_session(os.environ["CODEX_HOME"], f"{thread}", meta, lines, moment)
+    fake_sessions.keep_total(workspace, thread,
+                             fake_sessions.added(fake_sessions.total(workspace, thread) or {}, PARTIAL))
 limited = mode == "usage-limit" and first_runs("fake-usage-limit.txt", 1)
 if limited or (option("fake-limits") and first_runs("fake-limits.txt", int(option("fake-limits")))):
     emit({"type": "turn.started"})

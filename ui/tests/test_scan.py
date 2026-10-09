@@ -484,14 +484,22 @@ class RunStateTests(unittest.TestCase):
         self.assertEqual(now["interruption"]["kind"], "usage_limit")
         self.assertEqual((state["after_round"], now["round"], now["step"]), (1, 2, "proposal"))
 
-    def test_the_warnings_are_counted_and_the_newest_come_first(self):
+    def test_the_warnings_are_grouped_and_the_newest_come_first(self):
         records = search_of("finished", build_finished)
         lines = [json.loads(line) for line in (records / "warnings.jsonl").read_text().splitlines()]
         found = scan.run_state(records)["warnings"]
-        self.assertEqual(found["count"], len(lines))
+        self.assertEqual(found["total"], len(lines))
         self.assertGreaterEqual(found["count"], 2)
-        self.assertEqual(found["newest"], lines[::-1])
-        for key in ("at", "source", "where", "round", "node", "step", "item", "text"):
+        # One start: every row still applies, and rows that say the same are one group.
+        groups = {(w["source"], w["where"], w["text"]) for w in lines}
+        self.assertEqual((found["count"], found["earlier"]["count"], found["notes"]["count"]), (len(groups), 0, 0))
+        self.assertEqual(sum(group["count"] for group in found["newest"]), len(lines))
+        self.assertEqual(found["since"], (records / ".lock").read_text().split()[1])
+        newest = lines[-1]
+        self.assertEqual(
+            {key: found["newest"][0][key] for key in newest}, newest, "the newest row heads the list"
+        )
+        for key in ("at", "source", "where", "round", "node", "step", "item", "text", "count", "first", "last"):
             self.assertIn(key, found["newest"][0])
 
     def test_at_most_fifty_warnings_and_lines_that_are_not_complete_objects_are_left_out(self):
@@ -505,10 +513,69 @@ class RunStateTests(unittest.TestCase):
         with open(folder / "warnings.jsonl", "a", encoding="utf-8") as stream:
             stream.write('{"at": "t", "text": "being writt')  # a line the runner is writing now
         found = scan.run_state(folder)["warnings"]
-        self.assertEqual(found["count"], 120)
+        self.assertEqual((found["count"], found["total"]), (120, 120))
         self.assertEqual(len(found["newest"]), 50)
         self.assertEqual([entry["text"] for entry in found["newest"][:2]], ["w119", "w118"])
         self.assertEqual(found["newest"][-1]["text"], "w70")
+
+    def test_only_the_warnings_that_still_apply_are_counted(self):
+        """Every start records its notes about the workflow file again: those of earlier starts (before the time .lock
+        names) are folded away, a note about a pause is no warning, and rows that say the same are one group. A note about
+        the flow is written during a run too, and no start records it again: it still applies. Without a readable .lock
+        every row but the pause notes still applies."""
+        folder = fakerun.temporary("mh-scan-apply-")
+        write_json(folder / "now.json", {"state": "paused"})
+        write(folder / ".lock", "4242\n2026-10-09T13:49:00+02:00\n")
+
+        def row(at, source, text, **more):
+            entry = dict.fromkeys(("line", "round", "node", "step", "item"))
+            entry.update(at=at, source=source, where="", text=text)
+            entry.update(more)
+            return entry
+
+        work = "solver-001: Work files not copied (links, special or > 20 MB): ['ff_13_5.npz']"
+        rows = [
+            row("2026-10-08T20:23:55+02:00", "file", "models.researcher.effort ultra ...", where="models.researcher.effort", line=144),
+            row("2026-10-09T08:00:00+02:00", "step", "solver-001: Resumed (stopped: you paused the run (Ctrl+C, Pause, SIGTERM "
+                "or a closed terminal)): the harness was started again", round=1, item="13", step="evaluation"),
+            row("2026-10-09T08:25:28+02:00", "step", work, round=1, item="07", step="evaluation"),
+            row("2026-10-09T10:00:00+02:00", "flow", "another run.py (pid 51773) runs the flow research"),
+            row("2026-10-09T13:27:46+02:00", "call", "The proposer call ended with these findings of its CLI", where="/r/rounds/02/proposal/call-002"),
+            row("2026-10-09T13:49:00+02:00", "file", "steps.find_papers.ultracode applies only to Claude Code: ignored",
+                where="steps.find_papers.ultracode", line=680),
+        ]
+        write(folder / "warnings.jsonl", "".join(json.dumps(item) + "\n" for item in rows))
+        found = scan.run_state(folder)["warnings"]
+        self.assertEqual(
+            (found["count"], found["total"], found["earlier"]["count"], found["notes"]["count"]), (4, 6, 1, 1)
+        )
+        self.assertEqual(found["since"], "2026-10-09T13:49:00+02:00")
+        self.assertEqual([group["source"] for group in found["newest"]], ["file", "call", "flow", "step"])
+        self.assertEqual([group["source"] for group in found["earlier"]["newest"]], ["file"])
+        self.assertEqual(found["notes"]["newest"][0]["item"], "13")
+        # The same row again: one group, counted once, with when it was first and last recorded.
+        rows.append(row("2026-10-09T14:00:00+02:00", "step", work, round=1, item="07", step="evaluation"))
+        # A harness run that was resumed after run.py was killed: that is a warning.
+        rows.append(row("2026-10-09T14:01:00+02:00", "step", "solver-001: Resumed (it did not end properly): the harness was "
+                        "started again", round=2, item="03", step="evaluation"))
+        write(folder / "warnings.jsonl", "".join(json.dumps(item) + "\n" for item in rows))
+        found = scan.run_state(folder)["warnings"]
+        self.assertEqual((found["count"], found["total"], found["notes"]["count"]), (5, 8, 1))
+        repeated = next(group for group in found["newest"] if group["text"] == work)
+        self.assertEqual(
+            (repeated["count"], repeated["first"], repeated["last"], repeated["at"]),
+            (2, "2026-10-09T08:25:28+02:00", "2026-10-09T14:00:00+02:00", "2026-10-09T14:00:00+02:00"),
+        )
+        self.assertEqual(found["newest"][0]["text"][:30], "solver-001: Resumed (it did no")
+        # Without a .lock (or with one whose time cannot be read) the notes of every start apply.
+        for lock in (None, "4242\n"):
+            with self.subTest(lock=lock):
+                if lock is None:
+                    (folder / ".lock").unlink(missing_ok=True)
+                else:
+                    write(folder / ".lock", lock)
+                found = scan.run_state(folder)["warnings"]
+                self.assertEqual((found["count"], found["earlier"]["count"], found["since"]), (6, 0, None))
 
     def test_an_empty_or_missing_folder_holds_no_run(self):
         for folder in (
@@ -526,7 +593,17 @@ class RunStateTests(unittest.TestCase):
                 self.assertEqual(
                     (state["after_round"], state["rounds"], state["handover"]), (None, [], None)
                 )
-                self.assertEqual(state["warnings"], {"count": 0, "newest": []})
+                self.assertEqual(
+                    state["warnings"],
+                    {
+                        "count": 0,
+                        "total": 0,
+                        "since": None,
+                        "newest": [],
+                        "earlier": {"count": 0, "newest": []},
+                        "notes": {"count": 0, "newest": []},
+                    },
+                )
                 self.assertEqual(
                     (state["pausing"], state["pause_after"], state["lock_pid"]), (None, None, None)
                 )
@@ -630,7 +707,9 @@ class RunStateTests(unittest.TestCase):
             (state["exists"], state["format"], state["now"], state["flow"]), (True, 2, None, None)
         )
         self.assertEqual((state["rounds"], state["after_round"]), ([], None))
-        self.assertEqual(state["warnings"], {"count": 0, "newest": []})
+        self.assertEqual(
+            (state["warnings"]["count"], state["warnings"]["total"], state["warnings"]["newest"]), (0, 0, [])
+        )
         for odd in (
             "[]",
             "null",
@@ -969,6 +1048,28 @@ class RoundsViewTests(unittest.TestCase):
             ]["1"],
         )
         self.assertEqual(first, again)
+
+    def test_a_note_about_a_pause_marks_no_cell(self):
+        records = search_of("finished", build_finished, copy=True)
+        first, second = item_ids(records)[:2]
+
+        def counts():
+            cells = scan.rounds_view(records, LOOPS)["tables"]["evaluation"]["items"]
+            return [cells[item]["1"].get("warnings", 0) for item in (first, second)]
+
+        before = counts()
+        rows = [
+            (first, "solver-001: Resumed (stopped: you paused the run (Ctrl+C, Pause, SIGTERM or a closed terminal)): the "
+                    "harness was started again"),
+            (first, "%s/solver-001: Resumed (stopped: the usage limit): the harness was started again" % first),
+            (second, "solver-001: Work files not copied (links, special or > 20 MB): ['ff_13_5.npz']"),
+        ]
+        with open(records / "warnings.jsonl", "a", encoding="utf-8") as stream:
+            for item, text in rows:
+                entry = {"at": "2026-10-09T08:25:28+02:00", "source": "step", "where": "", "round": 1, "node": "evaluate",
+                         "step": "evaluation", "item": item, "text": text}  # fmt: skip
+                stream.write(json.dumps(entry) + "\n")
+        self.assertEqual(counts(), [before[0], before[1] + 1])
 
     def test_warnings_are_counted_per_item_and_round(self):
         records = search_of("finished", build_finished, copy=True)
@@ -1393,7 +1494,8 @@ class ResearchTests(unittest.TestCase):
     def test_a_finished_session(self):
         base, papers, session = research_of("research", build_research)
         found = scan.research_state(base, papers)
-        self.assertEqual(sorted(found), ["papers", "session", "sessions"])
+        self.assertEqual(sorted(found), ["papers", "restored", "session", "sessions"])
+        self.assertIsNone(found["restored"])
         self.assertEqual(
             found["sessions"], [{"folder": str(session), "format": 2, "state": "finished"}]
         )
@@ -1417,6 +1519,7 @@ class ResearchTests(unittest.TestCase):
                     "result",
                     "live",
                     "warnings",
+                    "findings",
                 ]
             ),
         )
@@ -1440,6 +1543,44 @@ class ResearchTests(unittest.TestCase):
             ],
         )
         json.dumps(found)
+
+    def test_a_finished_session_shows_only_what_it_found_while_it_worked(self):
+        """Its notes about the workflow file are history once it has finished; what it found while it worked (about its
+        step or its calls, such as background work that was lost) is not."""
+        base, papers, session = research_of("research", build_research, copy=True)
+        rows = [
+            {"at": "2026-10-08T20:17:38+02:00", "source": "file", "where": "models.researcher.effort", "line": 144,
+             "text": "models.researcher.effort ultra is Codex's sub-agent mode"},
+            {"at": "2026-10-08T20:30:00+02:00", "source": "call", "where": str(session / "find_papers" / "call-001"),
+             "text": "2 background tasks were killed before they finished"},
+            {"at": "2026-10-08T20:31:00+02:00", "source": "step", "where": "", "text": "the session wrote no index row"},
+        ]  # fmt: skip
+        write(session / "warnings.jsonl", "".join(json.dumps(row) + "\n" for row in rows))
+        shown = scan.research_state(base, papers)["session"]
+        self.assertEqual(shown["warnings"], [row["text"] for row in rows])
+        self.assertEqual(shown["findings"], [rows[1]["text"], rows[2]["text"]])
+
+    def test_a_library_restored_after_the_session_ended_is_named(self):
+        """Restore (the Library page) keeps what papers/ held in the archive, with archived.json "by": "restore of
+        <name>": after a session ended, papers/ then holds the library that came back, not the session's own."""
+        base, papers, session = research_of("research", build_research, copy=True)
+        archive = base.parent / "archive-papers"
+        ended = read(session / "now.json")["at"]
+        self.assertIsNone(scan.research_state(base, papers, archive)["restored"])
+        write_json(archive / "2026-10-01 10.00.00" / "archived.json",
+                   {"from": str(papers), "at": "2026-10-01T10:00:00+02:00", "names": ["a.pdf"], "by": "run.py research"})
+        # A restore before the session ended is not about its library; one after it is, and the newest wins.
+        write_json(archive / "2026-10-02 10.00.00" / "archived.json",
+                   {"from": str(papers), "at": "2026-10-02T10:00:00+02:00", "names": ["b.pdf"], "by": "restore of 2026-10-01 10.00.00"})
+        self.assertIsNone(scan.research_state(base, papers, archive)["restored"])
+        later = scan._iso(scan._seconds(ended) + 60)
+        latest = scan._iso(scan._seconds(ended) + 120)
+        write_json(archive / "first" / "archived.json", {"from": str(papers), "at": later, "names": [], "by": "restore of x"})
+        write_json(archive / "second" / "archived.json", {"from": str(papers), "at": latest, "names": [], "by": "restore of y"})
+        expected = {"at": latest, "from": "y", "kept_as": "second"}
+        self.assertEqual(scan.research_state(base, papers, archive)["restored"], expected)
+        self.assertEqual(scan.library(papers, base, archive)["restored"], expected)
+        self.assertIsNone(scan.library(papers, base)["restored"])  # no archive named
 
     def test_the_papers_the_session_left(self):
         base, papers, _ = research_of("research", build_research)
@@ -1725,7 +1866,10 @@ class LibraryTests(unittest.TestCase):
     def test_a_library_a_session_made(self):
         base, papers, session = research_of("research", build_research)
         found = scan.library(papers, base)
-        self.assertEqual(sorted(found), ["exists", "files", "folder", "index", "older", "session"])
+        self.assertEqual(
+            sorted(found), ["exists", "files", "folder", "index", "older", "restored", "session"]
+        )
+        self.assertIsNone(found["restored"])
         self.assertEqual(
             (found["folder"], found["exists"], found["older"]), (str(papers), True, False)
         )
@@ -1912,6 +2056,59 @@ class EvaluationTests(unittest.TestCase):
             "run:private/rounds/02/evaluation/problem_%s/judge-001/call-001" % identifier,
         )
         self.assertEqual(detail["evaluation"]["round"], 2)
+
+    @needs_flock
+    def test_a_harness_run_says_what_it_was_resumed_after_and_how_each_call_ended(self):
+        """Pause notes of an older runner are not warnings; the pauses a run was resumed after are its own list. A call the
+        journal says is running is "running" while a run.py works on the records; a failed call that a later call replaced
+        is "retried". What the runner found still running when it ended is its leftovers.json."""
+        records = search_of("finished", build_finished, copy=True)
+        folder, _ = self.item(records)
+        run = folder / "solver-001"
+        result = read(run / "result.json")
+        pause = "Resumed (stopped: you paused the run (Ctrl+C, Pause, SIGTERM or a closed terminal)): the harness was started again"
+        killed = "Resumed (it did not end properly): the harness was started again"
+        write_json(run / "result.json", dict(result, warnings=[pause, "OS sandbox disabled", killed]))
+        solver = scan.evaluation_detail(folder)["solvers"][0]
+        self.assertEqual((solver["warnings"], solver["notes"], solver["resumed"]), (["OS sandbox disabled", killed], [pause], []))
+        self.assertIsNone(solver["leftovers"])
+        self.assertFalse(solver["running"])
+        resumed = [{"kind": "usage_limit", "detail": "weekly limit", "at": "2026-10-09T13:31:00+00:00"}]
+        write_json(run / "result.json", dict(result, warnings=["OS sandbox disabled"], resumed=resumed))
+        self.assertEqual(scan.evaluation_detail(folder)["solvers"][0]["resumed"], resumed)
+        # Two more calls: one that failed and was replaced, one at work (no process.json yet).
+        shutil.copytree(run / "call-001", run / "call-002")
+        write_json(run / "call-002" / "error.json", {"type": "InfrastructureError", "error": "HTTP 503"})
+        shutil.copytree(run / "call-001", run / "call-003")
+        (run / "call-003" / "process.json").unlink()
+        state = read(run / "state.json")
+        journal = [{"number": 2, "dir": "call-002", "state": "replaced"}, {"number": 3, "dir": "call-003", "state": "running"}]
+        write_json(run / "state.json", dict(state, calls=list(state.get("calls") or []) + journal))
+        calls = {call["name"]: call["state"] for call in scan.evaluation_detail(folder)["solvers"][0]["calls"]}
+        self.assertEqual(calls, {"call-001": "ok", "call-002": "retried", "call-003": "unfinished"})
+        holder = Holder(records)
+        try:
+            calls = {call["name"]: call["state"] for call in scan.evaluation_detail(folder)["solvers"][0]["calls"]}
+        finally:
+            holder.close()
+        self.assertEqual(calls["call-003"], "running")
+        # leftovers.json as the runner writes it (the sweep's answer).
+        found = {"pid": 4242, "command": "python3 search.py", "cwd": str(run / "work"), "started": "2026-10-09T13:00:00+02:00",
+                 "state": "S", "tag": {"MH_EPISODE": str(run)}, "why": ["tag"]}  # fmt: skip
+        stuck = dict(found, pid=2123, state="UE")
+        write_json(run / "leftovers.json", {"at": "2026-10-09T14:00:00+02:00", "when": "end of the harness run",
+                                            "found": [found, stuck, 99], "killed": [found], "stuck": [stuck], "gone": [99],
+                                            "errors": ["kill 7: Operation not permitted"]})  # fmt: skip
+        shown = scan.evaluation_detail(folder)["solvers"][0]["leftovers"]
+        self.assertEqual([item["pid"] for item in shown["killed"]], [4242])
+        self.assertEqual(shown["killed"][0], found)
+        self.assertEqual([item["pid"] for item in shown["stuck"]], [2123])
+        self.assertEqual(shown["gone"], [dict(dict.fromkeys(("command", "cwd", "started", "state", "tag", "why")), pid=99)])
+        self.assertEqual((shown["errors"], shown["running"], shown["at"], shown["when"]),
+                         (["kill 7: Operation not permitted"], [], "2026-10-09T14:00:00+02:00", "end of the harness run"))
+        write(run / "leftovers.json", "{not json")
+        self.assertIsNone(scan.evaluation_detail(folder)["solvers"][0]["leftovers"])
+        json.dumps(scan.evaluation_detail(folder))
 
     def test_its_judge(self):
         records = search_of("finished", build_finished)

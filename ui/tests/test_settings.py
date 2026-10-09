@@ -136,9 +136,10 @@ class ReadingTests(Temporary):
         os.environ["CODEX_HOME"] = str(self.root / "no-codex")
         self.assertEqual(settings.model_suggestions()["codex"], settings.CODEX_MODELS)
 
-    def test_codex_has_ultra_and_each_codex_model_offers_the_efforts_this_machine_lists_for_it(self):
+    def test_every_program_offers_low_to_max_and_each_codex_model_the_ones_this_machine_lists_for_it(self):
+        """Codex also takes ultra, which run.py accepts in a workflow file with a warning; the pages never offer it."""
         self.assertEqual(settings.EFFORTS_BY_BACKEND["claude"], ["low", "medium", "high", "xhigh", "max"])
-        self.assertEqual(settings.EFFORTS_BY_BACKEND["codex"], settings.EFFORTS + ["ultra"])
+        self.assertEqual(settings.EFFORTS_BY_BACKEND["codex"], ["low", "medium", "high", "xhigh", "max"])
         self.assertEqual(settings.EFFORTS, ["low", "medium", "high", "xhigh", "max"])
         home = self.root / "codex"
         home.mkdir()
@@ -149,7 +150,8 @@ class ReadingTests(Temporary):
         models = [
             {"slug": "gpt-x", "visibility": "list",
              "supported_reasoning_levels": levels("low", "medium", "high", "xhigh", "max", "ultra")},
-            # Hidden models count too (a file may name one); a level run.py does not know is left out.
+            # Hidden models count too (a file may name one); a level the pages do not offer (ultra, or one run.py does
+            # not know) is left out.
             {"slug": "gpt-y", "visibility": "hide", "supported_reasoning_levels": levels("minimal", "max", "low")},
             {"slug": "gpt-z", "visibility": "list"},
             {"slug": "gpt-w", "visibility": "list", "supported_reasoning_levels": [{"effort": ["odd"]}, "low"]},
@@ -161,7 +163,7 @@ class ReadingTests(Temporary):
         self.addCleanup(lambda: os.environ.pop("CODEX_HOME") if old is None else os.environ.update(CODEX_HOME=old))
         self.assertEqual(
             settings.model_efforts(),
-            {"gpt-x": ["low", "medium", "high", "xhigh", "max", "ultra"], "gpt-y": ["low", "max"]},
+            {"gpt-x": ["low", "medium", "high", "xhigh", "max"], "gpt-y": ["low", "max"]},
         )
         self.assertEqual(settings.model_suggestions()["codex"], ["gpt-x", "gpt-z", "gpt-w"])
         for broken in ("{", json.dumps({"models": {"gpt-x": {}}}), json.dumps(["gpt-x"])):

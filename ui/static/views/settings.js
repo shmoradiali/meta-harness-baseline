@@ -15,7 +15,7 @@ import { codeBlock } from '../text.js';
 import {
   store, selectConfig, reloadConfigs, reloadContext, refreshPlan, isLive, onUnsaved, configPath, configLabel, shipped, outline, modelChoices,
 } from '../store.js';
-import { flowOf, commentText, commentTitle, titleOf, BACKENDS, ultraWords, SUB_AGENTS_WORDS } from '../flow.js';
+import { flowOf, commentText, commentTitle, titleOf, EFFORTS, offeredEfforts, unofferedEffort, SUB_AGENTS_WORDS } from '../flow.js';
 import { plainFlowFigure } from '../diagram.js';
 import { pickPath, relativeTo } from './picker.js';
 
@@ -134,11 +134,13 @@ function backendOf(item) {
 }
 
 function choices(item) {
-  // A model's efforts follow its program, a draft included: Codex has ultra too (the boot data's efforts_by_backend).
-  const byProgram = item.kind === 'effort' ? ((store.boot && store.boot.efforts_by_backend) || {})[backendOf(item)] : null;
-  if (byProgram && byProgram.length) return byProgram;
+  // The efforts offered are low to max, for every model whatever its program (the boot data's efforts_by_backend).
+  if (item.kind === 'effort') {
+    const boot = store.boot || {};
+    const byProgram = offeredEfforts((boot.efforts_by_backend || {})[backendOf(item)]);
+    return byProgram.length ? byProgram : EFFORTS;
+  }
   if (item.choices && item.choices.length) return item.choices;
-  if (item.kind === 'effort') return (store.boot && store.boot.efforts) || ['low', 'medium', 'high', 'xhigh', 'max'];
   if (item.kind === 'backend') return ['codex', 'claude'];
   if (item.kind === 'web_search') return ['live', 'disabled'];
   if (item.kind === 'reasoning_summary') return ['auto', 'concise', 'detailed', 'none'];
@@ -154,8 +156,9 @@ function control(item, locked) {
   if (['backend', 'effort', 'reasoning_summary', 'web_search'].includes(kind)) {
     const options = choices(item);
     const all = options.includes(String(value)) ? options : [...options, String(value)];
-    const program = kind === 'effort' ? BACKENDS[backendOf(item)] : null;  // ultra is an effort of Codex only
-    const unknown = program ? `not an effort ${program} takes` : 'not one of the words run.py knows';
+    // A value the file has and the list does not offer stays selectable as it is: an effort such as ultra, which run.py
+    // still takes with a warning, or a word run.py does not know.
+    const unknown = kind === 'effort' ? 'in the file; the pages offer low to max' : 'not one of the words run.py knows';
     return h('select', { id, 'data-focus': id, style: { maxWidth: '18em' }, onchange: (event) => { setValue(item, event.target.value); if (kind === 'backend') drawBody(); } },
       all.map((option) => h('option', { value: option, selected: option === String(value) }, options.includes(option) ? option : `${option} (${unknown})`)));
   }
@@ -293,11 +296,11 @@ const CLAUDE_SUB_AGENTS = 'Sub-agents: Codex only. Claude Code ignores it: its s
 function modelFields(model) {
   const program = backendOf({ path: `${model.path}.fast` });
   const help = FAST_HELP[program] || 'Fast mode: true or false.';
-  // A Codex model's effort says what ultra does there, whichever effort the file has.
-  const ultra = ultraWords(program, 'ultra');
+  // An effort of the file that the page does not offer (ultra) says so under its field.
+  const effortNote = (item) => unofferedEffort(item.path, currentValue(item));
   const listed = (model.fields || []).map((item) => (item.key === 'fast' ? { ...item, help }
     : item.key === 'sub_agents' ? { ...item, help: program === 'codex' ? SUB_AGENTS_HELP : CLAUDE_SUB_AGENTS }
-      : item.key === 'effort' && ultra ? { ...item, help: [item.help, ultra].filter(Boolean).join('\n') } : item));
+      : item.key === 'effort' && effortNote(item) ? { ...item, help: [item.help, effortNote(item)].filter(Boolean).join('\n') } : item));
   if (!listed.some((item) => item.key === 'fast')) {
     listed.push({ path: `${model.path}.fast`, key: 'fast', kind: 'bool', value: false, line: null, help: `${help} Not in the file: off.` });
   }
@@ -580,13 +583,19 @@ function paintText(item, saved) {
   const list = h('div', { class: 'list' });
   const value = () => area.value + (ending.checked ? '\n' : '');
   const filled = item.filled || [];
+  // Names that only a continue text gets (a step's continue_prompt): the session it resumes has them already, so leaving one
+  // out is no loss.
+  const optional = item.optional || [];
+  const chipTip = (name, used) => (used.includes(name) ? `{${name}} is in the text; its step fills it. Click to insert it at the cursor.`
+    : optional.includes(name) ? `{${name}} is optional in a continue text: the session it resumes has it already. Click to insert it at the cursor.`
+      : `{${name}} is filled by its step but not in the text: its value does not reach the model. Click to insert it at the cursor.`);
   const paintChecks = () => {
     const text = value();
     const used = [...new Set([...text.matchAll(PLACEHOLDER)].map((match) => match[1]))];
     replace(chips, filled.length ? filled.map((name) => h('button', { type: 'button', class: 'chip' + (used.includes(name) ? '' : ' unused'),
-      tip: used.includes(name) ? `{${name}} is in the text; its step fills it. Click to insert it at the cursor.` : `{${name}} is filled by its step but not in the text: its value does not reach the model. Click to insert it at the cursor.`,
-      onclick: () => insert(`{${name}}`) }, `{${name}}`)) : h('span', { class: 'small muted' }, 'No step fills a placeholder of this text: it is sent as it is.'));
-    const missing = filled.filter((name) => !used.includes(name));
+      tip: chipTip(name, used), onclick: () => insert(`{${name}}`) }, `{${name}}`))
+      : h('span', { class: 'small muted' }, 'No step fills a placeholder of this text: it is sent as it is.'));
+    const missing = filled.filter((name) => !used.includes(name) && !optional.includes(name));
     const unknown = used.filter((name) => !filled.includes(name));
     replace(problems,
       missing.length ? note('warn', `${missing.map((name) => `{${name}}`).join(', ')} ${missing.length === 1 ? 'is' : 'are'} not in the text: ${missing.length === 1 ? 'its value does' : 'their values do'} not reach the model. (A warning; you can still save.)`) : null,
@@ -793,7 +802,7 @@ function drawToolbar() {
           tip: 'Show the diff of the drafts against the file (the server splices them in; nothing else changes), then save exactly that.', onClick: reviewAndSave })),
         named('save-as', button({ label: 'Save as…', icon: 'plus', disabled: raw, tip: 'Write the file with the drafts to a new workflow file in workflows/ and switch to it.', onClick: saveAs })),
         named('discard', button({ label: 'Discard', icon: 'undo', disabled: count ? false : 'There are no drafts.', tip: 'Throw the drafts away.', onClick: discard })))),
-    isLive() ? note('warn', 'A search is running with the file as it was read when it started. A saved change applies from the next step that runs (the file is read again at every Continue); finished steps keep what they ran with.') : null));
+    isLive() ? note('warn', 'A search is running with the file as it was when it started. What you save reaches it only after Pause and Continue (run.py reads the file at each start); finished steps keep what they ran with.') : null));
 }
 
 function drawTabs() {

@@ -122,6 +122,11 @@ TRANSIENT = ("unconfirmed", "unfinished_stop")
 BEGAN_WINDOW = (-2.0, 5.0)
 # Beside the job folders: which searches started outside the UI it has asked to pause.
 RELAYS_FILE = "relays.json"
+# How run.py says that a flow ended, at the start of a line (engine.pause and engine.finish print
+# them), and how much of the end of a job's log is read for it: a search that paused by itself also
+# exits with code 0.
+ENDINGS = ("Paused", "Blocked:", "Finished:")
+ENDING_BYTES = 8192
 
 # The first program of every job on POSIX, run by the UI's own Python. A UI that was started in the
 # background (`python ui/web_ui.py &` in a script) has SIGINT ignored, one under nohup SIGHUP, and a
@@ -163,7 +168,7 @@ def _list_processes():
     """One run of `ps`: the table, None when it failed, {} when this system has no usable `ps`."""
     try:
         completed = subprocess.run(
-            ["ps", "axo", "pid=,ppid=,pgid=,lstart=,command="],
+            ["ps", "axo", "pid=,ppid=,pgid=,stat=,lstart=,command="],
             capture_output=True,
             text=True,
             errors="replace",
@@ -179,8 +184,8 @@ def _list_processes():
         return None
     table = {}
     for line in completed.stdout.splitlines():
-        parts = line.split(None, 8)  # lstart is five tokens: "Fri Oct  2 18:26:19 2026"
-        if len(parts) < 9:
+        parts = line.split(None, 9)  # lstart is five tokens: "Fri Oct  2 18:26:19 2026"
+        if len(parts) < 10:
             continue
         try:
             pid, ppid, pgid = int(parts[0]), int(parts[1]), int(parts[2])
@@ -189,8 +194,9 @@ def _list_processes():
         table[pid] = {
             "ppid": ppid,
             "pgid": pgid,
-            "started": " ".join(parts[3:8]),
-            "command": parts[8],
+            "stat": parts[3],
+            "started": " ".join(parts[4:9]),
+            "command": parts[9],
         }
     if table and completed.returncode == 0:
         _shared.update(worked=True, refusals=0, first_refusal=None)
@@ -324,6 +330,14 @@ def kill_process(pid, table=None):
 def _defunct(info):
     """A process that has ended and only waits for its parent to collect its exit status."""
     return info["command"].endswith("<defunct>")
+
+
+def stuck(info):
+    """Whether a process is stuck while exiting: `ps` state U (a wait inside the kernel that no
+    signal interrupts) together with E (its exit has begun), or a zombie (Z). It uses no CPU, and
+    no signal can end it: on macOS only a reboot clears it."""
+    state = str((info or {}).get("stat") or "")
+    return state[:1] == "Z" or (state[:1] == "U" and "E" in state[1:])
 
 
 def _is(table, pid, started):
@@ -527,7 +541,15 @@ def same_workflow(entry, workflow_path):
 
 
 def _stray(pid, info):
-    return {"pid": pid, "started": info["started"], "command": (info.get("command") or "")[:400]}
+    """A process a job left running, as its record and the page list it: `state` is what `ps` shows
+    (Ss, R+, UE, ...), `stuck` whether it is stuck while exiting (see stuck)."""
+    return {
+        "pid": pid,
+        "started": info["started"],
+        "command": (info.get("command") or "")[:400],
+        "state": info.get("stat") or info.get("state") or "",
+        "stuck": stuck(info) if "stat" in info else bool(info.get("stuck")),
+    }
 
 
 def keep_awake(pid):
@@ -572,6 +594,11 @@ class Jobs:
         self.outside = {"found": [], "places": {}}  # outside searches, and where each one runs
         self.outside_research = {"found": [], "places": {}}  # the same for research sessions
         self.ended_unseen = set()  # ids of the jobs this UI found to have ended while none ran
+        # Stop leftovers also sweeps the run a job worked on: sweeper(job) gives what the sweep of
+        # runner/leftovers.py did ({found, killed, stuck, gone, errors}), or None when the job has
+        # no run to sweep. The server sets it (see App.sweep_job); without it only what the job
+        # was seen to start is stopped.
+        self.sweeper = None
         # Searches started outside the UI that this UI asked to pause: (pid, start time) -> when.
         # Only what this UI did; whether the run is paused is read from the run's own files.
         self.relay_lock = threading.Lock()
@@ -1060,9 +1087,27 @@ class Jobs:
                     job["note"] = ENDED_ADOPTED
             else:
                 job["status"] = "finished" if code == 0 else "failed"
+                # A search or a research that paused by itself (Pause after round, a usage limit,
+                # a step that cannot run) also exits with 0: its last words say so.
+                line = self._ending(job) if code == 0 and job.get("kind") in PAUSING_KINDS else ""
+                if line.startswith(("Paused", "Blocked:")):
+                    job.update(status="paused", pause_line=line)
             job.pop("pausing_until", None)
             job.update(exit_code=code, ended_at=time.time(), strays=strays, seen={}, orphans=[])
             self._save(job)
+
+    def _ending(self, job):
+        """The last line of the job's log that says how run.py ended its flow ("Paused ...",
+        "Blocked: ..." or "Finished: ..."), from the last 8 KB; '' when there is none. Not now.json:
+        a later Continue from a terminal may have written it again."""
+        try:
+            with self._log(job).open("rb") as stream:
+                stream.seek(0, os.SEEK_END)
+                stream.seek(max(0, stream.tell() - ENDING_BYTES))
+                lines = stream.read().decode("utf-8", "replace").splitlines()
+        except OSError:
+            return ""
+        return next((line.strip() for line in reversed(lines) if line.startswith(ENDINGS)), "")
 
     def _watch(self):
         """Remember each running job's descendants, and notice when an adopted job exits.
@@ -1117,9 +1162,15 @@ class Jobs:
             for key in gone:
                 del seen[key]
             # Still alive but no longer below the job: its parent was killed (a timeout or a
-            # cancelled evaluation) and it now runs on its own - possibly still spending.
+            # cancelled evaluation) and it now runs on its own - possibly still spending, unless
+            # it is stuck while exiting (see stuck), which it says.
             orphans = [
-                {"pid": int(key), "started": info["started"], "command": info["command"]}
+                {
+                    "pid": int(key),
+                    "started": info["started"],
+                    "command": info["command"],
+                    "stuck": stuck(table.get(int(key))),
+                }
                 for key, info in seen.items()
                 if int(key) not in current
             ]
@@ -1393,35 +1444,110 @@ class Jobs:
         return False, [_stray(child, info) for child, info in tracked.items()]
 
     def kill_strays(self, job_id):
-        """Force-stop processes a job left behind (after it ended) or orphaned (while it runs)."""
+        """Stop leftovers: the processes a job left behind (after it ended) or orphaned (while it
+        runs). First the sweep of the run it worked on (`sweeper`: runner/leftovers.py, which finds
+        what carries the run's tag or works in its folders, also what a run.py of a terminal left),
+        then what it was seen to start that is still running (see kill_tree). A process stuck while
+        exiting cannot be stopped: it stays listed, marked stuck.
+
+        Returns the job with `stopped`, what really happened: {killed, stuck, gone, running,
+        errors, swept}. killed, stuck, gone (had ended already) and running (could not be stopped)
+        list {pid, command, state, ...}; swept is what the sweep said it did ({found, killed, stuck,
+        gone, errors}), None when there was no sweep."""
+        unreadable = "The list of running processes could not be read, so nothing was stopped. Try again."
         with self.lock:
             job = self.jobs.get(job_id)
             if not job:
                 return None
             listed = (job.get("strays") or []) + (job.get("orphans") or [])
-        left = kill_tree({item["pid"]: item["started"] for item in listed}) if listed else {}
-        if left is None:
-            raise ValueError(
-                "The list of running processes could not be read, so nothing was stopped. "
-                "Try again."
+            copy = dict(job)
+        result = {"killed": [], "stuck": [], "gone": [], "running": [], "errors": [], "swept": None}
+        if self.sweeper is not None:
+            try:
+                swept = self.sweeper(copy)
+            except ValueError as error:  # The sweep could not run; what was listed is still stopped.
+                result["errors"].append(str(error))
+                swept = None
+            if isinstance(swept, dict):
+                result["swept"] = swept
+                # running: what the sweep found and could not stop (still there after SIGKILL).
+                for key in ("killed", "stuck", "gone", "running", "errors"):
+                    result[key] += [item for item in swept.get(key) or [] if item]
+        if not POSIX:
+            kill_tree({item["pid"]: item["started"] for item in listed})
+            result["killed"] += [_stray(item["pid"], item) for item in listed]
+            return self._stopped(job, {}, result)
+        table = fresh_table()
+        if not table:
+            if result["swept"] is None:
+                raise ValueError(unreadable)
+            result["errors"].append(
+                "The list of running processes could not be read: what the job was seen to start "
+                "was not stopped. Try again."
             )
+            return self._stopped(job, None, result)
+        # What the sweep has dealt with is not looked at again.
+        done = {
+            item.get("pid") for key in ("killed", "stuck", "gone", "running") for item in result[key] if isinstance(item, dict)
+        }
+        targets = {}
+        for item in listed:
+            pid = item["pid"]
+            if pid in done or pid in targets:
+                continue
+            if not _is(table, pid, item["started"]):
+                result["gone"].append(dict(_stray(pid, item), stuck=False))
+            elif stuck(table[pid]):
+                result["stuck"].append(_stray(pid, table[pid]))
+            else:
+                targets[pid] = item["started"]
+        left = kill_tree(targets) if targets else {}
+        if left is None:
+            raise ValueError(unreadable)
+        after = fresh_table()
+        for pid, started in targets.items():
+            row = left.get(pid)  # Still there a moment after the kill: as kill_tree saw it.
+            if row is not None and after is not None:
+                row = after[pid] if _is(after, pid, started) else None
+            if row is None:
+                result["killed"].append(_stray(pid, table[pid]))
+            elif stuck(row):
+                result["stuck"].append(_stray(pid, row))
+            else:
+                result["running"].append(_stray(pid, row))
+        return self._stopped(job, after, result)
+
+    def _stopped(self, job, table, result):
+        """The end of kill_strays: the job's lists keep what is still there (with `table`, the
+        processes it lists; without, as they were), and its answer says what happened."""
         with self.lock:
-            for name in ("strays", "orphans"):
-                job[name] = [item for item in job.get(name) or [] if item["pid"] in left]
+            if table is not None:
+                for name in ("strays", "orphans"):
+                    job[name] = [
+                        _stray(item["pid"], table[item["pid"]])
+                        for item in job.get(name) or []
+                        if _is(table, item["pid"], item["started"])
+                    ]
             self._save(job)
-            return self.public(job)
+            return dict(self.public(job), stopped=result)
 
     def refresh_strays(self, job):
-        """Drop strays that have since exited on their own."""
+        """Drop strays that have since exited on their own, and say which of the others are stuck
+        while exiting (see stuck)."""
         if not job.get("strays"):
             return
         table = process_table()
         if table is None:
             return
         with self.lock:
-            remaining = [s for s in job["strays"] if _is(table, s["pid"], s["started"])]
-            if len(remaining) != len(job["strays"]):
-                job["strays"] = remaining
+            remaining = [
+                dict(item, state=table[item["pid"]].get("stat", ""), stuck=stuck(table[item["pid"]]))
+                for item in job["strays"]
+                if _is(table, item["pid"], item["started"])
+            ]
+            before = [(item["pid"], bool(item.get("stuck"))) for item in job["strays"]]
+            job["strays"] = remaining
+            if [(item["pid"], item["stuck"]) for item in remaining] != before:
                 self._save(job)
 
     def external_searches(self):

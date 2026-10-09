@@ -2263,18 +2263,45 @@ def _closed(key):
         raise PermissionError("no permission to open it")
 
 
+# What a call's warnings.json may list that is no finding: the turns of each result (for comparison),
+# Codex reconnecting by itself (it went on), and tools the CLI refused itself (the model was told and
+# went on: it is not a tool that ran outside the allowed set).
+QUIET_FINDINGS = ("result_events", "retries", "refused_tools")
+
+
+def _reconnect(item):
+    """Whether an entry of warnings.json's "errors" is Codex reconnecting by itself."""
+    text = item.get("message") if isinstance(item, dict) else item
+    return isinstance(text, str) and text.startswith("Reconnecting")
+
+
 def _warning_count(value):
     """How many findings a call's warnings.json lists: one for each item of a list (a denied action,
     a killed task, a sub-agent error ...) and one for each note (ultracode unavailable, an empty final
-    message, web searches past the budget ...). result_events only lists the turns of each result,
-    for comparison: it is no finding."""
+    message, web searches past the budget ...). Not counted: QUIET_FINDINGS, empty lists, and errors
+    that only say Codex reconnected. A refusal of Claude Code's permissions is counted once however
+    many of its records name it (permission_denials and permission_events, by tool_use_id)."""
     if not isinstance(value, dict):
         return 0
-    return sum(
-        len(item) if isinstance(item, list) else int(bool(item))
-        for key, item in value.items()
-        if key != "result_events"
-    )
+    count = 0
+    refusals, unnamed = set(), 0
+    for key, item in value.items():
+        if key in QUIET_FINDINGS:
+            continue
+        if key in ("permission_denials", "permission_events"):
+            for entry in item if isinstance(item, list) else []:
+                named = entry.get("tool_use_id") if isinstance(entry, dict) else None
+                if named:
+                    refusals.add(named)
+                else:
+                    unnamed += 1
+        elif key == "errors" and isinstance(item, list):
+            count += sum(1 for entry in item if not _reconnect(entry))
+        elif isinstance(item, list):
+            count += len(item)
+        else:
+            count += int(bool(item))
+    return count + len(refusals) + unnamed
 
 
 def stream_status(text):
@@ -2444,8 +2471,13 @@ def _call_fields(key, files, abandoned):
     started = (stat(os.path.join(key, "launch.json")) or prompt or (0, None))[1]
     named = stream_session(os.path.join(key, "stdout.jsonl")) if stream and stream[1] else None
     session = call_session(request, goal, named, own=base == key)
-    # A call the account's usage limit stopped paused the run: it was stopped, not failed.
-    limited = limit_stop(key) if files["error.json"] and not stopped(error) else None
+    # A call the account's usage limit stopped paused the run: it was stopped, not failed. The
+    # runner says so in its error.json (an Interruption of kind usage_limit, with the CLI's words);
+    # for the record of an older runner the CLI's own stream tells.
+    if isinstance(error, dict) and error.get("type") == "Interruption" and error.get("kind") == "usage_limit":
+        limited = as_text(error.get("detail")) or limit_stop(key) or "usage limit reached"
+    else:
+        limited = limit_stop(key) if files["error.json"] and not stopped(error) else None
     if session["resume"] and files["error.json"]:
         session["missing"] = missing_session(key)
 
@@ -2890,6 +2922,15 @@ def _rows(folders, base, prefix, books, seen, describe):
                     for match in [RETRIED.search(text)]
                     if match
                 }
+                # The waits before a retry name the calls they wait for: these say so too, and
+                # they are kept across a pause, which an older runner's warnings were not.
+                waits = result.get("waits") if isinstance(result.get("waits"), list) else []
+                for wait in waits:
+                    named = wait.get("calls") if isinstance(wait, dict) else None
+                    for name in named if isinstance(named, list) else []:
+                        match = re.fullmatch(r"call-([0-9]+)", str(name))
+                        if match:
+                            warned.add(int(match.group(1)))
                 tries[place] = (_attempts(place, "call-"), warned)
             calls, warned = tries[place]
             number = labels["call"] or 0
@@ -4083,6 +4124,10 @@ def call_detail(record):
         )
     # A Codex call with sub-agents: its tokens per agent (None for any other call).
     detail["agents"] = agents_of(detail.get("usage_raw"), record)
+    # What the runner found still running when the call ended (leftovers.json), None without it.
+    import scan  # noqa: PLC0415 -- scan imports this module: imported here, once both are loaded.
+
+    detail["leftovers"] = scan.leftovers(path) if path else None
     return detail
 
 

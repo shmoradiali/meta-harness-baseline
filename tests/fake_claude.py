@@ -47,6 +47,10 @@ as the real CLI's do; its `usage` is its own.
   subagent_bad     a sub-agent event that uses a tool outside the allowed set
   subagent_error   a sub-agent event that carries an API error
   bad_tool         a tool outside the allowed set (NotebookEdit)
+  refused_tool     a call of SendMessage, which the session does not have: the CLI answers it
+                   itself, "No such tool available" (2.1.289's words), and the session goes on
+  denied_twice     two refused actions (a Read of a saved output, a Bash command), each as a
+                   permission_denied event and as a permission_denials entry of the result
   two_results      two result events (the second carries the session totals)
   no_workflow_tool the init event's tool list has neither Workflow nor Agent
   background       the first turn ends ("still running") with a workflow left running in the
@@ -84,6 +88,11 @@ as the real CLI's do; its `usage` is its own.
                         "environment" (the variables of ENVIRONMENT as this process got them,
                         null when unset), "arguments" (the command line after the program)}
 --fake-thinking=N       the result's usage reports N thinking tokens (output_tokens_details)
+--fake-env              write fake-env.json in the working folder: the environment variables this
+                        process got, among VISIBLE (the tags, TMPDIR, HOME, PATH, and names that must
+                        never reach a CLI: SSH_AUTH_SOCK, CLAUDE_CODE_MESSAGING_TOKEN, CLAUDECODE)
+--fake-detach           start stand-ins that outlive the call (tests/fake_detach.py: a background
+                        child, a setsid one, a nohup one, a double-forked daemon), then answer
 --fake-limits=K         the first K runs in a working folder end as Claude Code does when the
                         usage limit is reached (a rejected rate_limit_event and an error result
                         "Claude AI usage limit reached|<epoch>", exit code 1); counted in
@@ -116,7 +125,13 @@ import time
 import uuid
 from pathlib import Path
 
+import fake_detach
 import fake_sessions
+
+# The variables --fake-env writes (fake-env.json): the tags, the temp folders, the basics, and names
+# that must never reach a CLI.
+VISIBLE = ("MH_RUN", "MH_EPISODE", "MH_CALL", "TMPDIR", "CLAUDE_CODE_TMPDIR", "HOME", "PATH",
+           "SSH_AUTH_SOCK", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDECODE", "PYTHONPATH")
 
 # Claude reports cache reads and writes apart from input_tokens; Claude Code adds its own cost.
 USAGE = {
@@ -425,6 +440,12 @@ def library(request):
 
 
 note()
+if "--fake-env" in arguments:
+    (Path.cwd() / "fake-env.json").write_text(
+        json.dumps({name: os.environ.get(name) for name in VISIBLE}), encoding="utf-8")
+if "--fake-detach" in arguments:
+    fake_detach.start(Path.cwd(), "mhtest-detached")
+    fake_detach.pids(Path.cwd(), count=4)
 if option("fake-stalls") and first_runs("fake-stalls.txt", int(option("fake-stalls"))):
     time.sleep(60)
     raise SystemExit(0)
@@ -587,10 +608,30 @@ if mode == "unexpected_tool":
     content.append({"type": "tool_use", "name": "Agent", "id": "agent", "input": {}})
 if mode == "bad_tool":
     content.append({"type": "tool_use", "name": "NotebookEdit", "id": "bad", "input": {}})
+if mode == "refused_tool":
+    content.append({"type": "tool_use", "name": "SendMessage", "id": "send1", "input": {"to": "x"}})
+# denied_twice: what the CLI refused (its result names them, and an event says why).
+DENIED = [
+    {"tool_name": "Read", "tool_use_id": "deny1",
+     "tool_input": {"file_path": str(Path.home() / ".claude" / "projects" / "p" / "s" / "tool-results" / "b1.txt")},
+     "message": "File is in a directory that is denied by your permission settings."},
+    {"tool_name": "Bash", "tool_use_id": "deny2", "tool_input": {"command": "cat /tmp/x"},
+     "message": "Permission to use Bash with command cat /tmp/x has been denied."},
+]
 assistant = {"type": "assistant", "message": {"id": "msg_1", "content": content, "usage": USAGE}}
 if mode == "api_error":
     assistant["error"] = "overloaded"  # Claude Code's own message about an API error
 emit(assistant)
+if mode == "refused_tool":
+    words = ("<tool_use_error>Error: No such tool available: SendMessage. SendMessage is disabled "
+             "for this session, in subagents as well as here.</tool_use_error>")
+    emit({"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "content": words, "is_error": True, "tool_use_id": "send1"}]}})
+if mode == "denied_twice":
+    for denial in DENIED:
+        emit({"type": "system", "subtype": "permission_denied", "tool_name": denial["tool_name"],
+              "tool_use_id": denial["tool_use_id"], "decision_reason_type": "rule",
+              "message": denial["message"], "session_id": session_id})
 if mode == "search_budget":
     # As the CLI returns them: one result as text, one as a list of text blocks.
     results = [
@@ -741,7 +782,11 @@ result = {
     "result": (
         "" if mode == "empty" else prompt if "--fake-echo-prompt" in arguments else response
     ),
-    "permission_denials": [{"tool_name": "Read"}] if mode == "denied" else [],
+    "permission_denials": (
+        [{"tool_name": "Read"}] if mode == "denied"
+        else [{key: d[key] for key in ("tool_name", "tool_use_id", "tool_input")} for d in DENIED]
+        if mode == "denied_twice" else []
+    ),
     "usage": USAGE,
     "modelUsage": {
         "fake-claude": {

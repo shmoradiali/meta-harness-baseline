@@ -55,7 +55,7 @@ once round N's evaluation is over, before round N + 1's Propose. Any other YAML 
 | Library | `papers/`: `index.md` rendered, the papers with Open, the research session it came from. The proposer reads it read-only. Below it the archived libraries (`archive/papers/`), each with **Restore**. |
 | Problems | The problem folder (`jobs/`: one file per problem, `.md`, `.txt`, `.tex` or no extension) and the reference answers (`answers/<id>.md`, `.txt`, `.tex` or `answers/<id>`): add, edit, rename, delete. |
 | Settings | The workflow file as a **Form** (one card per folder group, model, flow and step, each headed by the YAML's own comment), its **Texts** (placeholders as chips, the final line break as a switch, a preview rendered by the runner), the raw **YAML**, and the **Commands** for this file. Saving keeps every byte it does not change. |
-| System | Interpreter choice and setup, installed CLIs, the offline test suites, background jobs. |
+| System | Interpreter choice and setup, installed CLIs, the offline test suites, background jobs (a search that paused by itself shows as *paused*; jobs older than 7 days are folded away), and the **leftover processes** of the runs: see [Leftover processes](#leftover-processes). |
 | Guide | How this workflow works (drawn from the file), what leaves the computer, the file layout. |
 
 A run of the old format (v1: `run.json` without `"version": 2`, a `paused.json`, `memory/`) is shown as *a run of the
@@ -122,21 +122,20 @@ sources and files against *keep top*, abandoned); the Library page shows
 first, and `papers/.gitkeep`, which git tracks, stays as it is.
 
 The model row chooses the **Program** (Claude Code or Codex; Start saves `models.<researcher>.backend`, `command` and
-`model`) and an effort from what that program takes for that model (a Codex model's own levels from
-`~/.codex/models_cache.json`). Codex's `ultra` is xhigh per agent on gpt-6.1-sol and gpt-6-astra; it hands work to
-sub-agents only when **Sub-agents** is on, and without it is one xhigh agent, below max (a line under the effort
-says so). **Fast mode** (`models.<researcher>.fast`) is Codex's service tier Fast, or Claude Code's
+`model`) and an effort from **low to max**, for every model (of a Codex model, those that its own levels in
+`~/.codex/models_cache.json` hold). No page offers `ultra`: run.py still takes it in a workflow file, with a warning, and
+a file that says it is shown with max in its place and a line under the effort that says Start saves max. **Sub-agents**
+is the plain way to Codex's sub-agents. **Fast mode** (`models.<researcher>.fast`) is Codex's service tier Fast, or Claude Code's
 fast mode (Opus models only; it draws on the account's usage credits, which the note on real calls then says).
 **Sub-agents** (`models.<researcher>.sub_agents`) is offered for Codex only: Codex's sub-agents, at the model's own
-effort (with max, every agent runs at max), with `runner.codex_sub_agents`; their tokens count for the session. Effort
-`ultra` alone never turns them on. With Claude Code the model keeps its value, and the dialog says that Claude Code
-ignores it. **Ultracode** (`steps.<step>.ultracode`) is offered for Claude Code only: with Codex, Start saves it as
+effort (with max, every agent runs at max), with `runner.codex_sub_agents`; their tokens count for the session. With
+Claude Code the model keeps its value, and the dialog says that Claude Code ignores it. **Ultracode** (`steps.<step>.ultracode`) is offered for Claude Code only: with Codex, Start saves it as
 `false` (Codex ignores it, and run.py would warn about it in every session). With Codex, Continue research resumes the Codex session (`codex exec resume`).
 
 ## Settings: edit the file, keep every byte
 
-- **Form.** One control per kind of value: dropdowns for backend, effort (the efforts of the model's program: Codex also
-  `ultra`, with a line on what it does), reasoning summary and web search; a **Fast mode** switch on every model (`fast`,
+- **Form.** One control per kind of value: dropdowns for backend, effort (low to max for every model; an `ultra` the
+  file has stays selected, named as not offered, with a line under it), reasoning summary and web search; a **Fast mode** switch on every model (`fast`,
   in the words of its program; off when the file does not say); a **Sub-agents** switch on every Codex model
   (`sub_agents`, off when the file does not say; `runner.codex_sub_agents` is shown with the runner's settings, as
   `runner.codex_settings` is); the model
@@ -145,7 +144,10 @@ ignores it. **Ultracode** (`steps.<step>.ultracode`) is offered for Claude Code 
   `ultracode`; a one-line field for formulas; anything it does not know is shown read-only with its line. The limits are the time, the
   weighted tokens and the calls in flight.
 - **Texts.** A long text lives in a file (`prompts/*.md`, `{file: ../prompts/…}` in the YAML) and is edited as that file,
-  exactly as typed; a short text is a span of the YAML.
+  exactly as typed; a short text is a span of the YAML. A placeholder that only a continue text gets (the outline's
+  `optional`) is not called missing when the text leaves it out: the session it resumes has it already.
+- **While a search runs** it keeps the file as it was when it started: what you save reaches it only after Pause and
+  Continue (run.py reads the file at each start).
 - **Saving.** Edits are drafts. *Review and save* asks the server to build the new text with `yamledit.splice` (each
   draft replaces exactly the span of its one value; the result is read again and every other value must be unchanged),
   shows the unified diff of the YAML and of each prompt file, and writes only if the file still has the sha256 the page
@@ -159,7 +161,19 @@ ignores it. **Ultracode** (`steps.<step>.ultracode`) is offered for Claude Code 
 Nothing is refused because a check failed. What looks wrong is a warning, printed in the job log, kept in the
 records folder's `warnings.jsonl` and shown: a count in the header, the Overview's Warnings card (each linked to its
 record), the Start and Continue dialog, the research dialog and card, Settings next to the field, ⚠ on a rounds-view
-cell, a call page's own warnings. A step that cannot run at all (no `harness.py`, a CLI that is not installed, a guard of
+cell, a call page's own warnings.
+
+The header and the Warnings card count only the warnings that **still apply**, as the server groups them
+(`scan.warnings_state`): the rows about the flow, a step, a call or an import, and the notes about the workflow file
+that the latest start recorded (each start records them again while they hold; the latest start is the time in
+`<records>/.lock`). A note about the flow is written during a run too, and no start records it again: it stays.
+Rows that say the same (source, place, text) are one, with ×N and when it was first and last recorded. The file notes
+of earlier starts and the notes about pauses (*solver-001: Resumed (stopped: …)*, written by runners before this version)
+are folded away below the list, not counted; *Resumed (it did not end properly)* (run.py was killed) stays a warning. A
+file note's **Line** button opens the line the file has now. The Start and Continue dialog lists the warnings of
+`run.py check` about the search flow (each warning names its `flows`) and counts the others in one line; the research
+dialog lists those about the research flow. The research card and dialog show, of a finished session, only what it
+found while it worked (its `findings`: background work that was lost, say), not the notes it recorded when it started. A step that cannot run at all (no `harness.py`, a CLI that is not installed, a guard of
 a Codex goal session) **pauses** the flow with the reason in `now.json`: fix it, Continue. Only two things stop a command at
 once: a YAML that cannot be read, and the lock of a records folder in use.
 
@@ -178,6 +192,18 @@ Timeline (every event, with the tool results returned to the model), Goal detail
 input of every turn, goal status changes, compactions and the exact running token total), Tokens, Sandbox, Settings and Files.
 For a judge call the conclusion (category, score, verdict, edits, bugs) is read from the problem's `verdict.json`; the judge's
 answer as it gave it is shown apart, so a raw "pass" that the workflow's rules turned into a reject never shows as the conclusion.
+
+The **Warnings** tab lists each finding of the call's `warnings.json` once, under a heading of its own (a refusal of Claude
+Code's permissions once per action, with the tool, what it was asked and why), and its total is the call's badge. What is no
+finding is a note and not counted: Codex reconnecting by itself (*Codex reconnected by itself 3 times (HTTP 503)*), a tool the
+CLI itself refused (SendMessage), the turns of each result. A call that was stopped rather than failed says why in words (the
+usage limit's, a pause's detail, *cancelled by runtime when its harness run ended*). A base model call names its harness run's
+warnings by number, with the way to its evaluation. What the runner found still running when a call or a harness run ended
+(`leftovers.json` in its folder) is shown in its Settings tab and in the evaluation's Harness run tab: what it stopped, what is
+stuck while exiting, what it could not stop. The evaluation's harness run lists its warnings one per line and, apart, the pauses
+it was resumed after (*Resumed after 2 pauses: …*, from `result.json`'s `resumed`, or the notes an older runner kept among its
+warnings); a call there is *running* while its run works on it, *failed, retried* when a later call replaced it, and one a pause
+stopped has the pause sign.
 
 Call ids are paths: `run:rounds/02/proposal/call-001`, `run:rounds/01/evaluation/problem_07_x/solver-001/call-003`,
 `run:private/rounds/01/evaluation/problem_07_x/judge-001/call-001`, `research:20261007-101500/find_papers/call-001`.
@@ -339,6 +365,28 @@ long job, so the Mac does not go to sleep when idle while the job runs (closing 
 Other jobs (checks, tests) keep the short grace (`STOP_GRACE_SECONDS`, 6 s): their Stop interrupts them, then terminates every
 process they started.
 
+## Leftover processes
+
+A command a model or a harness started can outlive its call (Codex starts every command in a session of its own). The runner
+ends such leftovers itself: at the end of each call, at each pause and when `run.py` starts (`runner/leftovers.py`, by the tags
+`MH_RUN`, `MH_EPISODE`, `MH_CALL` it gives every process, and by working folder). What is left shows here:
+
+- **The System page's Leftover processes** looks, on request, at every run of the runs folder and every research session of the
+  workflow file, also those started in a terminal: `GET /api/leftovers` runs the sweep as a dry run (nothing is stopped), as
+  `run.py` sweeps a run when it starts: by the run's tag (`MH_RUN`: its records folder, resolved) and by its folders, the
+  records folder and its sessions' temp folders (`/private/tmp/mh-<run>-…`): a process working there whose parent is
+  launchd (whoever started it is gone; a terminal of yours in that folder is never one). Each run with something left gets **Stop leftovers**, which asks first, then sweeps it (`POST /api/leftovers/stop`:
+  freeze, list again, kill, check). A run that a `run.py` works on (or that this UI is starting) is not looked into: what it
+  runs is its own.
+- **A job's Stop leftovers** (the job table, and the banner of a search) sweeps the job's run once it has ended, then stops what
+  the UI saw the job start (by pid and start time).
+- **The answer is what really happened**: *Stopped 2 leftover processes. 1 is stuck while exiting (state UE): no CPU, cleared only
+  by a reboot. 1 had ended already.* A process stuck while exiting (`ps` state U with E, or a zombie) uses no CPU and no signal ends
+  it; it is never said to be stopped, stays listed in grey, and the banner does not count it. One that survives the kill is named
+  as not stopped.
+- The sweep is the runner's: the UI runs it in a child process of the runner's Python (`python -B -c` in `runner/`), never in its
+  own, and never touches itself or its ancestors.
+
 ## Safety
 
 The server listens on `127.0.0.1` only and every API request must carry the token from the printed address. Treat that address
@@ -371,7 +419,8 @@ moves what `papers/` holds into `archive/papers/` (never a delete); Restore (Lib
 | `GET /api/tokens?config=F&round=N&problem=P&dir=D&role=R&series=1&calls=1` | the tokens of a part of the run, every filter optional (`dir`: an evaluation's folder): `scope` (the filters, `words`, `calls`, `roles`, `rounds`), `totals` (as `/api/usage`'s, for those calls), `calls` (in time order: id, role, round, problem, model, status, started, ended, seconds, `tokens` by kind and weighted, `live` estimate apart, `so_far`, `unreported`, `partial`, `lower_bound`, `curve`), `series` (`roles`, `weighted` and `tokens`: points `{t, <role>, total}`), `folders` (each problem's evaluation folder), `notes`; `series=0` and `calls=0` leave those out; a filter that matches nothing gives an empty scope, with a note only when it is malformed (a round that is not a whole number, a folder that is no evaluation of this run) |
 | `POST /api/run/pause-after {config, round or null}` | writes or removes `<records>/pause-after.json` |
 | `POST /api/job/start {kind: "search", config, pause_after}` / `{kind: "research", config, new}` / `check` / `demo` / `tests` / `ui-tests` / `setup` | the argv of `runner/run.py <flow>` |
-| `POST /api/job/stop`, `/force-stop`, `/kill-strays`, `/api/external/stop`, `/force-stop` | the one SIGINT; the confirmed kill |
+| `POST /api/job/stop`, `/force-stop`, `/kill-strays`, `/api/external/stop`, `/force-stop` | the one SIGINT; the confirmed kill; Stop leftovers of a job (the sweep of its run once it has ended, then what it was seen to start), answering the job with `stopped`: `{killed, stuck, gone, running, errors, swept}` |
+| `GET /api/leftovers?config=F`, `POST /api/leftovers/stop {config, kind, name}` | what the runs of the runs folder and the research sessions left running (`runner/leftovers.py`'s sweep, a dry run, by `MH_RUN` and the records folder): `{runs: [{kind, name, folder, live, lock_pid, run, folders, found, stuck, error}], checked, live_words}`; and Stop leftovers of one of them: `{kind, name, folder, result: {found, killed, stuck, gone, running, errors}}` (409 while a run.py works on it) |
 | `GET /api/problems`, `/api/problem`, `POST /api/problem/add`, `/save`, `/rename`, `/delete`, `/api/answer/save`, `/delete` | the Problems page: the problem folder and the reference answers |
 | `GET /api/doctor`, `/api/jobs`, `/api/job/log`, `/api/file`, `/api/fs`, `POST /api/runner` | the System page: interpreters and CLIs, jobs and their logs, the file and folder pickers |
 | `POST /api/run/retry-now` | creates `<records>/retry-now`: the calls that wait to be tried again try at once |

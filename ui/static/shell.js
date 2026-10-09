@@ -4,7 +4,8 @@
 import { post } from './api.js';
 import { h, icon, button, replace, note, reportError, toast, fmt, preserve } from './ui.js';
 import {
-  store, refreshState, navigate, configPath, offlineDemo, providerRoutes, statusWords, mainAction, warningCount, outline,
+  store, refreshState, navigate, configPath, offlineDemo, providerRoutes, statusWords, mainAction, warningCount, outline, runOf, stoppedWords,
+  lostProcesses,
 } from './store.js';
 import { mainActionOptions, startResearch } from './actions.js';
 import { modelsOfFlow } from './flow.js';
@@ -20,7 +21,7 @@ export const NAV = [
   { group: 'Configure' },
   { id: 'problems', label: 'Problems', icon: 'list', tip: 'The problem folder (jobs/): one file per problem, its statement and its reference answers. Add, edit, rename and delete them.' },
   { id: 'settings', label: 'Settings', icon: 'settings', tip: 'The workflow file itself: a form made of its own comments, its texts, the YAML, and the commands. Saving keeps every other byte.' },
-  { id: 'system', label: 'System', icon: 'system', tip: 'The Python for run.py, the model CLIs, the OS sandbox, the offline tests and background jobs.' },
+  { id: 'system', label: 'System', icon: 'system', tip: 'The Python for run.py, the model CLIs, the OS sandbox, the offline tests, background jobs and leftover processes.' },
   { group: 'Learn' },
   { id: 'guide', label: 'Guide', icon: 'guide', tip: 'How the workflow works, drawn from the workflow file; what is sent where; what each file on disk means.' },
 ];
@@ -49,12 +50,14 @@ export function renderConfigSelect() {
   select.dataset.tip = 'The workflow file whose flows, records and texts every page shows. Pick another one to switch.';
 }
 
-// The ⚠ count next to the status: the run's warnings since its last start. A click opens the Warnings card.
+// The ⚠ count next to the status: the run's warnings that still apply (repeats count once). A click opens the Warnings card.
 function warningsChip() {
   const counted = warningCount();
   if (!counted) return null;
+  const total = Number(((runOf() || {}).warnings || {}).total);
+  const lines = Number.isFinite(total) && total ? ` (${total} line${total === 1 ? '' : 's'} in warnings.jsonl)` : ' (warnings.jsonl of the records folder)';
   const chip = button({ label: `⚠ ${counted}`, kind: 'ghost', small: true,
-    tip: `${counted} warning${counted === 1 ? '' : 's'} recorded in the records folder since the search last started (warnings.jsonl). Open the Warnings card of the Overview.`,
+    tip: `${counted} warning${counted === 1 ? '' : 's'} that still appl${counted === 1 ? 'ies' : 'y'}${lines}. Open the Warnings card of the Overview.`,
     onClick: () => navigate('overview', { show: 'warnings' }) });
   chip.classList.add('warn-chip');
   chip.dataset.focus = 'warnings-chip';
@@ -178,7 +181,8 @@ export function renderBanners(retry) {
   }
   const data = store.run;
   const job = data && data.job;
-  const lost = job ? [...(job.orphans || []), ...(job.strays || [])] : [];
+  // A process stuck while exiting uses nothing and no signal ends it: it is listed on the System page, not here.
+  const lost = lostProcesses(job);
   if (lost.length) {
     items.push(note('warn',
       h('strong', null, `${lost.length} model process${lost.length === 1 ? ' is' : 'es are'} still running on ${lost.length === 1 ? 'its' : 'their'} own. `),
@@ -186,8 +190,15 @@ export function renderBanners(retry) {
         ? 'Its parent was ended by a timeout or a cancelled problem, but the model session itself was not, so it may still be using tokens for a result nobody will read.'
         : 'The search has ended but these sessions were left behind and may still be using tokens.',
       h('div', { class: 'row' }, bannerButton('strays', { label: 'Stop these processes', icon: 'stop', small: true, kind: 'danger',
-        tip: 'Terminate exactly these leftover processes: ' + lost.map((p) => 'PID ' + p.pid).join(', '),
-        onClick: async () => { try { await post('/api/job/kill-strays', { id: job.id }); toast('Leftover processes stopped.'); await refreshState(); } catch (failure) { reportError(failure); } } }))));
+        tip: 'Stop the leftovers of this search: these processes, and (once it has ended) whatever else carries its run\'s tag or was left behind in its folder: ' + lost.map((p) => 'PID ' + p.pid).join(', '),
+        onClick: async () => {
+          try {
+            const answer = await post('/api/job/kill-strays', { id: job.id });
+            const said = stoppedWords(answer && answer.stopped);
+            toast(said.text, said.kind);
+            await refreshState();
+          } catch (failure) { reportError(failure); }
+        } }))));
   }
   // Searches started in a terminal. Only the one on the selected workflow file belongs to this page.
   const outside = (data && data.external) || [];

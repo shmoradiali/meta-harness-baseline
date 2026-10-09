@@ -91,6 +91,7 @@ const ICONS = {
   guide: 'M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM17 20h2V6h-2',
   play: 'M7 5l12 7-12 7z',
   stop: 'M6 6h12v12H6z',
+  pause: 'M9 5v14M15 5v14',
   refresh: 'M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4',
   check: 'M5 12.5l4.5 4.5L19 7',
   x: 'M6 6l12 12M18 6L6 18',

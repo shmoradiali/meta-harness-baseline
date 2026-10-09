@@ -9,10 +9,33 @@
 // or research:<session>/<path> (research:20261007-101500/find_papers/call-002); imported records keep v1's folder names.
 
 import { get } from '../api.js';
-import { h, button, badge, note, replace, fmt, tabs, kv, openDialog, reportError, spinner, emptyState, preserve, named } from '../ui.js';
+import { h, button, badge, note, replace, fmt, plural, tabs, kv, openDialog, reportError, spinner, emptyState, preserve, named } from '../ui.js';
 import { codeBlock, jsonBlock, document_ } from '../text.js';
-import { store, configPath, callNotes } from '../store.js';
+import { store, configPath, callNotes, processWords, stoppedWords } from '../store.js';
 import { KINDS, tokensOf, liveText, weightsText, withoutMoney, limitsText } from '../usage.js';
+
+// What the runner found still running when a call or a harness run ended (its leftovers.json, as the server reads it: found,
+// killed, stuck, gone, running, errors): what it stopped, what is stuck while exiting, what it could not stop. `what` names the
+// call or the harness run. null without such a record.
+export function leftoversView(found, what) {
+  if (!found) return null;
+  const list = (key) => (Array.isArray(found[key]) ? found[key] : []);
+  const [killed, stuck, running, errors] = ['killed', 'stuck', 'running', 'errors'].map(list);
+  const when = [found.at ? fmt.time(fmt.epoch(found.at)) : '', found.when || ''].filter(Boolean).join(', ');
+  const said = `${when ? ` (${when})` : ''}`;
+  if (!killed.length && !stuck.length && !running.length && !errors.length) {
+    return h('p', { class: 'small muted' }, `No process was left running when ${what} ended${said} (leftovers.json).`);
+  }
+  const block = (title, items, words) => (items.length ? h('div', null,
+    h('div', { class: 'small' }, h('strong', null, `${title} (${items.length})`), words ? ` ${words}` : ''),
+    h('ul', { class: 'small mono', style: { margin: '2px 0 0', paddingLeft: '1.2em', overflowWrap: 'anywhere' } },
+      items.map((item) => h('li', null, processWords(item) + (item.cwd ? ` in ${item.cwd}` : ''))))) : null);
+  return note(running.length || errors.length ? 'bad' : 'warn',
+    h('strong', null, `Left running when ${what} ended${said}: `), stoppedWords(found).text, ' (leftovers.json)',
+    block('Stopped', killed),
+    block('Stuck while exiting', stuck, 'They use no CPU, and no signal ends them: only a reboot clears them.'),
+    block('Could not be stopped', running));
+}
 
 // retried: a failed base model call that runtime tried again in a later call (normal when that one succeeded);
 // retrying: one it waits to try again.
@@ -241,9 +264,17 @@ function sessionLine(record) {
   return h('span', null, words, worked ? h('div', { class: 'small muted' }, worked) : null);
 }
 
-// What a call that did not end well says about it, from its own records: error.json, else the row's error.
+// What a call that did not end well says about it, from its own records: error.json, else the row's error. A call that was
+// stopped rather than failed says why in words, without the error's type: what paused it (an Interruption's detail), the usage
+// limit, or runtime cancelling it when its harness run ended.
 function failureText(record, detail) {
   const error = detail.error && typeof detail.error === 'object' ? detail.error : null;
+  if (record.status === 'interrupted') {
+    if (record.stopped_by) return `the account's usage limit (${record.stopped_by})`;
+    if (error && ['Interruption', 'RunInterrupted'].includes(error.type)) return String(error.detail || error.error || 'the run was paused');
+    if (error && /Evaluation cancelled/.test(String(error.error || ''))) return 'cancelled by runtime when its harness run ended';
+    if (error && error.type === 'KeyboardInterrupt') return 'the search was stopped (Stop or Ctrl-C)';
+  }
   const recorded = error ? [error.type, error.error].filter(Boolean).join(': ') || JSON.stringify(error) : '';
   return recorded || record.error || '';
 }
@@ -585,9 +616,13 @@ function judgeView(judge, record) {
     h('p', { class: 'tiny muted mono' }, judge.folder));
 }
 
-// The harness run a base model call belongs to (solver-NNN/result.json and launch.json).
+// The harness run a base model call belongs to (solver-NNN/result.json and launch.json). Its warnings are its own, listed in
+// its evaluation (Harness run tab): here they are counted, with the way there.
 function episodeView(episode) {
   if (!episode) return null;
+  const warned = (episode.warnings || []).length;
+  // The evaluation is the problem's folder, the one that holds the harness run (solver-NNN).
+  const evaluation = String(episode.folder || '').replace(/[\\/][^\\/]*$/, '');
   return h('div', { class: 'card stack' },
     h('h3', null, 'The harness run this call belongs to'),
     kv([
@@ -598,7 +633,11 @@ function episodeView(episode) {
       ['Harness sandbox', episode.sandbox === 'codex' ? 'codex sandbox (the harness saw only its work folder)' : episode.sandbox === 'none' ? 'none' : episode.sandbox],
       ['Limits', limitsText(episode.limits) || null],
     ]),
-    (episode.warnings || []).map((text) => note('warn', text)),
+    warned ? h('div', { class: 'row' }, h('span', { class: 'small muted' }, `The harness run has ${warned} warning${warned === 1 ? '' : 's'}: see its evaluation (Harness run tab).`),
+      evaluation ? named('episode-evaluation', button({ label: 'Open its evaluation', icon: 'grid', small: true, kind: 'ghost',
+        tip: 'Open the evaluation of the problem this harness run worked on, at its Harness run tab.',
+        // Imported when it is needed: drawers.js imports this module.
+        onClick: () => import('./drawers.js').then((drawers) => drawers.openEvaluation(evaluation, { tab: 'run' })).catch(reportError) })) : null) : null,
     h('p', { class: 'tiny muted mono' }, episode.folder));
 }
 
@@ -629,6 +668,7 @@ function settingsView(record, detail) {
       ['Folder', h('span', { class: 'mono small' }, record.path)],
     ]),
     episodeView(episode),
+    leftoversView(detail.leftovers, 'this call'),
     detail.judge ? judgeView(detail.judge, record) : null,
     launch ? h('div', { class: 'stack' },
       codeBlock((launch.command || []).join('\n'), { wrap: true, label: 'command line, one argument per line' }),
@@ -639,49 +679,112 @@ function settingsView(record, detail) {
       h('div', { class: 'stack', style: { marginTop: '8px' } }, detail.about.map((text) => note('info', text)))) : null);
 }
 
-function warningsView(warnings) {
-  const errors = (warnings && Array.isArray(warnings.errors)) ? warnings.errors : [];
-  const denials = (warnings && Array.isArray(warnings.policy_denials)) ? warnings.policy_denials : [];
-  // A Claude Code proposer's: actions its permission rules refused, and API errors of its sub-agents.
-  const refused = ['permission_denials', 'permission_events'].flatMap((key) => (warnings && Array.isArray(warnings[key]) ? warnings[key] : []));
-  const subErrors = (warnings && Array.isArray(warnings.subagent_errors)) ? warnings.subagent_errors : [];
-  // Background work (sub-agents, workflows, shells) killed before it finished: what it had not done is lost.
-  const ended = (warnings && Array.isArray(warnings.background_tasks_ended)) ? warnings.background_tasks_ended : [];
-  const killed = (warnings && Array.isArray(warnings.killed_tasks)) ? warnings.killed_tasks : [];
-  // Sub-agents and workflows that failed (ultracode aborts a sub-agent after 600 s without progress). A background
-  // command that exits with an error is not one: the model got its output as for any command.
-  const failedTasks = (warnings && Array.isArray(warnings.failed_tasks)) ? warnings.failed_tasks : [];
-  // WebSearch calls past the session's budget: each returned "Web search was not performed" as an ordinary result.
-  const searches = warnings && Number(warnings.web_search_budget_hit) > 0 ? Number(warnings.web_search_budget_hit) : 0;
-  const notes = [
-    ['ultracode_unavailable', 'Ultracode: the session had no Workflow or Agent tool.'],
-    ['ultracode_unused', 'Ultracode: the proposer never started a sub-agent or workflow.'],
-    ['empty_final_response', 'The proposer ended without a final message; its files were kept.'],
-    ['web_search_budget_hit', `${fmt.int(searches)} web search${searches === 1 ? ' was' : 'es were'} not performed: the session had used up its web search budget `
+// warnings.json keys that are no finding: the turns of each result (for comparison), Codex reconnecting by itself (it went on),
+// and tools the CLI refused itself (the model was told and went on). They are shown, not counted (as ledger._warning_count).
+const QUIET = ['result_events', 'retries', 'refused_tools'];
+const REFUSALS = ['permission_denials', 'permission_events'];
+// The headings of the lists of warnings.json; a key that is not here gets its own heading from its name.
+const HEADINGS = {
+  errors: 'Errors', policy_denials: 'Denied by the sandbox', subagent_errors: 'Errors of sub-agents', killed_tasks: 'Background tasks killed before they finished',
+  failed_tasks: 'Sub-agents and workflows that failed', unexpected_tools: 'Tools used outside the allowed set', subagent_unexpected_tools: 'Tools a sub-agent used outside the allowed set',
+  refused_requests: 'Requests refused', mcp_servers: 'MCP servers', plugins: 'Plugins', error_events: 'Error events', api_errors: 'API errors', unexpected_subagents: 'Unexpected sub-agents',
+};
+const reconnect = (item) => /^Reconnecting/.test(String(item && typeof item === 'object' ? item.message : item));
+
+// The refusals of Claude Code's permissions, once each: permission_denials and permission_events can name the same action
+// (by tool_use_id). Each is {tool, input, reasons}.
+function refusalsOf(warnings) {
+  const found = new Map();
+  for (const key of REFUSALS) {
+    for (const item of Array.isArray(warnings[key]) ? warnings[key] : []) {
+      const value = item && typeof item === 'object' ? item : { message: String(item) };
+      const id = value.tool_use_id || `${key}-${found.size}`;
+      const entry = found.get(id) || { tool: '', input: null, reasons: [] };
+      entry.tool = entry.tool || value.tool_name || '';
+      entry.input = entry.input || value.tool_input || null;
+      for (const reason of [value.message, value.decision_reason]) {
+        if (reason && !entry.reasons.includes(String(reason))) entry.reasons.push(String(reason));
+      }
+      found.set(id, entry);
+    }
+  }
+  return [...found.values()];
+}
+
+// What the Warnings tab lists, with the count of each part; their sum is the call's badge (ledger._warning_count).
+export function warningParts(warnings) {
+  const value = warnings && typeof warnings === 'object' ? warnings : {};
+  const parts = [];
+  const refusals = refusalsOf(value);
+  if (refusals.length) parts.push({ key: 'refusals', count: refusals.length, items: refusals });
+  for (const [key, item] of Object.entries(value)) {
+    if (QUIET.includes(key) || REFUSALS.includes(key)) continue;
+    const items = Array.isArray(item) ? (key === 'errors' ? item.filter((entry) => !reconnect(entry)) : item) : null;
+    if (items) {
+      if (items.length) parts.push({ key, count: items.length, items });
+    } else if (item && !(typeof item === 'object' && !Object.keys(item).length)) parts.push({ key, count: 1, value: item });
+  }
+  return parts;
+}
+
+// One note of warnings.json (a key whose value is not a list), in words; `who` is the role (the proposer, the researcher).
+function noteWords(key, value, who) {
+  const searches = Number(value) || 0;
+  const words = {
+    ultracode_unavailable: 'Ultracode: the session had no Workflow or Agent tool.',
+    ultracode_unused: `Ultracode: the ${who} never started a sub-agent or workflow.`,
+    empty_final_response: `The ${who} ended without a final message; its files were kept.`,
+    web_search_budget_hit: `${fmt.int(searches)} web search${searches === 1 ? ' was' : 'es were'} not performed: the session had used up its web search budget `
       + '(Claude Code\'s CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION, shared with its sub-agents). The model got "Web search was not performed: this session has used its web search budget" as the result. '
-      + 'Counted in the event stream, which holds the main thread\'s tool results only: those of workflow agents and sub-agents are not in it.'],
-  ].filter(([key]) => warnings && warnings[key]);
-  const unexpected = (warnings && Array.isArray(warnings.subagent_unexpected_tools)) ? warnings.subagent_unexpected_tools : [];
-  const results = (warnings && Array.isArray(warnings.result_events)) ? warnings.result_events : [];
+      + 'Counted in the event stream, which holds the main thread\'s tool results only: those of workflow agents and sub-agents are not in it.',
+  };
+  return words[key] || `${key.replace(/_/g, ' ')}: ${typeof value === 'object' ? JSON.stringify(value) : String(value)}`;
+}
+
+function warningsView(warnings, record) {
+  const value = warnings && typeof warnings === 'object' ? warnings : {};
+  const who = roleName(record).toLowerCase();
+  const parts = warningParts(value);
+  const total = parts.reduce((sum, part) => sum + part.count, 0);
+  const text = (items) => items.map((item) => (typeof item === 'string' ? item : JSON.stringify(item))).join('\n');
+  const section = (part) => {
+    const title = `${HEADINGS[part.key] || part.key.replace(/_/g, ' ').replace(/^./, (first) => first.toUpperCase())} (${part.count})`;
+    if (part.key === 'refusals') {
+      return h('div', { class: 'stack' }, h('h3', null, `Refused by Claude Code's permissions (${part.count})`),
+        h('p', { class: 'small muted' }, `Each action once: the tool, what it was asked to do, and why it was refused. The ${who} saw the refusal and went on.`),
+        part.items.map((item) => h('div', { class: 'stack', style: { gap: '4px' } },
+          h('div', { class: 'small' }, h('strong', null, item.tool || 'a tool'), item.reasons.length ? `: ${item.reasons.join('; ')}` : ''),
+          item.input ? h('pre', { class: 'code wrap', style: { margin: '0', maxHeight: '120px' } }, fmt.short(JSON.stringify(item.input), 600)) : null)));
+    }
+    if (part.key === 'background_tasks_ended') {
+      return note('warn', h('strong', null, 'The CLI ended background work that was still running. '),
+        'Claude Code kills the sub-agents and workflows a session left running some time after its turn ended (unless told to wait), '
+        + 'and still reports success: what they had not finished is lost. It said: ', h('span', { class: 'mono small' }, text(part.items).replace(/\n/g, ' ')));
+    }
+    if (part.key === 'failed_tasks') {
+      return h('div', { class: 'stack' }, h('h3', null, title),
+        h('p', { class: 'small muted' }, 'Sub-agents or workflows that Claude Code marked failed, with its error (for example a sub-agent it aborted after 600 s without progress). '
+          + 'The session went on without them: what they had not done is lost. (A background command that exits with an error is not listed: the model got its output.)'),
+        codeBlock(text(part.items), { wrap: true, label: 'task id (description): error' }));
+    }
+    if (!part.items) return note('warn', noteWords(part.key, part.value, who));
+    const plain = part.items.every((item) => typeof item === 'string');
+    return h('div', { class: 'stack' }, h('h3', null, title),
+      plain ? codeBlock(part.items.join('\n'), { wrap: true, label: part.key }) : part.items.map((item, index) => jsonBlock(item, `${part.key} ${index + 1}`)));
+  };
+  // What is shown and not counted: Codex reconnecting by itself, tools the CLI refused, the turns of each result.
+  const retries = [...(Array.isArray(value.retries) ? value.retries : []), ...(Array.isArray(value.errors) ? value.errors.filter(reconnect) : [])];
+  const statuses = [...new Set(retries.map((item) => (String(item && typeof item === 'object' ? item.message : item).match(/HTTP \d{3}/) || [])[0]).filter(Boolean))];
+  const refusedTools = Array.isArray(value.refused_tools) ? value.refused_tools : [];
+  const results = Array.isArray(value.result_events) ? value.result_events : [];
   return h('div', { class: 'stack' },
-    h('p', { class: 'small muted' }, 'Things that went wrong during the session without failing it: error events and error items the CLI reported, and tool actions the sandbox denied. A denied action is part of the trajectory; the model saw the refusal.'),
-    errors.length ? h('div', { class: 'stack' }, h('h3', null, `Errors (${errors.length})`), errors.map((item, index) => jsonBlock(item, `error ${index + 1}`))) : null,
-    denials.length ? h('div', { class: 'stack' }, h('h3', null, `Denied by the sandbox (${denials.length})`), codeBlock(denials.join('\n'), { wrap: true, label: 'stderr lines' })) : null,
-    refused.length ? h('div', { class: 'stack' }, h('h3', null, `Refused by Claude Code's permissions (${refused.length})`), refused.map((item, index) => jsonBlock(item, `denial ${index + 1}`))) : null,
-    subErrors.length ? h('div', { class: 'stack' }, h('h3', null, `Errors of sub-agents (${subErrors.length})`), subErrors.map((item, index) => jsonBlock(item, `sub-agent error ${index + 1}`))) : null,
-    ended.length ? note('warn', h('strong', null, 'The CLI ended background work that was still running. '),
-      'Claude Code kills the sub-agents and workflows a session left running some time after its turn ended (unless told to wait), '
-      + 'and still reports success: what they had not finished is lost. It said: ', h('span', { class: 'mono small' }, ended.join(' '))) : null,
-    killed.length ? h('div', { class: 'stack' }, h('h3', null, `Background tasks killed before they finished (${killed.length})`), codeBlock(killed.join('\n'), { wrap: true, label: 'task id (description)' })) : null,
-    failedTasks.length ? h('div', { class: 'stack' }, h('h3', null, `Sub-agents and workflows that failed (${failedTasks.length})`),
-      h('p', { class: 'small muted' }, 'Sub-agents or workflows that Claude Code marked failed, with its error (for example a sub-agent it aborted after 600 s without progress). '
-        + 'The session went on without them: what they had not done is lost. (A background command that exits with an error is not listed: the model got its output.)'),
-      codeBlock(failedTasks.join('\n'), { wrap: true, label: 'task id (description): error' })) : null,
-    notes.length ? h('div', { class: 'stack' }, notes.map(([, text]) => note('warn', text))) : null,
-    unexpected.length ? h('div', { class: 'stack' }, h('h3', null, `Tools a sub-agent used outside the allowed set (${unexpected.length})`), codeBlock(unexpected.join('\n'), { wrap: true, label: 'tool names' })) : null,
+    h('p', { class: 'small muted' }, `Things that went wrong during the session without failing it (warnings.json): ${plural(total, 'finding')}. `
+      + 'A denied action is part of the trajectory; the model saw the refusal.'),
+    parts.map(section),
+    retries.length ? note('info', `Codex reconnected by itself ${retries.length === 1 ? 'once' : `${retries.length} times`}${statuses.length ? ` (${statuses.join(', ')})` : ''}: the provider was briefly busy, and nothing was lost.`) : null,
+    refusedTools.length ? note('info', `Tools the CLI itself refused (the ${who} does not have them; it was told and went on): ${text(refusedTools).replace(/\n/g, ', ')}.`) : null,
     results.length ? h('div', { class: 'stack' }, h('h3', null, `Result events of the session (${results.length})`), jsonBlock(withoutMoney(results), 'turns of each result, as the CLI reported them')) : null,
-    errors.length || denials.length || refused.length || subErrors.length || ended.length || killed.length || failedTasks.length || notes.length || unexpected.length || results.length
-      ? null : note('info', 'warnings.json lists nothing.'));
+    parts.length || retries.length || refusedTools.length || results.length ? null : note('info', 'warnings.json lists nothing.'));
 }
 
 function filesView(files) {
@@ -744,7 +847,7 @@ export async function openCall(id) {
     } else if (tab === 'settings') {
       replace(content, settingsView(record, detail));
     } else if (tab === 'warnings') {
-      replace(content, warningsView(warnings));
+      replace(content, warningsView(warnings, record));
     } else {
       replace(content, filesView(files));
     }

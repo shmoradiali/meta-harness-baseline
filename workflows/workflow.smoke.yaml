@@ -95,6 +95,9 @@ folders:
   papers_archive: ../runs/smoke/papers-archive
   # The research flow's records: one dated folder per research session.
   research: ../runs/smoke/research
+  # The runner's code (run.py and its modules): the proposer may read it (step proposal, reads),
+  # never change it. No other session reads it.
+  runner: ../runner
 
 # ==================================================================================================
 # MODELS: how each model is called. A step names the entry it uses (model: proposer).
@@ -350,11 +353,19 @@ steps:
   #     step's folder (set-aside-001/); on a Continue nothing in it is moved. inputs.json
   #     ({"step": "proposal", "values": the values below}) is written into it. The paths of
   #     `must_exist` are worked out now, so a mistake in them costs no model call.
-  #  2. One session of models.proposer gets texts.proposer_prompt with the tools below: file tools
-  #     and a shell (tools), sub-agents (ultracode: true puts the line `ultracode` first in the prompt
-  #     sent, the keyword that opens Claude Code's sub-agent tools; prompt.txt shows it),
-  #     shell network and WebFetch (network); it reads only `reads` and writes only its working
-  #     folder and `writes`. What no model can read is under RUNNER at the end.
+  #  2. One session of models.proposer gets texts.proposer_prompt, followed in the same message by
+  #     texts.proposer_environment (environment_prompt: facts about its session; a resumed session
+  #     has had them), with the tools below: file tools and a shell (tools), sub-agents (ultracode:
+  #     true puts the line `ultracode` first in the prompt sent, the keyword that opens Claude
+  #     Code's sub-agent tools; prompt.txt shows it) and the web (network: true). The web is open:
+  #     WebSearch and WebFetch reach any site, and so does its shell; no list of sites limits them.
+  #     Its file tools and its shell have the same access: they read and write its working folder
+  #     and its own temp folder (/private/tmp/mh-..., emptied after every call); they read `reads`
+  #     (the run's rounds, the problems, the answers, the papers, the runner's code) and its own
+  #     saved tool outputs (what Claude Code keeps of an output too long to show whole); the shell
+  #     also reads the system's folders. Nothing else: not the judge's records (private/), prompts/,
+  #     workflows/, other runs, the rest of the home folder or the machine's temp folders (RUNNER
+  #     at the end says how).
   #  3. resume_session: true, so the CLI keeps the session (Claude Code --session-id, saved in
   #     session.json before it starts; Codex without --ephemeral, its thread id saved as soon as
   #     it prints it). A call that fails for a passing reason is tried again (runner.retries) in
@@ -383,10 +394,12 @@ steps:
     ultracode: false
     network: true
     workspace: folders.run + "/workspace"
-    reads: [folders.run + "/rounds", folders.problems, folders.answers, folders.papers]
+    reads: [folders.run + "/rounds", folders.problems, folders.answers, folders.papers,
+            folders.runner]
     writes: []
     move_aside: [src, rationale.md]
     prompt: texts.proposer_prompt
+    environment_prompt: texts.proposer_environment   # after the prompt, in a new session's message
     continue_prompt: texts.proposer_continue
     lost_prompt: texts.proposer_lost
     incomplete_prompt: texts.proposer_incomplete
@@ -396,6 +409,7 @@ steps:
       problems: folders.problems
       answers: folders.answers
       papers: folders.papers
+      runner: folders.runner             # for texts.proposer_environment
       web_search: models.proposer.web_search
       network: step.network
       base_models:                     # each base model as the proposer is told of it: its
@@ -702,9 +716,12 @@ steps:
 
   # ---- find_papers (node Research) ---------------------------------------------------------------
   # How run.py runs it: one session of models.researcher, in a scratch working folder
-  # (find_papers/workspace/ in the session's folder, with inputs.json), gets texts.research_prompt.
-  # It can write only folders.papers and its working folder, has a shell, sub-agents (ultracode),
-  # shell network and WebFetch, and reads nothing of this project. When it has ended,
+  # (find_papers/workspace/ in the session's folder, with inputs.json), gets texts.research_prompt
+  # and, in the same message, texts.research_environment (environment_prompt). It has a shell,
+  # sub-agents (ultracode) and the open web (network: true: WebSearch, WebFetch and its shell reach
+  # any site). Its file tools and its shell read and write folders.papers, its working folder and
+  # its own temp folder, read its own saved tool outputs (and the shell the system's folders), and
+  # nothing else of this project or this machine. When it has ended,
   # folders.papers/index.md must exist, else the session pauses. resume_session: true, so the CLI
   # keeps the session (Claude Code --session-id, saved before it starts; Codex without
   # --ephemeral) and Continue resumes that same session with texts.research_continue (claude
@@ -724,6 +741,7 @@ steps:
     reads: []
     writes: [folders.papers]
     prompt: texts.research_prompt
+    environment_prompt: texts.research_environment   # after the prompt, in a new session's message
     continue_prompt: texts.research_continue
     incomplete_prompt: texts.research_incomplete
     lost_prompt: texts.research_lost
@@ -774,6 +792,17 @@ texts:
 
     A session that worked on this task before you was cut off (or ran out of room in its context window) and cannot be resumed. The files it wrote are still in your working folder, src/ and rationale.md included: this time nothing was moved away. Its records are in {calls}: stdout.jsonl holds every event of that session, reasoning.md its reasoning. Read what you need of them, then continue the task from where it stopped.
 
+  # Sent after proposer_prompt, in the same first message of every new session of the proposer
+  # (step proposal, environment_prompt), never to a resumed one: what its session has and has not.
+  # Placeholders: {temp} (its own temp folder, which run.py makes empty before every call and
+  # removes after it) and the step's values ({runner}).
+  proposer_environment: |
+    About this session's environment:
+    - The tools SendMessage and Monitor do not exist here. To follow up with a helper agent, start a new one and give it what it needs.
+    - Your own temp folder is {temp}: it is your shell's TMPDIR, and your file tools can read and write it too. It is emptied when this session ends or pauses, so keep what must last in your working folder.
+    - When a command prints more than about 128,000 characters, or WebFetch fetches a file such as a PDF, you see a preview and the path of a file that holds all of it. Read that file with Read (offset and limit) or with grep.
+    - Your file tools and your shell reach the same places: your working folder, your temp folder, the folders you may read (the run's records, the problems, the answers, the papers and the runner's code in {runner}) and those saved outputs. Your shell can also read the system's folders. Nothing else on this machine can be read.
+
   # The researcher's prompt (step find_papers): the research prompt the user approved (2026-10-07).
   # Placeholders: {task}, {keep_top}, {papers_dir}, {date} (today, YYYY-MM-DD).
   research_prompt: {file: ../prompts/research.md}
@@ -801,6 +830,17 @@ texts:
     {prompt}
 
     A session that worked on this task before you was cut off (or ran out of room in its context window) and cannot be resumed. What it wrote is still in {papers_dir}: use it, and continue the task from where it stopped.
+
+  # Sent after research_prompt, in the same first message of every new session of the researcher
+  # (step find_papers, environment_prompt), never to a resumed one. Placeholders: {temp} (its own
+  # temp folder, emptied before and removed after every call) and the step's values. It names
+  # Claude Code's tools: take environment_prompt out of the step for a Codex researcher.
+  research_environment: |
+    About this session's environment:
+    - The tools SendMessage and Monitor do not exist here. To follow up with a helper agent, start a new one and give it what it needs.
+    - Your own temp folder is {temp}: it is your shell's TMPDIR, and your file tools can read and write it too. It is emptied when this session ends or pauses, so keep what must last in {papers_dir}.
+    - When a command prints more than about 128,000 characters, or WebFetch fetches a file such as a PDF, you see a preview and the path of a file that holds all of it. Read that file with Read (offset and limit) or with grep.
+    - Your file tools and your shell reach the same places: your working folder, your temp folder, {papers_dir} and those saved outputs. Your shell can also read the system's folders. Nothing else on this machine can be read.
 
   # The judge's prompt (step judge): tcs-prover's critic, exactly the text runs/tcs round 1 was
   # judged with (judge/prompts/critic_input.md with judge/prompts/critic.md written in, as
@@ -968,20 +1008,20 @@ runner:
 
       If at any point you can parallelize work by delegating tasks to another agent (no matter if you are root or subagent), you should do so using collaboration tools if it could save time or improve quality.
 
-  # Sites a Claude Code shell may reach when a step has network: true, in case the CLI does not
-  # apply the broader WebFetch rule (WebFetch itself may reach any site). A name covers its
-  # subdomains.
-  network_sites: [arxiv.org, github.com, githubusercontent.com, openreview.net, aclanthology.org,
-                  semanticscholar.org, huggingface.co, doi.org, pypi.org, pythonhosted.org]
+  # The web. A step with network: true reaches any site: WebSearch, WebFetch and its shell alike
+  # (Claude Code's WebFetch(domain:*) rule opens every host to the shell's proxy too; checked with
+  # Claude Code 2.1.289). No list of sites limits it, so none is written here (runner.network_sites
+  # would add to Claude Code's list of allowed hosts and limit nothing). A step without network has
+  # none: its shell reaches no host, and WebFetch is off.
 
   # What no model session can read. run.py computes it for every session and lists it in the
   # call's request.json:
   #  - inside the repository folder, everything off the way to the folders the step may read or
   #    write and its working folder: in every folder on the way down to one of them, each entry
   #    that does not lead to one of them is hidden (repository_readable excepted at the top). So
-  #    the runner's code, ui/, tests/, workflows/ with this file, .git, seeds/ and memory/ are
-  #    hidden, and inside runs/ every other run, the research sessions, the demos, and this run's
-  #    own private/, sandbox/ and state files;
+  #    the runner's code (but from the proposer, which reads folders.runner), ui/, tests/,
+  #    workflows/ with this file, .git, seeds/ and memory/ are hidden, and inside runs/ every other
+  #    run, the research sessions, the demos, and this run's own private/, sandbox/ and state files;
   #  - the private/ and sandbox/ folders of the records folder and of every folder next to it
   #    (this matters when the records folder is outside the repository);
   #  - this file, as given and as resolved, wherever it is;
@@ -989,6 +1029,13 @@ runner:
   #  - the paths in never_readable.
   # A harness and its base models read only their episode's folders; the repository, every folder
   # of `folders`, the sandbox and this file are also denied to them by name.
+  # How (README.md, "What the runner does by itself"): a Claude Code session's file tools and its
+  # shell get the same rules. The file tools reach only the working folder and the step's folders
+  # (--restricted, --add-dir), never what is computed above (deny rules). The shell's reads are an
+  # allowlist: the home folder and the machine's temp folders are denied, and only the working
+  # folder, the step's folders, the session's own temp folder and saved tool outputs, and
+  # repository_readable are opened again. Codex sessions and the harness run under a permission
+  # profile, an allowlist, which also denies /tmp and the machine's other temp folders.
   repository_readable: [.venv]         # the Python a shell may run
   never_readable: [~/.ssh, ~/.aws, ~/.gnupg, ~/.config/gh, ~/.codex, ~/.claude, ~/.claude.json,
                    ~/.netrc, ~/.docker, ~/.kube, ~/.npmrc, ~/.pypirc]

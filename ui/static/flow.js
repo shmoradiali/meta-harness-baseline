@@ -1,7 +1,7 @@
 // What the selected workflow file says, read from its outline (GET /api/workflow): its flows, nodes, steps, models and
 // folders, and the same in words for the page (the diagram's boxes, the dialogs' "what runs next", the Guide). Nothing
 // here adds workflow knowledge of its own: every sentence is made of the file's own titles, kinds, models and numbers.
-// (Two sentences say what Codex does with a setting of the file: ultraWords, its effort ultra, and SUB_AGENTS_WORDS.)
+// (One sentence says what Codex does with a setting of the file: SUB_AGENTS_WORDS.)
 
 export const BACKENDS = { claude: 'Claude Code', codex: 'Codex' };
 
@@ -32,12 +32,17 @@ export function modelOf(outline, name) {
   return (outline && outline.models && outline.models[name]) || null;
 }
 
-// What the effort ultra does with Codex, in the words of the dialogs ('' for any other effort or program). Codex sends ultra as
-// xhigh per agent on gpt-6.1-sol and gpt-6-astra (max on models without that setting); it hands work to sub-agents only with
-// the model's sub_agents switch, never by itself.
-export function ultraWords(program, effort) {
-  return program === 'codex' && effort === 'ultra'
-    ? 'ultra: xhigh per agent for gpt-6.1-sol and gpt-6-astra (max for some older models); it hands work to sub-agents only when Sub-agents is on, and without it is one xhigh agent, below max' : '';
+// The efforts the pages offer, for every model: low to max. A workflow file may still say ultra (Codex takes it, and run.py
+// warns about it), but no page offers it: a model's sub_agents switch is the plain way to Codex's sub-agents.
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+// A list of efforts as the pages offer it: those of low to max that it holds, whatever else a server or a CLI lists.
+export const offeredEfforts = (list) => (list || []).filter((name) => EFFORTS.includes(name));
+
+// What a page says of an effort the file has that the pages do not offer (ultra), '' for one they offer.
+export function unofferedEffort(path, value) {
+  if (!value || EFFORTS.includes(String(value))) return '';
+  return `${path} is ${value} in the file. The pages offer low to max only; run.py still takes ${value}, with a warning. For Codex's sub-agents, use the Sub-agents switch.`;
 }
 
 // What a Codex model's sub_agents switch does, in the words of the dialogs.

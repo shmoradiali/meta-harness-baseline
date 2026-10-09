@@ -10,9 +10,9 @@ import {
   store, configPath, configLabel, outline, shipped, navigate, selectConfig, reloadContext, reloadConfigs, refreshState, refreshPlan, unsavedEdits, folderName,
   searchFlow, roundsPlanned, runOf, runPhase, isLive, searchJob, outsideSearch, nodeTitle, pausingOf, lateAfterWords, interruptionText,
   standIn, routeOf, offlineDemo, providerRoutes, researchInfo, researchJob, researchOutside, researchFlowName, researchStep, modelChoices,
-  nextWords, callWords, oldFormatNotes, moreRoundsWords, pauseWords, mainAction, runFolderField, runsFolderOf, placeOf,
+  nextWords, callWords, oldFormatNotes, moreRoundsWords, pauseWords, mainAction, runFolderField, runsFolderOf, placeOf, sessionWarnings,
 } from './store.js';
-import { flowOf, stepOf, modelOf, field, modelsOfFlow, searchFlowName, BACKENDS, ultraWords, SUB_AGENTS_WORDS } from './flow.js';
+import { flowOf, stepOf, modelOf, field, modelsOfFlow, searchFlowName, BACKENDS, EFFORTS, offeredEfforts, SUB_AGENTS_WORDS } from './flow.js';
 
 // ------------------------------------------------------------------ saving values into the workflow file
 // Where a change is written: into the workflow file, or into the prompt file that a text of it is kept in.
@@ -332,9 +332,14 @@ function planNotes(plan, run, fresh, elsewhere) {
       changed.length > 1 ? bullets(changed) : null,
       h('div', { class: 'small' }, 'Finished steps keep what they ran with; the steps still to run use the file as it is now.')));
   }
-  const search = `flows.${searchFlowName(outline())}`;
+  const name = searchFlowName(outline());
+  const search = `flows.${name}`;
   const about = (item, part) => item.where === `${search}.${part}` || String(item.where || '').startsWith(`${search}.${part}.`);
-  const all = (plan && plan.warnings) || [];
+  // run.py check names the flows each warning is about (`flows`): the search's own are shown here, the others are counted.
+  // A warning of an older run.py that names none is shown.
+  const ours = (item) => !Array.isArray(item.flows) || item.flows.includes(name);
+  const all = ((plan && plan.warnings) || []).filter(ours);
+  const others = ((plan && plan.warnings) || []).length - all.length;
   const found = elsewhere ? all.filter((item) => !about(item, 'records') && !about(item, 'nodes')) : all;
   // run.py check warns about a run of the old format too, in its own words: the page's sentence is then left out.
   const told = found.some((item) => /run of the old format/.test(item.text));
@@ -353,6 +358,7 @@ function planNotes(plan, run, fresh, elsewhere) {
     notes.push(h('p', { class: 'small muted' }, `Left out: ${plural(left, 'warning')} of run.py check about ${placeOf(run.folder)} and the run there, `
       + 'which is not continued. run.py checks the new run\'s folder when it starts and records what it finds there.'));
   }
+  if (others) notes.push(h('p', { class: 'small muted' }, `${others} more about other flows: Settings lists them.`));
   return notes;
 }
 
@@ -669,9 +675,12 @@ function taskSource(flow) {
   return variable ? { path: variable.path, value: String(variable.value || '') } : null;
 }
 
-// The warnings of run.py check that are about the research flow: where they are (their `where`) is the flow, one of its
-// steps, the researcher's entry under models, or a text the flow's variables or its steps use.
+// The warnings of run.py check that are about the research flow. A warning names the flows it is about (`flows`); one from
+// an older run.py that names none is about the research flow when where it is (its `where`) is the flow, one of its steps,
+// the researcher's entry under models, or a text the flow's variables or its steps use.
 function researchWarnings(flow) {
+  const all = (store.plan && store.plan.warnings) || [];
+  const name = researchFlowName();
   const places = [flow.path];
   for (const item of flow.fields || []) {
     for (const [, name] of String(item.value).matchAll(/texts\.([A-Za-z_]\w*)/g)) places.push(`texts.${name}`);
@@ -685,7 +694,7 @@ function researchWarnings(flow) {
     }
   }
   const inside = (where) => places.some((place) => where === place || String(where).startsWith(place + '.'));
-  return ((store.plan && store.plan.warnings) || []).filter((item) => inside(item.where));
+  return all.filter((item) => (Array.isArray(item.flows) ? item.flows.includes(name) : inside(item.where)));
 }
 
 // The task the dialog starts from (read from the file; its final line break is kept apart) and keep_top.
@@ -696,20 +705,18 @@ async function researchDefaults(path, flow, source) {
   return { task: ending ? task.slice(0, -1) : task, ending, keep: Number(flow.variables && flow.variables.keep_top) || 10 };
 }
 
-// The efforts the dialog offers: Claude Code's (low .. max), or for Codex the chosen model's own levels as this machine's
-// Codex lists them (the boot data's model_efforts), else every Codex effort (low .. ultra).
-const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+// The efforts the dialog offers: low to max for every model; for a Codex model, those of them its own levels hold, as this
+// machine's Codex lists them (the boot data's model_efforts).
 function effortsFor(program, name) {
   const boot = store.boot || {};
-  const own = program === 'codex' ? (boot.model_efforts || {})[name] : null;
-  if (own && own.length) return own;
-  const listed = (boot.efforts_by_backend || {})[program];
-  if (listed && listed.length) return listed;
-  return program === 'codex' ? [...CLAUDE_EFFORTS, 'ultra'] : CLAUDE_EFFORTS;
+  const own = program === 'codex' ? offeredEfforts((boot.model_efforts || {})[name]) : [];
+  if (own.length) return own;
+  const listed = offeredEfforts((boot.efforts_by_backend || {})[program]);
+  return listed.length ? listed : EFFORTS;
 }
 
-// The effort kept when the list changes: the chosen one while it is offered, else max (ultra after a switch to Claude Code),
-// else the highest one offered.
+// The effort kept when the list changes: the chosen one while it is offered, else max (also for a file that says ultra, which
+// the dialog does not offer), else the highest one offered.
 const effortIn = (list, wanted) => (list.includes(wanted) ? wanted : list.includes('max') ? 'max' : list[list.length - 1] || '');
 
 // What fast mode (models.<name>.fast) is in each program. Claude Code's draws on the account's usage credits (extra usage), not on
@@ -732,10 +739,12 @@ function researchForm(path, step, defaults, model) {
   const effort = h('select', { id: 'researchEffort', style: { width: 'auto' } });
   const pickerBox = h('span');
   let picker = null;
-  // What ultra does with Codex (ultraWords), said while it is the chosen effort.
+  // An effort of the file that the dialog does not offer (ultra): Start saves the one chosen here instead, and says so.
   const effortNote = h('div', { class: 'field-help', id: 'researchEffortNote' });
   const sayEffort = () => {
-    effortNote.textContent = ultraWords(backend.value, effort.value);
+    const kept = model.effort && !EFFORTS.includes(model.effort) && effort.value !== model.effort;
+    effortNote.textContent = kept ? `models.${field(step, 'model')}.effort is ${model.effort} in the file, which this dialog does not offer (it offers low to max): `
+      + `Start research saves ${effort.value}. For Codex's sub-agents, use the Sub-agents switch.` : '';
     effortNote.hidden = !effortNote.textContent;
   };
   effort.addEventListener('change', sayEffort);
@@ -794,8 +803,7 @@ function researchNotes(flow, session) {
   const where = folderName(folder);
   const run = runOf() || {};
   const otherResearch = researchJob() || researchOutside() || (session && session.state === 'running' ? session : null);
-  const sessionWarnings = session && session.state !== 'finished' ? session.warnings || [] : [];  // a finished session's are history
-  const warned = [...researchWarnings(flow).map(warningLine), ...sessionWarnings];
+  const warned = [...researchWarnings(flow).map(warningLine), ...sessionWarnings(session)];
   return [
     papers.items
       ? note('warn', h('strong', null, `${where}/ (${folder}) holds ${plural(papers.items, 'item')}${papers.bytes ? ` (${fmt.bytes(papers.bytes)})` : ''}: `),

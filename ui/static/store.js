@@ -371,7 +371,8 @@ export function statusWords() {
   return { dot, text };
 }
 
-// How many warnings the run recorded since its last start (warnings.jsonl of the records folder).
+// How many of the run's warnings still apply (warnings.jsonl of the records folder, as the server groups it: the rows about
+// steps, calls and an import, and the notes about the file and the flow that its latest start recorded; repeats count once).
 export function warningCount() {
   const run = runOf();
   return run && run.warnings ? Number(run.warnings.count) || 0 : 0;
@@ -418,6 +419,38 @@ export function cancelledWords(run) {
   const when = fmt.epoch(((run && run.cancelled) || {}).at);
   return `This run was cancelled${when ? ` at ${fmt.time(when)}` : ''}; it stays in ${placeOf(run && run.folder)} (History). `
     + 'Start a new run begins round 1 under a new name.';
+}
+
+// ------------------------------------------------------------------ leftover processes
+// A process that a job or a sweep lists ({pid, command, state, ...}) in a few words: "PID 97056 python3 -c … (state UE)".
+export function processWords(item) {
+  const found = item || {};
+  return [`PID ${found.pid ?? '?'}`, found.command ? fmt.short(String(found.command), 90) : '', found.state ? `(state ${found.state})` : ''].filter(Boolean).join(' ');
+}
+
+// What a stuck process is, in the words every page uses: no signal ends it.
+export const STUCK_WORDS = 'stuck while exiting (state UE): it uses no CPU and is cleared only by a reboot';
+
+// What Stop leftovers really did ({killed, stuck, gone, running, errors}), in words: { text, kind } for a toast, 'bad' when
+// something could not be stopped. A process that is still there is never said to be stopped: one stuck while exiting is
+// named apart, and one that survived the kill is named by its PID.
+export function stoppedWords(result) {
+  const found = result || {};
+  const list = (key) => (Array.isArray(found[key]) ? found[key] : []);
+  const [killed, stuck, gone, running] = ['killed', 'stuck', 'gone', 'running'].map((key) => list(key).length);
+  const parts = [];
+  if (killed) parts.push(`Stopped ${plural(killed, 'leftover process')}.`);
+  if (stuck) parts.push(`${stuck === 1 ? '1 is' : `${stuck} are`} stuck while exiting (state UE): no CPU, cleared only by a reboot.`);
+  if (gone) parts.push(`${gone} had ended already.`);
+  if (running) parts.push(`${running} could not be stopped: ${list('running').map((item) => `PID ${item.pid}`).join(', ')}.`);
+  parts.push(...list('errors').map(String));
+  return { text: parts.join(' ') || 'No leftover process was found.', kind: running || list('errors').length ? 'bad' : '' };
+}
+
+// The processes of a job that are left running and could still be using its accounts: its orphans (while it runs) and what it
+// left behind (after it ended), but not those stuck while exiting.
+export function lostProcesses(job) {
+  return job ? [...(job.orphans || []), ...(job.strays || [])].filter((item) => !item.stuck) : [];
 }
 
 // ------------------------------------------------------------------ who is called, and whose usage limits it uses
@@ -507,6 +540,14 @@ export function pausingResearch() {
   return pausingOf(researchJob() || researchOutside());
 }
 
+// The warnings of a research session that the pages show: for a finished session only its findings (about its step or its
+// calls, such as background work that was lost: the notes about the workflow file it recorded when it started are history),
+// for any other session all of them.
+export function sessionWarnings(session) {
+  if (!session) return [];
+  return (session.state === 'finished' ? session.findings : session.warnings) || [];
+}
+
 export function researchFlowName() {
   const flows = (outline() && outline().flows) || {};
   return flows.research ? 'research' : null;
@@ -574,9 +615,12 @@ export function callWords() {
   if (!per.length) return '';
   const limits = (outline() && outline().sections && outline().sections.limits) || {};
   const timeout = Number(field(limits, 'problem_timeout_seconds'));
+  const tokens = Number(field(limits, 'problem_token_limit'));
+  // A harness run's limits: its active time and the weighted tokens of all its calls (0: none).
+  const caps = [timeout ? `${fmt.seconds(timeout)} of active time` : '', tokens ? `${fmt.compact(tokens)} weighted tokens` : ''].filter(Boolean);
   const parts = per.map((entry) => {
     const who = entry.model || (entry.models || []).join(' and ') || entry.step;
-    if (entry.what === 'harness run') return `${plural(entry.count, 'harness run')} (${timeout ? `each up to ${fmt.seconds(timeout)} of active time` : 'no time limit'})`;
+    if (entry.what === 'harness run') return `${plural(entry.count, 'harness run')} (${caps.length ? `each up to ${caps.join(' and ')}` : 'no time or token limit'})`;
     if (entry.up_to && entry.per_item) return `up to ${entry.per_item} ${who} calls per problem (at most ${entry.count})`;
     return `${entry.up_to ? 'up to ' : ''}${plural(entry.count, `${who} ${entry.what || 'call'}`)}`;
   });

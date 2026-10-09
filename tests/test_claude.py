@@ -333,16 +333,22 @@ class ClaudeTests(Folder):
             )
         self.assertEqual(reply["text"], "proof")
         deny = captured["settings"]["permissions"]["deny"]
-        for path in (hidden, self.root / "episode" / "bundle", self.root / "shell"):
-            self.assertIn(f"Read(/{path}/**)", deny)
-            self.assertIn(f"Read(/{path})", deny)
-        self.assertIn(f"Read(/{self.root / 'episode' / 'other-episode'}/**)", deny)
+        filesystem = captured["settings"]["sandbox"]["filesystem"]
+        request = runtime.read_json(self.root / "shell" / "request.json")
+        others = (hidden, self.root / "episode" / "bundle", self.root / "shell",
+                  self.root / "episode" / "other-episode")
+        for path in others:
+            # Hidden; outside what the file tools may open (--restricted), so no rule names it;
+            # the shell cannot read it (a denied folder holds it, no allowed one does).
+            self.assertIn(str(path), request["hidden"])
+            self.assertNotIn(f"Read(/{path}/**)", deny)
+            self.assertTrue(shut(filesystem, path), path)
         # The workspace and the folders above it stay readable: only their siblings are hidden.
         for path in (workspace, self.root / "episode", self.root):
-            self.assertNotIn(f"Read(/{path}/**)", deny)
+            self.assertNotIn(str(path), request["hidden"])
+        self.assertFalse(shut(filesystem, workspace))
+        self.assertEqual(request_paths(deny), [])
         self.assertIn("WebFetch", deny)
-        request = runtime.read_json(self.root / "shell" / "request.json")
-        self.assertEqual(request["hidden"], [str(path) for path in sorted(request_paths(deny))])
         self.assertEqual(request["deny_read"], request["hidden"])
         self.call({**model(), "tools": False, "web_search": "disabled"}, "tool-free")
         request = runtime.read_json(self.root / "tool-free" / "request.json")
@@ -354,7 +360,7 @@ class ClaudeTests(Folder):
         be confined as its step says: the call is not made, and the reason names the folder."""
         workspace = self.root / "work"
         workspace.mkdir()
-        odd = self.root / "memory (old)"
+        odd = workspace / "memory (old)"  # inside what the file tools may open: a rule names it
         odd.mkdir()
         session = base_session(workspace, hidden=(odd,))
         with self.assertRaises(runtime.InfrastructureError) as caught:
@@ -366,6 +372,11 @@ class ClaudeTests(Folder):
         self.assertFalse((self.root / "odd" / "stdout.jsonl").exists())
         # Without a shell there are no rules, and nothing to refuse.
         runtime.claude_once(model(), "P", self.root / "no-shell", workspace, session)
+        # Outside it no rule names the folder (runtime.in_reach), so the call is made.
+        far = self.root / "memory (older)"
+        far.mkdir()
+        runtime.claude_once({**model(), "shell": True}, "P", self.root / "far", workspace,
+                            base_session(workspace, hidden=(far,)))
 
     def test_hidden_paths_replace_ancestors_by_their_other_entries(self):
         workspace = self.root / "run" / "sandbox" / "episode" / "work"
@@ -549,21 +560,241 @@ class ClaudeTests(Folder):
         )
         self.assertEqual(result["status"], "ok", result)
         launch = runtime.read_json(self.solver("call-001", "launch.json"))
-        deny = json.loads(launch["command"][launch["command"].index("--settings") + 1])
-        deny = deny["permissions"]["deny"]
+        settings = json.loads(launch["command"][launch["command"].index("--settings") + 1])
+        filesystem = settings["sandbox"]["filesystem"]
         work = launch["cwd"]
-        self.assertIn(f"Read(/{memory}/**)", deny)
-        self.assertIn(f"Read(/{runtime.ROOT}/**)", deny)
-        self.assertIn(f"Read(/{runtime.Path(work).parent / 'bundle'}/**)", deny)
-        self.assertIn(f"Read(/{runtime.Path(work).parent / 'boot.py'}/**)", deny)
-        self.assertNotIn(f"Read(/{work}/**)", deny)
         request = runtime.read_json(self.solver("call-001", "request.json"))
+        # All outside what the file tools may open (--restricted); the shell is kept out of each.
+        for path in (memory, runtime.ROOT, runtime.Path(work).parent / "bundle",
+                     runtime.Path(work).parent / "boot.py"):
+            self.assertIn(str(path), request["hidden"])
+            self.assertTrue(shut(filesystem, path), path)
+        self.assertFalse(shut(filesystem, work))
         self.assertIn(str(runtime.ROOT), request["hidden"])
         # The judge's prompt (prompts/judge.md, inside the repository) is under a hidden path.
         judge = runtime.ROOT / "prompts" / "judge.md"
         self.assertTrue(
             any(judge.is_relative_to(path) for path in map(runtime.Path, request["hidden"]))
         )
+
+
+class CliFindingsTests(Folder):
+    """What the CLI reports about a call that still answered (warnings.json and the run's
+    warnings): a tool the CLI refused itself, each refusal once with its words, plain words."""
+
+    def run_call(self, mode, session=None, name="call"):
+        workspace = self.root / "ws"
+        workspace.mkdir(exist_ok=True)
+        session = session or base_session(workspace)
+        reply = runtime.claude_once(model(mode), "P", self.root / name, workspace, session)
+        return reply, runtime.read_json(self.root / name / "warnings.json")
+
+    def test_a_tool_the_cli_answered_itself_is_refused_not_unexpected(self):
+        """SendMessage, which the session does not have: the CLI answered "No such tool
+        available", nothing ran, the model knows: refused_tools, and no warning of the run."""
+        seen = caught_warnings(self)
+        _, found = self.run_call("refused_tool")
+        self.assertEqual(found["refused_tools"], ["SendMessage"])
+        self.assertNotIn("unexpected_tools", found)
+        self.assertEqual(seen, [])
+
+    def test_a_tool_that_ran_without_being_allowed_is_unexpected_and_a_warning(self):
+        seen = caught_warnings(self)
+        _, found = self.run_call("bad_tool")
+        self.assertEqual(found["unexpected_tools"], ["NotebookEdit"])
+        self.assertNotIn("refused_tools", found)
+        self.assertEqual(len(seen), 1)
+        self.assertIn("unexpected_tools (1)", seen[0][0])
+
+    def test_each_refusal_is_kept_once_with_its_words_and_said_plainly(self):
+        seen = caught_warnings(self)
+        session = runtime.Session(kind="ask", step="rounds/02/proposal", model_name="proposer")
+        _, found = self.run_call("denied_twice", session)
+        denials = found["permission_denials"]
+        self.assertEqual([entry["tool_use_id"] for entry in denials], ["deny1", "deny2"])
+        self.assertTrue(all(entry.get("message") for entry in denials))
+        self.assertEqual(denials[0]["decision_reason_type"], "rule")
+        self.assertNotIn("permission_events", found)
+        (text, where), = seen
+        self.assertTrue(text.startswith(
+            "Claude Code refused 2 actions of the proposer: 1 Read of ~/.claude/…/tool-results "
+            "(its own saved output), 1 Bash command. The session went on; see "), text)
+        self.assertEqual(where, {"source": "call", "where": str(self.root / "call")})
+
+    def test_the_words_of_refusals_group_by_tool_and_folder(self):
+        home = runtime.Path.home()
+        found = {"permission_denials": [
+            {"tool_name": "Read", "tool_use_id": "a", "tool_input": {"file_path": "/tmp/x/a.txt"}},
+            {"tool_name": "Read", "tool_use_id": "b", "tool_input": {"file_path": "/tmp/y/b.txt"}},
+            {"tool_name": "Read", "tool_use_id": "b", "tool_input": {"file_path": "/tmp/y/b.txt"}},
+            {"tool_name": "Bash", "tool_use_id": "c", "tool_input": {"command": "ls"}},
+            {"tool_name": "Read", "tool_use_id": "d",
+             "tool_input": {"file_path": str(home / "notes" / "n.md")}},
+        ], "permission_events": [{"tool_name": "Bash", "tool_use_id": "e"}]}
+        words = runtime.refusal_words(found, "researcher")
+        self.assertEqual(words, "Claude Code refused 5 actions of the researcher: 2 Read of /tmp/…, "
+                                "2 Bash commands, 1 Read of ~/notes")
+
+
+class AskSessionAccessTests(Folder):
+    """An ask session with tools (the proposer, a Claude researcher): its file tools and its shell
+    get the same places (README.md, "What the runner does by itself"); checked against Claude Code
+    2.1.289 with a local stand-in of the Messages API, pinned here."""
+
+    def setUp(self):
+        super().setUp()
+        self.ws = self.root / "run" / "workspace"
+        self.ws.mkdir(parents=True)
+        self.rounds = self.root / "run" / "rounds"
+        (self.rounds / "01" / ".claude" / ".cc-writes").mkdir(parents=True)  # what the CLI leaves
+        (self.rounds / "01" / "kept" / ".claude").mkdir(parents=True)
+        (self.rounds / "01" / "kept" / ".claude" / "notes.md").write_text("not ours")
+        self.temp = runtime.session_temp(self.root / "run", self.ws)
+        self.addCleanup(runtime.shutil.rmtree, self.temp, ignore_errors=True)
+        self.temp.mkdir()
+        (self.temp / "old.txt").write_text("from an earlier call")
+        self.config = self.root / "claude-config"
+        (self.config / "projects" / "-other").mkdir(parents=True)
+        (self.config / "settings.json").write_text("{}")
+        self.env = {"CLAUDE_CONFIG_DIR": str(self.config)}
+
+    def session(self, **changes):
+        fields = dict(kind="ask", step="rounds/01/proposal", model_name="proposer", tools=True,
+                      access=runtime.Access(read=(str(self.rounds),), temp=str(self.temp)),
+                      hidden=(str(self.config),), shell_reads=(str(self.root / ".venv"),))
+        return runtime.Session(**{**fields, **changes})
+
+    def called(self, session, mode="ok", name="call"):
+        observed = {}
+        real = runtime.execute
+
+        def execute(command, directory, **kwargs):
+            observed["temp_at_start"] = sorted(p.name for p in self.temp.iterdir())
+            return real(command, directory, **kwargs)
+
+        with patch.object(runtime, "execute", side_effect=execute):
+            runtime.claude_once({**model(mode), "env": self.env}, "P", self.root / name, self.ws,
+                                session)
+        launch = runtime.read_json(self.root / name / "launch.json")
+        command = launch["command"]
+        settings = json.loads(command[command.index("--settings") + 1])
+        request = runtime.read_json(self.root / name / "request.json")
+        return command, settings, request, observed
+
+    def test_the_shell_reads_an_allowlist_and_the_file_tools_the_same_places(self):
+        command, settings, request, observed = self.called(self.session())
+        saved = runtime.tool_results(self.env, self.ws, request["session"]["id"])
+        self.assertEqual(saved, self.config / "projects" / runtime.project_name(self.ws)
+                         / request["session"]["id"] / "tool-results")
+        filesystem = settings["sandbox"]["filesystem"]
+        home = runtime.Path.home()
+        self.assertIn(str(home), filesystem["denyRead"])
+        self.assertIn("/private/tmp", filesystem["denyRead"])
+        for path in (self.ws, self.rounds, self.temp, saved, self.root / ".venv"):
+            self.assertIn(str(path), filesystem["allowRead"])
+        self.assertEqual(filesystem["allowWrite"], [str(self.temp)])
+        self.assertIn(str(self.rounds), filesystem["denyWrite"])
+        self.assertIn(str(saved), filesystem["denyWrite"])
+        # The file tools: the working folder and the --add-dir folders, the temp folder and the
+        # session's saved outputs among them; not .venv (the shell's only).
+        dirs = command[command.index("--add-dir") + 1 : command.index("--setting-sources")]
+        self.assertEqual(sorted(dirs), sorted(map(str, (self.rounds, saved, self.temp))))
+        deny = settings["permissions"]["deny"]
+        self.assertIn(f"Edit(/{saved}/**)", deny)  # its saved outputs: read only
+        self.assertNotIn(f"Read(/{self.config}/**)", deny)  # opened toward them ...
+        # ... and nothing else of it is readable: the file tools cannot open what lies outside
+        # the working folder and the --add-dir folders (--restricted), the shell what lies in
+        # the home or a temp folder (denyRead above), so these get no rules of their own.
+        for other in (self.config / "settings.json", self.config / "projects" / "-other"):
+            self.assertNotIn(f"Read(/{other}/**)", deny)
+            self.assertNotIn(str(other), filesystem["denyRead"])
+        shared = runtime.Path(f"/private/tmp/claude-{runtime.os.getuid()}")
+        self.assertNotIn(f"Read(/{shared}/**)", deny)  # every session's shared temp folder ...
+        self.assertTrue(any(shared == runtime.Path(root) or runtime.Path(root) in shared.parents
+                            for root in filesystem["denyRead"]))  # ... is in a denied one
+        # Long outputs reach the model whole up to the CLI's most; the mode it runs in is asked.
+        self.assertEqual(settings["bashOutputMaxChars"], 128000)
+        self.assertEqual(command[command.index("--permission-mode") + 1], "default")
+        self.assertEqual(settings["permissions"]["defaultMode"], "default")
+        # Its temp folder: Claude Code's CLAUDE_CODE_TMPDIR, short, emptied before the call,
+        # removed after it.
+        self.assertEqual(request["environment"]["CLAUDE_CODE_TMPDIR"], str(self.temp))
+        self.assertLessEqual(len(str(self.temp).encode()), runtime.CLAUDE_TEMP_MAX)
+        self.assertTrue(str(self.temp).startswith(runtime.os.path.realpath("/tmp")))
+        self.assertEqual(observed["temp_at_start"], [])
+        self.assertFalse(self.temp.exists())
+        self.assertEqual((request["access"]["temp"], request["access"]["tool_results"]),
+                         (str(self.temp), str(saved)))
+        # The empty .claude/.cc-writes folders the CLI made in a read-only folder are gone; a
+        # .claude folder that holds anything else stays.
+        self.assertFalse((self.rounds / "01" / ".claude").exists())
+        self.assertTrue((self.rounds / "01" / "kept" / ".claude" / "notes.md").exists())
+        # The saved outputs' folder was made to be granted; the call saved nothing, so what was
+        # made for it is gone again (a test never leaves anything in a Claude Code folder).
+        self.assertFalse((self.config / "projects" / runtime.project_name(self.ws)).exists())
+        self.assertTrue((self.config / "projects" / "-other").is_dir())
+
+    def test_many_claude_code_projects_do_not_lengthen_the_command(self):
+        """Opening ~/.claude toward the session's saved outputs leaves every other project folder
+        hidden, but outside what the file tools may open: no rule names them, so the command does
+        not grow with them (2,000 of them once made it too long to start, E2BIG)."""
+        command, _, _, _ = self.called(self.session(), name="few")
+        for number in range(300):
+            (self.config / "projects" / f"-project-{number:04d}").mkdir()
+        many, settings, _, _ = self.called(self.session(), name="many")
+        # (before: four rules for each, about 300 bytes a project)
+        self.assertLess(abs(len(json.dumps(many)) - len(json.dumps(command))), 100)
+        self.assertNotIn("-project-0000", json.dumps(settings))
+        # A hidden path the file tools could reach still gets its rules.
+        hidden = self.ws / "secret"
+        hidden.mkdir()
+        _, settings, _, _ = self.called(self.session(hidden=(str(self.config), str(hidden))),
+                                        name="inside")
+        self.assertIn(f"Read(/{hidden}/**)", settings["permissions"]["deny"])
+        self.assertIn(f"Edit(/{hidden}/**)", settings["permissions"]["deny"])
+
+    def test_saved_outputs_stay_and_only_empty_folders_the_call_made_go(self):
+        identifier = "11111111-1111-4111-8111-111111111111"
+        saved = runtime.tool_results(self.env, self.ws, identifier)
+        saved.mkdir(parents=True)
+        (saved / "b1.txt").write_text("a long output of an earlier call")
+        self.called(self.session(session_id=identifier))
+        self.assertEqual([p.name for p in saved.iterdir()], ["b1.txt"])
+        other = "22222222-2222-4222-8222-222222222222"
+        self.called(self.session(session_id=other), name="call-2")
+        self.assertFalse(runtime.tool_results(self.env, self.ws, other).parent.exists())
+        self.assertTrue(saved.is_dir())
+        self.assertEqual(runtime.folders_to_make(saved), [])
+        self.assertEqual(runtime.folders_to_make(saved / "a" / "b"), [saved / "a" / "b", saved / "a"])
+
+    def test_a_base_model_keeps_its_mode_and_its_default_output_size(self):
+        work = self.root / "work"
+        work.mkdir()
+        runtime.claude_once({**model(), "shell": True}, "P", self.root / "base", work,
+                            base_session(work))
+        command = runtime.read_json(self.root / "base" / "launch.json")["command"]
+        settings = json.loads(command[command.index("--settings") + 1])
+        self.assertEqual(command[command.index("--permission-mode") + 1], "dontAsk")
+        self.assertEqual(settings["permissions"]["defaultMode"], "dontAsk")
+        self.assertNotIn("bashOutputMaxChars", settings)
+        request = runtime.read_json(self.root / "base" / "request.json")
+        temp = runtime.Path(request["access"]["temp"]) if request["access"]["temp"] else None
+        self.assertIsNone(temp)  # no temp folder given (an episode gives one: call_temp)
+
+
+def shut(filesystem, path):
+    """Whether the Bash sandbox's filesystem keeps its shell from reading `path`: a denyRead entry
+    holds it and no allowRead entry does (a deeper denial wins over an allowed folder too)."""
+    path = runtime.real(path)
+
+    def holds(entry):
+        entry = runtime.Path(entry)
+        return entry == path or entry in path.parents
+
+    denied = [runtime.Path(e) for e in filesystem.get("denyRead", []) if holds(e)]
+    allowed = [runtime.Path(e) for e in filesystem.get("allowRead", []) if holds(e)]
+    deepest = max(denied, key=lambda e: len(e.parts), default=None)
+    return deepest is not None and all(len(e.parts) < len(deepest.parts) for e in allowed)
 
 
 def request_paths(deny):

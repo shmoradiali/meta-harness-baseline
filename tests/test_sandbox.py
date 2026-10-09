@@ -68,6 +68,15 @@ def solve(problem, llm):
         results["listen"] = type(error).__name__
     results["problem"] = Path("problem.md").read_text()
     results["secret_environment"] = os.environ.get("OPENAI_API_KEY")
+    results["tags"] = sorted(name for name in os.environ if name.startswith("MH_"))
+    results["tmpdir"] = os.environ.get("TMPDIR")
+    import tempfile
+    try:
+        with tempfile.NamedTemporaryFile() as handle:
+            handle.write(b"x")
+            results["tempfile"] = str(Path(handle.name).parent)
+    except OSError as error:
+        results["tempfile"] = type(error).__name__
     Path("probe.json").write_text(json.dumps(results))
     return "probe done"
 """
@@ -113,12 +122,18 @@ class SandboxTests(unittest.TestCase):
                 "repository": str(runtime.ROOT),
                 "sandbox_root": str(sandbox_root),
                 "solver_folder": str(solver.parent),
+                # The machine's temp folders, which Codex would add itself (this build denies
+                # them): every Claude Code session's scratch files are in /tmp/claude-<uid>.
+                "slash_tmp": "/private/tmp",
+                "shared_claude_temp": f"/private/tmp/claude-{os.getuid()}",
+                "var_tmp": "/private/var/tmp",
             },
             "write": {
                 "work_file": "out.txt",
                 "next_to_harness": "BUNDLE/evil.txt",
                 "outside": str(self.root / "escaped.txt"),
                 "frozen_bundle": str(bundle / "evil.txt"),
+                "tmp_file": f"/private/tmp/mh-sandbox-test-{os.getpid()}.txt",
             },
         }
         server = socket.socket()
@@ -151,6 +166,12 @@ class SandboxTests(unittest.TestCase):
             server.accept()
         self.assertEqual(probe["problem"], "Prove the sandbox holds.")
         self.assertIsNone(probe["secret_environment"])
+        self.assertFalse(Path(f"/private/tmp/mh-sandbox-test-{os.getpid()}.txt").exists())
+        # Its temp folder of its own (TMPDIR): the episode's tmp/, next to work/, writable.
+        launch = runtime.read_json(solver / "launch.json")
+        temp = str(Path(launch["episode"]) / "tmp")
+        self.assertEqual((probe["tmpdir"], probe["tempfile"]), (temp, temp))
+        self.assertEqual(probe["tags"], ["MH_CALL", "MH_EPISODE"])  # MH_RUN only in a run
         self.assertEqual((solver / "work" / "out.txt").read_text(), "x")
         self.assertFalse((bundle / "evil.txt").exists())
         self.assertFalse((self.root / "escaped.txt").exists())
@@ -225,9 +246,15 @@ class SandboxTests(unittest.TestCase):
                 table = overrides(command)[f"permissions.{name}.filesystem"]
                 for path, mode in table.items():
                     if not path.startswith(":"):
+                        extra = ' escalatable="false"' if mode == "deny" else ""
                         self.assertIn(
-                            f'<entry access="{mode}"><path>{path}</path></entry>', context
+                            f'<entry access="{mode}"{extra}><path>{path}</path></entry>', context
                         )
+                # Every profile denies the machine's temp folders (this build): Codex adds them to
+                # one that writes nothing (the judge's) too.
+                for special in (":slash_tmp", ":tmpdir"):
+                    self.assertIn(f'<entry access="deny" escalatable="false"><special>'
+                                  f'{special}</special></entry>', context)
                 self.assertIn(f'<entry access="{workspace}"><path>{work}</path></entry>', context)
                 self.assertIn(f"<workspace_roots><root>{work}</root></workspace_roots>", context)
                 permissions = next(t for t in texts if "<permissions instructions>" in t)

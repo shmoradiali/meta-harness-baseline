@@ -53,10 +53,11 @@ export function createConsole() {
     }
     const asked = pausingOf(job);
     const pausing = asked ? (asked.forced ? 'force-stopping' : asked.late ? 'still pausing' : 'pausing') : '';
-    // A search that was asked to stop and saved everything exits with code 0: that is a pause, not a kill.
+    // A search that was asked to stop and saved everything exits with code 0: that is a pause, not a kill. One that paused by
+    // itself (Pause after round, a usage limit, a step that cannot run) is "paused" too: its last words said so.
     const paused = job.status === 'stopped' && job.stop_requested && job.exit_code === 0;
     const status = { running: ['accent live', 'running'], stopping: ['warn', pausing || 'stopping'], finished: ['good', 'finished'], failed: ['bad', `failed (exit ${job.exit_code})`],
-      stopped: ['warn', paused ? 'paused' : 'stopped'], lost: ['warn', 'status unknown'], ended: ['', 'ended'] }[job.status] || ['', job.status];
+      paused: ['warn', 'paused'], stopped: ['warn', paused ? 'paused' : 'stopped'], lost: ['warn', 'status unknown'], ended: ['', 'ended'] }[job.status] || ['', job.status];
     if (changed('status', [job.id, job.status, job.exit_code, pausing, paused])) replace(view.status, badge(status[1], status[0]), h('span', { class: 'tiny muted' }));
     view.status.lastChild.textContent = job.ended_at ? fmt.seconds(job.ended_at - job.started_at) : elapsedSince(job.started_at);
     view.command.textContent = job.command_line;

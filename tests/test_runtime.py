@@ -109,6 +109,11 @@ def ask_session(name="judge", **changes):
     return runtime.Session(**{**fields, **changes})
 
 
+def warnings_of(call):
+    """A call's warnings.json."""
+    return runtime.read_json(Path(call) / "warnings.json")
+
+
 def overrides(command):
     """The -c settings of a command line, parsed as TOML values."""
     values = {}
@@ -432,15 +437,20 @@ class CodexCallTests(Folder):
 
     def test_error_events_and_items_are_warnings_of_the_call_only(self):
         seen = caught_warnings(self)
-        for mode, kind in (("error-event", "error"), ("error-item", "error")):
+        # Codex's notice that it reconnects by itself ("Reconnecting... 1/5 ...") is kept apart
+        # (retries); an error item stays an error.
+        for mode, key in (("error-event", "retries"), ("error-item", "errors")):
             with self.subTest(mode=mode):
                 self.assertEqual(self.call(codex_student(mode), mode), "fake proof 1")
                 (self.work / "counter.txt").unlink()
                 warnings = runtime.read_json(self.root / mode / "warnings.json")
-                self.assertEqual(len(warnings["errors"]), 1)
-                self.assertEqual(warnings["errors"][0]["type"], kind)
+                self.assertEqual(list(warnings), [key])
+                self.assertEqual(len(warnings[key]), 1)
+                self.assertEqual(warnings[key][0]["type"], "error")
                 self.assertFalse((self.root / mode / "error.json").exists())
-        # Codex's notices that it retries by itself are no cause for a warning of the flow.
+        self.assertTrue(warnings_of(self.root / "error-event")["retries"][0]["message"].startswith(
+            "Reconnecting"))
+        # Neither is a cause for a warning of the flow.
         self.assertEqual(seen, [])
 
     def test_a_tool_the_session_was_not_given_is_a_warning_and_the_answer_is_used(self):
@@ -2202,7 +2212,7 @@ class ReplayTests(Folder):
         result = self.resumed(models)
         self.assertEqual(result["status"], "ok", result)
         self.assertEqual(self.solver("proof.md").read_text(), "fake proof 1 | fake Claude proof 2")
-        self.assertFalse([w for w in result["warnings"] if "not one of the calls" in w])
+        self.assertFalse([w for w in result.get("warnings") or [] if "not one of the calls" in w])
 
     def test_a_call_that_is_not_one_of_the_recorded_calls_is_new_and_a_warning(self):
         models = self.paused()
@@ -2255,18 +2265,9 @@ HINT_KEY = "features.multi_agent_v2.multi_agent_mode_hint_text"
 OVERRIDES_KEY = "features.multi_agent_v2.expose_spawn_agent_model_overrides"
 SWITCHES = {"agents.enabled": True, "features.multi_agent_v2.enabled": True}  # without the section
 SHIPPED_SUB_AGENTS = {**SWITCHES, OVERRIDES_KEY: False, HINT_KEY: CODEX_PROACTIVE_TEXT}
-SHIPPED_NETWORK_SITES = [
-    "arxiv.org",
-    "github.com",
-    "githubusercontent.com",
-    "openreview.net",
-    "aclanthology.org",
-    "semanticscholar.org",
-    "huggingface.co",
-    "doi.org",
-    "pypi.org",
-    "pythonhosted.org",
-]
+# runner.network_sites limits nothing (WebFetch(domain:*) opens every host to the shell too): the
+# shipped files give none since 2026-10-09 (v1's list of research sites is in the v1 fixture).
+SHIPPED_NETWORK_SITES = []
 SHIPPED_CLAUDE_ENV = {
     "CLAUDE_CODE_MAX_RETRIES": "15",
     "DISABLE_AUTOUPDATER": "1",
@@ -2374,7 +2375,8 @@ class RunnerSettingsTests(unittest.TestCase):
         self.assertEqual(SHIPPED_RETRIES["silent_start_seconds"], v1["STARTUP_WATCHDOG"])
         self.assertEqual(SHIPPED_RETRIES["pause_grace_seconds"], v1["PAUSE_GRACE_SECONDS"])
         self.assertEqual(SHIPPED_CODEX_SETTINGS, v1["CODEX_TRIMS"])
-        self.assertEqual(SHIPPED_NETWORK_SITES, v1["PROPOSER_HOSTS"])
+        self.assertEqual(SHIPPED_NETWORK_SITES, [])  # v1["PROPOSER_HOSTS"] limited nothing
+        self.assertIn("arxiv.org", v1["PROPOSER_HOSTS"])
         searches = {"CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": v1["WEB_SEARCHES_PER_SESSION"]}
         self.assertEqual(SHIPPED_CLAUDE_ENV, {**v1["CLAUDE_ENVIRONMENT"], **searches})
         self.assertEqual(20 * 1024 * 1024, v1["COPY_LIMIT"])
@@ -2389,6 +2391,17 @@ class RunnerSettingsTests(unittest.TestCase):
             runtime.configure({}, {}, [], {}, 0.25)  # 262,144 bytes
             self.assertEqual(runtime.copy_files(source, target), ["big.bin"])
             self.assertEqual(sorted(p.name for p in target.iterdir()), ["small.txt"])
+
+    def test_work_files_over_the_copy_limit_are_named_with_their_size(self):
+        keep_runner_settings(self)
+        runtime.configure({}, {}, [], {}, 0.25)  # 262,144 bytes
+        with tempfile.TemporaryDirectory(prefix="mh-copy-") as folder:
+            work = Path(folder)
+            (work / "big.bin").write_bytes(b"x" * 300_000)
+            (work / "huge.npz").write_bytes(b"x" * 12 * 1024 * 1024)
+            (work / "link").symlink_to(work / "big.bin")
+            self.assertEqual(runtime.skipped_words(work, ["big.bin", "huge.npz", "link", "gone"]),
+                             "big.bin (0.3 MB), huge.npz (12 MB), link (a link), gone (unreadable)")
 
     def test_warn_prints_until_the_engine_replaces_it(self):
         with contextlib.redirect_stderr(io.StringIO()) as log:
@@ -2413,6 +2426,29 @@ class RunnerSettingsTests(unittest.TestCase):
             path.write_bytes(b"\xef\xbb\xbfline\r\n")
             self.assertEqual(runtime.digest(path), hashlib.sha256(path.read_bytes()).hexdigest())
             self.assertEqual(runtime.digest(str(path)), runtime.digest(path))
+
+
+class WorkFilesTests(Folder):
+    def test_an_episode_says_which_work_files_were_deleted_and_their_sizes(self):
+        """What copy_files leaves out goes with the harness's temporary folder: the warning says
+        so, with each file's size, before the folder is deleted."""
+        keep_runner_settings(self)
+        runtime.configure({}, {}, [], {}, 0.25)  # 262,144 bytes
+        source = """
+            from pathlib import Path
+
+            def solve(problem, llm):
+                Path("big.bin").write_bytes(b"x" * 300_000)
+                Path("small.txt").write_text("kept")
+                return llm(problem)
+        """
+        result = self.harness(source, sandbox=False)
+        self.assertEqual(result["status"], "ok", result)
+        self.assertIn("Work files not kept, deleted with the harness's temporary folder (over "
+                      "runner.copy_limit_mb = 0.25 MB; links and special files are never kept): "
+                      "big.bin (0.3 MB)", result["warnings"])
+        self.assertEqual(self.solver("work", "small.txt").read_text(), "kept")
+        self.assertFalse(self.solver("work", "big.bin").exists())
 
 
 class Stop(Exception):
@@ -2594,11 +2630,27 @@ class GoldenArgvTests(unittest.TestCase):
     def canonical(self, command, drop=()):
         return canonical(command, self.root, drop=drop)
 
-    def check(self, name, captured):
-        """The command against v1's, but for the kept session (sessions_kept)."""
-        command = new_session(self.canonical(captured["command"]))
-        self.assertEqual(command, sessions_kept(GOLDEN[name]["command"]))
+    def check(self, name, captured, workspace=None):
+        """The command against v1's, but for the kept session (sessions_kept) and, for Claude
+        Code, what this build adds (without_this_build; `workspace`: the session's)."""
+        command = self.canonical(captured["command"])
+        golden = sessions_kept(GOLDEN[name]["command"])
+        if "--settings" in command:
+            command = without_this_build(command, golden, self.saved(captured, workspace),
+                                         self.place(workspace))
+        self.assertEqual(new_session(command), golden)
         self.assertEqual(captured["env"], GOLDEN[name].get("env"))
+
+    def place(self, path):
+        """A folder as a canonical command names it."""
+        return self.canonical([str(Path(path).resolve())])[0]
+
+    def saved(self, captured, workspace):
+        """The canonical path of a Claude session's saved tool outputs (runtime.tool_results)."""
+        command = captured["command"]
+        flag = "--session-id" if "--session-id" in command else "--resume"
+        found = runtime.tool_results({}, Path(workspace).resolve(), command[command.index(flag) + 1])
+        return self.canonical([str(found)])[0]
 
     def test_codex_exec_of_a_base_model(self):
         work = self.root / "work"
@@ -2659,7 +2711,7 @@ class GoldenArgvTests(unittest.TestCase):
                 call = lambda: runtime.claude_once(  # noqa: E731
                     model, "PROMPT", self.root / name, work, session
                 )
-                self.check(name, self.run_call(call))
+                self.check(name, self.run_call(call), work)
 
     def test_the_prompt_a_claude_base_model_with_ultracode_is_sent(self):
         """The keyword and a blank line before the harness's prompt, in the call's prompt.txt (the
@@ -2700,9 +2752,11 @@ class GoldenArgvTests(unittest.TestCase):
             self.root / "ws2",
             session,
         )
-        self.check("proposer-claude", self.run_call(call))
-        # With runner.never_readable in the hidden list, the existing credentials are denied as
-        # v1 denied them, and get permission rules as well.
+        self.check("proposer-claude", self.run_call(call), self.root / "ws2")
+        # With runner.never_readable in the hidden list, the credentials are hidden as well: the
+        # file tools cannot open them (outside the working folder and the --add-dir folders, so
+        # no rule names them: runtime.in_reach), and the shell cannot read them as it cannot read
+        # anything of the home folder that is not opened again (the home folder is denied whole).
         credentials = [Path(path).expanduser() for path in ("~/.ssh", "~/.claude.json", "~/.aws")]
         session = runtime.replace(session, hidden=(*hidden, *credentials))
         call = lambda: runtime.claude_once(  # noqa: E731
@@ -2710,10 +2764,11 @@ class GoldenArgvTests(unittest.TestCase):
         )
         command = self.run_call(call)["command"]
         settings = json.loads(command[command.index("--settings") + 1])
-        deny_read = settings["sandbox"]["filesystem"]["denyRead"]
+        filesystem = settings["sandbox"]["filesystem"]
+        self.assertIn(str(Path.home()), filesystem["denyRead"])
         for path in credentials:
-            self.assertEqual(str(path) in deny_read, path.exists())
-            self.assertIn(f"Read(/{path}/**)", settings["permissions"]["deny"])
+            self.assertFalse([p for p in filesystem["allowRead"] if str(path).startswith(p)])
+            self.assertNotIn(f"Read(/{path}/**)", settings["permissions"]["deny"])
 
     def test_claude_researcher(self):
         """The same; a kept session (the research step's resume_session: true) has --session-id,
@@ -2731,7 +2786,7 @@ class GoldenArgvTests(unittest.TestCase):
             self.root / "ws3",
             session,
         )
-        self.check("researcher-claude", self.run_call(call))
+        self.check("researcher-claude", self.run_call(call), self.root / "ws3")
         golden = GOLDEN["researcher-claude"]["command"]
         position = golden.index("--no-session-persistence")
         for flag, changes in (
@@ -2743,13 +2798,16 @@ class GoldenArgvTests(unittest.TestCase):
                 call = lambda: runtime.claude_once(  # noqa: E731
                     PROPOSER, "P", self.root / f"kept{flag}", self.root / "ws3", kept
                 )
-                command = self.canonical(self.run_call(call)["command"])
+                captured = self.run_call(call)
                 expected = [
                     *golden[:position],
                     flag,
                     changes["session_id"],
                     *golden[position + 1 :],
                 ]
+                command = without_this_build(self.canonical(captured["command"]), expected,
+                                             self.saved(captured, self.root / "ws3"),
+                                             self.place(self.root / "ws3"))
                 self.assertEqual(command, expected)
 
     def test_goal_session_app_server_and_thread_config(self):
@@ -2835,7 +2893,10 @@ class GoldenArgvTests(unittest.TestCase):
                     captured = self.run_call(call)
                     settings = {**golden[at], **({"fastMode": True} if fast is True else {})}
                     expected = [*golden[:at], settings, *golden[at + 1 :]]
-                    self.assertEqual(new_session(self.canonical(captured["command"])), expected)
+                    command = without_this_build(self.canonical(captured["command"]), expected,
+                                                 self.saved(captured, workspace),
+                                                 self.place(workspace))
+                    self.assertEqual(new_session(command), expected)
                     self.assertEqual(captured["env"], GOLDEN[name].get("env"))
                     request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
                     self.assertIs(request["fast"], fast is True)
@@ -3741,6 +3802,93 @@ GOLDEN = json.loads(
 }
 """
 )
+
+
+def tmp_denied(command):
+    """A golden command as this build makes it: every Codex permission profile also denies the
+    machine's temp folders (runtime.TMP_DENIED, and ":tmpdir" without a temp folder of its own;
+    NEXT_BUILD 2026-10-09, item 3), the judge's that writes nothing too."""
+    return [{**item, **runtime.TMP_DENIED, ":tmpdir": "deny"}
+            if isinstance(item, dict) and ":minimal" in item else item for item in command]
+
+
+for _name in ("base-codex", "proposer-codex", "judge-codex", "goal-appserver", "harness-launch"):
+    GOLDEN[_name]["command"] = tmp_denied(GOLDEN[_name]["command"])
+
+
+def without_this_build(command, golden, saved, workspace):
+    """A canonical Claude Code command without what this build adds (NEXT_BUILD 2026-10-09), so
+    that the rest can be held to v1's (`golden`, also canonical): the session's saved tool outputs
+    (`saved`, canonical) in --add-dir and in its rules, the rules about Claude Code's shared temp
+    folder, the shell's read allowlist (sandbox.filesystem), the mode of an ask session with tools
+    and its bashOutputMaxChars, and the empty list of hosts of a session with network (v1's
+    research sites limited nothing: SHIPPED_NETWORK_SITES). And what it leaves out: the rules of
+    the hidden paths outside the working folder (`workspace`, canonical) and the --add-dir
+    folders, which the file tools cannot open anyway (runtime.in_reach), are v1's again.
+    AskSessionAccessTests (test_claude.py) pins those."""
+    command = list(command)
+    reach = [workspace] + (add_dir_folders(command) if "--add-dir" in command else [])
+    shared = (f"/tmp/claude-{os.getuid()}", f"/private/tmp/claude-{os.getuid()}")
+    if "--add-dir" in command:
+        start = command.index("--add-dir") + 1
+        end = start
+        while end < len(command) and not str(command[end]).startswith("--"):
+            end += 1
+        kept = [item for item in command[start:end] if item != saved]
+        command[start - 1 : end] = ["--add-dir", *kept] if kept else []
+    at = command.index("--settings") + 1
+    settings = json.loads(json.dumps(command[at]))
+    before = golden[golden.index("--settings") + 1]
+    settings["permissions"]["deny"] = [
+        rule for rule in settings["permissions"]["deny"]
+        if saved not in rule and not any(f"/{path})" in rule or f"/{path}/**)" in rule
+                                         for path in shared)
+    ]
+    settings["permissions"]["deny"] = with_rules_out_of_reach(
+        settings["permissions"]["deny"], before["permissions"]["deny"], reach)
+    settings["permissions"]["defaultMode"] = before["permissions"]["defaultMode"]
+    settings.pop("bashOutputMaxChars", None)
+    if "filesystem" in before["sandbox"]:
+        settings["sandbox"]["filesystem"] = before["sandbox"]["filesystem"]
+    else:
+        settings["sandbox"].pop("filesystem", None)
+    network = settings["sandbox"]["network"]
+    if network.get("allowedDomains") == [] and "deniedDomains" not in network:
+        network["allowedDomains"] = before["sandbox"]["network"]["allowedDomains"]
+    command[at] = settings
+    mode = command.index("--permission-mode") + 1
+    command[mode] = golden[golden.index("--permission-mode") + 1]
+    return command
+
+
+def add_dir_folders(command):
+    """The --add-dir folders of a canonical command."""
+    start = command.index("--add-dir") + 1
+    end = start
+    while end < len(command) and not str(command[end]).startswith("--"):
+        end += 1
+    return [str(item) for item in command[start:end]]
+
+
+def with_rules_out_of_reach(deny, golden, reach):
+    """`deny` with v1's rules (`golden`) for the hidden paths outside `reach` put back in their
+    places: a hidden path is one with a Read rule; its Read and Edit rules are put back."""
+    hidden = {rule[len("Read("):-1] for rule in golden
+              if rule.startswith("Read(") and not rule.endswith("/**)")}
+
+    def out_of_reach(rule):
+        for kind in ("Read(", "Edit("):
+            if rule.startswith(kind):
+                path = rule[len(kind):-1]
+                path = path[:-len("/**")] if path.endswith("/**") else path
+                return path in hidden and not any(
+                    path == "/" + folder or path.startswith("/" + folder + "/") for folder in reach)
+        return False
+
+    rest, result = iter(deny), []
+    for rule in golden:
+        result.append(rule if out_of_reach(rule) else next(rest, None))
+    return [rule for rule in result if rule is not None] + list(rest)
 
 
 if __name__ == "__main__":

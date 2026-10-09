@@ -105,6 +105,40 @@ YAML_ERROR = (
 BUSY = "A run.py works in this records folder: pause it first."
 # Where Delete moves a run (below the repository's ROOT): nothing is ever erased.
 DELETED_RUNS = ("archive", "deleted-runs")
+# Stop leftovers: the sweep of runner/leftovers.py, run by the runner's Python in a child process (the UI never
+# imports the runner). It reads a list of sweeps ({run, folders, dry_run}) as JSON on stdin and prints the list of
+# their answers ({found, killed, stuck, gone, errors}). The folders of a run get the temp folders of its sessions
+# (runtime.run_temps), so that the UI asks what run.py's start sweeps (engine.sweep_start). The sweep never touches its
+# caller or the caller's ancestors: this UI among them.
+SWEEP = """
+import json, pathlib, sys
+import leftovers
+try:
+    import runtime
+    missing = None
+except Exception as error:
+    runtime, missing = None, "%s: %s" % (type(error).__name__, error)
+answers = []
+for asked in json.loads(sys.stdin.read()):
+    try:
+        if asked.get("run") and runtime is not None:
+            temps = [str(path) for path in runtime.run_temps(pathlib.Path(asked["run"]))]
+            asked["folders"] = list(asked.get("folders") or []) + temps
+        answer = leftovers.sweep(**asked)
+        if asked.get("run") and runtime is None and isinstance(answer, dict):
+            answer["errors"] = list(answer.get("errors") or []) + [
+                "the temp folders of the run's sessions were not looked into (%s)" % missing]
+        answers.append(answer)
+    except Exception as error:
+        answers.append({"errors": ["%s: %s" % (type(error).__name__, error)]})
+print(json.dumps(answers, default=str))
+"""
+SWEEP_SECONDS = 120
+SWEEP_FOLDER = None  # Where leftovers.py is: runner/ (settings.RUNNER) unless a test names another folder.
+LIVE_LEFTOVERS = (
+    "A run.py works on this run: what it started is its own, not left over, and the runner ends each call's "
+    "leftovers itself. Pause it first to stop leftovers from here."
+)
 # What /api/usage tells of each call in flight (its session: the time of its earlier calls).
 FLYING = ("id", "kind", "model_name", "step", "sub", "model", "backend", "student", "problem", "round",
           "iteration", "started", "activity", "live", "session")
@@ -374,6 +408,8 @@ class App:
         # The workflow file chosen in this UI session (web_ui's --config, or a pick in the page). A shipped
         # template chosen this way is not replaced by workflow.local.yaml on the next bootstrap.
         self.explicit_config = None
+        # Stop leftovers of a job also sweeps the run it worked on (see sweep_job).
+        self.jobs.sweeper = self.sweep_job
         threading.Thread(target=self._warm, name="warm-up", daemon=True).start()
         # A "Create .venv" job that outlived the last UI: its result is applied here instead.
         for job in self.jobs.list(200):
@@ -721,6 +757,148 @@ class App:
             self.run_folders[path] = (mark, folder)
         return folder
 
+    # ------------------------------------------------------------------ leftover processes
+    def sweep(self, asked):
+        """Run the sweep of runner/leftovers.py once for each entry of `asked` ({run, folders, dry_run}), in a child
+        process of the runner's Python: the list of its answers (scan.sweep_shape). ValueError (in words for the page)
+        when it cannot run."""
+        python = self.runner()
+        if not python:
+            raise ValueError("No Python for run.py is set (System page): the sweep is the runner's, so nothing was looked for.")
+        folder = Path(SWEEP_FOLDER or settings.RUNNER)
+        if not (folder / "leftovers.py").is_file():
+            raise ValueError("runner/leftovers.py is not there, so nothing was looked for.")
+        try:
+            completed = subprocess.run([python, "-B", "-c", SWEEP], input=json.dumps(asked), capture_output=True,
+                                       text=True, errors="replace", timeout=SWEEP_SECONDS, check=False,
+                                       cwd=str(folder))  # fmt: skip
+        except (OSError, subprocess.SubprocessError) as error:
+            raise ValueError(f"The sweep of runner/leftovers.py could not run: {error}") from error
+        lines = [line for line in completed.stdout.splitlines() if line.startswith("[")]
+        try:
+            answers = json.loads(lines[-1])
+        except (IndexError, ValueError):
+            answers = None
+        if not isinstance(answers, list) or len(answers) != len(asked):
+            said = (completed.stderr or completed.stdout or "no output").strip().splitlines()[-1:] or ["no output"]
+            raise ValueError(f"The sweep of runner/leftovers.py failed: {said[0][:400]}")
+        return [scan.sweep_shape(answer) for answer in answers]
+
+    @staticmethod
+    def leftover_target(kind, folder):
+        """A run whose leftovers can be looked for: {kind (search or research), name, folder, live, lock_pid, run,
+        folders}, as run.py sweeps it when it starts. run is the tag the runner gives its processes (MH_RUN: the
+        records folder, absolute and resolved); folders where a process that was left behind (launchd is its parent)
+        belongs to the run whatever its tag says: the records folder (SWEEP adds the temp folders of its sessions)."""
+        held = scan.lock_held(os.path.join(folder, scan.LOCK_FILE))
+        real = os.path.realpath(folder)
+        return {
+            "kind": kind,
+            "name": os.path.basename(folder.rstrip("/\\")),
+            "folder": folder,
+            "live": held,
+            "lock_pid": scan.lock_holder(folder) if held else None,
+            "run": real,
+            "folders": [real],
+        }
+
+    def leftover_targets(self, context):
+        """Every run of the runs folder (the search's) and every research session of the workflow file, as
+        leftover_target gives them: a run started from a terminal is one of them too, and so is a run of the old
+        format, whose leftovers carry no tag but were left behind in its folder."""
+        found = []
+        current, research = context["paths"]["run"], context["paths"]["research"]
+        if current:
+            for entry in scan.runs(os.path.dirname(current), current, skip=[research]):
+                found.append(self.leftover_target("search", entry["folder"]))
+        for folder in scan.research_sessions(research):
+            found.append(self.leftover_target("research", folder))
+        # A job of this UI that is still starting has not taken its folder's lock yet: its run is live too (a
+        # research job: every session of its folder).
+        for job in self.jobs.running(SEARCH_KINDS + ("research",)):
+            research_job = job["kind"] == "research"
+            folder = job.get("research_dir" if research_job else "run_dir")
+            for target in found:
+                place = os.path.dirname(target["folder"]) if research_job else target["folder"]
+                if folder and target["kind"] == ("research" if research_job else "search") and same_place(folder, place):
+                    target["live"] = True
+        return found
+
+    @staticmethod
+    def sweep_of(target, dry_run):
+        """The arguments of runner/leftovers.py's sweep for one target."""
+        return {"run": target["run"], "folders": target["folders"], "dry_run": dry_run}
+
+    def sweep_job(self, job):
+        """What Stop leftovers of a job also does (Jobs.kill_strays): the sweep of the run the job worked on (a
+        search's records folder; a research job's sessions). Not while the job runs, nor for a run a run.py works
+        on now: the runner ends that run's leftovers itself. The answers put together ({found, killed, stuck, gone,
+        errors}), None when there is nothing to sweep."""
+        if job.get("status") in ("running", "stopping"):
+            return None
+        kind = job.get("kind")
+        if kind in SEARCH_KINDS and job.get("run_dir"):
+            targets = [self.leftover_target("search", job["run_dir"])] if os.path.isdir(job["run_dir"]) else []
+        elif kind == "research" and job.get("research_dir"):
+            targets = [self.leftover_target("research", folder) for folder in scan.research_sessions(job["research_dir"])]
+        else:
+            return None
+        asked = [self.sweep_of(target, False) for target in targets if not target["live"]]
+        if not asked:
+            return None
+        together = {key: [] for key in ("found", "killed", "stuck", "gone", "errors", "running")}
+        for answer in self.sweep(asked):
+            for key in together:
+                together[key] += answer.get(key) or []
+        return together
+
+    def api_leftovers(self, query):
+        """Leftover processes of the runs of this workflow file (see leftover_targets), looked for without stopping
+        anything: {runs: [target + {found, stuck, error}], checked}. found is what a sweep would stop, stuck what
+        is stuck while exiting (no signal ends it; a reboot clears it). A run that a run.py works on now is listed,
+        not looked into (live)."""
+        context = self.context(one(query, "config"))
+        targets = self.leftover_targets(context)
+        asked = [(target, self.sweep_of(target, True)) for target in targets if not target["live"]]
+        failure = None
+        try:
+            answers = self.sweep([arguments for _, arguments in asked]) if asked else []
+        except ValueError as error:
+            failure, answers = str(error), []
+        by_folder = {target["folder"]: answer for (target, _), answer in zip(asked, answers)}
+        runs = []
+        for target in targets:
+            answer = by_folder.get(target["folder"])
+            listed = (answer or {}).get("found") or []
+            entry = dict(target, found=[], stuck=[], error=None)
+            entry["stuck"] = [item for item in listed if scan.stuck_state(item.get("state"))]
+            entry["found"] = [item for item in listed if not scan.stuck_state(item.get("state"))]
+            if answer and answer.get("errors"):
+                entry["error"] = "; ".join(answer["errors"])
+            elif failure and not target["live"]:
+                entry["error"] = failure
+            runs.append(entry)
+        return {"runs": runs, "checked": time.time(), "live_words": LIVE_LEFTOVERS}
+
+    def post_leftovers_stop(self, body):
+        """Stop leftovers of one run of this workflow file ({config, kind, name}: a run of the runs folder or a research
+        session): runner/leftovers.py's sweep, which freezes, lists again, kills and checks. The answer says what
+        really happened: {kind, name, folder, result: {found, killed, stuck, gone, running, errors}}; a process stuck
+        while exiting stays (stuck), and one that could not be stopped is `running`. Not while a run.py works on that
+        run (409)."""
+        context = self.context(body.get("config"))
+        kind, name = str(body.get("kind") or ""), clean(body.get("name") or "")
+        target = next((t for t in self.leftover_targets(context) if t["kind"] == kind and t["name"] == name), None)
+        if target is None:
+            raise ApiError(404, f'There is no {kind or "run"} "{name}" of this workflow file.')
+        if target["live"]:
+            raise ApiError(409, LIVE_LEFTOVERS)
+        try:
+            result = self.sweep([self.sweep_of(target, False)])[0]
+        except ValueError as error:
+            raise ApiError(503, str(error)) from error
+        return {"kind": kind, "name": name, "folder": target["folder"], "result": result}
+
     # ------------------------------------------------------------------ GET handlers
     def api_bootstrap(self, query):
         recent = self.prefs.get("recent_configs", [])
@@ -744,8 +922,8 @@ class App:
             "platform": sys.platform,
             "ui_python": {"executable": sys.executable, "version": sys.version.split()[0]},
             "efforts": settings.EFFORTS,
-            # The efforts each program takes, and each Codex model's own (Codex has ultra too; its
-            # sub-agents come with a model's sub_agents switch, not with an effort).
+            # The efforts the pages offer for each program (low to max), and each Codex model's own
+            # among them (Codex's sub-agents come with a model's sub_agents switch, not with an effort).
             "efforts_by_backend": settings.EFFORTS_BY_BACKEND,
             "model_efforts": settings.model_efforts(),
             "model_suggestions": settings.model_suggestions(),
@@ -828,7 +1006,7 @@ class App:
             if not live:
                 # .lock stays after a search ends: its pid only means something while one runs.
                 run["lock_pid"] = None
-        research = scan.research_state(paths["research"], paths["papers"])
+        research = scan.research_state(paths["research"], paths["papers"], paths["papers_archive"])
         session = research.get("session")
         if isinstance(session, dict) and session.get("format") == 2 and session.get("folder"):
             name = os.path.basename(session["folder"].rstrip("/\\"))
@@ -917,7 +1095,7 @@ class App:
         papers = context["paths"]["papers"]
         if not papers:
             raise ApiError(404, "This workflow file names no papers folder.")
-        return scan.library(papers, context["paths"]["research"])
+        return scan.library(papers, context["paths"]["research"], context["paths"]["papers_archive"])
 
     def api_library_archive(self, query):
         """The archived libraries (folders.papers_archive): the old contents of papers/ that Start
@@ -1980,8 +2158,10 @@ class App:
     def _stand_in_env(self, context, *models):
         """The environment of a job that may call stand-ins. MH_DEMO_SPEED paces the offline stand-in programs,
         so it is passed whenever one of the models a job uses is a stand-in (also in a workflow that mixes
-        stand-ins with real CLIs). In the offline demo the Trash is a folder of the demo too: a trash step
-        without `to` moves a folder's contents to the macOS Trash, and a demo must not touch the user's."""
+        stand-ins with real CLIs); a runner that gives a model's CLI only the model's env of the file reads it
+        there instead (the demo writes it: _write_demo). In the offline demo the Trash is a folder of the demo
+        too: a trash step without `to` moves a folder's contents to the macOS Trash, and a demo must not touch
+        the user's."""
         env = {}
         stand_ins = context.get("stand_ins") or {}
         if any(stand_ins.get(name) for name in models):
@@ -2185,7 +2365,7 @@ class App:
         raise ApiError(409, "Could not create a new demo folder under runs/ui-demo/. Try again.")
 
     @staticmethod
-    def _write_demo(base, python, *, rounds=4, problems=3, workers=3, sandbox=None):
+    def _write_demo(base, python, *, rounds=4, problems=3, workers=3, sandbox=None, speed=None):
         """Write the offline demo into the folder `base` and return its workflow file.
 
         The shipped workflows/workflow.yaml, copied and changed with the Settings splice (every byte that
@@ -2196,7 +2376,9 @@ class App:
         the folders are the demo's own: jobs/ (the first `problems` of DEMO_PROBLEMS), answers/, run/,
         papers/ and research/ inside `base`. The prompt files are copied to base/prompts/, so that
         editing a prompt in the demo never changes the repository's. The OS sandbox is on when the codex
-        CLI is on PATH (sandbox=None): `codex sandbox` itself calls no model."""
+        CLI is on PATH (sandbox=None): `codex sandbox` itself calls no model. `speed` (MH_DEMO_SPEED) goes
+        into every model's env: the runner gives a model's CLI the model's env of the file, not run.py's
+        whole environment."""
         base = Path(base)
         demo = UI_DIR / "demo"
         shipped = settings.WORKFLOWS / "workflow.yaml"
@@ -2233,6 +2415,11 @@ class App:
         for name, model in loaded.models.items():  # every model: the stand-in of its backend
             changes[f"models.{name}.command"] = claude if model.get("backend") == "claude" else codex
             changes[f"models.{name}.timeout_seconds"] = 600
+            if speed is not None:
+                if isinstance(model.get("env"), dict):  # kept, with the pace added
+                    changes[f"models.{name}.env.MH_DEMO_SPEED"] = str(speed)
+                else:
+                    changes[f"models.{name}.env"] = {"MH_DEMO_SPEED": str(speed)}
         for name, file in loaded.text_files.items():
             shutil.copyfile(file, base / "prompts" / file.name)
             changes[f"texts.{name}.file"] = f"prompts/{file.name}"
@@ -2255,7 +2442,7 @@ class App:
         workers = max(1, min(number(body.get("workers"), "workers", 3) or 3, 8))
         speed = max(0.0, min(number(body.get("speed"), "speed", 1.0, integer=False), 20.0))
         base = self._demo_folder()
-        config = self._write_demo(base, python, rounds=rounds, problems=count, workers=workers)
+        config = self._write_demo(base, python, rounds=rounds, problems=count, workers=workers, speed=speed)
         self.prefs.set("demo_speed", speed)
         self.prefs.remember_config(str(config))
         context = self.context(config)
@@ -2287,6 +2474,8 @@ class App:
         return job
 
     def post_job_kill_strays(self, body):
+        """Stop leftovers of a job (Jobs.kill_strays): the sweep of its run, then what it was seen to start. The job,
+        with `stopped`: what really happened (killed, stuck, gone, running, errors)."""
         job = self._managed(self.jobs.kill_strays, str(body.get("id") or ""))
         if not job:
             raise ApiError(404, "Unknown job.")
@@ -2405,6 +2594,7 @@ GET_ROUTES = {
     "/api/doctor": App.api_doctor,
     "/api/jobs": App.api_jobs,
     "/api/job/log": App.api_job_log,
+    "/api/leftovers": App.api_leftovers,
 }
 POST_ROUTES = {
     "/api/workflow/preview": App.post_workflow_preview,
@@ -2415,6 +2605,7 @@ POST_ROUTES = {
     "/api/job/stop": App.post_job_stop,
     "/api/job/force-stop": App.post_job_force_stop,
     "/api/job/kill-strays": App.post_job_kill_strays,
+    "/api/leftovers/stop": App.post_leftovers_stop,
     "/api/external/stop": App.post_external_stop,
     "/api/external/force-stop": App.post_external_force_stop,
     "/api/problem/add": App.post_problem_add,

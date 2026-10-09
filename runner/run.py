@@ -68,7 +68,7 @@ def print_check(result):
         place = warning.get("where") or ""
         if warning.get("line"):
             place = f"line {warning['line']}" + (f", {place}" if place else "")
-        print(f"  - {warning['text']}" + (f" ({place})" if place else ""))
+        print(f"Warning: {warning['text']}" + (f" ({place})" if place else ""))
     if result["changed_since_last_start"]:
         print("Note: the workflow file changed since the last start:")
         for line in result["changed_since_last_start"]:

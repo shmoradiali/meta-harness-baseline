@@ -6,7 +6,7 @@ import { codeBlock, document_ } from '../text.js';
 import { configPath, navigate, runOf } from '../store.js';
 import { timeChart } from '../charts.js';
 import { MEMORY_ROLES, tokenTip, limitsText, pauseReason, stoppedAtText } from '../usage.js';
-import { openCall, viewButton, roleName, sessionMark, sessionOf } from './call.js';
+import { openCall, viewButton, roleName, sessionMark, sessionOf, leftoversView } from './call.js';
 import { tokenPanel } from './tokens.js';
 
 // The call dialog lives in call.js; the pages that open a call import it from here as well.
@@ -65,7 +65,13 @@ function callId(folder, call) {
   return records && path.startsWith(records + '/') ? 'run:' + path.slice(records.length + 1) : 'run:' + path;
 }
 
-const CALL_STATE = { ok: ['completed', 'good'], error: ['failed', 'bad'], interrupted: ['interrupted', 'warn'], unfinished: ['no end recorded', 'warn'] };
+// How a call of an evaluation ended. running: at work now; retried: it failed and runtime tried it again in a later call.
+const CALL_STATE = {
+  ok: ['completed', 'good'], running: ['running', 'accent'], error: ['failed', 'bad'], retried: ['failed, retried', 'warn'],
+  interrupted: ['interrupted', 'warn'], unfinished: ['no end recorded', 'warn'],
+};
+// The icon of a call's button: a paused one (a pause, the usage limit) has the pause sign, a failed one the alert.
+const CALL_ICON = { ok: 'ledger', running: 'clock', interrupted: 'pause', error: 'alert', retried: 'alert' };
 
 // One button per call. A call that resumed an earlier call's session says so (and how long the session had worked before
 // it); a new session after a lost one says that too.
@@ -77,7 +83,7 @@ function callButtons(calls, open, what) {
     const before = Number((sessionOf(call) || {}).before) || 0;
     return button({
       label: `${call.name}${call.model ? ' · ' + call.model : ''}${call.seconds !== null && call.seconds !== undefined ? ' · ' + fmt.seconds(call.seconds) : ''}${mark ? ` · ${mark}` : ''}`,
-      small: true, icon: call.state === 'ok' ? 'ledger' : 'alert',
+      small: true, icon: CALL_ICON[call.state] || 'ledger',
       tip: `Open ${call.name} (${state[0]}${call.stopped_by ? `: the usage limit stopped it, ${call.stopped_by}` : ''}): the prompt, the timeline, the reply and its tokens.`
         + (before ? ` Its session had worked ${fmt.seconds(before)} before this call.` : ''),
       onClick: () => open(call),
@@ -98,6 +104,17 @@ function harnessLog(solver) {
       viewButton(solver.log_path, 'harness.log', 'Show the whole log.')) : null);
 }
 
+// The pauses a harness run was resumed after, in one line: "Resumed after 2 pauses: you paused the run (13:38); the usage limit
+// (15:18)." From its record of them (resumed), or from the notes an older runner kept among its warnings. null without any.
+function resumedLine(solver) {
+  const resumed = solver.resumed || [];
+  const reasons = resumed.length
+    ? resumed.map((item) => `${pauseReason(item) || 'a pause'}${item.at ? ` (${fmt.time(fmt.epoch(item.at))})` : ''}`)
+    : (solver.notes || []).map((text) => (String(text).match(/^Resumed \((?:stopped: )?(.*?)\)(?::|$)/) || [])[1] || 'a pause');
+  if (!reasons.length) return null;
+  return note('info', `Resumed after ${plural(reasons.length, 'pause')}: ${reasons.join('; ')}. A pause is no warning: the harness run went on from its saved state.`);
+}
+
 function solverView(solver, dir) {
   const result = solver.result || {};
   const saved = solver.state || null;
@@ -105,7 +122,8 @@ function solverView(solver, dir) {
   const status = solver.stopped_at ? badge('stopped at the limit', 'warn')
     : paused ? badge('paused', 'warn')
       : solver.interrupted ? badge('interrupted', 'warn')
-        : solver.result ? badge(result.status, result.status === 'ok' ? 'good' : 'bad') : badge('no result: running, or cut off', 'warn');
+        : solver.result ? badge(result.status, result.status === 'ok' ? 'good' : 'bad')
+          : solver.running ? badge('running', 'accent live') : badge('no result: running, or cut off', 'warn');
   return h('div', { class: 'card stack' },
     h('div', { class: 'row' }, h('h3', null, solver.name), status,
       result.seconds !== undefined ? h('span', { class: 'small muted' }, fmt.seconds(result.seconds)) : null,
@@ -118,7 +136,10 @@ function solverView(solver, dir) {
       + 'and a call that was running resumes its session (a goal session its thread) in a new call. Only a session that is gone is replaced by a new one, with a warning.') : null,
     solver.interrupted && !paused && !solver.stopped_at ? note('warn', 'This harness run was stopped or cancelled before it returned. It is not a failure: a resumed search runs the harness on this problem again.') : null,
     !solver.interrupted && result.error && !solver.stopped_at ? note('bad', h('strong', null, result.status === 'infrastructure_error' ? 'Infrastructure failure (unscored): ' : 'The harness failed: '), result.error) : null,
-    solver.warnings.length ? note('warn', h('strong', null, 'Warnings: '), solver.warnings.join(' ')) : null,
+    solver.warnings.length ? note('warn', h('strong', null, solver.warnings.length === 1 ? 'Warning:' : `Warnings (${solver.warnings.length}):`),
+      h('ul', { class: 'small', style: { margin: '4px 0 0', paddingLeft: '1.2em' } }, solver.warnings.map((text) => h('li', null, text)))) : null,
+    resumedLine(solver),
+    leftoversView(solver.leftovers, 'this harness run'),
     solver.paused_seconds ? note('info', h('strong', null, `Waited ${fmt.seconds(solver.paused_seconds)}`),
       ` to try failed calls again${(solver.waits || []).length ? ` (${solver.waits.length} wait${solver.waits.length === 1 ? '' : 's'})` : ''}: not counted in its time or against its time limit.`,
       (solver.waits || []).length ? h('ul', { class: 'small', style: { margin: '6px 0 0', paddingLeft: '1.2em' } }, solver.waits.slice(0, 20).map((wait) => h('li', null,

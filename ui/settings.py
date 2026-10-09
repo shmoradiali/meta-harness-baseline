@@ -36,10 +36,10 @@ RUNNER = ROOT / "runner"
 TEMPLATES = ("workflow.yaml", "workflow.smoke.yaml")
 
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
-# The efforts each program takes: Codex also has ultra (for the models whose models_cache.json lists
-# it, see model_efforts: xhigh per agent on gpt-6.1-sol and gpt-6-astra; sub-agents come only with a
-# model's sub_agents switch); Claude Code's --effort ends at max.
-EFFORTS_BY_BACKEND = {"codex": EFFORTS + ["ultra"], "claude": list(EFFORTS)}
+# The efforts the pages offer for each program: low to max for both. Codex also takes ultra, which
+# run.py still accepts in a workflow file (with a warning); the pages do not offer it, and a model's
+# sub_agents switch is the plain way to Codex's sub-agents.
+EFFORTS_BY_BACKEND = {"codex": list(EFFORTS), "claude": list(EFFORTS)}
 CLAUDE_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-haiku-4-5-20251001"]
 CODEX_MODELS = ["gpt-6.1-sol"]  # when this machine's Codex lists none
 # Why a shipped file asks before it is written (the page then sends confirm_shipped).
@@ -95,8 +95,8 @@ def model_suggestions():
 
 def model_efforts():
     """{model: [effort, ...]}: the efforts each Codex model of this machine supports, as its
-    models_cache.json lists them (supported_reasoning_levels; ultra only where the model has it),
-    limited to the ones run.py knows. A model without such a list is left out. Never raises."""
+    models_cache.json lists them (supported_reasoning_levels), limited to the ones the pages offer
+    (low to max: never ultra). A model without such a list is left out. Never raises."""
     found = {}
     for entry in codex_models():
         levels = entry.get("supported_reasoning_levels")

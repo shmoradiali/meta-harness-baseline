@@ -5,7 +5,7 @@
 import { h, button, badge, note, fmt, plural, named } from '../ui.js';
 import {
   store, navigate, folderName, interruptionText, elapsedSince, outline, researchInfo, researchJob, researchOutside, pausingResearch,
-  researchFlowName, researchStep,
+  researchFlowName, researchStep, sessionWarnings,
 } from '../store.js';
 import { continueResearch, startResearch, stopResearch, forceStopResearch } from '../actions.js';
 import { flowOf, field } from '../flow.js';
@@ -27,7 +27,16 @@ export function researchState() {
   if (state === 'running' && !running && !(store.run && store.run.research_job)) state = 'stopped';
   if (running) state = 'running';
   return { state, session, papers: info.papers || {}, running, pausing: asked ? { since: asked.since, late: asked.late, forced: asked.forced } : null,
-    job: researchJob() ? { id: researchJob().id, started: researchJob().started_at } : null };
+    job: researchJob() ? { id: researchJob().id, started: researchJob().started_at } : null, restored: info.restored || null };
+}
+
+// papers/ holds a library that Restore brought back after the session ended (scan.restored_library), not the session's own:
+// which one, and where the session's own went. null when it holds the session's own.
+export function restoredWords(restored, papersFolder) {
+  if (!restored) return null;
+  const at = fmt.epoch(restored.at);
+  return `${folderName(papersFolder) || 'papers'}/ holds the library restored${at ? ` at ${fmt.time(at)}` : ''} from ${restored.from}; `
+    + `this session's own library is archived as ${restored.kept_as}.`;
 }
 
 // Pause research, then Pausing…, then (only once the pause is late) Force stop, which asks first.
@@ -150,8 +159,9 @@ export function researchCard(model) {
     notice,
     model.state !== 'never' ? sessionLine(model) : null,
     model.state !== 'never' ? h('div', { class: 'small' }, holdsWords(model.papers)) : null,
+    model.restored ? note('info', restoredWords(model.restored, model.papers.folder)) : null,
     session && session.task ? h('div', { class: 'small' }, h('strong', null, 'Task: '), fmt.short(session.task, 300)) : null,
-    session && (session.warnings || []).length ? note('warn', h('strong', null, 'Warnings: '), session.warnings.join('; ')) : null,
+    sessionWarnings(session).length ? note('warn', h('strong', null, 'Warnings: '), sessionWarnings(session).join('; ')) : null,
     h('div', { class: 'row' }, row.filter(Boolean)),
     figure(model));
 }

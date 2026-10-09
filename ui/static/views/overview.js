@@ -425,15 +425,37 @@ function roundsStrip() {
 }
 
 // ------------------------------------------------------------------ warnings
-// warnings.jsonl of the records folder, newest first: time, source, round, node/step, problem, text, and a link to its record.
+// warnings.jsonl of the records folder as the server groups it: the warnings that still apply, newest first (time, source,
+// round, node/step, problem, text, how often, and a link to its record); folded away and not counted, the notes about the
+// workflow file that earlier starts recorded, and the notes about pauses.
+const SOURCES = { file: 'workflow file', flow: 'run', step: 'problem', call: 'model call', import: 'import' };
+
+// The line a dotted path of the workflow file has now (the outline's entry of that path: a field, a model, a flow, a node, a
+// step, a text), else null: a warning keeps the line the file had when it was recorded.
+function lineNow(path) {
+  const shape = outline();
+  if (!shape || !path) return null;
+  const entries = [];
+  const add = (entry) => { if (entry) entries.push(entry, ...(entry.fields || [])); };
+  Object.values(shape.sections || {}).forEach(add);
+  Object.values(shape.models || {}).forEach(add);
+  Object.values(shape.flows || {}).forEach((flow) => { add(flow); (flow.nodes || []).forEach(add); });
+  const steps = (list) => (list || []).forEach((step) => { add(step); steps(step.do); });
+  steps(shape.steps);
+  (shape.texts || []).forEach(add);
+  const found = entries.find((entry) => entry.path === path);
+  return found && found.line ? found.line : null;
+}
+
 function warningLink(item, run) {
   const folder = run.folder || '';
   if (item.source === 'call' && item.where) {
     const relative = String(item.where).startsWith(folder + '/') ? String(item.where).slice(folder.length + 1) : String(item.where);
     return button({ label: 'Open the call', icon: 'ledger', small: true, kind: 'ghost', tip: 'Open the call this warning is about.', onClick: () => openCall('run:' + relative) });
   }
-  if (item.line) {
-    return button({ label: `Line ${item.line}`, icon: 'settings', small: true, kind: 'ghost', tip: 'Show this line of the workflow file in Settings.', onClick: () => navigate('settings', { tab: 'yaml', line: item.line }) });
+  const line = (item.source === 'file' && lineNow(item.where)) || item.line;
+  if (line) {
+    return button({ label: `Line ${line}`, icon: 'settings', small: true, kind: 'ghost', tip: 'Show this line of the workflow file in Settings.', onClick: () => navigate('settings', { tab: 'yaml', line }) });
   }
   if (item.round) {
     return button({ label: `Round ${item.round}`, icon: 'grid', small: true, kind: 'ghost', tip: 'Open the rounds view at this round.', onClick: () => navigate('rounds', { round: item.round, item: item.item || '' }) });
@@ -441,24 +463,46 @@ function warningLink(item, run) {
   return null;
 }
 
+// A table of warnings (or notes): one row per group, with how often it was recorded (×N) and when first and last.
+function warningTable(items, run, muted, keep) {
+  return h('div', { class: 'table-wrap', 'data-keep': keep }, h('table', { class: 'dense' },
+    h('thead', null, h('tr', null, h('th', null, 'When'), h('th', null, 'Source'), h('th', null, 'Where'), h('th', null, muted ? 'Note' : 'Warning'), h('th', null, ''))),
+    h('tbody', null, items.map((item) => {
+      const times = Number(item.count) || 1;
+      return h('tr', { class: muted ? 'muted' : null },
+        h('td', { class: 'nowrap small', tip: times > 1 && item.first ? `First ${fmt.time(fmt.epoch(item.first))}, last ${fmt.time(fmt.epoch(item.last || item.at))}.` : null },
+          fmt.time(fmt.epoch(item.last || item.at))),
+        h('td', null, badge(SOURCES[item.source] || item.source || 'run', muted ? '' : 'warn')),
+        h('td', { class: 'small' }, [item.round ? `round ${item.round}` : '', item.node ? nodeTitle(item.node) : '', item.step || '', item.item || ''].filter(Boolean).join(' · ')),
+        h('td', { class: 'small', style: { maxWidth: '520px' } }, item.text, times > 1 ? [' ', badge(`×${times}`, '')] : null),
+        h('td', null, warningLink(item, run)));
+    }))));
+}
+
 function warningsBody() {
   const run = runOf() || {};
   const warnings = run.warnings || { count: 0, newest: [] };
   const newest = warnings.newest || [];
+  const earlier = warnings.earlier || { count: 0, newest: [] };
+  const notes = warnings.notes || { count: 0, newest: [] };
+  const folded = [
+    earlier.count ? h('details', null, h('summary', { class: 'small muted', style: { cursor: 'pointer' } }, `From earlier starts (${earlier.count})`),
+      h('p', { class: 'tiny muted' }, 'Notes about the workflow file that an earlier start recorded. Each start records again those that still hold, so these are not counted.'),
+      warningTable(earlier.newest || [], run, true, 'warnings-earlier')) : null,
+    notes.count ? h('details', null, h('summary', { class: 'small muted', style: { cursor: 'pointer' } }, `Notes (${notes.count})`),
+      h('p', { class: 'tiny muted' }, 'A harness run that was resumed after a pause: no warning, only that the run was paused.'),
+      warningTable(notes.newest || [], run, true, 'warnings-notes')) : null,
+  ].filter(Boolean);
   if (!newest.length) {
-    return h('p', { class: 'small muted' }, run.exists ? 'None since the search last started. What looks wrong (a problem left out, problems that changed between rounds, a CLI guard, ...) is recorded here, and never stops anything.'
-      : 'None: a run records here what looks wrong, and never stops because of it.');
+    return h('div', { class: 'stack', style: { gap: '6px' } },
+      h('p', { class: 'small muted' }, run.exists ? 'None that still apply. What looks wrong (a problem left out, problems that changed between rounds, a CLI guard, ...) is recorded here, and never stops anything.'
+        : 'None: a run records here what looks wrong, and never stops because of it.'),
+      folded);
   }
   return h('div', { class: 'stack', style: { gap: '6px' } },
-    h('div', { class: 'table-wrap', 'data-keep': 'warnings' }, h('table', { class: 'dense' },
-      h('thead', null, h('tr', null, h('th', null, 'When'), h('th', null, 'Source'), h('th', null, 'Where'), h('th', null, 'Warning'), h('th', null, ''))),
-      h('tbody', null, newest.map((item) => h('tr', null,
-        h('td', { class: 'nowrap small' }, fmt.time(fmt.epoch(item.at))),
-        h('td', null, badge(item.source || 'run', 'warn')),
-        h('td', { class: 'small' }, [item.round ? `round ${item.round}` : '', item.node ? nodeTitle(item.node) : '', item.step || '', item.item || ''].filter(Boolean).join(' · ')),
-        h('td', { class: 'small', style: { maxWidth: '520px' } }, item.text),
-        h('td', null, warningLink(item, run))))))),
-    warnings.count > newest.length ? h('p', { class: 'tiny muted' }, `${warnings.count - newest.length} older ones are in warnings.jsonl in the records folder.`) : null);
+    warningTable(newest, run, false, 'warnings'),
+    warnings.count > newest.length ? h('p', { class: 'tiny muted' }, `${warnings.count - newest.length} more are in warnings.jsonl in the records folder.`) : null,
+    folded);
 }
 
 // The run index and the live cells, for the diagram's counts and the rounds list: every few seconds while a round runs.
@@ -489,7 +533,7 @@ export async function render(container, params) {
     actions: h('div'), figureHead: h('span'), figure: h('div'), now: h('div'), rounds: h('div'), research: h('div'), warnings: h('div'),
     spend: h('div'), limits: h('div'), memory: h('div'), console: createConsole(),
   };
-  parts.warningsCard = card('Warnings', 'What looked wrong while the search ran (warnings.jsonl of the records folder), newest first. A warning never stops anything.', parts.warnings);
+  parts.warningsCard = card('Warnings', 'What looked wrong and still applies (warnings.jsonl of the records folder), newest first; a repeat counts once. A warning never stops anything.', parts.warnings);
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Overview'),
       h('p', null, 'Where the search is, drawn from the workflow file\'s flow; what each round did; the research library; the warnings. All of it is read from the records, so a search started in a terminal shows the same.'))),

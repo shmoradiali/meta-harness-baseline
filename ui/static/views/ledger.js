@@ -332,8 +332,13 @@ const COLUMNS = [
   { key: 'problem', label: 'Problem', tight: true, value: (c) => c.problem, cell: (c) => h('span', { class: 'mono small' }, fmt.short(c.problem, 26) || '-'), tip: 'Problem ID.' },
   { key: 'status', label: 'Status', value: (c) => statusName(c.status),
     cell: (c) => [statusBadge(c.status), c.refused ? [' ', h('span', { class: 'badge bad', 'data-tip': `The provider refused the request: ${c.refused}` }, 'refused by the provider')] : null, c.unreadable ? [' ', badge('not fully readable', 'warn')] : null, c.warnings ? [' ', badge(`${c.warnings} warning${c.warnings === 1 ? '' : 's'}`, 'warn')] : null],
-    hint: (c) => (c.unreadable ? 'Some files of this call do not have the shape runtime writes, so parts of this row may be blank or wrong. Open the row to see what could be read and the files themselves.'
-      : c.warnings ? 'Errors or sandbox denials that did not fail the call: open it and see its Warnings tab.' : c.error || null),
+    // A call that failed says why first; its warnings (what went wrong without failing it) come after.
+    hint: (c) => {
+      if (c.unreadable) return 'Some files of this call do not have the shape runtime writes, so parts of this row may be blank or wrong. Open the row to see what could be read and the files themselves.';
+      const failed = ['error', 'retried', 'retrying'].includes(c.status);
+      const warned = c.warnings ? 'Errors or sandbox denials that did not fail the call: open it and see its Warnings tab.' : '';
+      return [failed || !warned ? c.error : '', warned].filter(Boolean).join(' ') || null;
+    },
     tip: 'Completed, running, failed or interrupted.' },
   { key: 'seconds', label: 'Time', num: true, value: (c) => c.seconds || 0, cell: (c) => (c.seconds !== null && c.seconds !== undefined ? fmt.seconds(c.seconds) : c.status === 'running' ? 'running' : '-'),
     hint: (c) => sessionTime(c),

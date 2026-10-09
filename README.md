@@ -245,7 +245,10 @@ problem file that cannot be read, problems that changed since the last round, a 
 its contract, a CLI finding such as a denied tool. Only two things stop a command at once: the
 YAML file cannot be read, or another `run.py` already works in the same records folder (its
 `.lock`). A start keeps the file's warnings about what its flow uses (its steps, their models)
-and the file-wide ones; `run.py check` lists every warning of the file.
+and the file-wide ones; `run.py check` lists every warning of the file, each on a line
+`Warning: <text> (<place>)`, and `check --json` names the flows each concerns (`flows`). Another
+`run.py` that runs a flow touching the same folders is a warning where it matters: when a step
+that uses those folders starts, one line per other run, naming its steps.
 
 **A step that cannot run** pauses the flow with the reason, and Continue runs it again after you
 fix it. Examples: no `harness.py`, no problems, a CLI that is not installed, the judge failing every
@@ -278,7 +281,10 @@ CLI, pauses at once. HTTP 400, 404 and 422 (the provider refuses the request) fa
 does not count against a problem's time limit. A retry goes on in the session of the attempt that
 failed. A paused harness run resumes: its finished `llm()` calls are answered from the records at
 no cost, and a call that was running goes on in its own session (Sessions, in "What the runner
-does by itself").
+does by itself"). Its `result.json` lists the pauses it went on after (`resumed`): a note, not a
+warning. A harness run whose run.py did not end properly is a warning. A call stopped by a pause,
+the usage limit or an outage says so in its `error.json` (`type` Interruption, with what it failed
+with as `cause`).
 
 **Limits of one problem.** `limits.problem_timeout_seconds` is active time (a pause or a retry wait
 does not count). `limits.problem_token_limit` is weighted tokens over all its calls. When either
@@ -369,19 +375,33 @@ workflow. Each call keeps its exact prompt (`prompt.txt`), command (`launch.json
 - `claude -p`: `--print --output-format stream-json --verbose --include-partial-messages`,
   `--session-id <a new id>` or `--resume <id>` (see Sessions below; `--no-session-persistence`
   only for an ask step with `resume_session: false`), `--safe-mode --restricted`, `--add-dir` for
-  the folders a step reads or writes, `--strict-mcp-config` with no server, `--permission-mode
-  dontAsk`, `--tools`, `--model`, `--effort`, and a `--settings` JSON.
+  the folders a step reads or writes, its temp folder and its saved tool outputs,
+  `--strict-mcp-config` with no server, `--permission-mode` (`default` for an ask session with
+  tools: its environment is scrubbed, and Claude Code then runs it in that mode whatever is asked;
+  `dontAsk` for a base model), `--tools`, `--model`, `--effort`, and a `--settings` JSON.
   The settings turn off hooks, memory and connectors; allow only the step's tools; deny MCP,
-  Skill and, unless the step has `ultracode`, Agent; deny reading the hidden paths; and enable the
-  Bash sandbox with its filesystem rules and its network list (`runner.network_sites` when the
-  step has `network: true`, else none).
+  Skill and, unless the step has `ultracode`, Agent; deny reading the hidden paths; enable the
+  Bash sandbox with its filesystem rules ("How, for Claude Code" below); and give an ask
+  session's shell `bashOutputMaxChars` 128,000 (the CLI's most; 30,000 by default). A step with
+  `network: true` reaches every host: WebSearch, WebFetch (allowed as `WebFetch(domain:*)`) and
+  the shell alike, since Claude Code's rule for WebFetch opens every host to the shell's proxy too
+  (checked with 2.1.289). `runner.network_sites` would add hosts to that list and limits nothing;
+  the shipped files have none. A step without network has none: its shell reaches no host.
 - A model's `fast: true`: Codex gets `-c service_tier="priority"` (its Fast tier; a goal thread's
   config too, and a thread that the server does not put in that tier is a warning), Claude Code
   `"fastMode": true` in `--settings` (Opus models only; it draws on the account's usage credits,
   extra usage, and stays off where they are off); `request.json` records `fast`.
 - A harness runs as `codex sandbox -P mh_harness -C <work> python -I -B -X utf8 boot.py harness.py`:
-  it reads its bundle and writes its working folder, has no network and sees only a few variables
-  of the environment.
+  it reads its bundle, writes its working folder and its temp folder (its `TMPDIR`), has no
+  network and sees only a few variables of the environment.
+- Every CLI process (Codex, Claude Code, a goal session's app-server) gets of run.py's own
+  environment only what the programs need, as a harness gets only its own: `PATH`, `HOME`, the
+  user and locale, `TMPDIR`, `CODEX_HOME` and `CLAUDE_CONFIG_DIR`, the XDG folders, proxies and
+  certificates, and the variables that sign a CLI in with a key or a token or point it at another
+  endpoint (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, ...;
+  `runtime.CLI_VARIABLES`). Nothing else of the program that started run.py (a terminal, the web
+  UI, a Claude Code session) reaches it: no SSH agent socket, no messaging or session token. A
+  variable a CLI needs beyond these goes into the model's `env` in the workflow file.
 
 **Sessions.** Every model call keeps its session: Claude Code's (`--session-id`, given before the
 CLI starts) and Codex's thread (no `--ephemeral`; its id is saved as soon as Codex prints it), and
@@ -415,9 +435,10 @@ fails. The new session runs in the same working folder, is sent the step's `lost
 prompt with a note that a session was cut off, and for the proposer where its records are; a step
 without one, such as the judge, sends its prompt), and a warning names the call. A call whose CLI
 never started (it printed nothing) is simply made again. If run.py itself was killed during a
-call, its CLI (in a process group of its own) may still be running: before the step or the
-harness run goes on (whether its next call resumes that session, replaces it, or is never asked
-for again), the runner stops it (`launch.json` names its pid and start time), with a warning.
+call, its CLI (in a process group of its own) may still be running: the next start of run.py
+stops it (What a call leaves running, below), and before the step or the harness run goes on
+(whether its next call resumes that session, replaces it, or is never asked for again), the runner
+checks again (`launch.json` names its pid and start time), with a warning.
 
 Each call's `request.json` has `session: {id, resume, kept, resumed_from, replaces, restored}`:
 the call it resumed or the lost one it replaces, and the running total the CLI restored. Both CLIs
@@ -431,6 +452,31 @@ model's `env`), and nothing removes them. The weekly-limit view, which reads `~/
 for what the rest of the account used, leaves out the run's own threads by their working folder
 (under `runs/`).
 
+**What a call leaves running.** A model's commands may start processes that outlive the call: a
+server in the background, a `nohup` or `setsid` job, a daemon. Every process the runner starts
+carries tags in its environment, and passes them on to everything it starts: `MH_RUN` (the run's
+records folder), `MH_EPISODE` (a harness run's `solver-NNN` folder) and `MH_CALL` (one attempt of
+one call, or one launch of a harness; `launch.json` keeps it as `tag`). The runner sweeps for them
+(runner/leftovers.py):
+
+- at the end of each call attempt, also one that failed, hit a limit or was paused: the CLI
+  itself when it still runs (with everything below it), then what still carries the attempt's
+  `MH_CALL`, or was left behind in an ask session's own working and temp folders (a folder counts
+  only for a process whose parent has ended);
+- at the end of each harness run and at its pause, before its folders are copied or deleted: what
+  carries its `MH_EPISODE`, or was left behind in its folder in the sandbox;
+- at every start of run.py: what carries the run's `MH_RUN`, or was left behind in its records
+  folder or its sessions' temp folders (a run.py that crashed, was killed, or was force stopped).
+
+A sweep freezes what it finds (SIGSTOP), lists again, kills it (SIGKILL) and checks that it is
+gone. It touches only processes of this user whose tag or folder is the run's. What it found is
+kept in `leftovers.json` in the call's, the harness run's or the records folder (`{at, when, found,
+killed, stuck, gone, errors}`, each process with its pid, command, folder, start, the state it was
+found in and tags). A warning is written only when something had to be killed (or could not be).
+A process stuck while exiting (state
+`UE`: no signal can end it, a restart clears it) is reported as stuck, never as killed. The web UI's
+leftover check uses the same code.
+
 **Who can see what.** For every session the runner computes the paths it may not read and records
 them in the call's `request.json` (`hidden`).
 
@@ -438,16 +484,66 @@ them in the call's `request.json` (`hidden`).
 | --- | --- | --- | --- |
 | Harness code | its bundle, `problem.md` | the episode's working folder | none |
 | Base models | the working folder | the working folder | web search only |
-| Proposer | the run's `rounds/`, `jobs/`, `answers/`, `papers/` (read only) | its workspace | web search; shell and fetch when the step has `network: true` |
-| Researcher | nothing of this project | `papers/` and its working folder | web search, shell and fetch |
+| Proposer | the run's `rounds/`, `jobs/`, `answers/`, `papers/`, `runner/` (read only) | its workspace and its temp folder | web search; every host for its shell and WebFetch when the step has `network: true` |
+| Researcher | nothing of this project | `papers/`, its working folder and its temp folder | web search; every host for its shell and WebFetch |
 | Judge | the statement and the proof in its prompt | nothing | web search |
 
 Hidden from every session: inside the repository, everything off the way to the folders the step
-may use (the runner's code, `ui/`, `tests/`, `workflows/` with the YAML, `prompts/` with the judge's
-prompt, `seeds/`, `.git`); the `private/` and `sandbox/` folders of the records folder and of every
-folder next to it; the YAML file and the prompt files it names; every folder of `folders` the step
-does not use; `runner.never_readable` (credentials such as `~/.ssh` and `~/.codex`). A Claude
-session cannot use a folder whose name has `(` or `)`: the step pauses and says which.
+may use (the runner's code but from the proposer, `ui/`, `tests/`, `workflows/` with the YAML,
+`prompts/` with the judge's prompt, `seeds/`, `.git`); the `private/` and `sandbox/` folders of the
+records folder and of every folder next to it; the YAML file and the prompt files it names; every
+folder of `folders` the step does not use; `runner.never_readable` (credentials such as `~/.ssh`
+and `~/.codex`). A Claude session cannot use a folder whose name has `(` or `)` (a deny rule
+cannot name it): the step pauses and says which.
+
+**How, for Claude Code.** A session's file tools and its shell get the same places. The file
+tools reach only the working folder and the `--add-dir` folders (`--restricted`): the step's
+folders, the session's temp folder and its saved tool outputs; deny rules keep them out of the
+hidden paths inside those folders and keep the read-only folders unchanged. A hidden path outside
+them gets no rule: the file tools cannot open it anyway, and a rule for each project folder of
+`~/.claude/projects` would make the command too long to start. The shell runs in Claude Code's sandbox,
+whose reads are an allowlist: the home folder and the machine's temp folders (`/tmp`,
+`/var/folders`, `/var/tmp`) are denied, and only the working folder, the step's folders, the temp
+folder, the saved outputs and `runner.repository_readable` (`.venv`) are opened again; a hidden
+path inside an opened folder is denied again by name. The system's folders (`/usr`, `/opt`,
+`/Library`, ...) stay readable. It writes only the working folder and the folders the step may
+write.
+
+- The temp folder: `/private/tmp/mh-<run>-<hash>`, one per session (a short path: Claude Code
+  makes sockets there), made empty before each call and removed after it. Claude Code gets it as
+  `CLAUDE_CODE_TMPDIR`, and the shell's `TMPDIR` is a folder in it. Claude Code's own temp folder
+  `/private/tmp/claude-<uid>`, which every Claude Code session of the user shares (scratch files
+  and task outputs, copies of records among them), is hidden. A Claude base model with a shell
+  gets a temp folder of its own for each call.
+- Saved tool outputs: a command's output longer than `bashOutputMaxChars`, and a file that
+  WebFetch fetched (a PDF), are saved in `<Claude Code's folder>/projects/<working folder>/<session
+  id>/tool-results/`, and the model gets a preview and the path. The session may read that folder
+  (read only), also after a resume. The runner makes it before the call, to grant it, and removes
+  it after the call while it is still empty.
+- After each call, the empty `.claude/.cc-writes` folders that Claude Code makes where a command
+  ran are removed from the folders the session may only read.
+- The model is told these facts in a workflow text: an ask step's `environment_prompt`
+  (`texts.proposer_environment`, `texts.research_environment`) is sent after its prompt, in the
+  same first message of every new session, never to a resumed one; run.py fills `{temp}` and the
+  step's values. It also says that the tools SendMessage and Monitor do not exist here (the CLI
+  answers a call of one with "No such tool available": `refused_tools` in the call's
+  `warnings.json`, no warning). `texts.research_environment` speaks of Claude Code's tools: a
+  Codex researcher's step leaves `environment_prompt` out.
+
+**How, for Codex and the harness.** A Codex session and a harness run under a permission profile,
+an allowlist of folders. Codex 0.160.0 adds `/private/tmp` and `/private/var/tmp` to every
+profile, even one that writes nothing (the judge's), though no flag asks for them: the runner's
+profiles deny them (`:slash_tmp`, `/private/var/tmp`) and the folder `TMPDIR` names (`:tmpdir`),
+unless the call has a temp folder of its own (an ask session's; a harness run's, which its base
+models' calls share): then `TMPDIR` is that folder, granted write. A deeper entry wins over these
+denials, so a working folder under `/private/tmp` stays writable. macOS's `mktemp -t` and
+`mktemp -d` write to the user's own temp folder under `/var/folders`, which no profile grants (as
+before); a template in the folder `TMPDIR` names, and Python's `tempfile`, work.
+
+These were checked on 2026-10-09 with Claude Code 2.1.289 against a local stand-in of the
+Messages API on 127.0.0.1 (a temporary home and Claude Code folder; no model service was called):
+a scripted session ran each command and file tool and the runner's records were read. Codex
+0.160.0's profiles were checked with `codex sandbox` (tests/test_sandbox.py).
 
 **Measured.** Tokens by category per call, per model and per problem: fresh input, cached input,
 cache writes, output and reasoning. Weighted tokens are the unit of the token limit and of the
@@ -466,7 +562,8 @@ result and its exit, and has 60 s to start. `state.json` of a running episode is
 **Caps of the records.** `stdout.jsonl` keeps 200,000 characters of a command's output and 600 of
 a goal turn's input (`turns.jsonl` keeps every turn's input in full). `request.json` keeps the first
 2,000 characters of each value. Files of a working folder larger than `runner.copy_limit_mb` (20)
-are not copied into the records.
+are not copied into the records: they are deleted with the harness's temporary folder, and a
+warning names each with its size.
 
 **What `llm()` does.** `llm(prompt, model=None, goal=False)` returns the final message of one base
 model session. `model` names one of the step's base models by its `model` setting. Every call
@@ -495,7 +592,11 @@ no step uses (Codex's sub-agents too, except for a model with `sub_agents: true`
 
 A call that ends but had background tasks killed (`killed_tasks`), sub-agents or workflow agents
 that failed (`failed_tasks`), or web searches past the budget is a warning, and the call's
-`warnings.json` says which.
+`warnings.json` says which. What the CLI refused is one warning in words, counted by tool and
+folder ("Claude Code refused 4 actions of the proposer: 2 Read of ~/.claude/…/tool-results (its
+own saved output), 1 Read of /tmp/…, 1 Bash command"). Codex's own reconnects (`Reconnecting...
+2/5`) are kept under `retries`, and a tool the session does not have, which the CLI answered with
+"No such tool available", under `refused_tools`: neither is a warning.
 
 What remains:
 
@@ -631,7 +732,9 @@ the tests pin the command lines and settings the runner sends and how it handles
 what the real CLIs do. `tests/fake_appserver.py` stands in for `codex app-server`. Set
 `MH_V1_RUN` to the real `runs/tcs` and `MH_V1_MEMORY` to `memory/harness1` to run the tests that
 read the old run (the import of a copy, the judge's recorded prompts). The originals are only
-read. No test makes a model call.
+read. No test makes a model call. `tests/test_leftovers.py` and the stand-ins' `--fake-detach`
+start processes that outlive their parent (a background child, `setsid`, `nohup` and a
+double-forked daemon: `tests/fake_detach.py`); a test stops only the processes it started.
 
 `workflow.py`, `yamledit.py` and the UI run on Python 3.8 and newer. The rest of the runner needs
 Python 3.11.

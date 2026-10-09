@@ -1,8 +1,8 @@
-// System: the interpreter that runs run.py, the CLIs, the offline tests and what is running.
+// System: the interpreter that runs run.py, the CLIs, the offline tests, what is running and what was left running.
 
 import { get, post } from '../api.js';
-import { h, button, badge, note, replace, fmt, kv, confirmAction, reportError, toast, spinner, preserve } from '../ui.js';
-import { store, refreshDoctor, refreshPlan, refreshState, pausingOf } from '../store.js';
+import { h, button, badge, note, replace, fmt, kv, confirmAction, reportError, toast, spinner, preserve, plural, named } from '../ui.js';
+import { store, refreshDoctor, refreshPlan, refreshState, pausingOf, configPath, processWords, stoppedWords, STUCK_WORDS } from '../store.js';
 import { forceStopQuestion } from '../actions.js';
 import { pickPath } from './picker.js';
 
@@ -14,13 +14,19 @@ let offset = 0;
 let text = '';
 let busy = false;   // one request at a time: the output is appended to what is shown
 let again = false;
+let leftovers = null;   // /api/leftovers: the runs of the selected workflow file and what is left of them, once looked for
+let looking = false;
+let stopped = null;     // what the last Stop leftovers of a run did: { kind, name, result }
+const WEEK = 7 * 24 * 3600;  // jobs that started longer ago than this are folded away
 
-function moduleCell(probe, name) {
+// A package of an interpreter. Once some interpreter can run run.py, the others' problems are only information: grey.
+function moduleCell(probe, name, ready) {
   const item = (probe.modules || {})[name];
   if (!item) return h('span', { class: 'muted' }, '-');
   if (item.ok) return h('span', null, item.version);
   const optional = name === 'pytest';
-  return h('span', { tip: item.error }, item.version ? [item.version, ' ', badge('too old', 'bad')] : badge(optional ? 'not installed' : 'missing', optional ? '' : 'bad'));
+  const kind = ready || optional ? '' : 'bad';
+  return h('span', { tip: item.error }, item.version ? [item.version, ' ', badge('too old', kind)] : badge(optional ? 'not installed' : 'missing', kind));
 }
 
 async function choose(python) {
@@ -40,10 +46,11 @@ function drawInterpreters() {
   const rows = doctor.candidates.map((probe) => {
     const current = probe.python === doctor.runner;
     const problem = !probe.version ? (probe.error || 'not a working interpreter') : !probe.version_ok ? 'too old: run.py needs 3.11 or newer' : !probe.usable ? ((probe.judge || {}).error || 'missing packages') : '';
+    // Red only while no interpreter can run run.py: once one can, the others' problems are only information.
     return h('tr', null,
       h('td', null, h('div', { class: 'mono small', style: { overflowWrap: 'anywhere' } }, probe.python), current ? badge(doctor.chosen ? 'in use (your choice)' : 'in use (automatic)', 'accent') : null),
-      h('td', null, probe.version || '-'), h('td', null, moduleCell(probe, 'yaml')), h('td', null, moduleCell(probe, 'pytest')),
-      h('td', null, probe.usable ? badge('ready', 'good', 'check') : h('span', { class: 'small' }, badge('not usable', 'bad'), ' ', problem)),
+      h('td', null, probe.version || '-'), h('td', null, moduleCell(probe, 'yaml', doctor.ready)), h('td', null, moduleCell(probe, 'pytest', doctor.ready)),
+      h('td', null, probe.usable ? badge('ready', 'good', 'check') : h('span', { class: doctor.ready ? 'small muted' : 'small' }, badge('not usable', doctor.ready ? '' : 'bad'), ' ', problem)),
       h('td', null, button({ label: 'Use', small: true, disabled: current && doctor.chosen ? 'Already selected.' : false,
         tip: probe.usable ? 'Launch run.py with this interpreter from now on.' : 'Select this interpreter anyway. run.py will fail until its problem is fixed.', onClick: () => choose(probe.python) })));
   });
@@ -167,7 +174,7 @@ async function readJobs(page) {
   if (root !== page) return;
   drawOutput(page, added);
   // The table is rebuilt only when a job changes; the running times in it are kept current in place.
-  const marker = JSON.stringify([jobs.map((job) => [job.id, job.status, job.descendants, (job.strays || []).length, pauseState(job)]), shown]);
+  const marker = JSON.stringify([jobs.map((job) => [job.id, job.status, job.descendants, (job.strays || []).map((item) => [item.pid, Boolean(item.stuck)]), pauseState(job)]), shown]);
   if (marker !== page.marker) {
     page.marker = marker;
     drawTable(page);
@@ -208,33 +215,68 @@ function drawOutput(page, added) {
   if (fresh || atEnd) pre.scrollTop = pre.scrollHeight;
 }
 
-function drawTable(page) {
-  const label = { running: ['running', 'accent live'], stopping: ['stopping', 'warn'], finished: ['finished', 'good'], failed: ['failed', 'bad'], stopped: ['stopped', 'warn'], lost: ['status unknown', 'warn'], ended: ['ended', ''] };
-  const focus = (name, element) => { element.dataset.focus = name; return element; };
-  preserve(page.jobs, () => replace(page.jobs, jobs.length ? h('div', { class: 'table-wrap', 'data-keep': 'jobs', style: { maxHeight: '300px' } }, h('table', null,
+const LABEL = { running: ['running', 'accent live'], stopping: ['stopping', 'warn'], finished: ['finished', 'good'], failed: ['failed', 'bad'], paused: ['paused', 'warn'],
+  stopped: ['stopped', 'warn'], lost: ['status unknown', 'warn'], ended: ['ended', ''] };
+
+// Stop leftovers of a job: the sweep of its run and what it was seen to start. The toast says what really happened.
+async function stopLeftovers(page, job) {
+  try {
+    const answer = await post('/api/job/kill-strays', { id: job.id });
+    const said = stoppedWords(answer && answer.stopped);
+    toast(said.text, said.kind);
+  } catch (error) { reportError(error); }
+  page.marker = '';
+  loadJobs();
+}
+
+function jobRow(page, job) {
+  const [name, kind] = LABEL[job.status] || [job.status, ''];
+  const focus = (key, element) => { element.dataset.focus = key; return element; };
+  // A search that was asked to stop pauses itself (pausing, or still pausing once the usual time is over), and exits with code 0 when it did (paused).
+  const asked = pausingOf(job, clock);
+  const state = asked ? (asked.forced ? 'force-stopping' : asked.late ? 'still pausing' : 'pausing') : job.status === 'stopped' && job.stop_requested && job.exit_code === 0 ? 'paused' : name;
+  // What it left running: those that may still be working, and those stuck while exiting, which nothing can stop.
+  const left = (job.strays || []).filter((item) => !item.stuck);
+  const stuck = (job.strays || []).filter((item) => item.stuck);
+  return h('tr', { class: job.id === shown ? 'selected' : '' },
+    h('td', { class: 'nowrap' }, fmt.time(job.started_at)), h('td', null, job.title, job.adopted ? h('div', { class: 'tiny muted' }, job.note) : null,
+      job.status === 'paused' && job.pause_line ? h('div', { class: 'tiny muted' }, job.pause_line) : null),
+    h('td', null, badge(state + (job.status === 'failed' ? ` (exit ${job.exit_code})` : ''), kind),
+      left.length ? [' ', badge(`${left.length} left behind`, 'warn')] : null,
+      stuck.length ? [' ', h('span', { class: 'badge', 'data-tip': `${stuck.map((item) => processWords(item)).join('; ')}: ${STUCK_WORDS}.` }, `${stuck.length} stuck while exiting`)] : null),
+    h('td', { class: 'num', 'data-time': job.id }), h('td', { class: 'num' }, job.status === 'running' ? job.descendants : '-'),
+    h('td', null, h('div', { class: 'row' },
+      focus('output-' + job.id, button({ label: 'Output', small: true, kind: 'ghost', icon: 'eye', tip: 'Show what this job printed.', onClick: () => showOutput(job.id) })),
+      job.status === 'running' ? focus('stop-' + job.id, button({ label: 'Stop', small: true, kind: 'danger', icon: 'stop',
+        tip: ['search', 'demo', 'research'].includes(job.kind)
+          ? 'Pause this job: interrupt it once and let it save everything and exit by itself. Nothing is killed unless you ask for it later (Force stop).'
+          : 'Interrupt this job and terminate every process it started.',
+        onClick: async () => { try { await post('/api/job/stop', { id: job.id }); toast('Stopping…'); refreshState(); loadJobs(); } catch (error) { reportError(error); } } })) : null,
+      asked && asked.late && !asked.forced ? focus('force-' + job.id, button({ label: 'Force stop', small: true, kind: 'danger', icon: 'stop',
+        tip: 'Still pausing past the usual time: kill this job and everything it started. You are asked to confirm first.',
+        onClick: () => forceStop(job, asked) })) : null,
+      left.length ? focus('leftovers-' + job.id, button({ label: 'Stop leftovers', small: true, kind: 'danger',
+        tip: `Stop what this job left running (${left.map((p) => 'PID ' + p.pid).join(', ')}) and, once its run has ended, whatever else carries the run's tag or was left behind in its folder. `
+          + 'A process stuck while exiting cannot be stopped: it stays listed as stuck.',
+        onClick: () => stopLeftovers(page, job) })) : null)));
+}
+
+function jobsTable(page, list, keep) {
+  return h('div', { class: 'table-wrap', 'data-keep': keep, style: { maxHeight: '300px' } }, h('table', null,
     h('thead', null, h('tr', null, h('th', null, 'Started'), h('th', null, 'Job'), h('th', null, 'Status'), h('th', { class: 'num' }, 'Time'), h('th', { class: 'num' }, 'Child processes'), h('th', null, ''))),
-    h('tbody', null, jobs.map((job) => {
-      const [name, kind] = label[job.status] || [job.status, ''];
-      // A search that was asked to stop pauses itself (pausing, or still pausing once the usual time is over), and exits with code 0 when it did (paused).
-      const asked = pausingOf(job, clock);
-      const state = asked ? (asked.forced ? 'force-stopping' : asked.late ? 'still pausing' : 'pausing') : job.status === 'stopped' && job.stop_requested && job.exit_code === 0 ? 'paused' : name;
-      return h('tr', { class: job.id === shown ? 'selected' : '' },
-        h('td', { class: 'nowrap' }, fmt.time(job.started_at)), h('td', null, job.title, job.adopted ? h('div', { class: 'tiny muted' }, job.note) : null),
-        h('td', null, badge(state + (job.status === 'failed' ? ` (exit ${job.exit_code})` : ''), kind), (job.strays || []).length ? [' ', badge(`${job.strays.length} left behind`, 'warn')] : null),
-        h('td', { class: 'num', 'data-time': job.id }), h('td', { class: 'num' }, job.status === 'running' ? job.descendants : '-'),
-        h('td', null, h('div', { class: 'row' },
-          focus('output-' + job.id, button({ label: 'Output', small: true, kind: 'ghost', icon: 'eye', tip: 'Show what this job printed.', onClick: () => showOutput(job.id) })),
-          job.status === 'running' ? focus('stop-' + job.id, button({ label: 'Stop', small: true, kind: 'danger', icon: 'stop',
-            tip: ['search', 'demo', 'research'].includes(job.kind)
-              ? 'Pause this job: interrupt it once and let it save everything and exit by itself. Nothing is killed unless you ask for it later (Force stop).'
-              : 'Interrupt this job and terminate every process it started.',
-            onClick: async () => { try { await post('/api/job/stop', { id: job.id }); toast('Stopping…'); refreshState(); loadJobs(); } catch (error) { reportError(error); } } })) : null,
-          asked && asked.late && !asked.forced ? focus('force-' + job.id, button({ label: 'Force stop', small: true, kind: 'danger', icon: 'stop',
-            tip: 'Still pausing past the usual time: kill this job and everything it started. You are asked to confirm first.',
-            onClick: () => forceStop(job, asked) })) : null,
-          (job.strays || []).length ? button({ label: 'Stop leftovers', small: true, kind: 'danger', tip: 'Terminate the processes this job left running: ' + job.strays.map((p) => 'PID ' + p.pid).join(', '),
-            onClick: async () => { try { await post('/api/job/kill-strays', { id: job.id }); toast('Leftover processes stopped.'); page.marker = ''; loadJobs(); } catch (error) { reportError(error); } } }) : null)));
-    })))) : h('p', { class: 'small muted' }, 'Nothing has been started from the UI yet.')));
+    h('tbody', null, list.map((job) => jobRow(page, job)))));
+}
+
+function drawTable(page) {
+  // Jobs that started more than a week ago are folded away, unless they still run.
+  const now = clock || Date.now() / 1000;
+  const old = (job) => !['running', 'stopping'].includes(job.status) && job.started_at && now - job.started_at > WEEK;
+  const recent = jobs.filter((job) => !old(job));
+  const older = jobs.filter(old);
+  preserve(page.jobs, () => replace(page.jobs, jobs.length ? h('div', { class: 'stack' },
+    recent.length ? jobsTable(page, recent, 'jobs') : h('p', { class: 'small muted' }, 'No job was started from the UI in the last 7 days.'),
+    older.length ? h('details', null, h('summary', { class: 'small muted', style: { cursor: 'pointer' } }, `Older jobs (${older.length})`), jobsTable(page, older, 'jobs-older')) : null)
+    : h('p', { class: 'small muted' }, 'Nothing has been started from the UI yet.')));
 }
 
 // What the job table shows of a job's pause (null when none was asked), so that the table is drawn again when it changes.
@@ -256,6 +298,87 @@ async function forceStop(job, asked) {
   } catch (error) { reportError(error); }
 }
 
+// ------------------------------------------------------------------ leftover processes of the runs
+// What the runs of the selected workflow file left running (runner/leftovers.py's sweep, looked for without stopping anything):
+// also the runs started in a terminal, which have no job here. A run that a run.py works on is not looked into: what it runs is
+// its own, and the runner ends each call's leftovers itself.
+async function lookForLeftovers() {
+  if (!root || looking || !configPath()) return;
+  looking = true;
+  drawLeftovers();
+  try {
+    leftovers = await get('/api/leftovers', { config: configPath() });
+  } catch (error) {
+    reportError(error);
+  } finally {
+    looking = false;
+    drawLeftovers();
+  }
+}
+
+// Stop leftovers of one run: the sweep freezes, lists again, kills and checks. The toast and the card say what really happened.
+async function stopRunLeftovers(run) {
+  const ok = await confirmAction({
+    title: `Stop the leftovers of ${run.name}?`,
+    lines: [
+      `${plural(run.found.length, 'process')} of ${run.kind === 'research' ? 'the research session' : 'the run'} ${run.name} ${run.found.length === 1 ? 'is' : 'are'} still running: `
+        + 'each carries the run\'s tag, or was left behind in its folder. They and whatever they started are stopped (frozen first, then killed).',
+      h('ul', { class: 'small mono', style: { margin: '0', paddingLeft: '1.2em', overflowWrap: 'anywhere' } }, run.found.map((item) => h('li', null, processWords(item) + (item.cwd ? ` in ${item.cwd}` : '')))),
+      run.stuck.length ? `${plural(run.stuck.length, 'process')} ${run.stuck.length === 1 ? 'is' : 'are'} stuck while exiting (state UE) and ${run.stuck.length === 1 ? 'stays' : 'stay'}: `
+        + `no CPU, and only a reboot clears ${run.stuck.length === 1 ? 'it' : 'them'}.` : null,
+    ].filter(Boolean),
+    confirm: 'Stop leftovers', tip: 'Stop these processes now.', danger: true,
+  });
+  if (!ok) return;
+  try {
+    const answer = await post('/api/leftovers/stop', { config: configPath(), kind: run.kind, name: run.name });
+    stopped = { kind: run.kind, name: run.name, result: answer.result };
+    const said = stoppedWords(answer.result);
+    toast(said.text, said.kind);
+  } catch (error) { reportError(error); }
+  await lookForLeftovers();
+}
+
+function runLeftovers(run) {
+  const list = (items) => h('ul', { class: 'small mono', style: { margin: '4px 0 0', paddingLeft: '1.2em', overflowWrap: 'anywhere' } },
+    items.map((item) => h('li', null, processWords(item) + (item.cwd ? ` in ${item.cwd}` : ''))));
+  const last = stopped && stopped.kind === run.kind && stopped.name === run.name ? stoppedWords(stopped.result) : null;
+  const what = run.kind === 'research' ? `Research session ${run.name}` : `Run ${run.name}`;
+  return h('div', { class: 'card inner stack' },
+    h('div', { class: 'spread' }, h('strong', null, what),
+      run.found.length && !run.live ? named('leftovers-run-' + run.name, button({ label: 'Stop leftovers', icon: 'stop', small: true, kind: 'danger',
+        tip: `Stop the ${plural(run.found.length, 'process')} listed below and whatever they started. You are asked to confirm first.`,
+        onClick: () => stopRunLeftovers(run) })) : null),
+    run.live ? h('p', { class: 'small muted' }, `A run.py works on it${run.lock_pid ? ` (PID ${run.lock_pid})` : ''}. ${leftovers.live_words || ''}`) : null,
+    run.error ? note('bad', run.error) : null,
+    run.found.length ? h('div', null, h('div', { class: 'small' }, `Still running (${run.found.length}):`), list(run.found)) : null,
+    run.stuck.length ? h('div', { class: 'muted' }, h('div', { class: 'small' }, `Stuck while exiting (${run.stuck.length}): no CPU, and no signal ends them; only a reboot clears them.`), list(run.stuck)) : null,
+    last ? note(last.kind === 'bad' ? 'bad' : 'info', h('strong', null, 'Stop leftovers: '), last.text) : null);
+}
+
+function drawLeftovers() {
+  if (!root) return;
+  const look = named('leftovers-look', button({ label: looking ? 'Looking…' : 'Look for leftovers', icon: 'search', small: true, disabled: looking ? 'Looking for leftovers…' : false,
+    tip: 'Look for processes that the runs of this workflow file (also those started in a terminal) left running. Nothing is stopped: each run then has its own Stop leftovers.',
+    onClick: lookForLeftovers }));
+  let body;
+  if (!leftovers) {
+    body = h('p', { class: 'small muted' }, looking ? 'Looking…' : 'Not looked for yet.');
+  } else {
+    const runs = leftovers.runs || [];
+    const listed = runs.filter((run) => run.found.length || run.stuck.length || run.error || (stopped && stopped.kind === run.kind && stopped.name === run.name));
+    const clean = runs.filter((run) => !listed.includes(run) && !run.live);
+    const live = runs.filter((run) => run.live && !listed.includes(run));
+    body = h('div', { class: 'stack' },
+      listed.map(runLeftovers),
+      live.map(runLeftovers),
+      clean.length ? h('p', { class: 'small muted' }, `Nothing left running by ${clean.map((run) => run.name).join(', ')}.`) : null,
+      runs.length ? null : h('p', { class: 'small muted' }, 'This workflow file has no run and no research session yet.'),
+      h('p', { class: 'tiny muted' }, `Looked at ${fmt.time(leftovers.checked)}.`));
+  }
+  preserve(root.leftovers, () => replace(root.leftovers, h('div', { class: 'stack' }, h('div', { class: 'row' }, look), body)));
+}
+
 function drawAll() {
   drawInterpreters();
   drawTools();
@@ -270,10 +393,10 @@ async function startTests(kind) {
 }
 
 export async function render(container) {
-  root = { python: h('div', { class: 'stack' }), tools: h('div', { class: 'stack' }), jobs: h('div'), output: h('div'), marker: '', setupSeen: null, pre: null, showing: null, length: 0 };
+  root = { python: h('div', { class: 'stack' }), tools: h('div', { class: 'stack' }), jobs: h('div'), output: h('div'), leftovers: h('div'), marker: '', setupSeen: null, pre: null, showing: null, length: 0 };
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'System'),
-      h('p', null, 'What the runner needs on this computer, and what the UI has started. Nothing on this page calls a model.'))),
+      h('p', null, 'What the runner needs on this computer, what the UI has started, and what the runs left running. Nothing on this page calls a model.'))),
     h('div', { class: 'stack' },
       h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Python for run.py'),
         h('p', null, 'The UI itself runs on almost any Python. run.py needs 3.11 or newer with the packages in requirements.txt, so it is launched with the interpreter chosen here.'))), root.python),
@@ -286,8 +409,13 @@ export async function render(container) {
         h('div', { class: 'action' }, button({ label: 'Run UI tests', icon: 'play', tip: 'Run the unit tests of this web UI (ui/tests/) with the selected interpreter, with a state folder of its own. No model calls.', onClick: () => startTests('ui-tests') }),
           h('small', null, 'This web UI: server, pages\' data, jobs and the offline demo.')))),
       h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Background jobs'),
-        h('p', null, 'Everything started from this UI. A running search or research keeps its place here even if you reload the page; Stop pauses a search or a research with one interrupt.'))), h('div', { class: 'stack' }, root.jobs, root.output))));
+        h('p', null, 'Everything started from this UI. A running search or research keeps its place here even if you reload the page; Stop pauses a search or a research with one interrupt.'))), h('div', { class: 'stack' }, root.jobs, root.output)),
+      h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Leftover processes'),
+        h('p', null, 'What the runs of this workflow file left running: commands of a model or a harness that outlived their call, also of a run started in a terminal. '
+          + 'The runner ends them itself at the end of each call, at each pause and when run.py starts; this finds what is left (runner/leftovers.py), and Stop leftovers ends it. '
+          + `A process ${STUCK_WORDS}.`))), root.leftovers)));
   drawAll();
+  drawLeftovers();
   loadJobs();
   if (!store.doctor) refreshDoctor().then(drawAll).catch(reportError);
 }
@@ -296,6 +424,11 @@ export function update(topic) {
   if (!root) return;
   if (topic === 'doctor') drawAll();
   if (topic === 'state') loadJobs();
+  if (topic === 'config') {  // Another workflow file: other runs.
+    leftovers = null;
+    stopped = null;
+    drawLeftovers();
+  }
 }
 
 export function dispose() {

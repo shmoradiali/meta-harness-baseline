@@ -118,7 +118,7 @@ KIND_KEYS = {
             "network": False, "workspace": None, "reads": [], "writes": [], "move_aside": [],
             "must_exist": [], "keep": [], "schema": None, "attempts": 1, "retry_prompt": None,
             "retry_previous": None, "resume_session": True, "continue_prompt": None,
-            "lost_prompt": None, "incomplete_prompt": None},
+            "lost_prompt": None, "incomplete_prompt": None, "environment_prompt": None},
     "compute": {"compute": REQUIRED, "outputs": None},
     "choose": {"candidates": REQUIRED, "order": REQUIRED, "copy": None},
     "trash": {"folder": REQUIRED, "keep": [], "to": None},
@@ -129,6 +129,7 @@ WORKED_OUT = {
     "continue_prompt": "the prompt",
     "lost_prompt": "the prompt",
     "incomplete_prompt": "the continue_prompt",
+    "environment_prompt": "none",
     "only": "every file",
     "outputs": "every name it computes",
     "copy": "nothing is copied",
@@ -145,6 +146,9 @@ LOST_FILLED = ("prompt", "calls")
 # What run.py fills in an ask step's incomplete_prompt besides the step's values: the must_exist
 # paths that are missing (steps.unfinished_text).
 INCOMPLETE_FILLED = ("missing",)
+# What run.py fills in an ask step's environment_prompt besides the step's values: the session's
+# temp folder (steps.with_environment).
+ENVIRONMENT_FILLED = ("temp",)
 # The limits of one harness run (a run_harness step's `limits`); 0 = none. There is no limit on
 # the number of calls (the user's decision of 2026-10-07).
 LIMIT_KEYS = {"problem_timeout_seconds": 0, "problem_token_limit": 0, "max_parallel_calls": 2}
@@ -177,8 +181,8 @@ OUTPUTS = {
 ITEM_FIELDS = ("id", "file", "sha256", "text")  # an item of problems_in(...)
 # The fields of a step that hold formulas (README.md, "Formulas"); lists and mappings of them too.
 FORMULA_FIELDS = ("if", "items", "from", "harness", "problem", "limits", "workspace", "folder",
-                  "prompt", "continue_prompt", "lost_prompt", "incomplete_prompt", "schema",
-                  "retry_prompt")
+                  "prompt", "continue_prompt", "lost_prompt", "incomplete_prompt",
+                  "environment_prompt", "schema", "retry_prompt")
 FORMULA_LISTS = ("reads", "writes", "must_exist")
 FORMULA_MAPS = ("values", "set", "compute", "save", "index")
 
@@ -649,8 +653,9 @@ def check_folders(workflow, warn):
         shared = (Path("/tmp").resolve(), Path("/private/tmp"))
         for name, path in usable:
             if any(inside(path, root) for root in shared):
-                warn(f"folders.{name} ({path}) is under /tmp, where sandboxed harnesses can read "
-                     "and write it: keep the folders under your home folder", f"folders.{name}")
+                warn(f"folders.{name} ({path}) is under /tmp, which every program of this machine "
+                     "shares (and the sessions' shells may not read): keep the folders under your "
+                     "home folder", f"folders.{name}")
 
 
 def used_models(workflow):
@@ -882,6 +887,10 @@ def check_runner(workflow, warn):
     for key in ("codex_settings", "codex_sub_agents"):
         if not isinstance(runner.get(key, {}), dict):
             warn(f"runner.{key} must be a mapping of key: value", f"runner.{key}")
+    if isinstance(runner.get("network_sites"), list) and runner["network_sites"]:
+        warn("runner.network_sites limits nothing: a step with network: true reaches every host, "
+             "with WebSearch, WebFetch and its shell alike (Claude Code's WebFetch(domain:*) opens "
+             "every host to the shell too). The list can go", "runner.network_sites")
     for key in ("network_sites", "repository_readable", "never_readable"):
         if key in runner and not (isinstance(runner[key], list)
                                   and all(isinstance(item, str) for item in runner[key])):
@@ -1264,20 +1273,26 @@ def check_ask(workflow, warn, where, step):
     if not isinstance(values, dict):
         warn(f"{where}.values must be a mapping of placeholders to formulas", f"{where}.values")
         values = {}
-    for field in ("prompt", "continue_prompt", "lost_prompt", "incomplete_prompt"):
+    for field in ("prompt", "continue_prompt", "lost_prompt", "incomplete_prompt",
+                  "environment_prompt"):
         name = text_name(step.get(field))
         if name is None or not isinstance(workflow.texts.get(name), str):
             continue
         used = placeholders(workflow.texts[name])
         filled = {"lost_prompt": (*values, *LOST_FILLED),
-                  "incomplete_prompt": (*values, *INCOMPLETE_FILLED)}.get(field, values)
+                  "incomplete_prompt": (*values, *INCOMPLETE_FILLED),
+                  "environment_prompt": (*values, *ENVIRONMENT_FILLED)}.get(field, values)
         for word in used:
             if word not in filled:
                 warn(f"texts.{name} has {{{word}}}, which step {where} does not fill: a likely "
                      "missing value (it is sent as written)", f"{where}.{field}")
         if field == "prompt":
+            # A value may be there for the text sent after the prompt (environment_prompt) too.
+            other = text_name(step.get("environment_prompt"))
+            extra = placeholders(workflow.texts[other]) if other and isinstance(
+                workflow.texts.get(other), str) else []
             for key in values:
-                if key not in used:
+                if key not in used and key not in extra:
                     warn(f"{where}.values.{key} is not used by texts.{name}",
                          f"{where}.values.{key}")
     retry = text_name(step.get("retry_prompt"))
@@ -2704,20 +2719,29 @@ def text_figures(text):
 
 def outline_texts(workflow, lines, text_users):
     """Every text of the file: where it is written, its file, its figures, the placeholders the
-    steps that send it fill (and those run.py fills), and who reads it."""
+    steps that send it fill (and those run.py fills), which of those it need not use (optional:
+    the names filled only where it is sent as a continue_prompt or an environment_prompt, which a
+    session gets after it has had the prompt), and who reads it."""
     filled = {"judge_retry": {"prompt", "schema", "previous"},
               "goal_resume_long_prompt": {"prompt"}}  # filled by run.py
+    required = {name: set(names) for name, names in filled.items()}
     for _, step in every_step(workflow):
         values = step.get("values") if isinstance(step.get("values"), dict) else {}
         plain = step.get("kind") == "run_harness"  # a plain llm() call's texts: {prompt}
-        for field_name in ("prompt", "continue_prompt", "lost_prompt", "incomplete_prompt"):
+        for field_name in ("prompt", "continue_prompt", "lost_prompt", "incomplete_prompt",
+                           "environment_prompt"):
             name = text_name(step.get(field_name))
             if name:
-                filled.setdefault(name, set()).update({"prompt"} if plain else values)
+                names = set({"prompt"} if plain else values)
                 if field_name == "lost_prompt" and not plain:
-                    filled[name].update(LOST_FILLED)
+                    names.update(LOST_FILLED)
                 if field_name == "incomplete_prompt":
-                    filled[name].update(INCOMPLETE_FILLED)
+                    names.update(INCOMPLETE_FILLED)
+                if field_name == "environment_prompt":
+                    names.update(ENVIRONMENT_FILLED)
+                filled.setdefault(name, set()).update(names)
+                if field_name not in ("continue_prompt", "environment_prompt"):
+                    required.setdefault(name, set()).update(names)
         if step.get("kind") == "ask" and text_name(step.get("retry_prompt")):
             filled.setdefault(text_name(step["retry_prompt"]), set()).update(
                 {"prompt", "schema", "previous"})
@@ -2747,6 +2771,7 @@ def outline_texts(workflow, lines, text_users):
                  "file": file, "style": style}
         entry.update(text_figures(value))
         entry["filled"] = sorted(filled.get(name, set()))
+        entry["optional"] = sorted(filled.get(name, set()) - required.get(name, set()))
         entry["used_by"] = users
         entry["error"] = value.reason if isinstance(value, Missing) else None
         found.append(entry)

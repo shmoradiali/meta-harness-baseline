@@ -62,11 +62,13 @@ def kill_tree(process):
         pass
 
 
-def codex_rate_limits(command=("codex",), timeout=20, stop=None):
+def codex_rate_limits(command=("codex",), timeout=20, stop=None, env=None):
     """The `rateLimits` object of `codex app-server`'s account/rateLimits/read, or None; never
     raises. One app-server session over stdio (initialize, initialized, the read), started in a
     process group of its own and killed with it when done, so a wrapper (the npm `codex` shim)
-    leaves nothing behind. `stop` (a threading.Event) ends the wait early."""
+    leaves nothing behind. `stop` (a threading.Event) ends the wait early. `env`: the server's
+    environment (run.py gives the cleaned one of every CLI, runtime.cli_environment); None: this
+    process's."""
     try:
         process = subprocess.Popen(
             list(command) + ["app-server"],
@@ -78,6 +80,7 @@ def codex_rate_limits(command=("codex",), timeout=20, stop=None):
             errors="replace",
             bufsize=1,
             start_new_session=os.name != "nt",
+            env=env,
         )
     except (OSError, ValueError, TypeError):
         return None
@@ -150,12 +153,13 @@ def codex_rate_limits(command=("codex",), timeout=20, stop=None):
             pass
 
 
-def codex_weekly(command=("codex",), timeout=20, stop=None):
+def codex_weekly(command=("codex",), timeout=20, stop=None, env=None):
     """The Codex account's weekly window, or None when it cannot be read; never raises.
 
     {"used_percent", "window_minutes", "resets_at" (epoch seconds), "plan", "credits"}. The figure
-    is account-wide: it includes everything else the account does."""
-    return weekly_window(codex_rate_limits(command, timeout, stop))
+    is account-wide: it includes everything else the account does. `env` as for
+    codex_rate_limits."""
+    return weekly_window(codex_rate_limits(command, timeout, stop, env))
 
 
 def windows_of(limits):

@@ -13,6 +13,7 @@ folder (prompt.txt, launch.json, request.json)."""
 
 from __future__ import annotations
 
+import glob
 import hashlib
 import json
 import math
@@ -33,6 +34,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+import leftovers
 import resources
 
 ROOT = Path(__file__).resolve().parent.parent  # the repository: this file is in runner/
@@ -176,20 +178,11 @@ UNAVAILABLE = re.compile(
 STARTUP_WATCHDOG = 120
 # runner.sandbox: Codex calls get a permission profile (ask sessions; run_harness takes its own).
 SANDBOX = True
-# runner.network_sites: the hosts a Claude Code shell may reach in a session with network (the
-# research sites; a name also covers its subdomains), in case the CLI ignores WebFetch(domain:*).
-NETWORK_SITES = [
-    "arxiv.org",
-    "github.com",
-    "githubusercontent.com",
-    "openreview.net",
-    "aclanthology.org",
-    "semanticscholar.org",
-    "huggingface.co",
-    "doi.org",
-    "pypi.org",
-    "pythonhosted.org",
-]
+# runner.network_sites: hosts added to the list of hosts a Claude Code shell may reach in a session
+# with network (a name also covers its subdomains). It limits nothing: the WebFetch(domain:*) rule
+# of such a session opens every host to its shell too (checked with Claude Code 2.1.289), so the
+# shipped files give none.
+NETWORK_SITES = []
 # runner.claude_env: environment variables of every Claude Code process (see the notes above
 # CLAUDE_FILE_TOOLS): the CLI's own API retries at their maximum, no self-update, and a web search
 # budget of 2000 per session (200 by default, then nothing).
@@ -542,12 +535,12 @@ def usage_limit(directory):
     status "rejected") and from the error lines of stderr.txt (not tool-log lines, paths left out);
     never from the model's text."""
     directory = Path(directory)
-    for event in read_events(directory / "stdout.jsonl"):
+    events = read_events(directory / "stdout.jsonl")
+    for position, event in enumerate(events):
         if event.get("type") == "rate_limit_event":
             info = event.get("rate_limit_info")
             if isinstance(info, dict) and info.get("status") == "rejected":
-                window = info.get("rateLimitType") or "usage"
-                return f"Claude Code rate_limit_event: {window} limit rejected the request"
+                return rejected_words(info, events[position + 1:])
         for text in error_words(event):
             found = limit_words(text)
             if found:
@@ -557,6 +550,32 @@ def usage_limit(directory):
         if limit_words(PATH_WORD.sub(" ", line)):
             return line.strip()[:300]
     return None
+
+
+# The windows of Claude Code's rate_limit_event (rateLimitType), in words.
+LIMIT_WINDOWS = {"seven_day": "weekly", "five_hour": "5-hour"}
+
+
+def rejected_words(info, later):
+    """A rejected rate_limit_event in words: the CLI's own sentence when a later result with
+    is_error says the limit is reached (limit_words), else "Claude Code's weekly limit is used up
+    (it resets 13 Oct 18:00)", the reset in local time when the event has it. Never empty: the
+    callers test the words as true or false."""
+    for event in later:
+        if event.get("type") == "result" and event.get("is_error"):
+            found = limit_words(event.get("result"))
+            if found:
+                return found
+    window = LIMIT_WINDOWS.get(info.get("rateLimitType"), "usage")
+    words = f"Claude Code's {window} limit is used up"
+    resets = info.get("resetsAt")
+    if isinstance(resets, (int, float)) and not isinstance(resets, bool) and resets > 0:
+        try:
+            moment = datetime.fromtimestamp(resets).astimezone()
+            words += f" (it resets {moment.day} {moment.strftime('%b %H:%M')})"
+        except (OverflowError, OSError, ValueError):
+            pass
+    return words
 
 
 def signed_out(directory):
@@ -854,6 +873,35 @@ def retry_pause(delay, *, cancel_event=None, ended=None, key=None):
             time.sleep(step)
 
 
+def stopped_record(directory, kind, detail):
+    """error.json of a call that was stopped, not failed: by a pause, the account's usage limit or
+    an outage (an Interruption). As goal.error_record writes it for a goal session: {"type":
+    "Interruption", "kind", "detail", "error"}, with the record the call itself had written
+    ("cause"). Never raises."""
+    path = Path(directory) / "error.json"
+    try:
+        cause = read_json(path)
+    except (OSError, ValueError):
+        cause = None
+    if isinstance(cause, dict) and cause.get("type") == "Interruption" and "cause" in cause:
+        cause = cause["cause"]  # stopped twice (an outage, then the pause it asked for)
+    record = {"type": "Interruption", "kind": kind, "detail": str(detail or "")}
+    record["error"] = f"{kind}: {detail}" if detail else kind
+    if cause is not None:
+        record["cause"] = cause
+    try:
+        write_json(path, record)
+    except OSError:
+        pass
+
+
+def interrupted_record(directory):
+    """stopped_record with the reason of the run's pause (INTERRUPT), when one was asked for."""
+    reason = INTERRUPT.reason()
+    if reason is not None:
+        stopped_record(directory, reason["kind"], reason["detail"])
+
+
 def waiting_call(once, directory, who, cancel_event=None, *, on_retry=None):
     """An ask session that survives a short outage: a transient failure is tried again, in the
     same folder, as long as the transient window allows (retry_delay), each failed attempt's
@@ -876,17 +924,20 @@ def waiting_call(once, directory, who, cancel_event=None, *, on_retry=None):
                 if kind is None or not waits_out(error, kind):
                     outcome = f"failed: {str(error)[:200]}"
                     raise
-                INTERRUPT.check()  # a pause under way: this call is stopped, not failed
+                if INTERRUPT.is_set():  # a pause under way: this call is stopped, not failed
+                    interrupted_record(directory)
+                    INTERRUPT.check()
                 if kind == "usage_limit":
                     outcome = "interrupted (usage limit)"
-                    raise interruption(
-                        "usage_limit", limit_wait_reason(error, directory) or str(error)
-                    ) from error
+                    words = limit_wait_reason(error, directory) or str(error)
+                    stopped_record(directory, "usage_limit", words)
+                    raise interruption("usage_limit", words) from error
                 failures += 1
                 delay = retry_delay(failures, waited)
                 if delay is None:
                     outcome = "interrupted (outage)"
                     words = outage_words(error, failures - 1, waited)
+                    stopped_record(directory, "outage", words)
                     raise interruption("outage", words) from error
                 kept = set_aside(directory)
                 if on_retry is not None:
@@ -934,6 +985,121 @@ def write_json(path, value):
     temporary.replace(path)
 
 
+# --- The processes a call starts: their environment, their tags, what they leave behind ---------
+#
+# Every CLI process (Codex, Claude Code, a goal session's app-server) gets of run.py's own
+# environment only what the programs need (CLI_VARIABLES), as a harness gets only its own
+# (child_environment): nothing of the program that started run.py (a terminal, the web UI, a Claude
+# Code session), so no SSH agent socket and no messaging or session token. The runner's own
+# variables come after it: the tags (process_tags), runner.claude_env, the model's env. A variable
+# a CLI needs beyond these goes into the model's env (or runner.claude_env) in the workflow file.
+CLI_VARIABLES = frozenset({
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TZ", "TERM", "TMPDIR",
+    "CODEX_HOME", "CLAUDE_CONFIG_DIR",
+    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
+    "__CF_USER_TEXT_ENCODING",
+    # A machine that reaches the providers through a proxy, or with its own certificates.
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+    "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+    # A CLI signed in with an API key or a token (`claude setup-token`), or pointed at another
+    # endpoint, instead of an account in its own store.
+    "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN",
+    "OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_API_KEY",
+    # Windows.
+    "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "APPDATA",
+    "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "SYSTEMDRIVE", "HOMEDRIVE", "HOMEPATH",
+})
+CLI_PREFIXES = ("LC_",)
+# MH_RUN of the processes this run.py starts: the records folder of the flow it runs (engine.run
+# sets it; None outside a flow). With MH_EPISODE (an episode's solver-NNN folder) and MH_CALL (one
+# attempt of one call, or one launch of a harness) it tags every process the runner starts, and
+# everything those start (Codex passes its environment on to every command): leftovers.py finds
+# what they left running by these tags.
+RUN_TAG = None
+LEFTOVERS_FILE = "leftovers.json"  # what a sweep found, in the call's or the episode's folder
+
+
+def cli_environment():
+    """The part of run.py's environment that a CLI process gets (CLI_VARIABLES)."""
+    windows = os.name == "nt"
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if (key.upper() if windows else key) in CLI_VARIABLES or key.startswith(CLI_PREFIXES)
+    }
+
+
+def process_tags(episode=None, call=None):
+    """The MH_ variables of a process the runner starts (see RUN_TAG)."""
+    tags = {"MH_RUN": str(RUN_TAG)} if RUN_TAG else {}
+    if episode:
+        tags["MH_EPISODE"] = str(episode)
+    if call:
+        tags["MH_CALL"] = str(call)
+    return tags
+
+
+def new_tag():
+    """A new MH_CALL: one attempt of one call, or one launch of a harness."""
+    return uuid.uuid4().hex
+
+
+def note_leftovers(directory, swept, what, when, where, to=None):
+    """What a sweep found (leftovers.sweep's answer): kept in `directory`/leftovers.json when it
+    found anything, with a warning only when something had to be stopped (or could not be): to
+    WARN, at `where`, or appended to the list `to` (an episode's warnings, which result.json
+    keeps). A process stuck while exiting is said to be stuck, never stopped. Returns the
+    warning's text, or None. Never raises."""
+    if not swept or not (swept.get("found") or swept.get("errors")):
+        return None
+    try:
+        write_json(Path(directory) / LEFTOVERS_FILE, {"at": datetime.now().astimezone().isoformat(
+            timespec="seconds"), "when": when, **swept})
+    except OSError:
+        pass
+    if not (swept.get("killed") or swept.get("errors")):
+        return None
+    text = (
+        f"{what} left processes running, found at {when}: {leftovers.stopped_words(swept)}; see "
+        f"{Path(directory) / LEFTOVERS_FILE}"
+    )
+    if to is not None:
+        to.append(text)
+    else:
+        warn(text, where)
+    return text
+
+
+def end_of_call(tag, directory, *, process=None, folders=(), since=None, left=False):
+    """The end of one call attempt (execute; a goal session's shutdown). The CLI's own process, if
+    it still runs (the call is stopped: a pause, a cancel, a limit, its timeout), is frozen and
+    killed with everything below it, whatever session each is in (leftovers.stop_tree): the call's
+    work in progress. Then what still carries the attempt's tag (MH_CALL), or was left behind in
+    `folders` (an ask session's own working and temp folders, which no other call uses), is what
+    the call left running: leftovers.sweep stops it, from `since` (epoch seconds) on, and
+    note_leftovers keeps it in the call folder. `left`: what stop_tree found below the CLI counts
+    as left running too (a goal session whose goal was complete). Returns the sweep's answer, or
+    None where processes cannot be listed (Windows). Never raises."""
+    if not leftovers.supported() or not (tag or folders):
+        return None
+    try:
+        stopped = leftovers.empty()
+        if process is not None and process.poll() is None:
+            stopped = leftovers.stop_tree(process.pid)
+        swept = leftovers.sweep(call=tag, folders=folders, since=since)
+        if left:
+            below = {key: [item for item in stopped[key] if item.get("why") != ["root"]]
+                     for key in ("found", "killed", "stuck", "gone")}
+            for key, items in below.items():
+                swept[key] = items + swept[key]
+    except Exception as error:  # noqa: BLE001 -- the end of a call must never fail it.
+        swept = {**leftovers.empty(), "errors": [f"the sweep failed: {error!r}"]}
+    note_leftovers(directory, swept, f"The call {directory}", "the end of the call",
+                   {"source": "call", "where": str(directory)})
+    return swept
+
+
 def stop_process(process):
     """Kill a process with its process group (its tree on Windows), then reap it."""
     if os.name == "nt":
@@ -970,21 +1136,25 @@ def execute(
     on_start=None,
     startup_timeout=0,
     watch=None,
+    folders=(),
 ):
     """0 means unlimited. Always retain launch details, output, and failure details.
 
-    `env` adds variables to the child's environment (Claude Code's settings, a model's env).
-    `on_start(process)` is called once the process runs (the episode's memory sampler registers
-    its pid). startup_timeout > 0: raise StartupStall (after killing the process group) when the
-    process has written nothing to stdout.jsonl that many seconds after its start. watch(), if
-    given, is called about every 0.2 s while the process runs (a Codex session reads its thread
-    id there). The call is stopped (its process group killed) within 0.2 s of cancel_event being
-    set (InfrastructureError "Evaluation cancelled") or of INTERRUPT being set (Interruption: the
-    run is pausing)."""
+    The child's environment is cli_environment(), then the tags (process_tags: MH_RUN, and an
+    MH_CALL of its own, which launch.json keeps as "tag"), then `env` (Claude Code's settings, a
+    model's env, a base model's MH_EPISODE). `on_start(process)` is called once the process runs
+    (the episode's memory sampler registers its pid). startup_timeout > 0: raise StartupStall
+    (after killing the process) when the process has written nothing to stdout.jsonl that many
+    seconds after its start. watch(), if given, is called about every 0.2 s while the process runs
+    (a Codex session reads its thread id there). The call is stopped (the CLI killed with
+    everything below it) within 0.2 s of cancel_event being set (InfrastructureError "Evaluation
+    cancelled") or of INTERRUPT being set (Interruption: the run is pausing). However the call
+    ends, end_of_call then stops what it left running: what carries its MH_CALL, and what was left
+    behind in `folders` (an ask session's own folders)."""
     INTERRUPT.check()  # Nothing starts while the run pauses.
     directory.mkdir(parents=True, exist_ok=True)
-    started = time.monotonic()
-    launch = {"command": command, "cwd": str(cwd), "timeout_seconds": timeout}
+    started, begun, tag = time.monotonic(), time.time(), new_tag()
+    launch = {"command": command, "cwd": str(cwd), "timeout_seconds": timeout, "tag": tag}
     write_json(directory / "launch.json", launch)
     process = feeder = None
     try:
@@ -1004,9 +1174,10 @@ def execute(
                 encoding="utf-8",
                 start_new_session=os.name != "nt",
                 env={
-                    **os.environ,
+                    **cli_environment(),
                     "PYTHONIOENCODING": "utf-8",
                     "PYTHONDONTWRITEBYTECODE": "1",
+                    **process_tags(call=tag),
                     **(env or {}),
                 },
             )
@@ -1053,17 +1224,22 @@ def execute(
         if process.returncode:
             raise InfrastructureError(f"Process exited {process.returncode}; see {directory}")
     except BaseException as error:
-        # Stop child processes too, so an expired deadline does not leave tools running.
-        if process is not None and process.poll() is None:
-            stop_process(process)
-        write_json(directory / "error.json", {"type": type(error).__name__, "error": str(error)})
+        record = {"type": type(error).__name__, "error": str(error)}
+        if isinstance(error, Interruption):  # stopped, not failed: what stopped it
+            record.update(kind=error.kind, detail=error.detail)
+        write_json(directory / "error.json", record)
         raise
     finally:
+        if process is not None:
+            # The CLI, if it still runs, with everything below it, then what the call left
+            # running: tools must not outlive it, writing into the folder a retry or the next call
+            # uses (end_of_call). Then its own group, and on Windows its tree.
+            end_of_call(tag, directory, process=process, folders=folders, since=begun - 2)
+            if process.poll() is None:
+                stop_process(process)
         if feeder is not None:
             feeder.join(timeout=5)  # The child has exited or was killed: the write has ended.
         if process is not None and os.name != "nt":
-            # Tools the CLI started and left running (its own group, start_new_session) must not
-            # outlive it: they would go on writing into the folder a retry or the next call uses.
             try:
                 os.killpg(process.pid, signal.SIGKILL)
             except OSError:
@@ -1293,18 +1469,24 @@ def capture_claude_reasoning(event, line, summaries, message_id, blocks):
 
 @dataclass(frozen=True)
 class Access:
-    """What a sandboxed process may touch beyond the system minimum and its working folder."""
+    """What a sandboxed process may touch beyond the system minimum and its working folder. temp:
+    a temp folder of its own (its TMPDIR; Claude Code's CLAUDE_CODE_TMPDIR), read and written like
+    its working folder, made before the call and emptied after it (call_temp); None: none."""
 
     read: tuple = ()
     write: tuple = ()
     network: bool = False
+    temp: object = None
 
     def describe(self):
-        return {
+        found = {
             "read": [str(path) for path in self.read],
             "write": [str(path) for path in self.write],
             "network": bool(self.network),
         }
+        if self.temp:
+            found["temp"] = str(self.temp)
+        return found
 
 
 def sandbox_available():
@@ -1361,19 +1543,40 @@ def granted(paths):
     return result
 
 
+# Codex 0.160.0 adds /private/tmp and /private/var/tmp, readable and writable, to every permission
+# profile, also to one that writes nothing (the judge's), though no flag asks for them: every
+# session would read and write the temp folders of the whole machine (other Claude Code sessions'
+# scratch files, copies of a run's records). Every profile denies them instead (TMP_DENIED), and
+# $TMPDIR (":tmpdir") unless the call has a temp folder of its own (Access.temp: its TMPDIR,
+# granted "write"; ":tmpdir" would deny it too). A deeper entry wins over these denials: a working
+# folder under /private/tmp stays writable (all checked with `codex sandbox`, 2026-10-09). A path
+# that this machine does not have (/private/var/tmp off macOS) is left out.
+TMP_DENIED = {":slash_tmp": "deny", "/private/var/tmp": "deny"}
+
+
 def profile_entries(access, *, workspace=None, executable="codex"):
-    """The filesystem table of a Codex permission profile; paths are real and must exist."""
+    """The filesystem table of a Codex permission profile; paths are real and must exist (a
+    folder to write, or the temp folder, is made). Every profile denies the machine's temp folders
+    (TMP_DENIED); its own temp folder, a deeper entry, stays writable."""
     entries = {":minimal": "read"}
     for path in base_roots(executable):
         entries[str(path)] = "read"
     for path in granted(access.read):
         if path.exists():
             entries[str(real(path))] = "read"
-    for path in granted(access.write):
+    writes = granted(access.write)
+    for path in writes:
         path.mkdir(parents=True, exist_ok=True)
         entries[str(real(path))] = "write"
+    if access.temp:
+        Path(access.temp).mkdir(parents=True, exist_ok=True)
+        entries[str(real(access.temp))] = "write"
     if workspace:
         entries[":workspace_roots"] = {".": workspace}
+    entries.update({path: mode for path, mode in TMP_DENIED.items()
+                    if path.startswith(":") or Path(path).is_dir()})
+    if not access.temp:
+        entries[":tmpdir"] = "deny"
     return entries
 
 
@@ -1453,7 +1656,8 @@ class Session:
                 sub-agents are its entry's ultracode setting: see uses_ultracode)
     access      the folders it may read and write besides its working folder, and the network
     hidden      paths it may not read (SPEC 5.9, computed by steps.hidden_paths): Claude gets
-                deny rules for them, Codex profiles are allowlists anyway
+                deny rules for those its file tools could reach (in_reach) and its shell's
+                denyRead, Codex profiles are allowlists anyway
     profile     the Codex permission profile's name: mh_<model name> for ask, mh_base_model
     schema      the JSON Schema file of an answer (Codex: --output-schema)
     session_id  Claude: the id of a kept session (--session-id) or of the session to resume
@@ -1472,6 +1676,8 @@ class Session:
     env         environment variables added to the CLI's process after runner.claude_env and the
                 model's env
     record      more fields for request.json (steps.ask: template, template_sha256, values)
+    shell_reads what a Claude Code session's shell may read besides its folders, and its file
+                tools may not (runner.repository_readable: the repository's .venv)
     """
 
     kind: str = "ask"
@@ -1491,6 +1697,7 @@ class Session:
     earlier: tuple = ()
     env: dict = field(default_factory=dict)
     record: dict = field(default_factory=dict)
+    shell_reads: tuple = ()
 
     def kept(self):
         """Whether the CLI keeps this session (it can be resumed later)."""
@@ -1693,20 +1900,27 @@ def path_forms(path):
     return list(dict.fromkeys([Path(os.path.abspath(path)), real(path)]))
 
 
-def claude_paths(session, workspace):
+def claude_paths(session, workspace, temp=None, results=None):
     """The folders a Claude Code ask session is confined by, resolved (a link both as given and as
-    resolved): hidden (no access at all), read_only (its `reads`: it reads but cannot change them),
-    writable (its `writes`, made when missing), add_dirs (the extra folders its file tools may
-    open). A hidden folder that holds the working folder or a granted one is opened up level by
-    level (hidden_paths)."""
+    resolved): hidden (no access at all), read_only (its `reads`, and its own tool outputs
+    `results`: it reads but cannot change them), writable (its `writes`, made when missing, and its
+    temp folder `temp`), add_dirs (the extra folders its file tools may open). A hidden folder
+    that holds the working folder or a granted one is opened up level by level (hidden_paths): the
+    Claude Code folder (~/.claude, hidden by runner.never_readable) down to `results`. Claude
+    Code's own temp folder of this user, which every Claude Code session shares, is hidden too
+    (claude_shared_temp)."""
     access = session.access
-    kept = [*granted(access.read), *granted(access.write)]
+    kept = [*granted(access.read), *granted(access.write), *(p for p in (temp, results) if p)]
     hidden = [
-        form for path in hidden_paths(session.hidden, workspace, kept) for form in path_forms(path)
+        form
+        for path in hidden_paths([*session.hidden, *claude_shared_temp()], workspace, kept)
+        for form in path_forms(path)
     ]
     read_only = [form for path in granted(access.read) for form in path_forms(path)]
+    if results is not None:
+        read_only += path_forms(results)
     writable = []
-    for path in granted(access.write):
+    for path in [*granted(access.write), *([temp] if temp else [])]:
         path.mkdir(parents=True, exist_ok=True)
         writable += path_forms(path)
     add_dirs = [path for path in read_only if path.is_dir()] + writable
@@ -1715,6 +1929,195 @@ def claude_paths(session, workspace):
         "read_only": list(dict.fromkeys(read_only)),
         "writable": list(dict.fromkeys(writable)),
         "add_dirs": list(dict.fromkeys(real(path) for path in add_dirs)),
+    }
+
+
+def in_reach(hidden, folders):
+    """The hidden paths that lie inside one of `folders` (the working folder and the --add-dir
+    folders: all that --restricted lets the file tools open). Only those get Read and Edit deny
+    rules: the file tools cannot open a path outside them anyway ("... is outside ...", checked
+    against the CLI), and a rule for each other entry of an opened-up folder (every project
+    folder of ~/.claude/projects) would make the command grow without limit."""
+    reach = [real(folder) for folder in folders]
+    return [
+        path
+        for path in hidden
+        if any(real(path) == folder or folder in real(path).parents for folder in reach)
+    ]
+
+
+# The temp folders of the machine. A Claude Code session's shell reads none of them, only its own
+# temp folder (Access.temp): Claude Code's per-user temp folder (/tmp/claude-<uid>, which every
+# Claude Code session on the machine shares) holds other sessions' scratch files and task outputs,
+# copies of runs' records and judges' prompts among them.
+TEMP_ROOTS = ("/tmp", "/private/tmp", "/var/folders", "/private/var/folders", "/var/tmp",
+              "/private/var/tmp")
+# Claude Code (2.1.289) keeps its own temp files in <CLAUDE_CODE_TMPDIR, else /tmp>/claude-<uid>
+# and gives a sandboxed command that folder as $TMPDIR, but only while CLAUDE_CODE_TMPDIR is short
+# enough for the Unix sockets it makes there: past it the CLI falls back to the shared
+# /tmp/claude-<uid> ("too long for AF_UNIX sockets; child-process $TMPDIR falls back ... Shorten
+# CLAUDE_CODE_TMPDIR to <=~30 bytes"). Hence the short temp folders (session_temp, call_temp), named
+# by their resolved path (/private/tmp on macOS): the Bash sandbox denies /tmp, and it refuses a
+# file made through the /tmp link even where it lets the session write the folder.
+CLAUDE_TEMP_MAX = 30
+# bashOutputMaxChars of an ask session with a shell: the most a command's output may have and still
+# reach the model whole (Claude Code takes 4,000 to 128,000; 30,000 by default). Past it the CLI
+# saves the output in the session's tool_results folder and sends a preview with the path.
+BASH_OUTPUT_MAX = 128000
+
+
+def claude_shared_temp():
+    """Claude Code's per-user temp folder that every session of this user shares
+    (/private/tmp/claude-<uid>), as given and resolved; [] on Windows."""
+    if os.name == "nt" or not hasattr(os, "getuid"):
+        return []
+    return path_forms(Path("/tmp") / f"claude-{os.getuid()}")
+
+
+def claude_config(environment=None):
+    """Claude Code's own folder for a process with this environment (added to run.py's):
+    CLAUDE_CONFIG_DIR, else HOME/.claude."""
+    merged = {**os.environ, **(environment or {})}
+    home = merged.get("HOME") or os.path.expanduser("~")
+    return Path(merged.get("CLAUDE_CONFIG_DIR") or os.path.join(home, ".claude"))
+
+
+def project_name(workspace):
+    """The name Claude Code 2.1.289 gives a working folder in <its folder>/projects/: every
+    character that is not a letter or a digit as "-" (a longer name than 200 characters is cut
+    and gets a hash of the CLI's own: such a folder is found by its first 200 characters)."""
+    return re.sub(r"[^A-Za-z0-9]", "-", str(workspace))
+
+
+def tool_results(environment, workspace, session_id):
+    """Where Claude Code 2.1.289 saves what a session's tools gave that is too long to send whole
+    (a shell command's output past bashOutputMaxChars: the model gets a preview and the path) and
+    the files WebFetch fetched (PDFs): <its folder>/projects/<working folder's name>/<session
+    id>/tool-results/, the same for the session's sub-agents and for every run that resumes it. The
+    session may read this folder, and nothing else of Claude Code's own."""
+    projects = claude_config(environment) / "projects"
+    name = project_name(workspace)
+    if len(name) > 200:
+        found = sorted(projects.glob(glob.escape(name[:200]) + "-*")) if projects.is_dir() else []
+        name = found[0].name if found else name[:200]
+    return projects / name / str(session_id) / "tool-results"
+
+
+def temp_root():
+    """Where the short temp folders are made: /tmp as it resolves (/private/tmp on macOS); a temp
+    folder of the system on Windows."""
+    return Path(tempfile.gettempdir()) if os.name == "nt" else Path(os.path.realpath("/tmp"))
+
+
+def short_hash(path, length):
+    return hashlib.sha256(str(Path(path).resolve()).encode("utf-8")).hexdigest()[:length]
+
+
+def run_prefix(records):
+    """The start of the names of a run's temp folders: mh-[<run>-]<4 hex>, where <run> is the
+    records folder's name (its letters and digits) when it fits (CLAUDE_TEMP_MAX)."""
+    label = re.sub(r"[^A-Za-z0-9]", "", Path(records).name)
+    room = CLAUDE_TEMP_MAX - len(f"{temp_root()}/mh-") - len("-") - 4 - 4
+    label = f"{label}-" if label and len(label) <= room else ""
+    return f"mh-{label}{short_hash(records, 4)}"
+
+
+def session_temp(records, workspace):
+    """The temp folder of an ask session with tools (Access.temp): <temp_root>/<run_prefix><4
+    hex>, the hex the start of the sha256 of the working folder: two runs of one name, and two
+    sessions of one run, never share one; one session's calls (a Continue, a retry) find the
+    same. Short enough for Claude Code (CLAUDE_TEMP_MAX)."""
+    return temp_root() / f"{run_prefix(records)}{short_hash(workspace, 4)}"
+
+
+def run_temps(records):
+    """The temp folders of a run's sessions (session_temp) that exist now."""
+    return sorted(temp_root().glob(f"{glob.escape(run_prefix(records))}????"))
+
+
+def call_temp(directory):
+    """A temp folder of one call of its own: <temp_root>/mh-c<8 hex of the call folder>, short
+    enough for Claude Code (CLAUDE_TEMP_MAX): a Claude base model's, whose episode folder is too
+    long for it."""
+    return temp_root() / f"mh-c{short_hash(directory, 8)}"
+
+
+def fresh_temp(path, directory):
+    """Make a call's temp folder `path` empty and private to this user (0700), before the call;
+    the folder that takes its place, or None when none can be made (a warning at `directory`).
+    Something that is not this user's own folder at that path (a link, a file, another user's
+    folder) is left alone and a new folder with a random name is used."""
+    path = Path(path)
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        info = None
+    except OSError:
+        info = False
+    mine = info is not None and info is not False and stat.S_ISDIR(info.st_mode)
+    mine = mine and not stat.S_ISLNK(info.st_mode) and info.st_uid == getattr(os, "getuid", int)()
+    try:
+        if info is None:
+            path.mkdir(mode=0o700)
+            return path
+        if mine:
+            shutil.rmtree(path)
+            path.mkdir(mode=0o700)
+            return path
+        other = Path(tempfile.mkdtemp(prefix=f"{path.name[:12]}-", dir=str(path.parent)))
+    except OSError as error:
+        warn(f"The temp folder {path} of {directory} could not be made ({error}): the call has "
+             "none of its own", {"source": "call", "where": str(directory)})
+        return None
+    warn(f"{path} is not a folder of this user's own (a link, a file or another user's): the call "
+         f"{directory} uses {other} as its temp folder instead",
+         {"source": "call", "where": str(directory)})
+    return other
+
+
+def clear_temp(path):
+    """After a call: its temp folder is removed (fresh_temp makes it again for the next call)."""
+    if path:
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def shell_filesystem(workspace, plan, read_only, shell_reads=()):
+    """The Bash sandbox's filesystem of a Claude Code session (sandbox.filesystem): its reads are
+    an allowlist. Denied: the home folder, the machine's temp folders (TEMP_ROOTS) and the hidden
+    paths; opened again within them (allowRead): the working folder, the session's read-only and
+    writable folders (its temp folder and its own tool outputs among them) and `shell_reads` (the
+    repository's .venv: runner.repository_readable). Writes: its writable folders (Claude Code adds
+    the working folder); never the read-only or hidden ones. System folders (/usr, /opt,
+    /Library, ...) stay readable. (Checked with Claude Code 2.1.289 against a local stand-in of
+    the Messages API: README.md, "What the runner does by itself".)"""
+    roots = [*path_forms(Path.home()), *(Path(p) for p in TEMP_ROOTS if Path(p).exists())]
+    allowed = [*path_forms(workspace), *plan["writable"], *read_only]
+    allowed += [form for path in shell_reads for form in path_forms(path)]
+
+    def within(path, folders):
+        return any(path == folder or folder in path.parents for folder in folders)
+
+    # A hidden path inside a denied root is denied with it, unless an allowed folder holds it (a
+    # deeper denial wins there: checked): only those are named, which keeps the list short.
+    hidden = [
+        path
+        for path in plan["hidden"]
+        if path.exists() and (not within(path, roots) or within(path, allowed))
+    ]
+    # Writes are an allowlist too: what may not be written is named where a folder it may write
+    # (its working folder, its writable ones, the --add-dir ones, which the CLI makes writable)
+    # holds it.
+    writable = [*path_forms(workspace), *plan["writable"], *read_only]
+    unwritable = [
+        path
+        for path in (*plan["hidden"], *read_only)
+        if path.exists() and within(path, writable)
+    ]
+    return {
+        "denyRead": [str(path) for path in dict.fromkeys([*roots, *hidden])],
+        "allowRead": [str(path) for path in dict.fromkeys(allowed)],
+        "denyWrite": [str(path) for path in dict.fromkeys(unwritable)],
+        "allowWrite": [str(path) for path in plan["writable"]],
     }
 
 
@@ -1808,10 +2211,11 @@ CONTEXT_FULL = (
 # Claude Code's words (2.1.289) when --session-id names a session it has already.
 SESSION_IN_USE = "is already in use"
 # What a CLI reports about a call that still answered and that is no cause for a warning of the
-# flow (it stays in the call's warnings.json): Codex's notices that it retries by itself and its
-# error items, the cost of each result of a session that woke again, and that ultracode was not
-# used.
-QUIET_FINDINGS = ("errors", "result_events", "ultracode_unused")
+# flow (it stays in the call's warnings.json): Codex's error items and its notices that it
+# reconnects by itself (retries: "Reconnecting... 2/5"), the cost of each result of a session that
+# woke again, that ultracode was not used, and the calls of a tool the session does not have that
+# the CLI answered itself ("No such tool available": nothing ran, and the model was told).
+QUIET_FINDINGS = ("errors", "retries", "result_events", "ultracode_unused", "refused_tools")
 
 
 def text_values(mapping):
@@ -1924,6 +2328,7 @@ def session_totals(folders, backend, session_id):
         events = read_events(Path(folder) / "stdout.jsonl")
         if named_session(events, backend) != session_id:
             continue  # another session's call, or one that never started
+        completed = False
         for event in events:
             if backend == "claude" and event.get("type") == "result":
                 models = event.get("modelUsage")
@@ -1931,7 +2336,13 @@ def session_totals(folders, backend, session_id):
                     found = {"modelUsage": models, "total_cost_usd": event.get("total_cost_usd")}
             elif backend == "codex" and event.get("type") == "turn.completed":
                 if isinstance(event.get("usage"), dict):
-                    found = dict(event["usage"])
+                    found, completed = dict(event["usage"]), True
+        if backend == "codex" and not completed:
+            # A call that was stopped: what its thread had then, from its usage.json (what the
+            # session file held of its requests, stopped_usage), so that the next call counts only
+            # its own.
+            total = stopped_total(folder)
+            found = total if total is not None else found
     return found
 
 
@@ -2043,22 +2454,194 @@ def session_record(session, session_id, kept, restored):
     }
 
 
+# Claude Code's words (2.1.289) in the result of a call of a tool the session does not have: the
+# CLI answers it itself, "<tool_use_error>Error: No such tool available: SendMessage. ...".
+NO_SUCH_TOOL = "No such tool available"
+REFUSALS = ("permission_denials", "permission_events")
+
+
+def denial_findings(results, events):
+    """The refusals of a Claude Code call, each once: the permission_denials of its result events
+    ({tool_name, tool_use_id, tool_input}), each with the message, decision_reason and agent_id of
+    the permission_denied event about the same tool call; and, as permission_events, the events
+    about a call that no denial names. {} when there is none."""
+    merged, by_id = [], {}
+    for result in results:
+        for denial in result.get("permission_denials") or []:
+            key = denial.get("tool_use_id") if isinstance(denial, dict) else None
+            if key is not None and key in by_id:
+                continue  # the same denial in a later result of the session
+            entry = dict(denial) if isinstance(denial, dict) else denial
+            merged.append(entry)
+            if key is not None:
+                by_id[key] = entry
+    rest = []
+    for event in events:
+        if event.get("subtype") != "permission_denied":
+            continue
+        entry = by_id.get(event.get("tool_use_id"))
+        if entry is None:
+            rest.append(event)
+            continue
+        for name in ("message", "decision_reason", "decision_reason_type", "agent_id"):
+            if name in event and name not in entry:
+                entry[name] = event[name]
+    found = {}
+    if merged:
+        found["permission_denials"] = merged
+    if rest:
+        found["permission_events"] = rest
+    return found
+
+
+def refused_calls(events, calls):
+    """The ids among `calls` ({tool_use_id: ...}) whose tool_result the CLI gave itself with an
+    error saying it has no such tool (NO_SUCH_TOOL): those calls never ran."""
+    found = set()
+    for event in events:
+        message = event.get("message") if event.get("type") == "user" else None
+        content = message.get("content") if isinstance(message, dict) else None
+        for block in content if isinstance(content, list) else []:
+            if (
+                isinstance(block, dict)
+                and block.get("type") == "tool_result"
+                and block.get("is_error")
+                and block.get("tool_use_id") in calls
+                and NO_SUCH_TOOL in json.dumps(block.get("content"))
+            ):
+                found.add(block["tool_use_id"])
+    return found
+
+
+def keep_refusals(directory, warnings):
+    """The findings of a Claude Code call that failed, for its warnings.json: what was found
+    before it failed, with the refusals of the result events its stream has (denial_findings)."""
+    kept = dict(warnings)
+    if not any(key in kept for key in REFUSALS):
+        events = read_events(Path(directory) / "stdout.jsonl")
+        results = [event for event in events if event.get("type") == "result"]
+        if results:
+            kept.update(denial_findings(results, events))
+    return kept
+
+
+def folders_to_make(path):
+    """The folders that path.mkdir(parents=True) makes: `path` and each parent that is missing,
+    deepest first."""
+    found = []
+    for folder in (Path(path), *Path(path).parents):
+        if folder.exists() or folder.is_symlink():
+            break
+        found.append(folder)
+    return found
+
+
+def remove_if_empty(folders):
+    """After a call: the folders it made only to grant them (folders_to_make), deepest first, as
+    long as they are still empty. A folder that holds anything stays, and so do its parents."""
+    for folder in folders:
+        try:
+            folder.rmdir()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            break
+
+
+def remove_cc_writes(folders):
+    """The empty .claude/.cc-writes folders that Claude Code (2.1.289) makes in every folder where
+    a shell command runs, also where the session may only read: removed from these folders after
+    the call, with the .claude folder when nothing else is in it. Nothing else is touched."""
+    for folder in folders:
+        for current, names, _ in os.walk(folder):
+            if ".claude" in names:
+                claude = Path(current) / ".claude"
+                try:
+                    marks = claude / ".cc-writes"
+                    if marks.is_dir() and not marks.is_symlink() and not any(marks.iterdir()):
+                        marks.rmdir()
+                    if claude.is_dir() and not claude.is_symlink() and not any(claude.iterdir()):
+                        claude.rmdir()
+                except OSError:
+                    pass
+            names[:] = [name for name in names if name != ".claude"]
+
+
+def refusal_place(denial):
+    """Where a refused action reached, in words: its file's folder (the session's own saved
+    outputs and Claude Code's folder named as such, the temp folders cut short); "" for a shell
+    command or an action without a path."""
+    tool = str(denial.get("tool_name") or "")
+    given = denial.get("tool_input") if isinstance(denial.get("tool_input"), dict) else {}
+    path = given.get("file_path") or given.get("path") or given.get("notebook_path")
+    if tool == "Bash" or not isinstance(path, str) or not path:
+        return ""
+    config = str(claude_config())
+    if path.startswith(config + os.sep) or path == config:
+        if f"{os.sep}tool-results{os.sep}" in path:
+            return "~/.claude/…/tool-results (its own saved output)"
+        return "~/.claude/…"
+    for root in ("/private/tmp/", "/tmp/", "/private/var/folders/", "/var/folders/"):
+        if path.startswith(root):
+            return f"{root}…"
+    folder = os.path.dirname(path)
+    home = os.path.expanduser("~")
+    return "~" + folder[len(home):] if folder.startswith(home + os.sep) else folder
+
+
+def refusal_words(warnings, label):
+    """The refusals of a call in words, each counted once (one per tool call), grouped by tool
+    and place: "Claude Code refused 4 actions of the proposer: 2 Read of ~/.claude/…/tool-results
+    (its own saved output), 1 Read of /tmp/…, 1 Bash command"; None when there is none."""
+    entries = list(warnings.get("permission_denials") or [])
+    entries += list(warnings.get("permission_events") or [])
+    seen, groups = set(), {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        key = entry.get("tool_use_id") or id(entry)
+        if key in seen:
+            continue
+        seen.add(key)
+        tool, place = str(entry.get("tool_name") or ""), refusal_place(entry)
+        groups[(tool, place)] = groups.get((tool, place), 0) + 1
+    if not groups:
+        return None
+    parts = [
+        f"{count} {tool} command{'s' if count > 1 else ''}" if tool == "Bash" and not place
+        else f"{count} {tool}" + (f" of {place}" if place else "")
+        for (tool, place), count in sorted(groups.items(), key=lambda item: -item[1])
+        if tool  # an event that names no tool is counted only
+    ]
+    total = sum(groups.values())
+    words = f"Claude Code refused {total} action{'s' if total > 1 else ''} of the {label}"
+    return f"{words}: {', '.join(parts)}" if parts else words
+
+
 def report(directory, warnings, session):
-    """Keep a call's findings in its warnings.json, and tell WARN about those that look wrong."""
+    """Keep a call's findings in its warnings.json, and tell WARN about those that look wrong:
+    Claude Code's refusals in plain words (refusal_words), any other finding by its key and count
+    ("unexpected_tools (1)"; Codex's findings too)."""
     if not warnings:
         return
     write_json(directory / "warnings.json", warnings)
     found = [key for key in warnings if key not in QUIET_FINDINGS]
-    if found:
-        words = ", ".join(
-            f"{key} ({len(warnings[key])})" if isinstance(warnings[key], list) else key
-            for key in found
-        )
-        warn(
-            f"The {session.label()} call {directory} ended with these findings of its CLI: "
-            f"{words}; see {directory / 'warnings.json'}",
-            {"source": "call", "where": str(directory)},
-        )
+    if not found:
+        return
+    refused = refusal_words(warnings, session.label()) if set(found) & set(REFUSALS) else None
+    others = [key for key in found if not (refused and key in REFUSALS)]
+    words = ", ".join(
+        f"{key} ({len(warnings[key])})" if isinstance(warnings[key], list) else key
+        for key in others
+    )
+    see = directory / "warnings.json"
+    if refused:
+        also = f"; it also reported {words}" if words else ""
+        text = f"{refused}{also}. The session went on; see {see}"
+    else:
+        text = f"The {session.label()} call {directory} ended with these findings of its CLI: "
+        text += f"{words}; see {see}"
+    warn(text, {"source": "call", "where": str(directory)})
 
 
 def claude_once(
@@ -2077,9 +2660,9 @@ def claude_once(
 
     What it may use follows the session. An ask session gets file tools and a Bash sandbox when
     session.tools (Bash allowed outright, with its environment scrubbed), the sub-agent tools with
-    session.ultracode, WebFetch and shell network (runner.network_sites) with
-    session.access.network, its reads (read-only) and writes as extra folders, and no access to
-    session.hidden; without tools its working folder is read-only. A base model gets file tools in
+    session.ultracode, WebFetch and shell network (every host) with session.access.network, its
+    reads (read-only) and writes as extra folders, and no access to session.hidden; without tools
+    its working folder is read-only. A base model gets file tools in
     its working folder (its entry's tools) and a shell only with its entry's shell, which may not
     read session.hidden; with its entry's ultracode setting also the sub-agent tools, which run
     inside the same confinement (uses_ultracode; the caller puts the keyword first in the prompt:
@@ -2110,7 +2693,39 @@ def claude_once(
     # Sessions whose sub-agents and background work may go wrong without spoiling the session:
     # an ask session's, and a base model's with ultracode.
     lenient = ask or ultracode
+    # An ask session with tools: its environment is scrubbed, so Claude Code runs it in its
+    # default mode, whatever mode is asked for (it says "Permission mode forced to default"): it
+    # is asked for that mode, and its Bash is allowed outright (it runs only in the sandbox). A
+    # base model's sandboxed Bash is approved by autoAllowBashIfSandboxed in dontAsk mode.
+    scrubbed = ask and session.tools
+    mode = "default" if scrubbed else "dontAsk"
     web = model.get("web_search", "disabled" if ask else "live")
+    # The session: kept under its id (a new one unless given), resumed, or not kept at all
+    # (keep false: an ask step with resume_session: false).
+    new = session.keep and not session.resume  # a resume needs the id of its session
+    session_id = session.session_id or (str(uuid.uuid4()) if new else None)
+    # Environment variables added to the CLI's own (request.json records them; see the notes
+    # above): runner.claude_env, then the model's env and the session's.
+    environment = {**CLAUDE_ENV, **text_values(model.get("env")), **text_values(session.env)}
+    if scrubbed:
+        environment["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1"
+    # A shell's temp folder of its own (Claude Code's CLAUDE_CODE_TMPDIR, which its commands get
+    # as $TMPDIR), made empty now and removed when the call ends: the step's (Access.temp), or one
+    # of the call's own when that path is too long for Claude Code (a base model's episode).
+    temp = Path(access.temp) if shell and access.temp else None
+    if temp is not None and len(str(temp).encode("utf-8")) > CLAUDE_TEMP_MAX:
+        temp = call_temp(directory)
+    if temp is not None:
+        temp = fresh_temp(temp, directory)
+    if temp is not None:
+        environment["CLAUDE_CODE_TMPDIR"] = str(temp)
+    # The session's own saved tool outputs and fetched files, which it may read (tool_results):
+    # made now, so that it can be granted, and removed after the call while it is still empty.
+    saved, made = None, []
+    if file_tools and (shell or network) and session_id:
+        saved = tool_results(environment, workspace, session_id)
+        made = folders_to_make(saved)
+        saved.mkdir(parents=True, exist_ok=True)
     allowed = list(CLAUDE_FILE_TOOLS) if file_tools else []
     if shell:
         allowed.append("Bash")
@@ -2120,7 +2735,8 @@ def claude_once(
         allowed.append("WebFetch")
     if ultracode:
         allowed += ULTRACODE_TOOLS
-    # WebFetch is allowed for every domain, which also opens the shell sandbox's network.
+    # WebFetch is allowed for every domain, which also opens the shell sandbox's network to every
+    # host (the workflow file's comments say so).
     rules = ["WebFetch(domain:*)" if tool == "WebFetch" else tool for tool in allowed]
     denied = ["mcp__*", "Skill", "PowerShell"]
     if not network:
@@ -2128,10 +2744,13 @@ def claude_once(
     if not ultracode:
         denied += ["Agent", "Task"]
     plan = {"hidden": [], "read_only": [], "writable": [], "add_dirs": []}
-    filesystem = {}
+    filesystem = None
     if ask:
-        plan = claude_paths(session, workspace)
-        for path in plan["hidden"]:
+        plan = claude_paths(session, workspace, temp, saved)
+        add_dirs = plan["add_dirs"] if file_tools else []
+        # Rules only for the hidden paths the file tools could reach (in_reach).
+        fenced = in_reach(plan["hidden"], [workspace, *add_dirs])
+        for path in fenced:
             denied += [
                 f"{kind}({rule_path(path)}{tail})"
                 for kind in ("Read", "Edit")
@@ -2141,21 +2760,36 @@ def claude_once(
         read_only = plan["read_only"] + ([] if session.tools else path_forms(workspace))
         for path in read_only:
             denied += [f"Edit({rule_path(path)}{tail})" for tail in ("", "/**")]
-        # The sandbox mounts what exists; the permission rules above name paths that may not yet.
-        filesystem = {
-            "denyRead": [str(path) for path in plan["hidden"] if path.exists()],
-            "denyWrite": [str(path) for path in (*plan["hidden"], *read_only) if path.exists()],
-            "allowWrite": [str(path) for path in plan["writable"]],
-        }
-        rule_paths = [*plan["hidden"], *read_only, *plan["writable"]]
-        add_dirs = plan["add_dirs"] if file_tools else []
+        if shell:
+            filesystem = shell_filesystem(workspace, plan, read_only, session.shell_reads)
+        else:
+            # The sandbox mounts what exists; the rules above name paths that may not yet.
+            filesystem = {
+                "denyRead": [str(path) for path in fenced if path.exists()],
+                "denyWrite": [str(p) for p in (*fenced, *read_only) if p.exists()],
+                "allowWrite": [str(path) for path in plan["writable"]],
+            }
+        rule_paths = [*fenced, *read_only, *plan["writable"]]
     else:
-        # --restricted confines the file tools to the working folder; these rules also keep the
-        # sandboxed Bash out of the hidden folders.
-        plan["hidden"] = hidden_paths(session.hidden, workspace) if shell else []
-        for path in plan["hidden"]:
+        # --restricted confines the file tools to the working folder (and its own tool outputs);
+        # these rules also keep the sandboxed Bash out of the hidden folders.
+        if shell:
+            plan["hidden"] = hidden_paths([*session.hidden, *claude_shared_temp()], workspace,
+                                          [p for p in (temp, saved) if p])
+        reach = [workspace, *(path for path in (temp, saved) if path is not None)]
+        fenced = in_reach(plan["hidden"], reach)  # (in_reach: only those get rules)
+        for path in fenced:
             denied += [f"Read({rule_path(path)})", f"Read({rule_path(path)}/**)"]
-        rule_paths, add_dirs = plan["hidden"], []
+        if temp is not None:
+            plan["writable"] = path_forms(temp)
+        if saved is not None:
+            plan["read_only"] = path_forms(saved)
+            for path in plan["read_only"]:
+                denied += [f"Edit({rule_path(path)}{tail})" for tail in ("", "/**")]
+        if shell:
+            filesystem = shell_filesystem(workspace, plan, plan["read_only"])
+        rule_paths = [*fenced, *plan["read_only"], *plan["writable"]]
+        add_dirs = [real(path) for path in (temp, saved) if path is not None and path.is_dir()]
     if network:
         net = {"allowedDomains": list(NETWORK_SITES)}
     else:
@@ -2168,11 +2802,7 @@ def claude_once(
         "autoMemoryEnabled": False,
         "disableClaudeAiConnectors": True,
         "permissions": {
-            "defaultMode": "dontAsk",
-            # A base model's sandboxed Bash is approved by autoAllowBashIfSandboxed in dontAsk mode.
-            # An ask session's environment scrub makes Claude Code fall back to its default mode
-            # (seen live: every cp/python3 call was "denied automatically, no approval surface"),
-            # so its Bash is allowed outright; it still runs only inside the Bash sandbox.
+            "defaultMode": mode,
             "allow": [rule for rule in rules if rule != "Bash" or ask],
             "deny": denied,
         },
@@ -2182,24 +2812,19 @@ def claude_once(
             "autoAllowBashIfSandboxed": True,
             "allowUnsandboxedCommands": False,
             "excludedCommands": [],
-            **({"filesystem": filesystem} if ask else {}),
+            **({"filesystem": filesystem} if filesystem is not None else {}),
             "network": net,
         },
     }
+    if ask and shell:
+        # A command's output up to this many characters reaches the model whole (the CLI's most;
+        # 30,000 by default); a longer one is saved in `saved`, which the session may read.
+        settings["bashOutputMaxChars"] = BASH_OUTPUT_MAX
     if ultracode:
         settings["enableWorkflows"] = True
     fast = fast_mode(model)
     if fast:
         settings["fastMode"] = True
-    # Environment variables added to the CLI's own (request.json records them; see the notes
-    # above): runner.claude_env, then the model's env and the session's.
-    environment = {**CLAUDE_ENV, **text_values(model.get("env")), **text_values(session.env)}
-    if ask and session.tools:
-        environment["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1"
-    # The session: kept under its id (a new one unless given), resumed, or not kept at all
-    # (keep false: an ask step with resume_session: false).
-    new = session.keep and not session.resume  # a resume needs the id of its session
-    session_id = session.session_id or (str(uuid.uuid4()) if new else None)
     if session.resume:
         session_flags = ["--resume", session_id]
     elif session_id:
@@ -2237,7 +2862,7 @@ def claude_once(
         "--disable-slash-commands",
         "--no-chrome",
         "--permission-mode",
-        "dontAsk",
+        mode,
         "--permission-prompts",
         "none",
         "--tools",
@@ -2273,6 +2898,8 @@ def claude_once(
             "add_dirs": [str(path) for path in add_dirs],
             "read_only": [str(path) for path in plan["read_only"]],
             "hidden": hidden,
+            "temp": str(temp) if temp is not None else None,
+            "tool_results": str(saved) if saved is not None else None,
             "requested": access.describe(),
         },
         "requested_overrides": settings,
@@ -2295,6 +2922,10 @@ def claude_once(
             raise PermanentError("A Claude Code session to resume needs its session id")
         check_rule_paths(rule_paths)
         tell(on_session, session_id, directory)
+        # What the call leaves running is looked for in its own folders too: an ask session's
+        # working folder and the temp folder of the call (no other call uses them). Not the
+        # folders it writes: one may be shared (papers/, which other runs read and search).
+        own = [workspace] if ask else []
         execute(
             command,
             directory,
@@ -2305,6 +2936,7 @@ def claude_once(
             on_start=on_start,
             startup_timeout=STARTUP_WATCHDOG,
             env=environment,
+            folders=[*own, *([temp] if temp is not None else [])],
         )
         events = []
         # Read line by line: an ultracode stream (sub-agent text, partial messages) is large. The
@@ -2335,14 +2967,9 @@ def claude_once(
         ):
             raise InfrastructureError("Claude Code did not complete successfully")
         result = results[-1]
-        denials = [
-            denial
-            for each in (results if lenient else [result])
-            for denial in each.get("permission_denials") or []
-        ]
-        if denials:
-            # A denied action is part of the trajectory; the answer is used.
-            warnings["permission_denials"] = denials
+        # A denied action is part of the trajectory; the answer is used. Each denial once, with
+        # the words of its permission_denied event (merged_denials).
+        warnings.update(denial_findings(results if lenient else [result], events))
         if len(results) > 1:
             # usage.json keeps the last result; whether its token counts are cumulative or per
             # turn is unverified, so the cost of every result is recorded for comparison.
@@ -2351,16 +2978,16 @@ def claude_once(
                 for each in results
             ]
         used, failure = set(), None  # failure: what fails a base model's call (v1's rules)
+        others = {}  # tool_use_id -> (name, a sub-agent's): calls of tools it was not given
         for event in events:
             if event["type"] == "error":
                 warnings.setdefault("error_events", []).append(event)
                 failure = failure or "Claude Code reported an invocation or permission error"
             if event.get("subtype") == "permission_denied":
                 # An action that was denied is part of the trajectory of a base model's session
-                # with sub-agents (they try things): a warning only. For a plain base model it
-                # fails the call (v1's rule), and for an ask session it is what the failure names
-                # when the session gave no answer.
-                warnings.setdefault("permission_events", []).append(event)
+                # with sub-agents (they try things): a warning only (denial_findings keeps it).
+                # For a plain base model it fails the call (v1's rule), and for an ask session it
+                # is what the failure names when the session gave no answer.
                 if ask or not ultracode:
                     failure = failure or "Claude Code reported an invocation or permission error"
             if event["type"] == "system" and event.get("subtype") == "init":
@@ -2392,10 +3019,19 @@ def claude_once(
                         continue
                     used.add(block.get("name"))
                     if block.get("name") not in {*allowed, *CLAUDE_INTERNAL_TOOLS}:
-                        # --tools and the deny rules refuse it anyway: a warning; the answer
-                        # is used.
-                        key = "subagent_unexpected_tools" if nested else "unexpected_tools"
-                        warnings.setdefault(key, []).append(block.get("name"))
+                        others[block.get("id")] = (block.get("name"), nested)
+        # A tool this session was not given: when the CLI answered the call itself with "No such
+        # tool available" (it never ran; the model then knows), refused_tools, which is no cause
+        # for a warning of the flow; else (it ran: --tools and the deny rules should have refused
+        # it) unexpected_tools, or subagent_unexpected_tools for a sub-agent's: a warning, and the
+        # answer is used.
+        refused = refused_calls(events, others)
+        for identifier, (name, nested) in others.items():
+            if identifier in refused:
+                warnings.setdefault("refused_tools", []).append(name)
+            else:
+                key = "subagent_unexpected_tools" if nested else "unexpected_tools"
+                warnings.setdefault(key, []).append(name)
         if failure and not ask:
             raise InfrastructureError(failure)
         if ultracode and not used & {"Workflow", "Agent"}:
@@ -2445,6 +3081,11 @@ def claude_once(
         subprocess.TimeoutExpired,
     ) as error:
         write_json(directory / "error.json", {"type": type(error).__name__, "error": str(error)})
+        # What the CLI refused before the call failed is kept all the same (warnings.json), but
+        # it is no warning of the flow: the failure says what happened (no report()).
+        kept = keep_refusals(directory, warnings)
+        if kept:
+            write_json(directory / "warnings.json", kept)
         missing = session_missing(directory) if session.resume else None
         if missing:
             raise SessionMissing(
@@ -2460,6 +3101,10 @@ def claude_once(
         record_reasoning(
             directory, backend="claude", enabled=model.get("reasoning_summary", "auto") != "none"
         )
+        clear_temp(temp)
+        if ask:
+            remove_cc_writes(dict.fromkeys(real(path) for path in plan["read_only"]))
+        remove_if_empty(made)
 
 
 # --- The tokens of Codex's sub-agents -----------------------------------------------------------
@@ -2747,6 +3392,44 @@ def with_sub_agents(usage, root, home, started, model):
     return usage + records, {key: value for key, value in notes.items() if value}
 
 
+def stopped_usage(directory, model, environment, started, restored):
+    """usage.json of a kept Codex exec call that ended before its turn.completed (a pause, a
+    usage limit, a failure): what its thread's requests since the call began spent, as Codex's
+    session file holds them (one token_usage_record per request), marked "partial", with the
+    thread's total then ("thread_total": what the session had before, `restored`, and this), and a
+    record per sub-agent as with_sub_agents gives them. So the episode's tokens and the problem's
+    token limit count it at once, and a call that resumes the thread counts only its own
+    (session_totals). Nothing when the session file cannot be found or read. Never raises."""
+    try:
+        thread = thread_of(directory / "stdout.jsonl")
+        home = codex_home({**os.environ, **(environment or {})})
+        found = session_file(home, thread) if thread else None
+        spent = session_spending(found[0], thread, started) if found else None
+        if spent is None or not any(spent.spent.values()):
+            return
+        record = {**spent.spent, "partial": True, "source": str(found[0])}
+        total = dict(restored or {})
+        for key in CODEX_COUNTS:
+            total[key] = count(total.get(key)) + count(spent.spent.get(key))
+        record["thread_total"] = total
+        usage, _ = with_sub_agents([record], thread, home, started, model)
+        write_json(directory / "usage.json", usage)
+    except Exception:  # noqa: BLE001, S110 -- counting must never fail a call.
+        pass
+
+
+def stopped_total(folder):
+    """The thread's total that a stopped Codex call's usage.json holds (stopped_usage), or None."""
+    try:
+        records = read_json(Path(folder) / "usage.json")
+    except (OSError, ValueError):
+        return None
+    for record in records if isinstance(records, list) else []:
+        if isinstance(record, dict) and isinstance(record.get("thread_total"), dict):
+            return dict(record["thread_total"])
+    return None
+
+
 def codex_once(
     model,
     prompt,
@@ -2879,6 +3562,16 @@ def codex_once(
         command += ["resume", str(session.session_id)]
     command.append("-")
     environment = {**text_values(model.get("env")), **text_values(session.env)}
+    # The call's temp folder of its own (Access.temp: granted in the profile above), its TMPDIR,
+    # which Codex passes on to its commands. An ask session's is emptied now and removed when the
+    # call ends; a base model's is its episode's, which the harness and the episode's other calls
+    # share (it goes with the episode).
+    temp = Path(access.temp) if access.temp else None
+    if temp is not None and ask:
+        temp = fresh_temp(temp, directory)
+    if temp is not None:
+        temp.mkdir(parents=True, exist_ok=True)
+        environment["TMPDIR"] = str(temp)
     restored = None
     if session.resume:
         stop_leftovers(session.earlier, directory)
@@ -2939,6 +3632,9 @@ def codex_once(
             startup_timeout=STARTUP_WATCHDOG,
             env=environment or None,
             watch=watch,
+            # (as claude_once: an ask session's own folders, not the ones it writes; a base
+            # model's temp folder is its episode's, which the episode's sweep covers)
+            folders=[workspace, *([temp] if temp is not None else [])] if ask else [],
         )
         watch()
         events = [
@@ -2973,12 +3669,15 @@ def codex_once(
             allowed |= {"web_search", "web_search_call"}
         if sub_agents:  # Codex's collaboration tools (spawn_agent, wait_agent, ...)
             allowed.add("collab_tool_call")
-        # A top-level error event (e.g. "Reconnecting...") or an error item is not fatal when the
-        # turn completes; keep them as warnings.
-        errors, unexpected = [], []
+        # A top-level error event or an error item is not fatal when the turn completes: kept
+        # (errors). Codex's notices that it reconnects by itself ("Reconnecting... 2/5 (HTTP
+        # 503)": the provider was busy for a moment) are kept apart (retries): no warning.
+        errors, unexpected, retries = [], [], []
         for event in events:
             if event["type"] == "error":
-                errors.append(event)
+                message = event.get("message")
+                reconnect = isinstance(message, str) and message.startswith("Reconnecting")
+                (retries if reconnect else errors).append(event)
             elif event["type"].startswith("item."):
                 item = event.get("item")
                 if not isinstance(item, dict) or item.get("type") not in allowed:
@@ -2989,6 +3688,8 @@ def codex_once(
                     errors.append(item)
         if errors:
             warnings["errors"] = errors
+        if retries:
+            warnings["retries"] = retries
         if unexpected:
             # Codex used a tool this session was not given: the answer is used, with a warning.
             warnings["unexpected_tools"] = unexpected
@@ -3041,6 +3742,10 @@ def codex_once(
             watch()
         except OSError:
             pass
+        if kept and not (directory / "usage.json").exists():
+            stopped_usage(directory, model, environment, started, restored)
+        if ask:
+            clear_temp(temp)
         record_reasoning(directory)
 
 
@@ -3279,6 +3984,12 @@ def codex_goal_once(
         "hidden": [str(path) for path in session.hidden],
         **session.record,
     }
+    # The server's environment gets the session's (the episode's MH_EPISODE) and, as an exec
+    # call's, TMPDIR: the call's temp folder (Access.temp), which its profile grants.
+    environment = text_values(session.env)
+    if session.access.temp:
+        Path(session.access.temp).mkdir(parents=True, exist_ok=True)
+        environment["TMPDIR"] = str(session.access.temp)
     try:
         outcome = goal.run_goal(
             model,
@@ -3296,6 +4007,7 @@ def codex_goal_once(
             resume_thread=resume_thread,
             resumed_from=resumed_from,
             record=record,
+            env=environment,
         )
     except InfrastructureError as error:
         # As codex_once does: name the folder and the provider's refusal (a permanent failure).
@@ -3542,6 +4254,8 @@ def usage_of(directory):
     for record in records:
         if not isinstance(record, dict):
             continue
+        if record.get("partial"):
+            usage["partial"] = True
         if backend == "codex":
             usage["input"] += count(record.get("input_tokens"))
             usage["cached"] += count(record.get("cached_input_tokens"))
@@ -3853,21 +4567,49 @@ def copy_files(source, target, limit=None):
     return skipped
 
 
-def harness_command(python, boot, harness, work, sandbox):
+def size_words(size):
+    """A file's size in MB: "37 MB", "0.3 MB" (one decimal below 10 MB)."""
+    megabytes = size / 1024 / 1024
+    return f"{megabytes:.1f} MB" if megabytes < 10 else f"{megabytes:.0f} MB"
+
+
+def skipped_words(work, names):
+    """The work files copy_files left out, each with its size or why: "big.npz (37 MB), link (a
+    link)", read before the folder is deleted."""
+    words = []
+    for name in names:
+        try:
+            info = (Path(work) / name).lstat()
+        except OSError:
+            words.append(f"{name} (unreadable)")
+            continue
+        if stat.S_ISLNK(info.st_mode):
+            words.append(f"{name} (a link)")
+        elif not stat.S_ISREG(info.st_mode):
+            words.append(f"{name} (a special file)" if not stat.S_ISDIR(info.st_mode)
+                         else f"{name} (a folder)")
+        else:
+            words.append(f"{name} ({size_words(info.st_size)})")
+    return ", ".join(words)
+
+
+def harness_command(python, boot, harness, work, sandbox, temp=None):
     """The command of a harness episode: the interpreter runs boot.py on the bundle's harness.py,
     under `codex sandbox` with the profile mh_harness when `sandbox` (it reads the bundle and
-    boot.py, reads and writes its working folder, and has no network)."""
+    boot.py, reads and writes its working folder and its temp folder `temp`, and has no network;
+    the machine's temp folders are denied: TMP_DENIED)."""
     command = [python, "-I", "-B", "-X", "utf8", str(boot), str(harness)]
     if not sandbox:
         return command
     codex = shutil.which("codex")
-    access = Access(read=(Path(harness).parent, boot), write=(work,))
+    access = Access(read=(Path(harness).parent, boot), write=(work,), temp=temp)
     profile = profile_arguments("mh_harness", profile_entries(access, executable=codex))
     return [codex, "sandbox", "-P", "mh_harness", "-C", str(work), *profile, "--", *command]
 
 
 def child_environment():
-    """The harness child gets no API keys or tokens from the controller's environment."""
+    """The harness child gets no API keys or tokens from the controller's environment (its
+    TMPDIR, the episode's temp folder, and its tags are added by Episode.launch)."""
     names = {
         "PATH",
         "HOME",
@@ -3904,6 +4646,9 @@ def child_environment():
 #    "tokens_weighted": weighted tokens of all its calls so far (what problem_token_limit counts),
 #    "paused_seconds", "waits": its waits for failed calls (result.json has them too),
 #    "calls": [the journal: one entry per call folder, in call order],
+#    "warnings": the episode's warnings so far (they survive a pause: result.json gets them all),
+#    "resumed": [{"kind", "detail", "at"} of each pause it was resumed after] (a note, not a
+#               warning; result.json has it too),
 #    "pause": {"kind", "detail", "at"}     (only while "paused")}
 # A journal entry: {"number", "dir" ("call-003"), "model" (the llm() model name), "goal" (a goal
 #   session), "prompt_sha256" (of the harness's own prompt), "state", "thread_id" (the session the
@@ -4121,6 +4866,9 @@ class Episode:
         self.waited_before = 0.0
         self.recorded = []
         self.differs = False
+        self.resumed = []  # the pauses it was resumed after: {kind, detail, at} each
+        self.temp = None  # the episode's temp folder: TMPDIR of the harness and its Codex calls
+        self.harness_tag = None  # MH_CALL of the harness's launch
 
     def run(self):
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -4186,6 +4934,8 @@ class Episode:
                 "paused_seconds": round(self.waited_before + self.waited_seconds(), 3),
                 "waits": waits,
                 "calls": list(self.journal.values()),
+                "warnings": list(self.warnings),
+                "resumed": list(self.resumed),
             }
             if pause is not None:
                 state["pause"] = pause
@@ -4227,12 +4977,20 @@ class Episode:
         used = round(sum(self.spent.values()), 1)
         if self.token_limit and used >= self.token_limit:  # limit_ending() ends the episode
             self.limit_hit = {"limit": "tokens", "limit_value": self.token_limit, "used": used}
-        pause = state.get("pause") or {}
-        why = f"{pause.get('kind')}: {pause.get('detail')}" if pause else "it did not end properly"
-        self.warnings.append(
-            f"Resumed ({why}): the harness was started again; its calls from before are "
-            "answered from the journal or continued, not paid for twice"
-        )
+        # The warnings of its earlier runs (a call's retry note among them) are its own still.
+        earlier = [str(text) for text in state.get("warnings") or []]
+        self.warnings = list(dict.fromkeys([*earlier, *self.warnings]))
+        self.resumed = [entry for entry in state.get("resumed") or [] if isinstance(entry, dict)]
+        pause = state.get("pause")
+        if isinstance(pause, dict) and pause:
+            # A recorded pause: a note (result.json "resumed"), not a warning.
+            self.resumed.append({key: pause.get(key) for key in ("kind", "detail", "at")})
+        else:
+            self.warnings.append(
+                "Resumed (it did not end properly): the harness was started again; finished "
+                "calls were reused, goal sessions went on in their threads, and a plain call that "
+                "was running went on in its session"
+            )
 
     def recount(self, entry):
         """Resume: what a call of the earlier run has spent. The journal says, but it is saved only
@@ -4336,6 +5094,10 @@ class Episode:
         )
         self.work = self.episode / "work"
         self.work.mkdir(exist_ok=True)
+        # The temp folder of the harness and its Codex calls (their TMPDIR; the machine's temp
+        # folders are denied to them), next to the working folder: it goes with the episode.
+        self.temp = self.episode / "tmp"
+        self.temp.mkdir(exist_ok=True)
         (self.work / "problem.md").write_text(self.problem, encoding="utf-8", newline="")
         settings = json.dumps({"models": self.names})
         boot = self.episode / "boot.py"
@@ -4345,7 +5107,8 @@ class Episode:
     def launch(self):
         boot, harness = self.episode / "boot.py", self.episode / "bundle" / self.source.name
         python = os.path.realpath(getattr(sys, "_base_executable", None) or sys.executable)
-        command = harness_command(python, boot, harness, self.work, self.sandbox)
+        command = harness_command(python, boot, harness, self.work, self.sandbox, self.temp)
+        self.harness_tag = new_tag()
         write_json(
             self.directory / "launch.json",
             {
@@ -4363,6 +5126,7 @@ class Episode:
                     "problem_token_limit": self.token_limit,
                     "max_parallel_calls": self.parallel or 0,
                 },
+                "tag": self.harness_tag,
             },
         )
         self.launched_at = time.monotonic()
@@ -4375,7 +5139,11 @@ class Episode:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=os.name != "nt",
-            env=child_environment(),
+            env={
+                **child_environment(),
+                "TMPDIR": str(self.temp),
+                **process_tags(episode=self.directory, call=self.harness_tag),
+            },
         )
         try:
             # The harness program: the codex sandbox wrapper, or the interpreter itself.
@@ -4673,7 +5441,9 @@ class Episode:
         if INTERRUPT.is_set():
             # A pause is under way: this call is stopped, not failed. Its entry stays "running"
             # (with its thread or session), and the harness, which is about to be stopped too,
-            # gets no answer.
+            # gets no answer. Its error.json says what stopped it.
+            if not isinstance(error, Interruption):
+                interrupted_record(folder)
             self.end_call(entry)
             retry.outcome, retry.reply = "interrupted", None
             return False
@@ -4703,13 +5473,17 @@ class Episode:
         kind = wait_kind(error, folder)
         if kind == "usage_limit":
             # Account wide: every call would fail the same way. Pause the run.
-            INTERRUPT.request("usage_limit", limit_wait_reason(error, folder) or detail)
+            words = limit_wait_reason(error, folder) or detail
+            stopped_record(folder, "usage_limit", words)
+            INTERRUPT.request("usage_limit", words)
             retry.reply, retry.outcome = None, "interrupted (usage limit)"
             return False
         retry.failures += 1
         delay = retry_delay(retry.failures, retry.waited)
         if delay is None:
-            INTERRUPT.request("outage", outage_words(error, retry.failures - 1, retry.waited))
+            words = outage_words(error, retry.failures - 1, retry.waited)
+            stopped_record(folder, "outage", words)
+            INTERRUPT.request("outage", words)
             retry.reply, retry.outcome = None, "interrupted (outage)"
             return False
         self.note_retry(entry, folder, kind, delay, detail, retry)
@@ -4760,9 +5534,10 @@ class Episode:
             step=f"{self.directory.name}/{entry['dir']}",
             model_name=model.get("name") or request.name,
             tools=bool(model.get("tools", True)),
-            access=Access(write=(self.work,)),
+            access=Access(write=(self.work,), temp=self.temp),
             hidden=tuple(self.deny_read),
             profile=BASE_PROFILE,
+            env={"MH_EPISODE": str(self.directory)},  # (leftovers.py)
         )
         prompt = request.prompt
         if request.goal:
@@ -4927,8 +5702,12 @@ class Episode:
         self.start_waiting()
 
     def shutdown(self):
-        """Kill the child's process group and every in-flight CLI call, then wait for them."""
+        """Stop the harness (its process with everything below it, whatever session each is in:
+        leftovers.stop_tree, then its process group) and every in-flight CLI call, then wait for
+        them. What they left running is swept when the episode ends or pauses (sweep)."""
         if self.process is not None:
+            if self.process.poll() is None and leftovers.supported():
+                leftovers.stop_tree(self.process.pid)
             stop_process(self.process)
         self.stop.set()
         for _, thread in list(self.running.values()):
@@ -5018,9 +5797,28 @@ class Episode:
                 pass  # result.json still carries the summary.
         return memory
 
+    def sweep(self, when, to=None):
+        """What the episode left running: processes that carry its MH_EPISODE (its harness, its
+        calls and what they started), or were left behind in its folder in the sandbox, are
+        stopped before that folder is kept, copied or deleted (leftovers.sweep); leftovers.json in
+        its records folder, and a warning when something had to be stopped (note_leftovers: to
+        WARN, or to the list `to`)."""
+        if not leftovers.supported():
+            return None
+        folders = [self.episode] if self.episode is not None else []
+        try:
+            swept = leftovers.sweep(episode=str(self.directory), folders=folders)
+        except Exception as error:  # noqa: BLE001 -- the end of an episode must never fail it.
+            swept = {**leftovers.empty(), "errors": [f"the sweep failed: {error!r}"]}
+        note_leftovers(self.directory, swept, f"The harness run {self.directory}", when,
+                       {"source": "step", "where": str(self.directory)}, to=to)
+        return swept
+
     def record_pause(self):
         """An interrupted episode is not over: state.json says "paused" and keeps the journal, the
-        work folder stays where it is (in the sandbox), and there is no result.json."""
+        work folder stays where it is (in the sandbox), and there is no result.json. What it left
+        running is stopped first (sweep): a resumed episode works in the same folder."""
+        self.sweep("its pause")
         self.stop_sampling()
         reason = INTERRUPT.reason() or {"kind": "stopped", "detail": "", "at": ""}
         pause = {key: reason[key] for key in ("kind", "detail", "at")}
@@ -5041,6 +5839,7 @@ class Episode:
         waited = min(self.waited_seconds(), elapsed)
         # The episode's active time: its earlier runs' (a resume) plus this run's, without waits.
         active = self.carried + elapsed - waited
+        self.sweep("its end", to=self.warnings)  # before its folder is copied and deleted
         copied = self.episode is None
         if self.work is not None and self.work.is_dir():
             try:
@@ -5049,7 +5848,9 @@ class Episode:
                 if skipped:
                     limit = f"{COPY_LIMIT / 1024 / 1024:g} MB"
                     self.warnings.append(
-                        f"Work files not copied (links, special or > {limit}): {skipped}"
+                        "Work files not kept, deleted with the harness's temporary folder (over "
+                        f"runner.copy_limit_mb = {limit}; links and special files are never "
+                        f"kept): {skipped_words(self.work, skipped)}"
                     )
             except OSError as problem:
                 self.warnings.append(f"Work folder not copied ({problem}); kept {self.episode}")
@@ -5078,6 +5879,8 @@ class Episode:
         )
         if self.warnings:
             result["warnings"] = self.warnings
+        if self.resumed:
+            result["resumed"] = self.resumed  # the pauses it went on after: a note
         write_json(self.directory / "result.json", result)
         self.save_state("limit" if status == "limit" else "done")
         if copied and self.episode is not None:

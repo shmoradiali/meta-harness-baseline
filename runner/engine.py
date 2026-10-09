@@ -33,6 +33,7 @@ from typing import Optional
 
 import yaml
 
+import leftovers
 import limits
 import resources
 import runtime
@@ -69,8 +70,8 @@ CANCELLED_RUN = (
     "{setting} to a new folder (the web UI's Start asks for a name)."
 )
 STOPPING = (
-    "Pausing: the work in progress is being saved, so that Continue goes on from here. Press "
-    "Ctrl+C again to stop at once."
+    "Pausing: the work in progress is being saved, so that Continue goes on from here. To stop at "
+    "once instead: Ctrl+C again in a terminal, or Force stop in the web UI."
 )
 
 
@@ -615,6 +616,8 @@ def run(workflow, flow, *, pause_after=None, new=False, notes=None):
         records = records.resolve()
         (records / PAUSING).unlink(missing_ok=True)  # one that a killed run.py left behind
         start_records(workflow, flow, records, notes or [])
+        previous_tag, runtime.RUN_TAG = runtime.RUN_TAG, str(records)
+        sweep_start(records)
         if pause_after is not None:
             runtime.write_json(records / PAUSE_AFTER, {"round": pause_after, "at": now()})
         monitor = RunMonitor(records, limits_command(workflow, flow))
@@ -634,8 +637,30 @@ def run(workflow, flow, *, pause_after=None, new=False, notes=None):
             runtime.WAITS.configure(None)
             runtime.INTERRUPT.unlisten(announce)
             runtime.WARN = previous_warn
+            runtime.RUN_TAG = previous_tag
             (records / PAUSING).unlink(missing_ok=True)
             runtime.INTERRUPT.clear()  # a later run in this process starts clean
+
+
+def sweep_start(records):
+    """At every start of run.py, before anything runs (this also covers a run.py that crashed or
+    was killed, and a Force stop): what an earlier run.py of this run left running is stopped
+    (leftovers.sweep: what carries the run's MH_RUN, or was left behind in its records folder or
+    in its sessions' temp folders, runtime.run_temps), and those temp folders are removed;
+    leftovers.json in the records folder, with a warning when something had to be stopped."""
+    temps = runtime.run_temps(records)
+    if leftovers.supported():
+        try:
+            swept = leftovers.sweep(run=str(records), folders=[records, *temps])
+        except Exception as error:  # noqa: BLE001 -- a start must never fail on a sweep.
+            swept = {**leftovers.empty(), "errors": [f"the sweep failed: {error!r}"]}
+        found = []  # (before runtime.WARN reaches the records: this file's warn writes them)
+        runtime.note_leftovers(records, swept, "An earlier run.py of this run",
+                               "the start of run.py", None, to=found)
+        for text in found:
+            warn(records, text, source="flow", where=str(records))
+    for folder in temps:
+        runtime.clear_temp(folder)
 
 
 def walk(workflow, flow_name, records):
@@ -848,7 +873,6 @@ def pause(workflow, flow, records, reason, names, node, step, error=None):
         write_index(records, workflow, flow)
     except (OSError, FormulaError, ValueError) as problem:
         warn(records, f"the run index was not written: {problem}", source="flow")
-    runtime.note(message)
     print(f"{message} ({records})", flush=True)
     return {"state": "paused", "reason": reason, "message": message, "records": str(records)}
 
@@ -953,8 +977,8 @@ def start_records(workflow, flow, records, notes):
             continue
         seen.add(key)
         warn(records, note.text, source="file", where=getattr(note, "where", "") or "", line=getattr(note, "line", None))
-    for text in running_elsewhere_warnings(workflow, flow, records):
-        warn(records, text, source="flow")
+    # (Another run.py that uses the same folders is warned about when a step that uses them
+    # starts: steps.get_ready and steps.trash_step.)
     write_index(records, workflow, flow)
 
 
@@ -971,17 +995,38 @@ def configure_runtime(workflow):
     )
 
 
+def call_place(where):
+    """The round, step and item that a call's folder names: .../rounds/NN/<step>/call-NNN, or
+    .../rounds/NN/<step>/problem_<item>/... (under private/ too); {} when it names none."""
+    parts = Path(str(where or "")).parts
+    for index in range(len(parts) - 2, -1, -1):
+        if parts[index] == "rounds" and parts[index + 1].isdigit():
+            place = {"round": int(parts[index + 1])}
+            rest = parts[index + 2:]
+            if rest:
+                place["step"] = rest[0].split("-")[0] if rest[0][-1:].isdigit() else rest[0]
+            if len(rest) > 1 and rest[1].startswith("problem_"):
+                place["item"] = rest[1][len("problem_"):]
+            return place
+    return {}
+
+
 def call_warner(records):
-    """runtime.WARN while a flow runs: a finding of a CLI call becomes a flow warning."""
+    """runtime.WARN while a flow runs: a finding of a CLI call becomes a flow warning, placed in
+    its round, step and item by its folder when the finding does not say (call_place)."""
 
     def warner(text, where=None):
         position = where if isinstance(where, dict) else {}
+        place = {key: position.get(key) for key in ("line", "round", "node", "step", "item")}
+        if place["round"] is None:
+            found = call_place(position.get("where"))
+            place.update({key: value for key, value in found.items() if place.get(key) is None})
         warn(
             records,
             text,
             source=position.get("source", "call"),
             where=position.get("where", "") or "",
-            **{key: position.get(key) for key in ("line", "round", "node", "step", "item")},
+            **place,
         )
 
     return warner
@@ -1028,7 +1073,8 @@ def overlaps(one, other):
 
 def running_elsewhere_warnings(workflow, flow, records, step_name=None):
     """Warnings about other running flows (another run.py holds their lock) that write a folder
-    this flow (or this step) reads or writes, or read one it writes (SPEC_v2 8.1, 8.6)."""
+    this flow (or this step) reads or writes, or read one it writes (SPEC_v2 8.1, 8.6): one per
+    other run and step of mine, naming every step of the other flow that touches it."""
     sections = dict(workflow.sections)
     mine = step_folders(workflow, flow, sections)
     if step_name is not None:
@@ -1051,6 +1097,7 @@ def running_elsewhere_warnings(workflow, flow, records, step_name=None):
             if holder is None:
                 continue
             for my_step, (my_reads, my_writes) in mine.items():
+                steps_found, paths = [], []
                 for their_step, (their_reads, their_writes) in theirs.items():
                     touched = [
                         path
@@ -1063,12 +1110,17 @@ def running_elsewhere_warnings(workflow, flow, records, step_name=None):
                         if any(overlaps(path, mine_path) for mine_path in my_writes)
                     ]
                     if touched:
-                        texts.append(
-                            f"another run.py (pid {holder['pid']}) runs the flow {other} in "
-                            f"{shown_path(folder)}: its step {their_step} reads or writes "
-                            f"{shown_path(touched[0])}, which the step {my_step} here also uses: "
-                            "the two may see each other's half-done work"
-                        )
+                        steps_found.append(their_step)
+                        paths += [path for path in touched if path not in paths]
+                if steps_found:
+                    named = (f"its steps {', '.join(steps_found[:-1])} and {steps_found[-1]}"
+                             if len(steps_found) > 1 else f"its step {steps_found[0]}")
+                    texts.append(
+                        f"another run.py (pid {holder['pid']}) runs the flow {other} in "
+                        f"{shown_path(folder)}: {named} read or write {shown_path(paths[0])}, "
+                        f"which the step {my_step} here also uses: if they overlap, it may see "
+                        "the other's half-done work"
+                    )
     return list(dict.fromkeys(texts))
 
 
@@ -1417,9 +1469,9 @@ def flow_status(workflow, flow, records, plan, rounds):
     return f"{head}; {words}" if words else head
 
 
-def warning_dict(text, where="", line=None):
-    """A warning as `check --json` lists it."""
-    return {"text": text, "where": where, "line": line}
+def warning_dict(text, where="", line=None, flows=None):
+    """A warning as `check --json` lists it: `flows`, the flows it concerns (check fills it)."""
+    return {"text": text, "where": where, "line": line, "flows": list(flows or [])}
 
 
 def items_count(workflow, flow, warnings):
@@ -1544,8 +1596,21 @@ def flow_entry(workflow, flow, warnings):
 def check(workflow, notes):
     """What `run.py check --json` prints (the web UI's /api/plan): the warnings, what changed
     since the last start, every flow's dry walk, its records folder's state and what Continue
-    does next, the items of today and the calls of a round. Writes nothing, calls no model."""
-    warnings = [warning_dict(*note) for note in notes]
+    does next, the items of today and the calls of a round. Writes nothing, calls no model. Each
+    warning names the flows it concerns: a note about the file, those whose start records it
+    (workflow.flow_notes: every flow for a file-wide one); a warning about a flow's walk, folder or
+    items, that flow."""
+    kept = {
+        flow: {
+            (note.text, getattr(note, "where", ""), getattr(note, "line", None))
+            for note in workflow_file.flow_notes(workflow, flow, notes)
+        }
+        for flow in workflow.flows
+    }
+    warnings = [
+        warning_dict(*note, flows=[flow for flow in workflow.flows if tuple(note) in kept[flow]])
+        for note in notes
+    ]
     result = {
         "ok": True,
         "error": None,
@@ -1558,18 +1623,28 @@ def check(workflow, notes):
         "calls": {"per_round": []},
     }
     for flow in workflow.flows:
-        entry = flow_entry(workflow, flow, warnings)
+        found = []
+        entry = flow_entry(workflow, flow, found)
         result["flows"][flow] = entry
         result["changed_since_last_start"] = result["changed_since_last_start"] or entry["changed_since_last_start"]
+        if entry["records"] is not None:
+            counts = items_count(workflow, flow, found)
+            entry["items"] = counts
+        warnings.extend({**warning, "flows": [flow]} for warning in found)
         if entry["records"] is None:
             continue
-        counts = items_count(workflow, flow, warnings)
-        entry["items"] = counts
         if counts and result["problems"]["count"] is None:
             first = next(iter(counts.values()))
             result["problems"] = {"count": first["count"], "folder": first["folder"]}
         result["calls"]["per_round"] = result["calls"]["per_round"] or calls_per_round(workflow, flow, counts)
-    unique = {(warning["text"], warning["where"], warning["line"]): warning for warning in warnings}
+    unique = {}
+    for warning in warnings:  # one entry per warning, with every flow it concerns
+        key = (warning["text"], warning["where"], warning["line"])
+        if key in unique:
+            flows = unique[key]["flows"]
+            unique[key]["flows"] = flows + [flow for flow in warning["flows"] if flow not in flows]
+        else:
+            unique[key] = dict(warning)
     result["warnings"] = list(unique.values())
     return result
 
@@ -1632,7 +1707,10 @@ class RunMonitor:
 
     def read_limits(self):
         while not self.halt.is_set():
-            reading = limits.codex_weekly(self.command, stop=self.halt) if self.command else None
+            reading = None
+            if self.command:
+                reading = limits.codex_weekly(self.command, stop=self.halt,
+                                              env=runtime.cli_environment())
             if reading is not None:
                 self.limit, self.limit_at = reading, time.time()
                 self.baseline(reading)

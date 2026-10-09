@@ -53,6 +53,19 @@ FIGURES = (
     "seconds",
 )
 WARNINGS_SHOWN = 50  # How many warnings /api/state carries (newest first).
+# A note about a pause among a harness run's warnings, as runners before this version wrote it:
+# "Resumed (stopped: ...)" in result.json, and "solver-001: Resumed (stopped: ...)" in warnings.jsonl
+# (with the problem in front once steps.run_harness names it). It only repeats that the run was
+# paused. "Resumed (it did not end properly)" says that run.py was killed: that one is a warning.
+PAUSE_NOTE = re.compile(r"^(?:\S+/)?(?:solver-\d+: )?Resumed \((?!it did not end properly\))")
+# The sources of warnings.jsonl rows that every start records again while they hold (the notes
+# about the workflow file): only those of the latest start still apply. Not "flow": the runner
+# also writes those during a run (another run.py at a step, the run index not written), and no
+# start records them again.
+STARTED_SOURCES = ("file",)
+LEFTOVERS = "leftovers.json"  # What the runner found still running when a call or a harness run ended.
+# How runner/leftovers.py names, among its errors, a process that SIGKILL did not end.
+STILL_RUNNING = re.compile(r"^process (\d+) \(.*\) is still running after SIGKILL$", re.DOTALL)
 LOG_LIMIT = 64 * 1024  # The most of a harness.log the evaluation detail carries.
 TEXT_LIMIT = 400_000  # The most of a text file (index.md, problem.md) the answers carry.
 PROOF_LIMIT = 1_000_000  # The most of a proof (solution.md) the evaluation detail carries.
@@ -244,6 +257,19 @@ def lock_holder(folder, name=LOCK_FILE):
     return str(int(text)) if text.isdecimal() and 0 < int(text) < 2**31 else None
 
 
+def lock_time(folder, name=LOCK_FILE):
+    """(text, epoch seconds) of when the run.py that last took <folder>/<name> started: the second
+    line engine.lock writes there. The file stays after a pause, so this is the latest start.
+    (None, None) when there is no such file or its time cannot be read."""
+    try:
+        with open(os.path.join(str(folder), name), "rb") as stream:
+            words = stream.read(256).decode("utf-8", "replace").split()
+    except (OSError, ValueError, TypeError):
+        return None, None
+    seconds = _seconds(words[1]) if len(words) > 1 else None
+    return (words[1], seconds) if seconds is not None else (None, None)
+
+
 def lock_held(path):
     """Whether a process holds an flock on this file now: asked by trying a lock without waiting
     and letting go of it at once, but with a shared lock, so that two UIs looking at once never
@@ -373,6 +399,63 @@ def _handover(records):
     return None
 
 
+def pause_note(entry):
+    """Whether a row of warnings.jsonl is a note about a pause (see PAUSE_NOTE), not a warning."""
+    return entry.get("source") == "step" and bool(PAUSE_NOTE.match(str(entry.get("text") or "")))
+
+
+def _grouped(entries):
+    """Rows that say the same (source, where, text) as one: the newest row of each group with
+    `count` (its rows), `first` and `last` (their times), newest group first."""
+    groups = {}
+    for position, entry in enumerate(entries):
+        key = (_text(entry.get("source")), _text(entry.get("where")), _text(entry.get("text")))
+        group = groups.setdefault(key, {"count": 0, "first": entry.get("at")})
+        group.update(entry=entry, count=group["count"] + 1, last=entry.get("at"), at=position)
+    ordered = sorted(groups.values(), key=lambda group: group["at"], reverse=True)
+    return [
+        dict(group["entry"], count=group["count"], first=group["first"], last=group["last"])
+        for group in ordered
+    ]
+
+
+def warnings_state(records, entries):
+    """The `warnings` of a run: which rows of warnings.jsonl still apply, grouped.
+
+    A row still applies when it is about the flow, a step, a call or an import (and is no pause
+    note), or when it is a note about the workflow file that the latest start recorded (its time
+    is at or after the second line of <records>/.lock; without a readable .lock every such row
+    applies). {count: groups that apply, total: rows in the file, since: the latest start (as
+    .lock says it), newest: the groups that apply (at most 50, newest first), earlier: {count
+    (rows), newest} of the file notes of earlier starts, notes: {count (rows), newest} of the
+    pause notes}.
+    Every group carries count, first and last (see _grouped)."""
+    since, moment = lock_time(records)
+    current, earlier, notes = [], [], []
+    for entry in entries:
+        seconds = _seconds(entry.get("at"))
+        if pause_note(entry):
+            notes.append(entry)
+        elif (
+            moment is not None
+            and entry.get("source") in STARTED_SOURCES
+            and seconds is not None
+            and seconds < moment
+        ):
+            earlier.append(entry)
+        else:
+            current.append(entry)
+    groups = _grouped(current)
+    return {
+        "count": len(groups),
+        "total": len(entries),
+        "since": since,
+        "newest": groups[:WARNINGS_SHOWN],
+        "earlier": {"count": len(earlier), "newest": _grouped(earlier)[:WARNINGS_SHOWN]},
+        "notes": {"count": len(notes), "newest": _grouped(notes)[:WARNINGS_SHOWN]},
+    }
+
+
 def run_state(records):
     """The `run` of /api/state, from the records folder of the search:
     {exists, format, folder, flow, now, after_round, rounds, handover, warnings, pausing,
@@ -380,10 +463,11 @@ def run_state(records):
 
     exists is true for a run of this version (a now.json), format is 2 for it, 1 for a run of the
     old format (then exists is false and after_round comes from its paused.json), None for an empty
-    or missing folder. now is now.json; rounds the run index's list of rounds; warnings
-    {count, newest (at most 50, newest first)}; pausing and pause_after the files of those names;
-    cancelled the marker Cancel wrote (cancelled.json), None when the run was not cancelled;
-    lock_pid the pid (as text) of the run.py that holds the folder's lock now, else None."""
+    or missing folder. now is now.json; rounds the run index's list of rounds; warnings the rows of
+    warnings.jsonl that still apply, grouped (see warnings_state); pausing and pause_after the
+    files of those names; cancelled the marker Cancel wrote (cancelled.json), None when the run was
+    not cancelled; lock_pid the pid (as text) of the run.py that holds the folder's lock now, else
+    None."""
     records = str(records or "")
     mine = bool(records) and os.path.isfile(os.path.join(records, NOW))
     old = bool(records) and not mine and _is_old_run(records)
@@ -400,7 +484,7 @@ def run_state(records):
         "after_round": _after_round(now),
         "rounds": [entry for entry in _list(index.get("rounds")) if isinstance(entry, dict)],
         "handover": _handover(records) if mine else None,
-        "warnings": {"count": len(entries), "newest": entries[-WARNINGS_SHOWN:][::-1]},
+        "warnings": warnings_state(records, entries),
         "pausing": _record(records, PAUSING),
         "pause_after": _record(records, PAUSE_AFTER),
         "cancelled": cancelled(records),
@@ -738,9 +822,12 @@ def rounds_view(records, loops=()):
 
 
 def _warning_counts(records):
-    """{(round, item id): how many warnings} for the warnings that name an item."""
+    """{(round, item id): how many warnings} for the warnings that name an item. A note about a
+    pause (pause_note) is no warning: it marks no cell."""
     counts = {}
     for entry in _json_lines(os.path.join(records, WARNINGS)):
+        if pause_note(entry):
+            continue
         if entry.get("item") is not None and _whole(entry.get("round")) is not None:
             key = (entry["round"], str(entry["item"]))
             counts[key] = counts.get(key, 0) + 1
@@ -1077,8 +1164,11 @@ def _given(folder, now, calls):
 def _session(base, name, papers):
     """The research session `name` of `base` as /api/state shows it (SPEC_v2 6.2):
     {folder, format, state, started, ended, task, keep_top, model, call, reason, message,
-    interruption, result, live, warnings}. result is {index, sources, files} once it has
-    finished, live {web_searches, fetches, files} while it runs; both None otherwise."""
+    interruption, result, live, warnings, findings}. result is {index, sources, files} once it has
+    finished, live {web_searches, fetches, files} while it runs; both None otherwise. warnings are
+    the texts of its warnings.jsonl; findings only those about its step or its calls (what it found
+    while it worked, such as background work that was lost): the notes about the workflow file that
+    a session records when it starts are history once it has finished."""
     folder = os.path.join(base, name)
     now = _record(folder, NOW) or {}
     state = _session_state(folder, now)
@@ -1126,6 +1216,9 @@ def _session(base, name, papers):
         "result": result,
         "live": live,
         "warnings": [str(w.get("text")) for w in warnings][-WARNINGS_SHOWN:],
+        "findings": [
+            str(w.get("text")) for w in warnings if w.get("source") in ("step", "call")
+        ][-WARNINGS_SHOWN:],
     }
 
 
@@ -1144,16 +1237,39 @@ def _old_session(base, name):
         keep_top=_whole(request.get("keep_top")),
         model=_text(_object(request.get("researcher")).get("model")),
         warnings=[],
+        findings=[],
     )
 
 
-def research_state(base, papers):
-    """The `research` of /api/state: {papers, session, sessions}.
+def restored_library(archive, session):
+    """The library that the Library page's Restore put back into papers/ after `session` (a
+    session as _session shows it) ended, else None: {at, from, kept_as}. Restore writes
+    archived.json, "by": "restore of <name>", into the folder that keeps what papers/ held before
+    (kept_as): the session's own library, when that is the newest such restore and it is dated
+    after the session ended. from is the archived library that came back."""
+    ended = _seconds(_object(session).get("ended"))
+    if not archive or ended is None:
+        return None
+    found = None
+    for name in _folders(str(archive)):
+        marker = _record(archive, name, "archived.json") or {}
+        by, at = marker.get("by"), _seconds(marker.get("at"))
+        if not isinstance(by, str) or not by.startswith("restore of ") or at is None or at < ended:
+            continue
+        if found is None or at > found[0]:
+            found = (at, {"at": marker.get("at"), "from": by[len("restore of ") :], "kept_as": name})
+    return found[1] if found else None
+
+
+def research_state(base, papers, archive=None):
+    """The `research` of /api/state: {papers, session, sessions, restored}.
 
     papers is {folder, items, bytes, names} (see _papers); session the newest session in `base`
     (<folders.research>, one folder per Start research) as _session shows it, or the newest of the
     old format ({format: 1, state: "v1", ...}) when there is none of this version, else None;
-    sessions every session folder as {folder, format, state}, oldest first."""
+    sessions every session folder as {folder, format, state}, oldest first; restored the library
+    Restore brought back into papers/ after that session ended (see restored_library; `archive` is
+    folders.papers_archive), else None."""
     base, papers = str(base or ""), str(papers or "")
     found = _session_folders(base)
     sessions = []
@@ -1162,7 +1278,12 @@ def research_state(base, papers):
         state = _session_state(folder, _record(folder, NOW) or {}) if version == 2 else "v1"
         sessions.append({"folder": folder, "format": version, "state": state})
     newest = _newest_session(base, papers, found)
-    return {"papers": _papers(papers), "session": newest, "sessions": sessions}
+    return {
+        "papers": _papers(papers),
+        "session": newest,
+        "sessions": sessions,
+        "restored": restored_library(archive, newest),
+    }
 
 
 def _newest_session(base, papers, found=None):
@@ -1177,13 +1298,15 @@ def _newest_session(base, papers, found=None):
         return None
 
 
-def library(papers, base=None):
+def library(papers, base=None, archive=None):
     """/api/library: papers/ as the proposer reads it. {folder, exists, index, files, older,
-    session}: index is {name, text (at most 400,000 bytes), bytes} of index.md (else INDEX.md),
-    None without one; files every entry of the folder but .gitkeep as {name, size, dir}, with the
-    files one level down named "sub/name"; older is true for the library of the old version
-    (INDEX.md or a notes/ folder and no index.md); session the research session it came from
-    (read from `base`, <folders.research>), None without one."""
+    session, restored}: index is {name, text (at most 400,000 bytes), bytes} of index.md (else
+    INDEX.md), None without one; files every entry of the folder but .gitkeep as {name, size,
+    dir}, with the files one level down named "sub/name"; older is true for the library of the old
+    version (INDEX.md or a notes/ folder and no index.md); session the newest research session
+    (read from `base`, <folders.research>), None without one; restored the library that Restore
+    brought back after that session ended (restored_library, from `archive`), else None: papers/
+    then holds that library, not the session's own."""
     papers = str(papers or "")
     names = _names(papers)
     index, name = None, _index_name(names)
@@ -1200,14 +1323,21 @@ def library(papers, base=None):
                 files.append(_file_entry(entry + "/" + n, os.path.join(path, n)))
         else:
             files.append(_file_entry(entry, path))
+    session = _newest_session(str(base), papers) if base else None
     return {
         "folder": papers,
         "exists": os.path.isdir(papers),
         "index": index,
         "files": files,
         "older": "index.md" not in names and ("INDEX.md" in names or "notes" in names),
-        "session": _newest_session(str(base), papers) if base else None,
+        "session": session,
+        "restored": restored_library(archive, session),
     }
+
+
+def research_sessions(base):
+    """The folders of the research sessions of this version in `base`, oldest first."""
+    return [os.path.join(base, name) for name, version in _session_folders(base or "") if version == 2]
 
 
 def unfinished_research_sessions(base):
@@ -1293,19 +1423,33 @@ def _where(folder):
     return os.path.dirname(rounds), int(os.path.basename(number))
 
 
-def _call(folder, name, records):
+def _journal(base):
+    """{call folder name: its state in the harness run's journal} (state.json "calls": running,
+    done, failed or replaced; see runtime's STATE_FILE), {} without one."""
+    found = {}
+    for entry in _list(_object(_record(base, "state.json")).get("calls")):
+        if isinstance(entry, dict) and isinstance(entry.get("dir"), str):
+            found[entry["dir"]] = _text(entry.get("state"))
+    return found
+
+
+def _call(folder, name, records, journal=None, held=False):
     """One model call: who was asked, how long it took, how it ended, and its id (run: and its
-    path in the records folder; the ledger and the call page use the same)."""
+    path in the records folder; the ledger and the call page use the same). `journal` is the
+    harness run's (see _journal) and `held` whether a run.py works on the records: a call the
+    journal says is running is "running" while one does; a failed call it says a later call
+    replaced is "retried" (runtime tried it again)."""
     path = os.path.join(folder, name)
     request = _record(path, "request.json") or {}
     model, backend = _object(request.get("model")), request.get("backend")
     failure = read_json(os.path.join(path, "error.json"))
+    marked = (journal or {}).get(name)
     if not os.path.isfile(os.path.join(path, "process.json")):
-        state = "unfinished"
+        state = "running" if held and marked == "running" else "unfinished"
     elif stopped(failure):
         state = "interrupted"
     elif failure is not None or not os.path.isfile(os.path.join(path, "response.txt")):
-        state = "error"
+        state = "retried" if failure is not None and marked == "replaced" else "error"
     else:
         state = "ok"
     return {
@@ -1332,7 +1476,7 @@ def _sessions(base, records, calls, held):
     for call in calls:
         row = linked.get(call["id"]) or {}
         call.update(session=row.get("session"), stopped_by=row.get("stopped_by"))
-        if call["stopped_by"] and call["state"] == "error":
+        if call["stopped_by"] and call["state"] in ("error", "retried"):
             call["state"] = "interrupted"
     return calls
 
@@ -1350,6 +1494,65 @@ def _work_files(folder, limit=300):
     return sorted(found, key=lambda item: item["name"])[:limit]
 
 
+def _resumes(done, base):
+    """(resumed, notes) of a harness run: the pauses it was resumed after, [{kind, detail, at}]
+    (result.json's "resumed", or state.json's while it runs), and the pause notes that older
+    runners kept among its warnings (see PAUSE_NOTE)."""
+    resumed = _list(done.get("resumed")) or _list(_object(_record(base, "state.json")).get("resumed"))
+    resumed = [_pick(item, ("kind", "detail", "at")) for item in resumed if isinstance(item, dict)]
+    notes = [str(text) for text in _list(done.get("warnings")) if PAUSE_NOTE.match(str(text))]
+    return resumed, notes
+
+
+def stuck_state(state):
+    """Whether a process state as `ps` shows it says stuck while exiting: U (a wait in the kernel
+    that no signal interrupts) with E (its exit has begun), or a zombie (Z)."""
+    state = str(state or "")
+    return state[:1] == "Z" or (state[:1] == "U" and "E" in state[1:])
+
+
+def _process(item):
+    """One process of a sweep's answer as the pages show it: {pid, command, cwd, started, state,
+    tag, why}, each as the record gives it (a bare pid is a process of which only that is known)."""
+    if isinstance(item, dict):
+        shown = {key: item.get(key) for key in ("pid", "cwd", "started", "state", "tag", "why")}
+        shown["command"] = _text(item.get("command"))
+        return shown
+    if _whole(item) is not None:
+        return dict(dict.fromkeys(("command", "cwd", "started", "state", "tag", "why")), pid=item)
+    return None
+
+
+def sweep_shape(record):
+    """A sweep's answer (runner/leftovers.py: {found, killed, stuck, gone, errors}) in the shape
+    the pages read: those lists of processes (see _process), at most 200 each, errors as texts,
+    and `running`: what was found and is in none of the others (not stopped, after a sweep that
+    stops). at and when are kept when the record names them (leftovers.json)."""
+    record = _object(record)
+    found = {"at": _text(record.get("at")), "when": _text(record.get("when"))}
+    for key in ("found", "killed", "stuck", "gone"):
+        found[key] = [shown for shown in map(_process, _list(record.get(key))) if shown][:200]
+    found["errors"] = [
+        _text(item) if not isinstance(item, dict) else json.dumps(item)[:400]
+        for item in _list(record.get("errors"))
+    ][:50]
+    dealt = {item["pid"] for key in ("killed", "stuck", "gone") for item in found[key]}
+    found["running"] = [item for item in found["found"] if item["pid"] not in dealt]
+    # The sweep names a process that SIGKILL did not end among its errors too: it is said once, as
+    # not stopped.
+    running = {str(item["pid"]) for item in found["running"]}
+    said = [(text, STILL_RUNNING.match(str(text))) for text in found["errors"]]
+    found["errors"] = [text for text, match in said if not (match and match.group(1) in running)]
+    return found
+
+
+def leftovers(folder):
+    """What the runner found still running when a call or a harness run ended: its leftovers.json
+    in the shape of sweep_shape. None when there is no such record or it cannot be read."""
+    record = read_json(os.path.join(str(folder), LEFTOVERS))
+    return sweep_shape(record) if isinstance(record, dict) else None
+
+
 def _solver_entry(base, records, held=False):
     """One harness run (solver-NNN) of an evaluation, in full."""
     result = _record(base, "result.json")
@@ -1357,6 +1560,8 @@ def _solver_entry(base, records, held=False):
     launch = _record(base, "launch.json") or {}
     saved = attempt_state(base)
     halted = stopped(result)  # Stopped or cancelled before it returned: it runs again, no failure.
+    resumed, notes = _resumes(done, base)
+    journal = _journal(base)
     log_path = os.path.join(base, "harness.log")
     log, cut, size = _text_file(log_path, LOG_LIMIT)
     has_log = os.path.isfile(log_path)
@@ -1367,15 +1572,21 @@ def _solver_entry(base, records, held=False):
     # The base models of the harness run: launch.json keeps them under the key "students".
     models = [_pick(m, ("model", "backend", "effort")) for m in _list(launch.get("students"))]
     stopped_at = {key: done.get(key) for key in ("limit", "limit_value", "used")}
-    calls = [_call(base, name, records) for name in _numbered(base, "call-")]
+    calls = [_call(base, name, records, journal, held) for name in _numbered(base, "call-")]
     return {
         "name": os.path.basename(base),
         "dir": base,
         "result": None if halted else result,
         "interrupted": halted,
+        # At work now: its state.json says running and a run.py works on the records.
+        "running": bool(held and result is None and saved and saved["status"] == "running"),
         "state": saved,
         "stopped_at": stopped_at if done.get("limit") in ("time", "tokens") else None,
-        "warnings": [str(w) for w in _list(done.get("warnings"))],
+        "warnings": [str(w) for w in _list(done.get("warnings")) if not PAUSE_NOTE.match(str(w))],
+        # The pauses it was resumed after: not warnings (see _resumes).
+        "resumed": resumed,
+        "notes": notes,
+        "leftovers": leftovers(base),
         # Time spent waiting to try failed calls again (not counted in its seconds or its limit).
         "paused_seconds": _number(done.get("paused_seconds")),
         "waits": [w for w in _list(done.get("waits")) if isinstance(w, dict)][:200],

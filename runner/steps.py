@@ -222,11 +222,12 @@ def private_path(records, path):
     return records / "private" / relative
 
 
-def make_access(read, write, network):
+def make_access(read, write, network, temp=None):
     return runtime.Access(
         read=tuple(str(path) for path in read),
         write=tuple(str(path) for path in write),
         network=bool(network),
+        temp=str(temp) if temp else None,
     )
 
 
@@ -682,7 +683,7 @@ def run_harness(step, context):
     if state != "finished":
         for text in record.get("warnings") or []:
             # The same words from every episode (a disabled sandbox) are recorded once per walk.
-            context.warn_once(("episode", text), f"{folder.name}: {text}", where=str(folder))
+            context.warn_once(("episode", text), f"{context.item_id}/{folder.name}: {text}", where=str(folder))
     output = ""
     if status == "ok":
         with open(folder / "proof.md", encoding="utf-8", newline=None) as stream:
@@ -849,6 +850,9 @@ class AskPlan:
     continuing: str  # the rendered continue_prompt, sent when a kept session is resumed
     losing: Optional[str]  # lost_prompt's text, filled when a session that is gone is replaced
     unfinished: Optional[str]  # incomplete_prompt's text: a session that ended without must_exist
+    environment: Optional[str]  # environment_prompt's text, sent after the prompt to a new session
+    temp: Optional[Path]  # the session's temp folder (runtime.session_temp), with tools
+    shell_reads: list  # what its shell may read besides its folders (runner.repository_readable)
     must_exist: list
     reads: list
     writes: list
@@ -913,6 +917,12 @@ def ask_plan(step, context, name, folder, model_name, model):
         unfinished = formula(step["incomplete_prompt"], scope)
         if not isinstance(unfinished, str):
             raise Blocked(f"step {name}: incomplete_prompt: {step.get('incomplete_prompt')} is not a text")
+    environment = None
+    if step.get("environment_prompt") is not None:
+        environment = formula(step["environment_prompt"], scope)
+        if not isinstance(environment, str):
+            raise Blocked(f"step {name}: environment_prompt: {step.get('environment_prompt')} is not a text")
+    tools = bool(step.get("tools", False))
     own = {"workspace": str(workspace), "folder": str(folder)}  # what must_exist may read
     must_exist = [
         as_path(workflow, formula(path, context.scope(step, own=own)), f"must_exist: {path}")
@@ -951,6 +961,9 @@ def ask_plan(step, context, name, folder, model_name, model):
         continuing=continuing,
         losing=losing,
         unfinished=unfinished,
+        environment=environment,
+        temp=runtime.session_temp(context.records, workspace) if tools else None,
+        shell_reads=[REPOSITORY / str(name) for name in engine.runner_value(workflow, "repository_readable") or []],
         must_exist=must_exist,
         reads=reads,
         writes=writes,
@@ -959,7 +972,7 @@ def ask_plan(step, context, name, folder, model_name, model):
         attempts=attempts,
         retry_template=retry_template,
         previous_rules=previous_rules,
-        tools=bool(step.get("tools", False)),
+        tools=tools,
         ultracode=bool(step.get("ultracode", False)),
         network=bool(step.get("network", False)),
         resume_session=resume_session,
@@ -1164,7 +1177,7 @@ def ask_once(plan, context, call, text, session_id, resume, replaces=None):
     def first_line(words):
         return f"{ULTRACODE_LINE}\n\n{words}" if plan.ultracode and plan.claude else words
 
-    sent = first_line(text)
+    sent = first_line(text if resume else with_environment(plan, text))
     schema_file = None
     if plan.schema is not None:
         schema_file = call / "schema.json"
@@ -1182,8 +1195,9 @@ def ask_once(plan, context, call, text, session_id, resume, replaces=None):
         model_name=plan.model_name,
         tools=plan.tools,
         ultracode=plan.ultracode and plan.claude,
-        access=make_access(plan.reads, plan.writes, plan.network),
+        access=make_access(plan.reads, plan.writes, plan.network, plan.temp),
         hidden=tuple(str(path) for path in plan.hidden),
+        shell_reads=tuple(str(path) for path in plan.shell_reads if path.exists()),
         profile=f"mh_{plan.model_name}",
         schema=schema_file,
         session_id=session_id,
@@ -1227,6 +1241,16 @@ def ask_once(plan, context, call, text, session_id, resume, replaces=None):
         on_session=remember if plan.resume_session and not resume else None,
         resume_prompt=first_line(plan.continuing),
     )
+
+
+def with_environment(plan, text):
+    """The first message of a new session: `text`, then environment_prompt's text (when the step
+    has one) after a blank line, with the step's values and {temp} (the session's temp folder)
+    filled. A resumed session has had it already: it is sent only the continue text."""
+    if plan.environment is None:
+        return text
+    facts = render(plan.environment, {**plan.values, "temp": str(plan.temp or "")})
+    return f"{text.rstrip()}\n\n{facts}"
 
 
 def ask_outputs(plan, step, answer):
@@ -1514,7 +1538,10 @@ def trash_step(step, context):
     """Move a folder's contents to the macOS Trash, or with `to:` into an archive folder (SPEC_v2
     2.6.7, 8.2): never a delete. When the
     Trash refuses, the staged folder stays next to the folder, with a warning, and the flow goes
-    on. Outputs: moved (names), trash_name, in_trash."""
+    on. Outputs: moved (names), trash_name, in_trash. Another run.py whose flow uses the folder
+    is warned about first (engine.running_elsewhere_warnings)."""
+    for text in engine.running_elsewhere_warnings(context.workflow, context.flow, context.records, context.step_name):
+        context.warn(text, source="flow")
     scope = context.scope(step)
     folder = as_path(context.workflow, formula(step.get("folder"), scope), f"folder: {step.get('folder')}")
     context.place.folder.mkdir(parents=True, exist_ok=True)
