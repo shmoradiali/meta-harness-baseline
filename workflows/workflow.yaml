@@ -61,8 +61,12 @@
 # keeps a copy of the file it read, and the Continue dialog lists what changed.
 #
 # PAUSE AND CONTINUE. Pause (Stop, Ctrl+C), a reached usage limit, a sign-out or an outage that
-# outlasts runner.retries saves everything (Codex threads and Claude sessions included) and pauses
-# the whole flow. Continue walks the flow again from its start (FLOWS).
+# outlasts runner.retries saves everything and pauses the whole flow. Continue walks the flow again
+# from its start (FLOWS). Every model call keeps its session (Claude Code's session, Codex's
+# thread) and its working folder, and Continue resumes the call that was running in that same
+# session, sent a continue text (texts.*_continue); a new session starts, in the same working
+# folder, only when the CLI no longer has the old one or its context window is full (sent
+# texts.*_lost, with a warning).
 # ==================================================================================================
 version: 2
 
@@ -340,26 +344,34 @@ steps:
   # then the step use_seed, and this one is skipped). Without a seed, round 1 is this session too;
   # the run index it reads is then empty.
   # How run.py runs it:
-  #  1. The working folder is `workspace`, kept from round to round. Before a new session starts,
-  #     the names in `move_aside` are moved out of it into this step's folder (set-aside-NNN/), and
-  #     inputs.json ({"step": "proposal", "values": the values below}) is written into it. The
-  #     paths of `must_exist` are worked out now, so a mistake in them costs no model call.
+  #  1. The working folder is `workspace`, kept from round to round. When the step starts (its
+  #     folder has no call-NNN/ yet), the names in `move_aside` are moved out of it into this
+  #     step's folder (set-aside-001/); on a Continue nothing in it is moved. inputs.json
+  #     ({"step": "proposal", "values": the values below}) is written into it. The paths of
+  #     `must_exist` are worked out now, so a mistake in them costs no model call.
   #  2. One session of models.proposer gets texts.proposer_prompt with the tools below: file tools
   #     and a shell (tools), sub-agents (ultracode: true puts the line `ultracode` first in the prompt
   #     sent, the keyword that opens Claude Code's sub-agent tools; prompt.txt shows it),
   #     shell network and WebFetch (network); it reads only `reads` and writes only its working
   #     folder and `writes`. What no model can read is under RUNNER at the end.
-  #  3. A call that fails for a passing reason is tried again (runner.retries); what it wrote of
-  #     the `move_aside` names first goes with that failed attempt's records (call-NNN/failed-NN/).
-  #     A usage limit, an outage that lasts or Pause pauses the flow. resume_session: false, so
-  #     Continue starts a new session with the same prompt (the earlier session's records stay).
+  #  3. resume_session: true, so the CLI keeps the session (Claude Code --session-id, saved in
+  #     session.json before it starts; Codex without --ephemeral, its thread id saved as soon as
+  #     it prints it). A call that fails for a passing reason is tried again (runner.retries) in
+  #     that same session. A usage limit, an outage that lasts or Pause pauses the flow, and
+  #     Continue resumes the same session (claude --resume; codex exec resume) with
+  #     texts.proposer_continue. Only when the CLI no longer has the session (or never kept it),
+  #     or its context window is full, a new session starts, in the same working folder, with
+  #     texts.proposer_lost and a warning.
   #  4. When the session has ended, every path in `must_exist` must exist, else the flow pauses
-  #     ("... ended without src/harness.py") and Continue runs the step again. `keep` is copied
+  #     ("... ended without src/harness.py") and Continue resumes the session with
+  #     texts.proposer_incomplete, which names what is missing. `keep` is copied
   #     from the working folder into this step's folder, and rounds/NN/proposal.json is written:
   #     from then on the session is never run again. Then `set` points harness_to_evaluate at the
   #     new src/, which the next node's step harness freezes.
   # Records: rounds/NN/proposal/: call-NNN/ (prompt.txt, request.json, launch.json, stdout.jsonl,
-  # response.txt, usage.json, reasoning.md, warnings.json), set-aside-NNN/, rationale.md.
+  # response.txt, usage.json, reasoning.md, warnings.json; call-001 the first session, call-002 a
+  # resumed one), session.json, set-aside-001/ (the previous round's src/ and rationale.md),
+  # rationale.md.
   # Outputs: workspace (the working folder), text (the final message), calls, session.
   proposal:
     title: Write the next harness
@@ -374,6 +386,9 @@ steps:
     writes: []
     move_aside: [src, rationale.md]
     prompt: texts.proposer_prompt
+    continue_prompt: texts.proposer_continue
+    lost_prompt: texts.proposer_lost
+    incomplete_prompt: texts.proposer_incomplete
     values:
       round: round
       records: folders.run + "/rounds"
@@ -399,7 +414,7 @@ steps:
       objective_max_chars: runner.goal_sessions.objective_max_chars
     must_exist: [proposal.workspace + "/src/harness.py"]
     keep: [rationale.md]
-    resume_session: false
+    resume_session: true
     set:
       harness_to_evaluate: proposal.workspace + "/src"
 
@@ -450,10 +465,16 @@ steps:
       # it reads its own files, reads and writes its working folder, and has no network. Each llm()
       # call is one CLI session of a base model in that folder; `models` lists them, the default
       # first (llm(prompt, model=<its model>) picks another). The limits are enforced from outside.
-      # A pause saves the episode (Codex goal threads included); Continue starts solve() again and
-      # answers each llm() call it had already made from the records, at no cost. A harness that
-      # breaks its contract (harness.py with a top-level solve(problem, llm), only .md and .txt
-      # files beside it) gets a warning and runs anyway.
+      # A pause saves the episode; Continue starts solve() again and answers each llm() call it
+      # had already made from the records, at no cost. Every call keeps its session: a call that
+      # was running, or that failed for a passing reason, goes on in its own session (a goal
+      # session's thread, see goal_session; a plain call's Codex thread or Claude Code session,
+      # sent continue_prompt), in the next call folder. Only when the CLI no longer has it (or
+      # never kept it), or its context window is full, a new session starts in the same working
+      # folder, sent lost_prompt, with a warning (a call gets one new session in place of a full
+      # one; when that fills up too, the call fails). A harness that breaks its contract
+      # (harness.py with a top-level solve(problem, llm), only .md and .txt files beside it) gets a
+      # warning and runs anyway.
       # goal_session: the texts of llm(prompt, goal=True) (a Codex goal session). Codex starts turn
       # after turn by itself until the model marks the goal complete; the objective is the prompt
       # itself when it has at most runner.goal_sessions.objective_max_chars characters, else
@@ -483,6 +504,8 @@ steps:
           resume: texts.goal_resume
           resume_long_prompt: texts.goal_resume_long_prompt
           continue: texts.goal_continue
+        continue_prompt: texts.call_continue   # a plain llm() call whose session is resumed
+        lost_prompt: texts.call_lost           # a plain llm() call whose session is gone
         save:
           problem.md: problem.text
           solution.md: output              # a text that is empty writes no file
@@ -498,9 +521,15 @@ steps:
       # blank space (retry_previous.when_empty when there was none; when longer than max_chars, its
       # first and last max_chars / 2 characters joined by `cut`). When every attempt failed, the
       # problem cannot finish (evaluation, point 3) and Continue starts a new review.
-      # private: its records are kept under <run>/private/ (judge-NNN/: schema.json, workspace/,
-      # call-NNN/ with prompt.txt, response.txt, ..., result.json), which no model can read; the
-      # proposer learns only what the step verdict saves.
+      # resume_session: true, so Codex keeps each attempt's thread (no --ephemeral; its id goes to
+      # session.json as soon as Codex prints it). A pause, a usage limit or an outage in the middle
+      # of an attempt: Continue resumes that thread in the same judge-NNN folder (codex exec
+      # resume, still held to the schema) with texts.judge_continue; a failure that passes is
+      # retried in it too. If Codex no longer has the thread, or its context window is full, a new
+      # one gets judge_prompt again, with a warning.
+      # private: its records are kept under <run>/private/ (judge-NNN/: schema.json, session.json,
+      # workspace/, call-NNN/ with prompt.txt, response.txt, ..., result.json), which no model can
+      # read; the proposer learns only what the step verdict saves.
       # Outputs: the answer's fields (verdict, edits, solution, bugs), attempts, failed_attempts,
       # folder.
       - id: judge
@@ -511,6 +540,7 @@ steps:
         model: judge
         tools: false
         prompt: texts.judge_prompt
+        continue_prompt: texts.judge_continue
         values:
           statement: strip(problem.text)       # the statement, without outer blank space
           solution: strip(solver.output)       # the returned proof, without outer blank space
@@ -521,6 +551,7 @@ steps:
           when_empty: texts.judge_previous_empty
           max_chars: 12000
           cut: texts.judge_previous_cut
+        resume_session: true
 
       # ---- verdict: the judge's answer, made consistent ----------------------------------------
       # Only when the harness returned a proof. tcs-prover's rules for the critic's answer, in this
@@ -676,8 +707,10 @@ steps:
   # folders.papers/index.md must exist, else the session pauses. resume_session: true, so the CLI
   # keeps the session (Claude Code --session-id, saved before it starts; Codex without
   # --ephemeral) and Continue resumes that same session with texts.research_continue (claude
-  # --resume; codex exec resume) instead of starting over; if the CLI no longer has it, a new
-  # session gets the full prompt, with a warning.
+  # --resume; codex exec resume) instead of starting over. A session that had ended by itself
+  # without index.md is resumed with texts.research_incomplete instead, which names what is
+  # missing. If the CLI no longer has the session, or its context window is full, a new session
+  # gets texts.research_lost, with a warning.
   # Records: find_papers/: call-NNN/ (call-001 the first session, call-002 a resumed one),
   # session.json, workspace/. Outputs: workspace, text, calls, session.
   find_papers:
@@ -691,6 +724,8 @@ steps:
     writes: [folders.papers]
     prompt: texts.research_prompt
     continue_prompt: texts.research_continue
+    incomplete_prompt: texts.research_incomplete
+    lost_prompt: texts.research_lost
     values:
       task: task
       keep_top: keep_top
@@ -714,6 +749,28 @@ texts:
   # turn ultracode off.
   proposer_prompt: {file: ../prompts/proposer.md}
 
+  # Sent instead of proposer_prompt when the proposer's kept session is resumed (step proposal):
+  # by Continue after a pause, a usage limit or an outage, and by a retry after a failure that
+  # passes. No placeholders.
+  proposer_continue: |
+    This session was interrupted (a pause, a usage limit or an outage) and is resumed now. Your working folder is as you left it. Continue the task from where you stopped.
+
+  # Sent instead of proposer_continue when the proposer's session had ended by itself but a path
+  # of must_exist is missing (step proposal): by Continue after the flow paused on "the session
+  # ended without ...". Placeholders: {missing} (the missing paths), and the step's values.
+  proposer_incomplete: |
+    Your session ended, but {missing} does not exist, so the task is not done. Your working folder is as you left it. Finish the task now.
+
+  # Sent instead of proposer_prompt when the proposer's session cannot be resumed (the CLI no
+  # longer has it, it was not kept, or its context window is full) and a new session takes its
+  # place in the same working folder (step proposal). Placeholders: {prompt} (proposer_prompt as a
+  # first session gets it), {calls} (the call folders of the earlier sessions), and the step's
+  # values.
+  proposer_lost: |
+    {prompt}
+
+    A session that worked on this task before you was cut off (or ran out of room in its context window) and cannot be resumed. The files it wrote are still in your working folder, src/ and rationale.md included: this time nothing was moved away. Its records are in {calls}: stdout.jsonl holds every event of that session, reasoning.md its reasoning. Read what you need of them, then continue the task from where it stopped.
+
   # The researcher's prompt (step find_papers): the research prompt the user approved (2026-10-07).
   # Placeholders: {task}, {keep_top}, {papers_dir}, {date} (today, YYYY-MM-DD).
   research_prompt: {file: ../prompts/research.md}
@@ -727,10 +784,31 @@ texts:
   research_continue: |
     Your session was interrupted and has now been resumed. Go on with the task above from where you stopped: what you already wrote is still in {papers_dir}. When you are done, {papers_dir} holds index.md and the downloaded papers of the top {keep_top} sources, and nothing else.
 
+  # Sent instead of research_continue when the researcher's session had ended by itself but
+  # index.md is missing (step find_papers): by Continue after the flow paused on "the session
+  # ended without ...". Placeholders: {missing} (the missing paths), and the step's values.
+  research_incomplete: |
+    Your session ended, but {missing} does not exist, so the task is not done. What you wrote is still in {papers_dir}. Finish the task now: when you are done, {papers_dir} holds index.md and the downloaded papers of the top {keep_top} sources, and nothing else.
+
+  # Sent instead of research_prompt when the researcher's session cannot be resumed (the CLI no
+  # longer has it, it was not kept, or its context window is full) and a new session takes its
+  # place (step find_papers). Placeholders: {prompt} (research_prompt as a first session gets it),
+  # {papers_dir} and the step's other values.
+  research_lost: |
+    {prompt}
+
+    A session that worked on this task before you was cut off (or ran out of room in its context window) and cannot be resumed. What it wrote is still in {papers_dir}: use it, and continue the task from where it stopped.
+
   # The judge's prompt (step judge): tcs-prover's critic, exactly the text runs/tcs round 1 was
   # judged with (judge/prompts/critic_input.md with judge/prompts/critic.md written in, as
   # judge/critic.py did). Placeholders: {statement}, {solution}.
   judge_prompt: {file: ../prompts/judge.md}
+
+  # Sent instead of judge_prompt when the judge's kept session is resumed (step judge): by Continue
+  # after a pause, a usage limit or an outage, and by a retry after a failure that passes. No
+  # placeholders.
+  judge_continue: |-
+    This session was interrupted (a pause, a usage limit or an outage) and is resumed now. Continue the review from where you stopped. Your final message must be the JSON object your instructions ask for, and nothing else.
 
   # The judge's answer format, a JSON Schema (step judge): given to Codex (--output-schema) and
   # used to check every answer. No placeholders.
@@ -775,6 +853,22 @@ texts:
   # idle_restart_seconds (step solver). No placeholders.
   goal_continue: |-
     Continue working toward the goal. Do not stop until the solution is complete.
+
+  # Sent when the session of a plain llm() call (goal=False) is resumed, in the next call folder
+  # (step solver): by Continue after a pause, a usage limit, an outage or a crash, and by a retry
+  # after a failure that passes. Its final message is the call's answer. Placeholders: {prompt}
+  # (the harness's prompt).
+  call_continue: |-
+    This session was interrupted (a pause, a usage limit or an outage) and is resumed now. Your working folder is as you left it. Continue the task from where you stopped, and end with your complete answer to the original request as your final message.
+
+  # Sent instead of the harness's prompt when the session of a plain llm() call cannot be resumed
+  # (the CLI no longer has it, it was not kept, or its context window is full) and a new session
+  # takes its place in the same working folder (step solver). Placeholders: {prompt} (the
+  # harness's prompt).
+  call_lost: |-
+    {prompt}
+
+    (A session that worked on this request before you was cut off (or ran out of room in its context window) and cannot be resumed. Files it wrote may still be in your working folder.)
 
 # ==================================================================================================
 # RUNNER: the settings of run.py's own mechanics, the same for every workflow. What run.py does by

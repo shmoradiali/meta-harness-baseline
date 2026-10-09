@@ -295,11 +295,12 @@ function phaseNote(phase, run, ask) {
   }
   if (phase === 'interrupted') {
     return note('warn', h('strong', null, `Paused in round ${now.round}: ${interruptionText(now)}. `),
-      'Everything is saved, each goal session\'s thread and each Claude session included. Continue goes on from the records: nothing that finished runs again.');
+      'Everything is saved: every session that was running (a Claude Code session, a Codex thread) and its working folder. '
+      + 'Continue goes on from the records: nothing that finished runs again, and each of those sessions is resumed where it stopped.');
   }
   if (phase === 'stopped') {
     return note('warn', h('strong', null, `run.py stopped in round ${now.round} without pausing. `),
-      'now.json still says running, but no run.py works on the folder (the process was killed). Continue goes on from the markers: finished work is not repeated.');
+      'now.json still says running, but no run.py works on the folder (the process was killed). Continue goes on from the markers: finished work is not repeated, and a session that was running is resumed.');
   }
   if (ask.more) {
     return [note('info', h('strong', null, `Finished: all ${plural(now.round || done, 'round')} are done. `), moreRoundsWords(now.round || done)),
@@ -496,7 +497,7 @@ const JOBS = {
     pausing: 'Pausing the search: it is saving everything…',
     explain: () => [
       'run.py is interrupted once: no new step or problem starts, and the running ones get runner.retries.pause_grace_seconds to save themselves (goal threads, working folders, finished calls). Then it exits by itself.',
-      'Continue goes on from the records: finished work is not repeated, a goal goes on in its thread, and a session that was running starts again (or is resumed, where the step keeps its session).',
+      'Continue goes on from the records: finished work is not repeated, and every session that was running (a goal\'s thread too) is resumed where it stopped, in its working folder. A new session starts only when the old one is gone, with a warning.',
       `The UI never kills run.py by itself. If saving takes longer than ${lateAfterWords()}, the page offers Force stop, which asks first.`,
     ],
   },
@@ -628,7 +629,7 @@ export function forceStopQuestion(what, program, entry, asked) {
         h('strong', null, name), '.'),
       what === 'research'
         ? 'The papers folder keeps what was downloaded so far. The session id was saved before the CLI started, so Continue research can still resume the session.'
-        : 'Everything saved before is kept, and Continue goes on from the records: what was in flight since then runs again, and a goal session whose thread was not saved starts over.',
+        : 'Everything saved before is kept, and Continue goes on from the records: a session that was running is resumed where its CLI last saved it. Only one whose id was never saved (the CLI ended before it named one) begins as a new session, with a warning.',
       'It got only the one interrupt you asked for. If you are not sure it is stuck, keep waiting: the pause finishes by itself, even with this page or the UI closed.',
     ],
     confirm: 'Force stop (unsaved work is lost)',

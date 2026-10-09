@@ -162,13 +162,19 @@ function refusalAdvice(words) {
   return 'Change what it names in Settings (often the model), or update the CLI, then continue the run. The same request would be refused again, so it was not retried.';
 }
 
+// Whether a later call resumed the session of this one (the server links them: record.session, ledger.link_sessions).
+function resumedLater(record) {
+  const session = record.session && typeof record.session === 'object' ? record.session : {};
+  return Number(session.number) < Number(session.of);
+}
+
 // The notes a call's detail shows about a refusal by the provider and about retries (see ledger.retries).
 export function callNotes(record) {
   return [
     record.refused ? note('bad', h('strong', null, 'The provider refused the request: '), record.refused, h('div', { style: { marginTop: '4px' } }, refusalAdvice(record.refused))) : null,
-    record.status === 'retried' ? note('info', 'This attempt failed and runtime tried the same request again in a later call (a failure that may pass is tried again within runner.retries). '
-      + 'When a later attempt succeeded this is no failure of the run. Its tokens still count.') : null,
-    record.status === 'retrying' ? note('warn', 'This attempt failed; runtime waits a little to try the same request again in a new call. If the failure lasts, the flow pauses itself and Continue resumes it.') : null,
+    record.status === 'retried' ? note('info', `This attempt failed and runtime tried the same request again in a later call${resumedLater(record) ? ', which resumed the session this one began' : ''} `
+      + '(a failure that may pass is tried again within runner.retries). When a later attempt succeeded this is no failure of the run. Its tokens still count.') : null,
+    record.status === 'retrying' ? note('warn', 'This attempt failed; runtime waits a little to try the same request again in a new call, which resumes its session. If the failure lasts, the flow pauses itself and Continue resumes it.') : null,
   ];
 }
 

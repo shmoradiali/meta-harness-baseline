@@ -324,6 +324,12 @@ SESSIONS = os.path.join(os.path.expanduser("~"), ".codex", "sessions")
 # initialize clientInfo name). They are persisted threads, so they appear in the session files,
 # but they are this run's own work, not what the rest of the account does.
 OWN_ORIGINATORS = ("mh_goal",)
+# Where this runner's own `codex exec` calls work. They keep their threads too (since 2026-10-09,
+# so that Continue resumes them), as `codex exec` (originator codex_exec), and a thread's session
+# file names its working folder (cwd): the proposer's workspace, a judge's folder under private/,
+# a harness episode's under sandbox/, a researcher's: in a run's or a research session's records,
+# under runs/ in the shipped layout. codex_sessions(own=...) names other folders.
+OWN_FOLDERS = (os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "runs"),)
 _SESSION_CACHE = {}  # path -> per-file state (read incrementally)
 _SESSION_LOCK = threading.Lock()
 
@@ -423,19 +429,29 @@ def _json(line):
         return None
 
 
-def codex_sessions(since_epoch, root=None):
+def own_folder(cwd, folders):
+    """Whether a thread's working folder lies in one of `folders` (real paths)."""
+    if not isinstance(cwd, str) or not cwd:
+        return False
+    real = os.path.realpath(cwd)
+    return any(real == folder or real.startswith(folder + os.sep) for folder in folders)
+
+
+def codex_sessions(since_epoch, root=None, own=None):
     """What the Codex sessions in the session files consumed since `since_epoch`, per thread.
 
     {"threads": [{"id", "model", "effort", "cwd", "originator", "subagent", "requests", "first",
     "last", "tokens" (by category), "credits"}], "total_credits", "by_model": {model: {"requests",
     "tokens", "credits"}}, "files"}. Only files modified since then are read, and each only from
     where the previous call stopped (the state is kept per file by size and mtime), so a refresh
-    every 30-60 s stays cheap. A run's own calls are ephemeral (`codex exec --ephemeral`) and
-    appear in no session file; its goal sessions do, and are skipped (OWN_ORIGINATORS): the threads
-    are everything else on this machine's Codex account (the desktop app, other terminals).
+    every 30-60 s stays cheap. A run's own calls keep their threads, so they are in the session
+    files too, and are skipped: its goal sessions by their originator (OWN_ORIGINATORS), its exec
+    calls by their working folder (`own`: folders, by default OWN_FOLDERS). The threads are
+    everything else on this machine's Codex account (the desktop app, other terminals).
     Credits are RATE_CARD estimates; a model the card does not list has "credits": None in
     by_model."""
     root = root or SESSIONS
+    folders = [os.path.realpath(folder) for folder in (OWN_FOLDERS if own is None else own)]
     threads = {}
     by_model = {}
     total = 0.0
@@ -444,7 +460,7 @@ def codex_sessions(since_epoch, root=None):
         for path, size, mtime in files:
             state = _read_session(path, size, mtime)
             meta = state.get("meta") or {}
-            if meta.get("originator") in OWN_ORIGINATORS:
+            if meta.get("originator") in OWN_ORIGINATORS or own_folder(meta.get("cwd"), folders):
                 continue
             for at, turn, root_turn, thread, tokens in state["requests"]:
                 if at is None or at < since_epoch:

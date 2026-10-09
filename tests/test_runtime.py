@@ -271,8 +271,9 @@ class CodexCallTests(Folder):
                 command = self.command(name)
                 profile = "mh_base_model" if name == "base_model" else f"mh_{name}"
                 values = overrides(command)
-                for flag in ("--ephemeral", "--ignore-user-config", "--ignore-rules", "--json"):
+                for flag in ("--ignore-user-config", "--ignore-rules", "--json"):
                     self.assertIn(flag, command)
+                self.assertNotIn("--ephemeral", command)  # every call keeps its thread
                 self.assertIn("--skip-git-repo-check", command)
                 self.assertEqual(command[command.index("--color") + 1], "never")
                 self.assertEqual(command[command.index("--model") + 1], "fake-codex")
@@ -321,9 +322,16 @@ class CodexCallTests(Folder):
                 self.assertEqual(request["access"]["profile"], profile)
                 self.assertEqual(request["access"]["filesystem"], table)
                 self.assertEqual(request["access"]["network"], name == "proposer")
-                self.assertEqual(request["session"], {"id": None, "resume": False, "kept": False})
+                self.assertEqual(request["session"], {"id": None, "resume": False, "kept": True,
+                                                      "resumed_from": None, "replaces": None,
+                                                      "restored": None})
         judge = self.command("judge")
         self.assertEqual(judge[judge.index("--output-schema") + 1], str(schema))
+        # Only an ask step with resume_session: false keeps no thread.
+        self.call(codex_student(), "not-kept", ask_session("judge", keep=False))
+        self.assertIn("--ephemeral", self.command("not-kept"))
+        request = runtime.read_json(self.root / "not-kept" / "request.json")
+        self.assertIs(request["session"]["kept"], False)
 
     def test_permission_paths_are_real_quoted_and_missing_reads_skipped(self):
         odd = self.root / 'odd "dir" \\ é'
@@ -529,7 +537,9 @@ class CodexCallTests(Folder):
         self.assertTrue(thread)
         self.assertEqual(heard, [thread])  # as soon as Codex printed it
         request = runtime.read_json(self.root / "kept" / "request.json")
-        self.assertEqual(request["session"], {"id": None, "resume": False, "kept": True})
+        self.assertEqual(request["session"], {"id": None, "resume": False, "kept": True,
+                                              "resumed_from": None, "replaces": None,
+                                              "restored": None})
         # Continue: `codex exec ... resume <id> -`, the same thread.
         resumed = runtime.replace(kept, session_id=thread, resume=True, resumed_from="call-001")
         reply = runtime.codex_once(
@@ -545,7 +555,9 @@ class CodexCallTests(Folder):
         )
         request = runtime.read_json(self.root / "resumed" / "request.json")
         self.assertEqual(request["resumed_from"], "call-001")
-        self.assertEqual(request["session"], {"id": thread, "resume": True, "kept": True})
+        self.assertEqual(request["session"], {"id": thread, "resume": True, "kept": True,
+                                              "resumed_from": "call-001", "replaces": None,
+                                              "restored": None})
         # A thread Codex no longer has: SessionMissing, which no retry can fix.
         gone_thread = runtime.replace(kept, session_id="no-such-thread", resume=True)
         with self.assertRaises(runtime.SessionMissing) as caught:
@@ -582,11 +594,11 @@ class CodexCallTests(Folder):
             (started,) = runtime.read_json(self.work / "fake-sessions.json")
             self.assertEqual(heard, [started["session_id"]])
             self.assertTrue((self.root / "dies" / "error.json").is_file())
-            # A session that is not kept has no thread to tell.
+            # A session that is not kept (resume_session: false) has no thread to tell.
             with self.assertRaises(runtime.InfrastructureError):
                 runtime.codex_once(
-                    codex_student("exit"), "x", self.root / "not-kept", self.work, ask_session(),
-                    on_session=heard.append,
+                    codex_student("exit"), "x", self.root / "not-kept", self.work,
+                    ask_session(keep=False), on_session=heard.append,
                 )
         self.assertEqual(len(heard), 1)
 
@@ -714,14 +726,15 @@ class SubAgentCallTests(CodexCallTests):
 
     def test_without_the_switch_the_sub_agents_stay_off(self):
         """The same stand-in for a model without sub_agents (false, or not true or false):
-        --ephemeral, runner.codex_settings as it is, the collaboration item is an unexpected tool,
-        and usage.json is the call's own turn (no session file is read)."""
+        runner.codex_settings as it is, the collaboration item is an unexpected tool, and
+        usage.json is the call's own turn (no session file is read). The thread is kept all the
+        same (no --ephemeral): every call keeps its session."""
         for value in (False, "yes"):
             with self.subTest(sub_agents=value):
                 name = f"off-{value}"
                 self.call({**self.model(), "sub_agents": value}, name)
                 command = self.command(name)
-                self.assertIn("--ephemeral", command)
+                self.assertNotIn("--ephemeral", command)
                 self.assertIs(overrides(command)["agents.enabled"], False)
                 self.assertNotIn(HINT_KEY, overrides(command))
                 request = runtime.read_json(self.root / name / "request.json")
@@ -2157,10 +2170,12 @@ class ReplayTests(Folder):
                 "goal": False,
                 "prompt_sha256": runtime.prompt_hash("Solve: Prove that 1 + 1 = 2."),
                 "state": "done",
-                "thread_id": None,
+                # A plain call keeps its session too: its Codex thread.
+                "thread_id": runtime.thread_of(self.solver("call-001", "stdout.jsonl")),
                 "usage": first["usage"],
             },
         )
+        self.assertTrue(first["thread_id"])
         self.assertEqual((second["model"], second["goal"]), ("fake-claude", False))
         self.assertNotIn("effort", second)
         result = self.resumed(models)
@@ -2448,6 +2463,30 @@ def canonical(command, root, names=None, drop=()):
     return out
 
 
+SESSION = "$SESSION"  # a new session's id (a random uuid) in a canonical command
+
+
+def sessions_kept(golden):
+    """v1's golden command as v2 makes it, where every call keeps its session (SESSION_RESUME,
+    2026-10-09): no --ephemeral (Codex), and --session-id with a new id where v1 had
+    --no-session-persistence (Claude Code)."""
+    found = []
+    for argument in golden:
+        if argument == "--no-session-persistence":
+            found += ["--session-id", SESSION]
+        elif argument != "--ephemeral":
+            found.append(argument)
+    return found
+
+
+def new_session(command):
+    """A canonical command with the id after --session-id as SESSION."""
+    command = list(command)
+    if "--session-id" in command:
+        command[command.index("--session-id") + 1] = SESSION
+    return command
+
+
 # The models of the capture: the shipped workflow's base models, judge and proposer (researcher).
 TARGET = {
     "backend": "codex",
@@ -2556,7 +2595,9 @@ class GoldenArgvTests(unittest.TestCase):
         return canonical(command, self.root, drop=drop)
 
     def check(self, name, captured):
-        self.assertEqual(self.canonical(captured["command"]), GOLDEN[name]["command"])
+        """The command against v1's, but for the kept session (sessions_kept)."""
+        command = new_session(self.canonical(captured["command"]))
+        self.assertEqual(command, sessions_kept(GOLDEN[name]["command"]))
         self.assertEqual(captured["env"], GOLDEN[name].get("env"))
 
     def test_codex_exec_of_a_base_model(self):
@@ -2726,7 +2767,7 @@ class GoldenArgvTests(unittest.TestCase):
     def fast_golden(self, name):
         """The golden command of `name` in fast mode: one -c setting more, the service tier Fast
         ("priority"), right after hide_agent_reasoning, the last of the model's own settings."""
-        golden = GOLDEN[name]["command"]
+        golden = sessions_kept(GOLDEN[name]["command"])
         at = golden.index("hide_agent_reasoning") + 2  # after its value
         return [*golden[:at], "-c", "service_tier", "priority", *golden[at:]]
 
@@ -2735,7 +2776,7 @@ class GoldenArgvTests(unittest.TestCase):
         false, or a value that is not true or false, is none: the golden command. request.json
         records fast either way."""
         work = self.root / "work"
-        golden = GOLDEN["base-codex"]["command"]
+        golden = sessions_kept(GOLDEN["base-codex"]["command"])
         for fast, expected in ((True, self.fast_golden("base-codex")), (False, golden),
                                ("true", golden)):
             with self.subTest(fast=fast):
@@ -2782,7 +2823,7 @@ class GoldenArgvTests(unittest.TestCase):
             ("researcher-claude", PROPOSER, "ultracode\n\nPROMPT", self.root / "ws3", researcher),
         )
         for name, model, prompt, workspace, session in cases:
-            golden = GOLDEN[name]["command"]
+            golden = sessions_kept(GOLDEN[name]["command"])
             at = golden.index("--settings") + 1
             for fast in (True, False, "yes"):
                 with self.subTest(name, fast=fast):
@@ -2794,7 +2835,7 @@ class GoldenArgvTests(unittest.TestCase):
                     captured = self.run_call(call)
                     settings = {**golden[at], **({"fastMode": True} if fast is True else {})}
                     expected = [*golden[:at], settings, *golden[at + 1 :]]
-                    self.assertEqual(self.canonical(captured["command"]), expected)
+                    self.assertEqual(new_session(self.canonical(captured["command"])), expected)
                     self.assertEqual(captured["env"], GOLDEN[name].get("env"))
                     request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
                     self.assertIs(request["fast"], fast is True)
@@ -2807,7 +2848,7 @@ class GoldenArgvTests(unittest.TestCase):
         (multi_agent_v2 on, spawn_agent without model and effort, Codex's delegation text); and no
         --ephemeral (an exec call: a sub-agent forks the call's saved thread). `effort` as the
         model's."""
-        golden = list(GOLDEN[name]["command"])
+        golden = sessions_kept(GOLDEN[name]["command"])
         golden[golden.index("agents.enabled") + 1] = True
         golden[golden.index("model_reasoning_effort") + 1] = effort
         at = golden.index("tools.update_plan.enabled") + 2  # after the last of codex_settings
@@ -2851,7 +2892,7 @@ class GoldenArgvTests(unittest.TestCase):
                             **SHIPPED_SUB_AGENTS,
                         })
                     else:
-                        golden = list(GOLDEN[name]["command"])
+                        golden = sessions_kept(GOLDEN[name]["command"])
                         golden[golden.index("model_reasoning_effort") + 1] = effort
                         self.assertEqual(command, golden)
                         self.assertIsNone(request["sub_agent_settings"])

@@ -8,7 +8,7 @@ import { h, button, note, replace, fmt, plural, activate, spinner, openDialog, p
 import { configPath, isLive } from '../store.js';
 import { stackedBars, stackedColumns, timeChart } from '../charts.js';
 import { KINDS, tokenTip, liveText } from '../usage.js';
-import { openCall, roleName, statusBadge, stepName } from './call.js';
+import { openCall, roleName, statusBadge, stepName, sessionMark } from './call.js';
 
 // The roles of the totals (ledger.usage_totals), in the page's words and order: the Overview's.
 export const ROLE_LABELS = { proposer: 'Proposer', student: 'Base models', base_model: 'Base models', judge: 'Judge', researcher: 'Researcher' };
@@ -119,7 +119,9 @@ function callsTable(calls, now) {
         h('th', { class: 'num' }, 'Total'), h('th', { class: 'num', tip: WEIGHTED }, 'Weighted'), h('th', null, 'Status'))),
       h('tbody', null, calls.map((call) => h('tr', { class: 'clickable', tabindex: '0', tip: 'Open this call: its prompt, its events and its tokens.', ...activate(() => openCall(call.id)) },
         h('td', { class: 'small nowrap' }, fmt.time(call.started)), h('td', { class: 'small' }, roleName(call)),
-        h('td', { class: 'mono small' }, call.problem || '-'), h('td', { class: 'small' }, stepName(call) || '-'), h('td', { class: 'small' }, call.model || '-'),
+        h('td', { class: 'mono small' }, call.problem || '-'),
+        h('td', { class: 'small' }, stepName(call) || '-', sessionMark(call) ? h('div', { class: 'tiny muted' }, sessionMark(call)) : null),
+        h('td', { class: 'small' }, call.model || '-'),
         h('td', { class: 'num' }, call.seconds !== null && call.seconds !== undefined ? fmt.seconds(call.seconds) : call.started && call.status === 'running' ? fmt.seconds(Math.max(0, now - call.started)) : '-'),
         KINDS.map((kind) => h('td', { class: 'num' }, call.tokens ? fmt.compact(call.tokens[kind.key]) : '-')),
         h('td', { class: 'num' }, figure(call, 'total')), h('td', { class: 'num' }, h('strong', null, figure(call, 'weighted'))),
@@ -143,6 +145,7 @@ const HELP = [
   'Exact figures come when a call ends; a call in flight shows its live estimate apart (a goal session reports its exact running total).',
   'The curve: a goal session as its server reported its running total (sub-agents included), a Claude Code call as its stream timed each message, '
     + 'any other call as one step at its end. A finished call always ends at its exact total.',
+  'A session that was paused and resumed is one row per call: each counts what that call spent, once, so the curve goes on from the calls before it.',
 ];
 
 // The view of one answer of /api/tokens. options: byProblem (the table by problem; problemInfo(id) gives {category,
@@ -190,7 +193,7 @@ export function tokenView(answer, options = {}) {
 
 // A view that reads its part of the run (scope: {round, problem, dir, role}, each optional) and reads it again every
 // ~15 s while the run is live, until stop() (its drawer, tab or page closes) or until it has left the page.
-// { element, stop, reload, alive }.
+// options.onAnswer(answer) hears every answer it draws. { element, stop, reload, alive }.
 export function tokenPanel(scope = {}, options = {}) {
   const box = h('div', { class: 'stack' }, spinner('Reading the tokens'));
   const created = Date.now();
@@ -223,6 +226,7 @@ export function tokenPanel(scope = {}, options = {}) {
       preserve(box, () => replace(box, tokenView(found, { ...options, help })));
       state.answer = found;
       if (box.isConnected === true) state.shown = true;
+      if (options.onAnswer) options.onAnswer(found);
     } catch (error) {
       if (state.stopped || mine !== state.request) return;
       if (!state.answer) replace(box, note('bad', error.message));

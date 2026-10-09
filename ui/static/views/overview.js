@@ -14,6 +14,7 @@ import {
 import { stepOf, field, stepLine, nodeFolders, folderLabel, provisional, titleOf, walkOrder, chooseStep, chooseOrder } from '../flow.js';
 import { flowFigure, flowArrows } from '../diagram.js';
 import { openCall } from './drawers.js';
+import { callName, sessionOf, sessionSeconds, newSessionWords } from './call.js';
 import { researchState, researchCard, tickClocks } from './researchcard.js';
 import { createConsole } from './console.js';
 import { mountUsage, unmountUsage, loadUsage, resetUsage } from './usagecards.js';
@@ -122,6 +123,22 @@ function actionBar() {
 }
 
 // ------------------------------------------------------------------ the diagram, drawn from the flow
+// The step that now.json names, as /api/state's run.at_work says it: the newest call of its folder and its CLI session
+// (session.before: the time of the session's earlier calls), when that is the step in that round; else null.
+function atWork(now) {
+  const found = (runOf() || {}).at_work;
+  return found && found.step === now.step && found.round === now.round ? found : null;
+}
+
+// When the clock of an ask step at work starts: a resumed session counts on from its earlier calls (the running call's start
+// less the time they took), anything else from when the step began (now.json's since).
+function clockStart(now) {
+  const found = atWork(now);
+  const before = Number((sessionOf(found) || {}).before) || 0;
+  if (found && found.status === 'running' && found.started && before) return found.started - before;
+  return fmt.epoch(now.since);
+}
+
 // The live line of the node at work, as a figure line {text, cls, since, prefix}: an ask's model and its time (a clock, written in
 // place by tickFigure), a for_each's counts from the live cells.
 function liveLine(now) {
@@ -129,10 +146,33 @@ function liveLine(now) {
   if (!step) return { text: 'at work' };
   if (step.kind === 'ask') {
     const prefix = `${field(step, 'model') || 'model'} working · `;
-    const since = fmt.epoch(now.since);
+    const since = clockStart(now);
     return since ? { text: prefix + elapsedSince(since), since, prefix } : { text: prefix.replace(/ · $/, '') };
   }
   return { text: workWords(step, now) };
+}
+
+// What the Overview says of the session of the ask step that now.json names: a resumed session (the call it resumed, and the
+// time it has worked in all), a new session after a lost one, or (the flow stopped there) whether Continue resumes it. null
+// when there is nothing to say (one call, at work).
+function sessionWords(now, phase) {
+  const found = atWork(now);
+  const session = sessionOf(found);
+  if (!session) return null;
+  const who = `The ${field(stepOf(outline(), now.step), 'model') || 'model'}'s session${session.short ? ` ${session.short}` : ''}`;
+  const clock = store.run ? store.run.now : Date.now() / 1000;
+  if (phase === 'running' && found.status === 'running') {
+    if (session.resumed) {
+      return `${who} goes on in ${found.call}, which resumed it from ${callName(session.resumed_from)}: it had worked `
+        + `${fmt.seconds(session.before)} before, ${fmt.seconds(sessionSeconds(found, clock))} in all so far.`;
+    }
+    return session.new_after ? `${found.call} began a ${newSessionWords(found)}.` : null;
+  }
+  if (phase === 'running' || found.status === 'ok') return null;  // At work, or it ended with its answer.
+  const worked = session.seconds !== null && session.seconds !== undefined
+    ? ` has worked ${fmt.seconds(session.seconds)}${session.of > 1 ? ` in ${session.of} calls` : ''}` : '';
+  if (session.kept === false) return `${who}${worked}. It was not kept, so Continue begins a new session.`;
+  return `${who}${worked}. Continue resumes it where ${found.call} stopped.`;
 }
 
 // What a step that is not an ask says while it works: a for_each's counts from the live cells, else what it does.
@@ -257,6 +297,8 @@ function nowPanel() {
     if (runningAt()) {
       title = `Running round ${now.round}${of}: ${nodeTitle(now.node)}${now.step ? ` (${now.step})` : ''}`;
       lines.push(`Since ${fmt.time(fmt.epoch(now.since))}${now.pid ? `, PID ${now.pid}` : ''}.`);
+      const session = sessionWords(now, phase);
+      if (session) lines.push(session);
     } else {
       title = 'Running: starting';
       lines.push('run.py holds the records folder and is starting: it names the round and the step once its first step begins.');
@@ -276,14 +318,23 @@ function nowPanel() {
     if (now.message) lines.push(now.message);
     const next = nextWords();
     if (next) lines.push(next);
+    const session = sessionWords(now, phase);
+    if (session) lines.push(session);
   } else if (phase === 'blocked') {
     title = `Paused: blocked in round ${now.round}${of}, ${nodeTitle(now.node)}`;
+    const session = sessionWords(now, phase);
+    if (session) lines.push(session);
   } else if (phase === 'interrupted') {
     title = `Paused in round ${now.round}${of}: ${interruptionText(now)}`;
-    lines.push('Everything is saved, each goal session\'s thread and each Claude session included. Continue goes on from the records: nothing that finished runs again. After a usage limit, press Continue once it is reset.');
+    lines.push('Everything is saved: every session that was running (a Claude Code session, a Codex thread) and its working folder. '
+      + 'Continue goes on from the records: nothing that finished runs again, and each of those sessions is resumed where it stopped. After a usage limit, press Continue once it is reset.');
+    const session = sessionWords(now, phase);
+    if (session) lines.push(session);
   } else if (phase === 'stopped') {
     title = `Stopped in round ${now.round}${of}`;
-    lines.push('now.json says running, but no run.py works on the records folder: the process was killed. Continue goes on from the markers; finished work is not repeated.');
+    lines.push('now.json says running, but no run.py works on the records folder: the process was killed. Continue goes on from the markers; finished work is not repeated, and a session that was running is resumed.');
+    const session = sessionWords(now, phase);
+    if (session) lines.push(session);
   } else if (phase === 'finished') {
     title = `Finished: ${plural(now.round || run.after_round || 0, 'round')}`;
   }

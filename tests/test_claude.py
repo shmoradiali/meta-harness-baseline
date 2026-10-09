@@ -102,11 +102,16 @@ class ClaudeTests(Folder):
         self.assertEqual(settings["permissions"]["defaultMode"], "dontAsk")
         self.assertFalse(settings["sandbox"]["enabled"])
         self.assertIn("--strict-mcp-config", launch["command"])
-        self.assertIn("--no-session-persistence", launch["command"])
+        # A base model's call keeps its session too: a new id, given before the CLI starts.
+        command = launch["command"]
+        session_id = command[command.index("--session-id") + 1]
+        self.assertNotIn("--no-session-persistence", command)
         self.assertNotIn("--bare", launch["command"])
         request = runtime.read_json(directory / "request.json")
         self.assertEqual([request["kind"], request["backend"]], ["base_model", "claude"])
-        self.assertEqual(request["session"], {"id": None, "resume": False, "kept": False})
+        self.assertEqual(request["session"], {"id": session_id, "resume": False, "kept": True,
+                                              "resumed_from": None, "replaces": None,
+                                              "restored": None})
         self.assertNotIn("role", request)
 
     def test_student_prompt_is_verbatim_and_web_search_is_available(self):

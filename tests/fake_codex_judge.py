@@ -31,13 +31,26 @@ call that has --output-schema, so a workflow whose models all run fake_codex.py 
                       every prompt in <attempt folder>/prompt.txt anyway).
 --fake-sleep=SECONDS  how long slow sleeps.
 --fake-record=DIR     write DIR/<pid>.json: {"pid", "start", "end" (on completion)}.
+--fake-limits=K       the first K calls for a judge folder end as Codex does at the account's usage
+                      limit (an error event and turn.failed, "You've hit your usage limit...", exit
+                      code 1, an empty output file); counted in fake-limits.txt in the judge folder.
+
+Sessions, as tests/fake_codex.py keeps them (tests/fake_sessions.py): a call without --ephemeral
+keeps its thread (a new uuid, recorded in fake-sessions.json in its working folder) and `codex exec
+... resume <id> -` resumes one, answering about the proof its thread was given (a continue text
+holds none); an id that is not recorded ends with "thread/resume failed: no rollout found for
+thread id <id>" and exit code 1. A kept thread's turn.completed has the thread's total. An
+--ephemeral call prints the thread id 0199a213-81c0-7800-8aa1-bbab2a035a53.
 """
 
 import json
 import os
 import sys
 import time
+import uuid
 from pathlib import Path
+
+import fake_sessions
 
 if "app-server" in sys.argv[1:]:
     raise SystemExit(0)  # No rate-limit reader here (tests/fake_codex.py has one).
@@ -73,17 +86,44 @@ def emit(event):
     print(json.dumps(event), flush=True)
 
 
+def kept_count(path, limit):
+    """Whether this call is one of the first `limit` counted in the file at path."""
+    done = int(path.read_text()) if path.exists() else 0
+    if done >= limit:
+        return False
+    path.write_text(str(done + 1))
+    return True
+
+
 note()
 prompt = sys.stdin.read()
 output = output_path()
 if option("fake-echo"):
     Path(option("fake-echo")).write_text(prompt, encoding="utf-8")
 
+# The session: a resumed thread (`resume <id>`), a kept one (no --ephemeral) or neither.
+workspace = Path.cwd()
+judge_folder = output.parent.parent if output else workspace
+resumed = arguments[arguments.index("resume") + 1] if "resume" in arguments else None
+if resumed is not None and resumed not in fake_sessions.known(workspace):
+    words = f"thread/resume failed: no rollout found for thread id {resumed}"
+    emit({"type": "error", "message": words})
+    print(f"Error: {words}", file=sys.stderr)
+    raise SystemExit(1)
+kept = "--ephemeral" not in arguments
+thread = resumed or (str(uuid.uuid4()) if kept else "0199a213-81c0-7800-8aa1-bbab2a035a53")
+if kept:
+    fake_sessions.record(workspace, thread, resumed is not None, prompt)
+
 # The reviewed proof sits between these two lines of the judge's prompt; a retry prompt repeats it.
+# A resumed thread was given it before (its first prompt, kept in fake-totals.json).
 original = prompt.split("\n\nSTRUCTURED OUTPUT RECOVERY RETRY\n", 1)[0]
 start = original.find("SUBMITTED TEXT:\n")
 end = original.rfind("\n\nDECISION: ")
 proof = original[start + len("SUBMITTED TEXT:\n") : end] if 0 <= start < end else ""
+earlier = (fake_sessions.total(workspace, thread) or {}) if kept else {}
+if resumed is not None and not proof:
+    proof = earlier.get("proof", "")
 
 modes = json.loads(option("fake-by-proof", "{}"))
 mode = next((m for text, m in modes.items() if text in proof), option("fake-judge", "pass"))
@@ -94,8 +134,21 @@ if "-then-" in mode:
     state.write_text(json.dumps({"calls": calls + 1}), encoding="utf-8")
     mode = first if calls == 0 else later
 
-emit({"type": "thread.started", "thread_id": "0199a213-81c0-7800-8aa1-bbab2a035a53"})
+emit({"type": "thread.started", "thread_id": thread})
+if kept:  # what the thread was given, for a later `exec resume` of it
+    fake_sessions.keep_total(workspace, thread, {**earlier, "proof": proof})
 emit({"type": "turn.started"})
+limits = option("fake-limits")
+if limits and kept_count(judge_folder / "fake-limits.txt", int(limits)):
+    words = (
+        "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit "
+        "https://chatgpt.com/codex/settings/usage to purchase more credits or try again in 3 days."
+    )
+    emit({"type": "error", "message": words})
+    emit({"type": "turn.failed", "error": {"message": words}})
+    if output is not None:
+        output.write_text("", encoding="utf-8")  # as the real CLI leaves it
+    raise SystemExit(1)
 emit(
     {
         "type": "item.completed",
@@ -147,16 +200,17 @@ if output is not None:
     output.write_text(message, encoding="utf-8")
 emit({"type": "item.completed", "item": {"id": "item_1", "type": "agent_message", "text": message}})
 # Inclusive counts, as Codex reports them: input includes cached tokens, output includes reasoning.
-emit(
-    {
-        "type": "turn.completed",
-        "usage": {
-            "input_tokens": 2000 + len(prompt) // 4,
-            "cached_input_tokens": min(1024, len(prompt) // 8),
-            "cache_write_input_tokens": 0,
-            "output_tokens": 1500 + len(message) // 4,
-            "reasoning_output_tokens": 1500,
-        },
-    }
-)
+# A kept thread's turn.completed has the thread's total, which the thread keeps.
+usage = {
+    "input_tokens": 2000 + len(prompt) // 4,
+    "cached_input_tokens": min(1024, len(prompt) // 8),
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1500 + len(message) // 4,
+    "reasoning_output_tokens": 1500,
+}
+if kept:
+    before = fake_sessions.total(workspace, thread) or {}
+    usage = fake_sessions.added(before.get("usage") or {}, usage)
+    fake_sessions.keep_total(workspace, thread, {**before, "usage": usage})
+emit({"type": "turn.completed", "usage": usage})
 note(end=time.time())

@@ -8,6 +8,7 @@ import { store, isLive, navigate, configPath } from '../store.js';
 import { stackedBars, timeChart } from '../charts.js';
 import { KINDS, liveText, silence, limitSummary, attributionSummary, limitConsequence, claudeSummary } from '../usage.js';
 import { openCall, episodeMemory, roleName } from './drawers.js';
+import { sessionMark, sessionOf } from './call.js';
 import { roleLabel, ROLE_ORDER, usageTile, detailTable, overTime } from './tokens.js';
 
 let cards = null;          // { spend, limits, memory }: the three containers the Overview made, while the page is shown
@@ -55,12 +56,17 @@ function inFlightTable(calls) {
       + 'Until then each call shows a lower bound estimated from its event stream (about 3.5 characters a token; most of the input is read from the cache). '
       + 'A call whose CLI has printed nothing has no estimate: it is marked, and after two minutes flagged as a possible startup stall.'),
     h('div', { class: 'table-wrap' }, h('table', { class: 'dense' },
-      h('thead', null, h('tr', null, h('th', null, 'Problem'), h('th', null, 'Call'), h('th', null, 'Model'), h('th', { class: 'num' }, 'Running for'), h('th', null, 'So far'), h('th', null, 'Latest activity'))),
+      h('thead', null, h('tr', null, h('th', null, 'Problem'), h('th', null, 'Call'), h('th', null, 'Model'),
+        h('th', { class: 'num', tip: 'How long its session has worked: a call that resumed a session counts on from the calls before it.' }, 'Running for'),
+        h('th', null, 'So far'), h('th', null, 'Latest activity'))),
       h('tbody', null, calls.map((call) => h('tr', { class: 'clickable' + ((silence(call.live, call.started, now) || {}).stalled ? ' warn-row' : ''), tabindex: '0', tip: 'Open this call: its prompt and its event stream so far.', ...activate(() => openCall(call.id)) },
         h('td', { class: 'mono small' }, call.problem || call.harness || '-'),
-        h('td', { class: 'small' }, `${roleName(call).toLowerCase()}${call.sub ? ' · ' + call.sub : ''}`),
+        h('td', { class: 'small' }, `${roleName(call).toLowerCase()}${call.sub ? ' · ' + call.sub : ''}`,
+          sessionMark(call) ? h('div', { class: 'tiny muted' }, sessionMark(call)) : null),
         h('td', { class: 'small' }, call.model || '-'),
-        h('td', { class: 'num' }, Number.isFinite(call.elapsed) ? fmt.seconds(call.elapsed) : call.started ? fmt.seconds(Math.max(0, now - call.started)) : '-'),
+        // A resumed session counts on from the calls before it.
+        h('td', { class: 'num' }, Number.isFinite(call.elapsed) || call.started
+          ? fmt.seconds((Number((sessionOf(call) || {}).before) || 0) + (Number.isFinite(call.elapsed) ? call.elapsed : Math.max(0, now - call.started))) : '-'),
         h('td', { class: 'small' }, liveText(call.live, call.started, now)),
         h('td', { class: 'small muted' }, fmt.short(call.activity || '', 90))))))));
 }

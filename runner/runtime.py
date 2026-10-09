@@ -273,6 +273,12 @@ class SessionMissing(PermanentError):
     new session with the full prompt instead."""
 
 
+class SessionFull(SessionMissing):
+    """The context window of a kept session is full (CONTEXT_FULL): resuming it would fail the
+    same way, so the caller treats it as a session that is gone and starts a new one in its
+    place (steps.ask_until_answered, Episode.failed_attempt)."""
+
+
 class StartupStall(InfrastructureError):
     """A CLI call printed nothing within STARTUP_WATCHDOG seconds of its start."""
 
@@ -625,10 +631,12 @@ def startup_stall(error):
     return any(isinstance(cause, StartupStall) for cause in error_causes(error))
 
 
-# A failed attempt's records, moved aside before an ask session starts again in the same folder
-# (the prompt and the request stay; the next attempt writes its own request). response.txt too: a
-# failed `codex exec --output-last-message` leaves an empty one ("no last agent message; wrote empty
-# content"), which the next attempt would refuse to overwrite.
+# A failed attempt's records, moved aside before an ask session starts again in the same folder.
+# response.txt too: a failed `codex exec --output-last-message` leaves an empty one ("no last agent
+# message; wrote empty content"), which the next attempt would refuse to overwrite. Its prompt and
+# request are copied there (ATTEMPT_COPIES) and stay for the next attempt, which writes its own: an
+# attempt that resumes the session is sent the step's continue text.
+ATTEMPT_COPIES = ("prompt.txt", "request.json")
 ATTEMPT_RECORDS = (
     "launch.json",
     "stdout.jsonl",
@@ -644,12 +652,16 @@ ATTEMPT_RECORDS = (
 
 
 def set_aside(directory, label="failed"):
-    """Move a failed attempt's records into directory/<label>-NN/; return that folder."""
+    """Move a failed attempt's records into directory/<label>-NN/ (copies of its prompt and
+    request: ATTEMPT_COPIES); return that folder."""
     number = 1
     while (directory / f"{label}-{number:02d}").exists():
         number += 1
     folder = directory / f"{label}-{number:02d}"
     folder.mkdir(parents=True)
+    for name in ATTEMPT_COPIES:
+        if (directory / name).is_file():
+            shutil.copyfile(directory / name, folder / name)
     for name in ATTEMPT_RECORDS:
         if (directory / name).exists():
             (directory / name).replace(folder / name)
@@ -972,14 +984,8 @@ def execute(
     INTERRUPT.check()  # Nothing starts while the run pauses.
     directory.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
-    write_json(
-        directory / "launch.json",
-        {
-            "command": command,
-            "cwd": str(cwd),
-            "timeout_seconds": timeout,
-        },
-    )
+    launch = {"command": command, "cwd": str(cwd), "timeout_seconds": timeout}
+    write_json(directory / "launch.json", launch)
     process = feeder = None
     try:
         with (
@@ -1004,6 +1010,10 @@ def execute(
                     **(env or {}),
                 },
             )
+            # The process, by pid and start time (its own process group), so that a later call
+            # can stop it when this process is gone and the CLI is still running (stop_leftovers).
+            launch.update(pid=process.pid, started=process_start(process.pid))
+            write_json(directory / "launch.json", launch)
             if on_start is not None:
                 try:
                     on_start(process)
@@ -1064,6 +1074,62 @@ def execute(
                 "elapsed_seconds": time.monotonic() - started,
                 "exit_code": process.returncode if process else None,
             },
+        )
+
+
+def process_start(pid):
+    """A running process's start time as `ps` gives it ("Fri Oct  9 14:36:02 2026"), or None (no
+    such process, `ps` failed, or Windows). A pid alone is reused; pid and start time are not."""
+    if os.name == "nt" or not isinstance(pid, int):
+        return None
+    try:
+        found = subprocess.run(
+            ["ps", "-o", "lstart=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    words = found.stdout.split()
+    return " ".join(words) if found.returncode == 0 and words else None
+
+
+def stop_leftovers(folders, directory):
+    """Before a step or an episode goes on after a stop (whether its next call resumes a session,
+    starts a new one in the same folder, or is never asked for): a CLI of one of its earlier
+    calls (`folders`) that still runs is stopped with its process group (SIGKILL), with a warning.
+    That happens when the runner was killed during the call (an outside kill, the system ending it
+    for memory): execute() never stopped the CLI, which runs in its own process group, and it
+    would go on working in the same session and working folder. A call whose execute() ended has a
+    process.json; the process is matched by pid and start time (launch.json)."""
+    for folder in folders:
+        folder = Path(folder)
+        if (folder / "process.json").exists():
+            continue
+        try:
+            launch = read_json(folder / "launch.json")
+        except (OSError, ValueError):
+            continue
+        pid, started = launch.get("pid"), launch.get("started")
+        if not isinstance(pid, int) or not started or process_start(pid) != started:
+            continue
+        for kill in (os.killpg, os.kill):
+            try:
+                kill(pid, signal.SIGKILL)
+                break
+            except OSError:
+                continue
+        deadline = time.monotonic() + 5  # not our child: it cannot be waited for
+        while time.monotonic() < deadline and process_start(pid) == started:
+            time.sleep(0.1)
+        warn(
+            f"The CLI of {folder} (pid {pid}) was still running, although its call had ended "
+            f"without it (the runner was stopped from outside): it was stopped with its process "
+            f"group before {directory} goes on.",
+            {"source": "call", "where": str(directory)},
         )
 
 
@@ -1393,9 +1459,16 @@ class Session:
     session_id  Claude: the id of a kept session (--session-id) or of the session to resume
                 (--resume); Codex: the thread to resume
     resume      True: resume session_id (Claude --resume, `codex exec resume`)
-    keep        True: the CLI keeps the session, so that it can be resumed (Claude: when there is
-                a session_id; Codex: no --ephemeral, and its thread id is reported)
+    keep        True (the default): the CLI keeps the session, so that it can be resumed (Claude:
+                --session-id, with a new id when there is none; Codex: no --ephemeral, and its
+                thread id is reported). False only for an ask step with resume_session: false
+                (Claude: --no-session-persistence; Codex: --ephemeral)
     resumed_from  the call folder of the session this call resumes (request.json)
+    replaces    the call folder of a session that could not be resumed (the CLI no longer had it,
+                or never kept it), for the new session that takes its place (request.json)
+    earlier     the call folders of the session's earlier calls, oldest first, for a call that
+                resumes it: the CLIs report the running total of a resumed session, and what the
+                last of these reported is taken off (session_totals)
     env         environment variables added to the CLI's process after runner.claude_env and the
                 model's env
     record      more fields for request.json (steps.ask: template, template_sha256, values)
@@ -1412,8 +1485,10 @@ class Session:
     schema: Path | None = None
     session_id: str | None = None
     resume: bool = False
-    keep: bool = False
+    keep: bool = True
     resumed_from: str | None = None
+    replaces: str | None = None
+    earlier: tuple = ()
     env: dict = field(default_factory=dict)
     record: dict = field(default_factory=dict)
 
@@ -1540,9 +1615,9 @@ def claude_warnings(model, shell):
 #     result. 0 waits for as long as they run (2.1.289). The Pause and the call's timeout still
 #     end everything: execute kills the CLI's whole process group.
 #   CLAUDE_CODE_MAX_RETRIES: how often the CLI itself retries a failed API request (overloaded,
-#     5xx, a dropped connection) before the whole --print session ends with an API error. A
-#     session that is not kept (--no-session-persistence) cannot be resumed, so such a call starts
-#     again from nothing; a kept one is resumed (see the sessions below).
+#     5xx, a dropped connection) before the whole --print session ends with an API error. The
+#     runner then resumes the session (every call keeps it, see the sessions below); only one
+#     that was not kept (--no-session-persistence) starts again from nothing.
 #     10 by default, about 160 s of waiting (0.5 s, then doubling up to 32 s); 15 is the most it
 #     accepts (a larger value is clamped to 15), about 320 s. Even then it ends sooner after 3
 #     overloaded (529) answers in a row for an Opus model, or when the server asks to wait more
@@ -1573,8 +1648,15 @@ def claude_warnings(model, shell):
 #   Sessions (2.1.289, checked in its binary): --no-session-persistence keeps nothing;
 #     --session-id <uuid> keeps the session under that id ("Error: Session ID <id> is already in
 #     use." when one has it already); --resume <id> continues a kept session with the prompt as
-#     its next message ("No conversation found with session ID: <id>" when there is none). Resuming
-#     has not been tried with a live model here (SPEC_v2 risk 15.4).
+#     its next message ("No conversation found with session ID: <id>" when there is none, before
+#     any request). Run with this module's command line against a local stand-in of the Messages
+#     API (2026-10-09): a --session-id session is saved as it goes (CLAUDE_CONFIG_DIR/projects/
+#     <working folder>/<id>.jsonl), also when the run ends at HTTP 429 or is killed (a Pause), and
+#     the first request of a --resume run holds the whole conversation (the prompt, every tool
+#     call and its result, the answers), then the new message. The result of a resumed run counts
+#     its own requests in `usage`, but its modelUsage and total_cost_usd go on from the totals
+#     the session kept at the end of its last run that was not killed (a cost-state record in
+#     the session's file, also written on SIGTERM: claude_kept_totals).
 CLAUDE_FILE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep"]
 # ToolSearch loads the schemas of tools the CLI defers (the Workflow tool may be one of them);
 # it can only load tools that are allowed, so it opens nothing else.
@@ -1711,6 +1793,18 @@ MISSING_SESSION = (
     "no rollout found",
     "thread not found",
 )
+# Words of a CLI whose session's context window is full, so that the session cannot go on: Codex
+# 0.160.0's ("Codex ran out of room in the model's context window. Start a new thread or clear
+# earlier history before retrying.", in its binary; `exec` printed the provider's own error, code
+# context_length_exceeded, when a local stand-in refused a resumed thread so, 2026-10-09) and
+# Claude Code 2.1.289's ("Prompt is too long", which it printed then; the API's "Input is too long
+# for requested model" is in its binary). goal.py knows a goal session's from Codex's error codes.
+CONTEXT_FULL = (
+    "ran out of room in the model's context window",
+    "context_length_exceeded",
+    "Prompt is too long",
+    "Input is too long for requested model",
+)
 # Claude Code's words (2.1.289) when --session-id names a session it has already.
 SESSION_IN_USE = "is already in use"
 # What a CLI reports about a call that still answered and that is no cause for a warning of the
@@ -1744,23 +1838,160 @@ def session_missing(directory):
     return None
 
 
+def session_full(directory):
+    """The CLI's words when a call failed because its session's context window is full
+    (CONTEXT_FULL), or None: read from the error events of its stream and its stderr's error
+    lines, never from what the model wrote."""
+    directory = Path(directory)
+    lines = list(error_lines(directory))
+    for event in read_events(directory / "stdout.jsonl"):
+        lines += error_words(event)
+    for line in lines:
+        if any(words.lower() in line.lower() for words in CONTEXT_FULL):
+            return line.strip()[:300]
+    return None
+
+
 def session_started(directory, backend, session_id=None):
     """The id of the kept session that a (failed) attempt had started, or None: from its stream
     (Claude Code's init event, Codex's thread.started), or, for Claude Code, session_id when the
     CLI said that it has that session already (SESSION_IN_USE)."""
     directory = Path(directory)
-    for event in read_events(directory / "stdout.jsonl"):
-        if backend == "claude" and event.get("type") == "system" and event.get("subtype") == "init":
-            return event.get("session_id") or session_id
-        if backend == "codex" and event.get("type") == "thread.started":
-            return event.get("thread_id")
+    started, named = stream_session(directory / "stdout.jsonl", backend)
+    if named or backend != "claude" or not session_id:
+        return named
+    if started:
+        return session_id  # an init event without its id
     try:
         stderr = (directory / "stderr.txt").read_text(encoding="utf-8", errors="replace")
     except OSError:
         stderr = ""
-    if backend == "claude" and session_id and SESSION_IN_USE in stderr:
-        return session_id
+    return session_id if SESSION_IN_USE in stderr else None
+
+
+def session_event(event, backend):
+    """Whether an event is the one that starts a session in a call's stream: Claude Code's init
+    event, Codex's thread.started."""
+    if backend == "claude":
+        return event.get("type") == "system" and event.get("subtype") == "init"
+    return event.get("type") == "thread.started"
+
+
+def named_session(events, backend):
+    """The session that a call's events name first (session_event); None when they name none."""
+    for event in events:
+        if session_event(event, backend):
+            return event.get("session_id" if backend == "claude" else "thread_id")
     return None
+
+
+def stream_session(path, backend):
+    """(whether the stream at path has the event that starts a session, the id it names): read
+    line by line up to that event, the first or nearly the first of a stream, however long the
+    stream is (a proposer's runs to many megabytes)."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                if '"init"' not in line and '"thread.started"' not in line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(event, dict) and session_event(event, backend):
+                    return True, named_session([event], backend)
+    except OSError:
+        pass
+    return False, None
+
+
+def session_totals(folders, backend, session_id):
+    """What a CLI restores when it resumes the session `session_id`: the running total that the
+    last of `folders` (the session's earlier calls, oldest first) reported, or None. A resumed
+    session reports its figures from there on, so the resumed call counts only what it adds
+    (claude_totals, codex_once). Checked with Claude Code 2.1.289 and Codex 0.160.0 against local
+    stand-ins of their providers (2026-10-09):
+      - Claude Code keeps the totals of each run in the session when the run ends, and the result
+        of a resumed run has the session's modelUsage and total_cost_usd: the last result event's
+        are taken. A run that was killed kept none (what it spent is counted from its stream).
+        This is the fallback: claude_kept_totals reads what the CLI kept from the session's file,
+        which also knows a run that SIGTERM ended (it keeps its totals, with no result event).
+      - Codex: `exec --json`'s turn.completed has the thread's total: the last one is taken. A
+        turn that was killed reported none, so the next total also has what it spent, and the
+        resumed call counts it."""
+    found = None
+    for folder in folders:
+        events = read_events(Path(folder) / "stdout.jsonl")
+        if named_session(events, backend) != session_id:
+            continue  # another session's call, or one that never started
+        for event in events:
+            if backend == "claude" and event.get("type") == "result":
+                models = event.get("modelUsage")
+                if isinstance(models, dict):
+                    found = {"modelUsage": models, "total_cost_usd": event.get("total_cost_usd")}
+            elif backend == "codex" and event.get("type") == "turn.completed":
+                if isinstance(event.get("usage"), dict):
+                    found = dict(event["usage"])
+    return found
+
+
+def claude_kept_totals(session_id, environment):
+    """What Claude Code 2.1.289 restores when it resumes the session `session_id`, read from the
+    session's own file: (True, the totals of its last cost-state record, or None when it has
+    none), or (False, None) when no file is found (the CLI keeps its sessions elsewhere: the
+    caller falls back on session_totals). The CLI writes a cost-state record ({"modelUsage",
+    "totalCostUSD", ...}) at the end of every run that ends by itself, also on SIGTERM (a
+    shutdown, a `kill`), and none for a run that is killed (SIGKILL: the runner's Pause); a resumed
+    run's modelUsage and total_cost_usd go on from the last one (checked against a local stand-in
+    of the Messages API, 2026-10-09). The file is CLAUDE_CONFIG_DIR (else HOME/.claude)
+    /projects/<working folder, as a name>/<session id>.jsonl."""
+    merged = {**os.environ, **(environment or {})}
+    config = merged.get("CLAUDE_CONFIG_DIR") or os.path.join(
+        merged.get("HOME") or os.path.expanduser("~"), ".claude"
+    )
+    projects = Path(config) / "projects"
+    path = None
+    if isinstance(session_id, str) and re.fullmatch(r"[0-9A-Za-z-]+", session_id):
+        try:
+            path = next(projects.glob(f"*/{session_id}.jsonl"), None)
+        except OSError:
+            path = None
+    if path is None:
+        return False, None
+    found = None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as lines:
+            for line in lines:
+                if '"cost-state"' not in line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if (
+                    isinstance(event, dict)
+                    and event.get("type") == "cost-state"
+                    and event.get("sessionId") in (None, session_id)
+                    and isinstance(event.get("modelUsage"), dict)
+                ):
+                    found = {
+                        "modelUsage": event["modelUsage"],
+                        "total_cost_usd": event.get("totalCostUSD"),
+                    }
+    except OSError:
+        return False, None
+    return True, found
+
+
+def taken_off(value, earlier):
+    """value - earlier for a running count or cost (never below 0); other values as they are."""
+    numbers = all(
+        isinstance(item, (int, float)) and not isinstance(item, bool) for item in (value, earlier)
+    )
+    if not numbers:
+        return value
+    rest = value - earlier
+    return max(round(rest, 6) if isinstance(rest, float) else rest, 0)
 
 
 def thread_of(path):
@@ -1794,6 +2025,22 @@ def tell(on_session, session_id, directory):
             "run pauses now, Continue starts a new session",
             {"source": "call", "where": str(directory)},
         )
+
+
+def session_record(session, session_id, kept, restored):
+    """request.json's "session" of a call: its id (Claude: given before the CLI starts; Codex: the
+    thread to resume, else null: a new thread's id is in its thread.started event), whether it is
+    resumed and kept, the call folder it continues, the call folder whose lost session a new one
+    replaces, and the running total that the CLI restores for it (session_totals; null when it
+    starts new)."""
+    return {
+        "id": session_id,
+        "resume": session.resume,
+        "kept": kept,
+        "resumed_from": session.resumed_from,
+        "replaces": session.replaces,
+        "restored": restored,
+    }
 
 
 def report(directory, warnings, session):
@@ -1949,14 +2196,24 @@ def claude_once(
     environment = {**CLAUDE_ENV, **text_values(model.get("env")), **text_values(session.env)}
     if ask and session.tools:
         environment["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1"
-    # The session: kept under its id, resumed, or not kept at all.
-    session_id = session.session_id or (str(uuid.uuid4()) if session.keep else None)
+    # The session: kept under its id (a new one unless given), resumed, or not kept at all
+    # (keep false: an ask step with resume_session: false).
+    new = session.keep and not session.resume  # a resume needs the id of its session
+    session_id = session.session_id or (str(uuid.uuid4()) if new else None)
     if session.resume:
         session_flags = ["--resume", session_id]
     elif session_id:
         session_flags = ["--session-id", session_id]
     else:
         session_flags = ["--no-session-persistence"]
+    # What the CLI restores for a resumed session (its figures go on from there): the session
+    # file's last cost-state, else what the session's earlier calls reported.
+    restored = None
+    if session.resume:
+        stop_leftovers(session.earlier, directory)
+        known, restored = claude_kept_totals(session_id, environment)
+        if not known:
+            restored = session_totals(session.earlier, "claude", session_id)
     # Safe mode preserves subscription authentication; --bare would require API-key auth.
     command = [
         *model["command"],
@@ -2004,7 +2261,7 @@ def claude_once(
         "ultracode": ultracode,
         "fast": fast,
         "environment": environment,
-        "session": {"id": session_id, "resume": session.resume, "kept": session_id is not None},
+        "session": session_record(session, session_id, session_id is not None, restored),
         "resumed_from": session.resumed_from,
         "hidden": hidden,
         "deny_read": hidden,  # the name older readers of these records know
@@ -2065,9 +2322,10 @@ def claude_once(
                     events.append(event)
         results = [e for e in events if e["type"] == "result"]
         # An ultracode run may end more than one turn (a background workflow wakes the session
-        # again); the last result carries the session's totals.
+        # again); the last result carries the session's totals (of a resumed session: from what
+        # its earlier calls reported, which is taken off).
         counted = results[-1:] if lenient else results
-        usage = [claude_totals(result) for result in counted]
+        usage = [claude_totals(result, restored) for result in counted]
         write_json(directory / "usage.json", usage)
         if (
             not results
@@ -2191,6 +2449,11 @@ def claude_once(
         if missing:
             raise SessionMissing(
                 f"Claude Code no longer has the session {session_id} ({missing}); see {directory}"
+            ) from error
+        full = session_full(directory) if session_id else None
+        if full:
+            raise SessionFull(
+                f"The context window of the session {session_id} is full ({full}); see {directory}"
             ) from error
         raise InfrastructureError(failure_text(error, directory)) from error
     finally:
@@ -2504,12 +2767,16 @@ def codex_once(
     session.access's, under the Codex permission profile session.profile (sandbox on and not
     Windows; sandbox None means runner.sandbox), or Codex's own --sandbox modes otherwise; a
     profile is an allowlist, so session.hidden needs no rule. session.schema is passed as
-    --output-schema. A kept session (Session.kept) runs without --ephemeral and reports its thread
-    id (on_session, as soon as Codex prints it, also when the CLI fails at once, and the result's
-    session_id); session.resume continues the thread session.session_id (`codex exec ... resume
-    <id> -`). A model with sub_agents: true gets Codex's sub-agents (runner.codex_sub_agents after
-    runner.codex_settings) and no --ephemeral either: a sub-agent forks the call's saved thread, and
-    its own session file holds its tokens. Its collab_tool_call items are its own tools, and
+    --output-schema, also when it resumes a thread (Codex 0.160.0 holds the resumed turn to it). A
+    kept session (Session.kept: every call but those of an ask step with resume_session: false)
+    runs without --ephemeral and reports its thread id (on_session, as soon as Codex prints it,
+    also when the CLI fails at once, and the result's session_id); session.resume continues the
+    thread session.session_id (`codex exec ... resume <id> -`), whose turn.completed then has the
+    thread's total: what the earlier calls reported (session_totals) is taken off, so usage.json
+    has what this call spent. A model with sub_agents: true gets Codex's sub-agents
+    (runner.codex_sub_agents after runner.codex_settings) and no --ephemeral either: a sub-agent
+    forks the call's saved thread, and its own session file holds its tokens. Its collab_tool_call
+    items are its own tools, and
     usage.json gets a record for each sub-agent besides the main agent's turns (with_sub_agents):
     Codex's turn.completed counts the main agent only (Codex 0.160.0). A sub-agent that hit the
     account's usage limit pauses the whole run, as the main agent's would (the call keeps its
@@ -2612,6 +2879,10 @@ def codex_once(
         command += ["resume", str(session.session_id)]
     command.append("-")
     environment = {**text_values(model.get("env")), **text_values(session.env)}
+    restored = None
+    if session.resume:
+        stop_leftovers(session.earlier, directory)
+        restored = session_totals(session.earlier, "codex", session.session_id)
     (directory / "prompt.txt").write_text(prompt, encoding="utf-8")
     write_json(
         directory / "request.json",
@@ -2629,11 +2900,9 @@ def codex_once(
             "hidden": [str(path) for path in session.hidden],
             "output_schema": str(session.schema) if session.schema else None,
             "environment": environment,
-            "session": {
-                "id": session.session_id if session.resume else None,
-                "resume": session.resume,
-                "kept": kept,
-            },
+            "session": session_record(
+                session, session.session_id if session.resume else None, kept, restored
+            ),
             "resumed_from": session.resumed_from,
             "requested_overrides": overrides,
             "note": "Requested settings; managed policy can further restrict permissions.",
@@ -2682,7 +2951,7 @@ def codex_once(
         if any(not isinstance(event.get("type"), str) for event in events):
             raise ValueError("Malformed Codex event: expected a string type")
         completed = [e for e in events if e["type"] == "turn.completed"]
-        usage = [e.get("usage", {}) for e in completed]
+        usage = codex_own([e.get("usage", {}) for e in completed], restored)
         if sub_agents:  # the sub-agents' tokens, from Codex's session files
             home = codex_home({**os.environ, **environment})
             usage, notes = with_sub_agents(
@@ -2752,18 +3021,26 @@ def codex_once(
         return {"text": text, "session_id": session_id, "warnings": warnings, "usage": usage}
     except (OSError, ValueError, InfrastructureError, subprocess.TimeoutExpired) as error:
         write_json(directory / "error.json", {"type": type(error).__name__, "error": str(error)})
-        try:
-            watch()  # a CLI that died at once still named its thread: Continue resumes it
-        except OSError:
-            pass
         missing = session_missing(directory) if session.resume else None
         if missing:
             raise SessionMissing(
                 f"Codex no longer has the session {session.session_id} ({missing}); "
                 f"see {directory}"
             ) from error
+        full = session_full(directory) if kept else None
+        if full:
+            thread = thread_of(directory / "stdout.jsonl") or session.session_id
+            raise SessionFull(
+                f"The context window of the Codex thread {thread} is full ({full}); see {directory}"
+            ) from error
         raise InfrastructureError(failure_text(error, directory)) from error
     finally:
+        try:
+            # A CLI that died at once, or that a Pause stopped before watch() looked again, still
+            # named its thread: it is told, so that Continue resumes it.
+            watch()
+        except OSError:
+            pass
         record_reasoning(directory)
 
 
@@ -2812,6 +3089,7 @@ def ask_call(
     cancel_event=None,
     on_retry=None,
     on_session=None,
+    resume_prompt=None,
 ):
     """One session of an `ask` step (steps.ask builds the Session): `model` answers `prompt` in
     the working folder `workspace`, recorded in the call folder `call_dir` (prompt.txt,
@@ -2826,8 +3104,9 @@ def ask_call(
     permanent reason) is tried again in the same folder within runner.retries (waiting_call): the
     failed attempt's files go to call_dir/failed-NN/, and on_retry(that folder) runs first
     (steps.ask moves its move_aside names there). A kept session that the failed attempt had
-    started is resumed by the next attempt, with the same prompt. on_session(id) hears a kept
-    session's id as soon as it is known (Claude: before the CLI starts; Codex: when it prints it).
+    started (or resumed) is resumed by the next attempt, which is sent resume_prompt (steps.ask:
+    the step's continue text; None: the same prompt). on_session(id) hears a kept session's id as
+    soon as it is known (Claude: before the CLI starts; Codex: when it prints it).
 
     Raises Interruption (the whole run pauses) for a reached usage limit, a sign-out, an outage
     longer than the retry window, or a Pause; SessionMissing when the CLI no longer has a session
@@ -2835,12 +3114,12 @@ def ask_call(
     if output_schema is not None:
         session = replace(session, schema=Path(output_schema))
     call_dir = Path(call_dir).resolve()
-    current = [session]  # the session of the next attempt
+    current = [session, prompt]  # the session and the prompt of the next attempt
 
     def once():
         return call_once(
             model,
-            prompt,
+            current[1],
             call_dir,
             workspace,
             current[0],
@@ -2850,13 +3129,18 @@ def ask_call(
 
     def before_retry(failed):
         attempt = current[0]
-        if attempt.kept() and not attempt.resume:
-            started = session_started(failed, model.get("backend"), attempt.session_id)
+        if attempt.kept():
+            started = attempt.session_id if attempt.resume else None
+            started = started or session_started(failed, model.get("backend"), attempt.session_id)
             if started:
-                resumed_from = f"{call_dir.name}/{failed.name}"
                 current[0] = replace(
-                    attempt, session_id=started, resume=True, resumed_from=resumed_from
+                    attempt,
+                    session_id=started,
+                    resume=True,
+                    resumed_from=f"{call_dir.name}/{failed.name}",
+                    earlier=(*attempt.earlier, failed),
                 )
+                current[1] = resume_prompt or prompt
         if on_retry is not None:
             on_retry(failed)
 
@@ -2879,16 +3163,22 @@ def base_call(
     on_thread=None,
     resume_thread=None,
     resumed_from=None,
+    on_session=None,
 ):
     """One base model call (an llm() call of a harness) on either backend: its final message.
     goal=True makes it a Codex goal session with the step's goal_texts; the four keywords after
     goal_texts belong to a goal session alone (see codex_goal_once). A call without a usable
     answer fails (InfrastructureError), and the episode tries it again within runner.retries.
 
+    A plain call (goal=False) keeps its session as session says (Episode.model_call: always),
+    and on_session(id) hears its id as soon as it is known (Claude: before the CLI starts; Codex:
+    when it prints it); session.resume continues an earlier call's session, and `prompt` is then
+    what that session is told (the step's continue text).
+
     A Claude base model with the ultracode setting is sent ULTRACODE_KEYWORD and a blank line
-    before the harness's prompt, and may use the sub-agent tools (inside the same confinement);
-    prompt.txt records the text sent, while the episode's journal still keys the call by the
-    harness's own prompt (what a replay matches)."""
+    before the prompt, and may use the sub-agent tools (inside the same confinement); prompt.txt
+    records the text sent, while the episode's journal still keys the call by the harness's own
+    prompt (what a replay matches)."""
     backend = model.get("backend", "claude")
     if goal and backend != "codex":
         raise ValueError(GOAL_NEEDS_CODEX)
@@ -2920,6 +3210,7 @@ def base_call(
             session,
             cancel_event=cancel_event,
             on_start=on_start,
+            on_session=on_session,
         )
         return reply["text"]
     if backend == "codex":
@@ -2932,6 +3223,7 @@ def base_call(
             sandbox=sandbox,
             cancel_event=cancel_event,
             on_start=on_start,
+            on_session=on_session,
         )
         return reply["text"]
     raise PermanentError(f"Unknown backend: {backend!r} (the model's backend is codex or claude)")
@@ -3036,8 +3328,9 @@ def read_events(path):
     return events
 
 
-def stream_usage(directory, backend):
-    """Usage records rebuilt from stdout.jsonl, for a call that ended before usage.json."""
+def stream_usage(directory, backend, restored=None):
+    """Usage records rebuilt from stdout.jsonl, for a call that ended before usage.json.
+    `restored`: what a resumed session had before this call (request.json's session.restored)."""
     events = read_events(directory / "stdout.jsonl")
     if backend == "codex":
         # A goal session reports what the call has spent so far (usage.updated), also in the turn
@@ -3045,10 +3338,11 @@ def stream_usage(directory, backend):
         reports = [e.get("usage") for e in events if e.get("type") == "usage.updated"]
         if reports and isinstance(reports[-1], dict):
             return [reports[-1]]
-        return [e.get("usage") or {} for e in events if e.get("type") == "turn.completed"]
+        completed = [e.get("usage") or {} for e in events if e.get("type") == "turn.completed"]
+        return codex_own(completed, restored)
     results = [e for e in events if e.get("type") == "result"]
     if results:
-        return [claude_totals(results[-1])]
+        return [claude_totals(results[-1], restored)]
     # No final result: sum each message's latest counts (snapshots only grow).
     messages, current = {}, None
     for event in events:
@@ -3081,9 +3375,71 @@ MODEL_USAGE_KEYS = (
     ("cacheCreationInputTokens", "cache_creation_input_tokens"),
     ("outputTokens", "output_tokens"),
 )
+# The running figures of each model in a Claude Code result's modelUsage: those of a resumed
+# session go on from what the session had (claude_own).
+MODEL_USAGE_COUNTS = (
+    "inputTokens",
+    "outputTokens",
+    "thinkingTokens",
+    "cacheReadInputTokens",
+    "cacheCreationInputTokens",
+    "webSearchRequests",
+    "costUSD",
+)
+# The counts of a Codex turn.completed usage (inclusive): a resumed thread reports its total.
+CODEX_COUNTS = (
+    "input_tokens",
+    "cached_input_tokens",
+    "cache_write_input_tokens",
+    "output_tokens",
+    "reasoning_output_tokens",
+)
 
 
-def claude_totals(result):
+def claude_own(result, restored):
+    """A resumed run's result with what its session had before (`restored`, session_totals) taken
+    off the running figures of its modelUsage and its total_cost_usd: what this run spent. A
+    result whose cost is below the restored one did not go on from it (its session kept no
+    totals): it is taken as it is."""
+    cost, earlier = result.get("total_cost_usd"), restored.get("total_cost_usd")
+    numbers = [value for value in (cost, earlier) if isinstance(value, (int, float))]
+    if len(numbers) == 2 and cost < earlier:
+        return result
+    before = restored.get("modelUsage") if isinstance(restored.get("modelUsage"), dict) else {}
+    own = dict(result)
+    models = result.get("modelUsage")
+    if isinstance(models, dict):
+        own["modelUsage"] = {}
+        for name, entry in models.items():
+            earlier = before.get(name)
+            if isinstance(entry, dict) and isinstance(earlier, dict):
+                entry = {
+                    key: taken_off(value, earlier.get(key)) if key in MODEL_USAGE_COUNTS else value
+                    for key, value in entry.items()
+                }
+            own["modelUsage"][name] = entry
+    own["total_cost_usd"] = taken_off(result.get("total_cost_usd"), restored.get("total_cost_usd"))
+    return own
+
+
+def codex_own(records, restored):
+    """The usage records of a Codex exec call's turn.completed events, as the call spent them. A
+    call that resumed a thread reports the thread's total: what the session had before
+    (`restored`, session_totals) is taken off its last total, its one record then (an exec call
+    has one turn), which keeps `restored`. Without it, the records as they are."""
+    if not restored or not records:
+        return records
+    last = records[-1] if isinstance(records[-1], dict) else {}
+    if count(last.get("input_tokens")) < count(restored.get("input_tokens")):
+        return records  # a total that did not go on from the restored one
+    own = {
+        key: taken_off(value, restored.get(key)) if key in CODEX_COUNTS else value
+        for key, value in last.items()
+    }
+    return [{**own, "restored": restored}]
+
+
+def claude_totals(result, restored=None):
     """The usage record of a Claude Code result event, {usage, modelUsage, total_cost_usd,
     num_turns}, with the token counts of the whole session.
 
@@ -3096,7 +3452,13 @@ def claude_totals(result):
     the web search model, with a cost of 122 USD in every result. So each count of `usage` is
     raised to the sum of modelUsage's where that is more (the main model's prices weigh the other
     models' tokens too); the CLI's own `usage` is kept as `reported_usage`. Without modelUsage,
-    or with the same counts, the record is what the CLI reported."""
+    or with the same counts, the record is what the CLI reported.
+
+    A resumed session's modelUsage and total_cost_usd go on from what its earlier runs had
+    (Claude Code 2.1.289): `restored` (session_totals) is taken off them first (claude_own), so
+    the record has what this run spent, and keeps `restored`."""
+    if restored:
+        result = claude_own(result, restored)
     reported = result.get("usage") if isinstance(result.get("usage"), dict) else {}
     models = result.get("modelUsage")
     entries = list(models.values()) if isinstance(models, dict) else []
@@ -3116,6 +3478,8 @@ def claude_totals(result):
     record.update({key: result.get(key) for key in ("modelUsage", "total_cost_usd", "num_turns")})
     if merged != reported:
         record["reported_usage"] = reported
+    if restored:
+        record["restored"] = restored
     return record
 
 
@@ -3171,7 +3535,9 @@ def usage_of(directory):
         records = None
     if not isinstance(records, list) or not records:
         # The call ended before reporting its usage (killed, timed out, no final event).
-        records = stream_usage(directory, backend)
+        session = request.get("session") if isinstance(request.get("session"), dict) else {}
+        restored = session.get("restored") if isinstance(session.get("restored"), dict) else None
+        records = stream_usage(directory, backend, restored)
         usage["partial"] = True
     for record in records:
         if not isinstance(record, dict):
@@ -3540,10 +3906,14 @@ def child_environment():
 #    "calls": [the journal: one entry per call folder, in call order],
 #    "pause": {"kind", "detail", "at"}     (only while "paused")}
 # A journal entry: {"number", "dir" ("call-003"), "model" (the llm() model name), "goal" (a goal
-#   session), "prompt_sha256" (of the harness's own prompt), "state", "thread_id" (the Codex thread
-#   of a goal session, else null), "usage" (token categories spent so far), "resumed_from" (the
-#   call folder it continues)}. (Entries of older records may also have an "effort": nothing reads
-#   it: a call has no effort of its own, every call runs with its model's settings.)
+#   session), "prompt_sha256" (of the harness's own prompt), "state", "thread_id" (the session the
+#   call works in: a goal session's Codex thread, a plain call's Codex thread or Claude Code
+#   session; null until it is known), "usage" (token categories spent so far), "resumed_from" (the
+#   call folder it continues), "lost" (true: the session it was to resume was gone, or its context
+#   window was full), "full" (true: the latter)}. (Entries of
+#   older records may also have an "effort": nothing reads it: a call has no effort of its own,
+#   every call runs with its model's settings; and older plain calls have no thread_id: their
+#   sessions were not kept.)
 # Its state: "running" (started, not ended: a call that a pause or a crash stopped stays so),
 # "done" (its answer is in its response.txt), "failed" (a permanent failure) or "replaced" (a
 # later call continues it: a retry after a transient failure, or a call recorded before a pause).
@@ -3551,12 +3921,13 @@ def child_environment():
 # A resumed episode (run_harness(..., resume=True)) restarts the harness, whose solve() runs again
 # from the top. Each llm() call is matched to the journal by (model, goal, prompt hash), each
 # entry used once: a "done" entry answers at once from its response.txt (no new call, no new
-# cost); a "running" one is continued in a new call folder (a goal session resumes its thread);
-# anything else is an ordinary new call.
+# cost); a "running" one is continued in a new call folder (a goal session resumes its thread, a
+# plain call resumes its session: Episode.plain_session); anything else is an ordinary new call.
 #
 # What a call type needs from its episode (Episode.call passes the journal entry along):
 #  * entry["thread_id"] and entry["resumed_from"] tell a call what to continue;
-#  * Episode.set_thread(number, thread_id) saves its resumable state (a goal's thread) at once;
+#  * Episode.set_thread(number, thread_id) saves its resumable state (a goal's thread, a plain
+#    call's session) at once;
 #  * Episode.add_usage(number, usage) reports the tokens it has spent so far, as they are spent
 #    (the token limit is checked on every report);
 #  * cancel_event (the episode's stop) is set when a limit is reached or the episode ends: stop as
@@ -3570,7 +3941,9 @@ def child_environment():
 #  * a call that cannot go on for a reason outside the evaluation's control raises
 #    Interruption("usage_limit" | "outage", words) (interruption() also tells the rest of the
 #    process). A failure that may pass raises InfrastructureError: Episode.call retries it within
-#    the transient window, in a new call folder, with the same thread to resume.
+#    the transient window, in a new call folder, with the same thread or session to resume;
+#  * a plain call that was to resume a session the CLI no longer has raises SessionMissing: the
+#    next attempt starts a new session at once, in a new call folder (CallTexts).
 STATE_FILE = "state.json"
 STATE_EVERY = 60  # seconds between two saves of state.json while an episode runs
 UNFINISHED = ("running", "paused")  # the state.json statuses of an episode that did not end
@@ -3597,6 +3970,25 @@ class Request:
     prompt: str
     goal: bool = False  # a goal session
     recorded: dict | None = None  # the journal entry of this call from before a pause, if any
+
+
+@dataclass(frozen=True)
+class CallTexts:
+    """What a plain llm() call (goal=False) is sent when it does not start from nothing, from the
+    workflow file (the run_harness step's continue_prompt and lost_prompt): `continuing` when it
+    resumes the session of an attempt before it (after a pause, a usage limit, an outage, a crash,
+    or a failure that passes), `lost` when that session is gone and a new one takes its place.
+    "{prompt}" in either is replaced by the harness's prompt (which is not searched again); None
+    sends the harness's prompt itself."""
+
+    continuing: str | None = None
+    lost: str | None = None
+
+    def resumed(self, prompt):
+        return self.continuing.replace("{prompt}", prompt) if self.continuing else prompt
+
+    def replaced(self, prompt):
+        return self.lost.replace("{prompt}", prompt) if self.lost else prompt
 
 
 @dataclass
@@ -3677,6 +4069,7 @@ class Episode:
         self.cancel_event = options.get("cancel_event")
         self.resume = options.get("resume", False)
         self.goal_texts = options.get("goal_texts")
+        self.call_texts = options.get("call_texts") or CallTexts()
         self.deny_read = [*options.get("deny_read", ()), ROOT, self.sandbox_root]
         if options.get("sandbox", True) and not self.sandbox:
             self.warnings.append(
@@ -3824,7 +4217,11 @@ class Episode:
         except (OSError, ValueError, KeyError, TypeError) as error:
             raise ValueError(f"Cannot resume {self.directory.name}: {error}") from error
         self.work, self.episode, self.journal = work, work.parent, journal
-        folders = [int(p.name[5:]) for p in self.directory.glob("call-*") if p.name[5:].isdigit()]
+        # A CLI that the earlier run left running (it was killed during the call) is stopped now,
+        # whether the harness asks for its call again or not.
+        calls = sorted(p for p in self.directory.glob("call-*") if p.name[5:].isdigit())
+        stop_leftovers(calls, self.directory)
+        folders = [int(p.name[5:]) for p in calls]
         self.last_number = max([*journal, *folders], default=0)
         self.recorded = [e for e in journal.values() if e["state"] in ("running", "done")]
         used = round(sum(self.spent.values()), 1)
@@ -4267,16 +4664,29 @@ class Episode:
 
     def failed_attempt(self, entry, folder, error, retry):
         """What a failed attempt leads to: False when the request is settled (a pause, or a failure
-        for good), else what wait_to_retry says."""
+        for good), else what wait_to_retry says; True at once when the session the attempt was to
+        resume is gone (SessionMissing), or its context window is full (SessionFull): the next
+        attempt starts a new one (plain_session). A request gets one new session in place of a
+        full one: when that one fills up too, the call fails."""
         if isinstance(error, Interruption):
             INTERRUPT.request(error.kind, error.detail)
         if INTERRUPT.is_set():
             # A pause is under way: this call is stopped, not failed. Its entry stays "running"
-            # (with its thread, for a goal session), and the harness, which is about to be stopped
-            # too, gets no answer.
+            # (with its thread or session), and the harness, which is about to be stopped too,
+            # gets no answer.
             self.end_call(entry)
             retry.outcome, retry.reply = "interrupted", None
             return False
+        full = isinstance(error, SessionFull)
+        if isinstance(error, SessionMissing) and not (
+            full and any(item.get("full") for item in self.attempts_before(entry))
+        ):
+            with self.state_lock:
+                entry["lost"] = True
+                if full:
+                    entry["full"] = True
+            self.end_call(entry)
+            return True
         detail = str(error) if isinstance(error, InfrastructureError) else repr(error)
         retry.reply = (retry.first, entry["number"], retry.attempts, None, detail)
         if not retryable(error):
@@ -4340,16 +4750,10 @@ class Episode:
         """One attempt of a call, in `folder`: the base model's answer. A goal session also gets
         the hooks that tie it to this episode: it reports the tokens it spends and its Codex thread
         as they come, and it continues the thread that journal `entry` holds (a retry after a
-        transient failure, or a call that a pause stopped)."""
+        transient failure, or a call that a pause stopped). A plain call keeps its session (its id
+        goes to the journal as soon as it is known) and resumes the session of the attempt it
+        continues (plain_session)."""
         number, hooks = entry["number"], {}
-        if request.goal:
-            hooks = {
-                "goal_texts": self.goal_texts,
-                "on_usage": lambda tokens: self.add_usage(number, tokens),
-                "on_thread": lambda thread: self.set_thread(number, thread),
-                "resume_thread": entry["thread_id"],
-                "resumed_from": entry.get("resumed_from"),
-            }
         model = request.profile
         session = Session(
             kind="base_model",
@@ -4360,9 +4764,21 @@ class Episode:
             hidden=tuple(self.deny_read),
             profile=BASE_PROFILE,
         )
+        prompt = request.prompt
+        if request.goal:
+            hooks = {
+                "goal_texts": self.goal_texts,
+                "on_usage": lambda tokens: self.add_usage(number, tokens),
+                "on_thread": lambda thread: self.set_thread(number, thread),
+                "resume_thread": entry["thread_id"],
+                "resumed_from": entry.get("resumed_from"),
+            }
+        else:
+            hooks = {"on_session": lambda found: self.set_thread(number, found)}
+            session, prompt = self.plain_session(request, entry, session, folder)
         return base_call(
             request.profile,
-            request.prompt,
+            prompt,
             folder,
             self.work,
             session,
@@ -4372,6 +4788,77 @@ class Episode:
             goal=request.goal,
             **hooks,
         )
+
+    def plain_session(self, request, entry, session, folder):
+        """The session of one attempt of a plain llm() call (goal=False), and what it is sent.
+
+        The attempts before it (the journal's resumed_from leads back through them: retries after
+        a failure that passes, a call that a pause or a crash stopped) are looked at from the
+        newest: the first whose stream shows the session it ran (the CLI started it) is resumed,
+        with the step's continue text (CallTexts.resumed). An attempt that found its session gone
+        (its "lost") ends the search: a new session takes the place of that one, in the same
+        working folder, with the step's lost text (CallTexts.replaced) and a warning. Without
+        either (the first attempt, or attempts whose CLI never started), a new session gets the
+        harness's prompt: nothing had been done."""
+        backend = request.profile.get("backend", "claude")
+        chain = self.attempts_before(entry)
+        gone = None
+        for position in range(len(chain) - 1, -1, -1):
+            earlier = chain[position]
+            if earlier.get("lost"):
+                gone = position
+                break
+            found = session_started(
+                self.directory / earlier["dir"], backend, earlier.get("thread_id")
+            )
+            if found:
+                resumed = replace(
+                    session,
+                    session_id=found,
+                    resume=True,
+                    resumed_from=earlier["dir"],
+                    earlier=tuple(self.directory / item["dir"] for item in chain),
+                )
+                return resumed, self.call_texts.resumed(request.prompt)
+        with self.state_lock:
+            entry["thread_id"] = None  # a new session: its id comes when the CLI has it
+        if gone is None:
+            return session, request.prompt
+        # The call whose session is gone: the newest up to the attempt that found it so (that
+        # attempt itself when its session's context window was full).
+        source = next(
+            (
+                item
+                for item in reversed(chain[: gone + 1])
+                if session_started(self.directory / item["dir"], backend, item.get("thread_id"))
+            ),
+            chain[gone],
+        )
+        if gone == len(chain) - 1:
+            last = self.directory / chain[gone]["dir"]
+            full = session_full(last) if chain[gone].get("full") else None
+            words = (
+                f"its context window is full: {full}" if full else session_missing(last)
+            ) or "it was not kept"
+            sent = "the step's lost_prompt" if self.call_texts.lost else "the harness's prompt"
+            warn(
+                f"The base model call {folder} starts a new session: the session of "
+                f"{source['dir']} cannot be resumed ({words}). It runs in the same working "
+                f"folder, sent {sent}.",
+                {"source": "call", "where": str(folder)},
+            )
+        return replace(session, replaces=source["dir"]), self.call_texts.replaced(request.prompt)
+
+    def attempts_before(self, entry):
+        """The journal entries of the attempts before `entry` of the same request, oldest first:
+        its resumed_from leads back through them."""
+        with self.state_lock:
+            by_dir = {item["dir"]: item for item in self.journal.values()}
+        chain, current = [], entry
+        while current.get("resumed_from") in by_dir and len(chain) < len(by_dir):
+            current = by_dir[current["resumed_from"]]
+            chain.insert(0, current)
+        return chain
 
     def model_started(self, process, pids):
         """execute()'s on_start: the base model CLI's pid joins the episode's memory sampling (a
@@ -4608,6 +5095,7 @@ def run_harness(
     sandbox_root,
     sandbox=True,
     goal_texts=None,
+    call_texts=None,
     cancel_event=None,
     deny_read=(),
     resume=False,
@@ -4625,9 +5113,10 @@ def run_harness(
     max_parallel_calls (calls in flight at once; 0: no cap; missing: 2); at a time or token limit
     the episode is stopped and returns status "limit" (no proof). directory: the solver-NNN
     folder. goal_texts: the step's goal.GoalTexts for llm(..., goal=True) (without them such a
-    call fails for good). deny_read: folders a Claude base model's shell must not read (ROOT and
-    sandbox_root are always added). Only this process writes result.json, so a harness cannot
-    forge its result.
+    call fails for good). call_texts: the step's CallTexts for a plain call that resumes a session
+    or replaces one that is gone (None: the harness's prompt is sent). deny_read: folders a Claude
+    base model's shell must not read (ROOT and sandbox_root are always added). Only this process
+    writes result.json, so a harness cannot forge its result.
 
     When INTERRUPT is set the episode saves its state in directory/state.json and returns status
     "paused" (no result.json); resume=True continues such an episode (or one whose process was
@@ -4641,6 +5130,7 @@ def run_harness(
         sandbox_root=sandbox_root,
         sandbox=sandbox,
         goal_texts=goal_texts,
+        call_texts=call_texts,
         cancel_event=cancel_event,
         deny_read=deny_read,
         resume=resume,

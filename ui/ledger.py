@@ -389,6 +389,120 @@ def tally(records, backend):
     return totals
 
 
+# runtime.MODEL_USAGE_KEYS: the keys of a Claude Code result's modelUsage (per model) and the keys
+# of its usage they count.
+MODEL_USAGE_KEYS = (
+    ("inputTokens", "input_tokens"),
+    ("cacheReadInputTokens", "cache_read_input_tokens"),
+    ("cacheCreationInputTokens", "cache_creation_input_tokens"),
+    ("outputTokens", "output_tokens"),
+)
+# runtime.MODEL_USAGE_COUNTS: the running figures of each model in a modelUsage.
+MODEL_USAGE_COUNTS = (
+    "inputTokens",
+    "outputTokens",
+    "thinkingTokens",
+    "cacheReadInputTokens",
+    "cacheCreationInputTokens",
+    "webSearchRequests",
+    "costUSD",
+)
+# runtime.CODEX_COUNTS: the counts of a Codex turn.completed usage (inclusive).
+CODEX_COUNTS = (
+    "input_tokens",
+    "cached_input_tokens",
+    "cache_write_input_tokens",
+    "output_tokens",
+    "reasoning_output_tokens",
+)
+
+
+def taken_off(value, earlier):
+    """runtime.taken_off: value - earlier for a running count or cost (never below 0); other
+    values as they are."""
+    numbers = all(
+        isinstance(item, (int, float)) and not isinstance(item, bool) for item in (value, earlier)
+    )
+    if not numbers:
+        return value
+    rest = value - earlier
+    return max(round(rest, 6) if isinstance(rest, float) else rest, 0)
+
+
+def claude_own(result, restored):
+    """runtime.claude_own: a resumed run's result with what its session had before (`restored`)
+    taken off its modelUsage and total_cost_usd. A result whose cost is below the restored one
+    did not go on from it: it is taken as it is."""
+    cost, earlier = result.get("total_cost_usd"), restored.get("total_cost_usd")
+    numbers = [
+        value
+        for value in (cost, earlier)
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+    ]
+    if len(numbers) == 2 and cost < earlier:
+        return result
+    before = restored.get("modelUsage") if isinstance(restored.get("modelUsage"), dict) else {}
+    own = dict(result)
+    models = result.get("modelUsage")
+    if isinstance(models, dict):
+        own["modelUsage"] = {}
+        for name, entry in models.items():
+            known = before.get(name)
+            if isinstance(entry, dict) and isinstance(known, dict):
+                entry = {
+                    key: taken_off(value, known.get(key)) if key in MODEL_USAGE_COUNTS else value
+                    for key, value in entry.items()
+                }
+            own["modelUsage"][name] = entry
+    own["total_cost_usd"] = taken_off(cost, earlier)
+    return own
+
+
+def claude_totals(result, restored=None):
+    """runtime.claude_totals: the usage record of a Claude Code result event, with each count of
+    its `usage` (the main conversation's last turn only) raised to the sum over its modelUsage
+    (every model, sub-agents and web searches too) where that is more. A resumed session's
+    modelUsage goes on from what its earlier runs had: `restored` is taken off first."""
+    if isinstance(restored, dict) and restored:
+        result = claude_own(result, restored)
+    reported = result.get("usage") if isinstance(result.get("usage"), dict) else {}
+    models = result.get("modelUsage")
+    entries = list(models.values()) if isinstance(models, dict) else []
+    entries = [entry for entry in entries if isinstance(entry, dict)]
+    merged = dict(reported)
+    for source, target in MODEL_USAGE_KEYS:
+        total = sum(count(entry.get(source)) for entry in entries)
+        if total > count(reported.get(target)):
+            merged[target] = total
+    spent = sum(count(entry.get("thinkingTokens")) for entry in entries)
+    if spent > thinking({}, reported):
+        details = reported.get("output_tokens_details")
+        merged["output_tokens_details"] = dict(
+            details if isinstance(details, dict) else {}, thinking_tokens=spent
+        )
+    record = {"usage": merged}
+    record.update({key: result.get(key) for key in ("modelUsage", "total_cost_usd", "num_turns")})
+    return record
+
+
+def codex_own(records, restored):
+    """runtime.codex_own: a Codex exec call that resumed a thread reports the thread's total in its
+    turn.completed; what the thread had before (`restored`) is taken off its last total, its one
+    record then. Without `restored`, or with a total that did not go on from it, the records as
+    they are."""
+    if not isinstance(restored, dict) or not restored or not records:
+        return records
+    last = records[-1] if isinstance(records[-1], dict) else {}
+    if count(last.get("input_tokens")) < count(restored.get("input_tokens")):
+        return records
+    return [
+        {
+            key: taken_off(value, restored.get(key)) if key in CODEX_COUNTS else value
+            for key, value in last.items()
+        }
+    ]
+
+
 def exec_usage(usage):
     """The tokens of a usage.updated event (a goal session's running total for its thread) as a
     record of `codex exec`: input_tokens (with the cached and cache-write tokens),
@@ -655,12 +769,17 @@ class StreamUsage:
                 rest[name] = more
         return rest
 
-    def records(self):
+    def records(self, restored=None):
+        """The usage records, as runtime.stream_usage gives them. `restored`: what a resumed
+        session had before this call (request.json's session.restored), taken off the running
+        totals the CLI reports for it (claude_totals, codex_own)."""
         if self.backend == "codex":
-            rest = self.unfinished_turn()
-            return list(self.completed) + ([rest] if rest else [])
+            if self.live:  # A goal session's meter counts this call's own tokens already.
+                rest = self.unfinished_turn()
+                return list(self.completed) + ([rest] if rest else [])
+            return codex_own(list(self.completed), restored)
         if self.result is not None:
-            return [{key: self.result.get(key) for key in ("usage", "modelUsage", "num_turns")}]
+            return [claude_totals(self.result, restored)]
         return [{"usage": usage} for usage in self.messages.values()]
 
     def final(self):
@@ -1490,10 +1609,10 @@ class UsageReader:
                 pass
         return True
 
-    def totals(self):
+    def totals(self, restored=None):
         """What the stream says so far: {records, final, found}, as plain values."""
         return {
-            "records": self.usage.records(),
+            "records": self.usage.records(restored),
             "final": self.usage.final(),
             "found": self.usage.found(),
         }
@@ -1724,8 +1843,9 @@ def live_estimate(path, backend, prompt_bytes=0):
     return dict(found, bytes=info.st_size, last_event=info.st_mtime)
 
 
-def stream_usage(path, backend):
-    """{records, final, found} of an event stream (see StreamUsage), or None if it is unreadable."""
+def stream_usage(path, backend, restored=None):
+    """{records, final, found} of an event stream (see StreamUsage), or None if it is unreadable.
+    `restored`: what a resumed session had before the call (StreamUsage.records)."""
     path = str(path)
     backend = "claude" if backend == "claude" else "codex"
     try:
@@ -1750,14 +1870,26 @@ def stream_usage(path, backend):
         _readers[path] = reader
         while len(_readers) > 2000:
             _readers.pop(next(iter(_readers)))
-        return reader.totals()
+        return reader.totals(restored)
+
+
+def restored_of(folder):
+    """What a resumed session had before the call in `folder`, as runtime.usage_of reads it: its
+    own request.json's session.restored (a failed-NN attempt has none), or None."""
+    request = read_object(os.path.join(str(folder), "request.json"))
+    session = request.get("session") if isinstance(request.get("session"), dict) else {}
+    restored = session.get("restored")
+    return restored if isinstance(restored, dict) and restored else None
 
 
 def _from_stream(fields, backend):
     """Fill a row's figures from its event stream, as runtime.usage_of does for a call that ended
-    before usage.json was written. They are partial; without the session's own totals in the
-    stream they are also a lower bound. Nothing is filled when the stream says nothing."""
-    found = stream_usage(os.path.join(fields["path"], "stdout.jsonl"), backend)
+    before usage.json was written: a Claude Code result counts every model (claude_totals), and a
+    resumed session's running totals lose what it had before (request.json session.restored).
+    They are partial; without the session's own totals in the stream they are also a lower bound.
+    Nothing is filled when the stream says nothing."""
+    path = str(fields.get("path") or "")
+    found = stream_usage(os.path.join(path, "stdout.jsonl"), backend, restored_of(path))
     if not found or not found["found"]:
         return
     totals = tally(found["records"], backend)
@@ -1849,6 +1981,207 @@ def last_activity(path, backend):
     return ""
 
 
+# ---------------------------------------------------------------------------- a call's session
+# A call is one invocation of a CLI. Every pause (a Pause, a usage limit, an outage, a crash) keeps
+# the session of a call that was running (Claude Code's session, Codex's thread), and Continue
+# resumes it in the next call folder (request.json: session {id, resume, kept, resumed_from}); a
+# new session starts only when the old one is gone. call_session reads what a call's own records
+# say of its session; link_sessions links the calls of one session.
+# runtime.MISSING_SESSION: the CLIs' words when they have no session to resume.
+MISSING_SESSION = (
+    "No conversation found with session ID",
+    "No saved session found",
+    "no rollout found",
+    "thread not found",
+)
+# runtime.USAGE_LIMIT_PATTERNS and NOT_A_USAGE_LIMIT: the CLIs' words when the account's usage
+# limit is reached. A bare "limit reached" is not one ("Context limit reached").
+USAGE_LIMIT = tuple(
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        r"usage[ _-]limit",
+        r"\b(?:hit|reached) your (?!context\b)(?:[\w'-]+ ){0,3}(?:limit|budget)\b",
+        r"\b(?:weekly|5-hour|five[ -]hour|7-day|seven[ -]day) (?:usage |rate )?limit\b",
+        r"\bout of (?:extra )?usage\b",
+        r"\bout of credits\b",
+    )
+)
+NOT_A_USAGE_LIMIT = (
+    re.compile(r"not (?:your|a) usage[ _-]limit", re.IGNORECASE),
+    re.compile(r"context(?: window)? limit", re.IGNORECASE),
+)
+ERROR_LINE = re.compile(r"^\s*(?:\[?\d{4}-\d\d-\d\dT\S+\]?\s+)?error\b", re.IGNORECASE)  # runtime's
+PATH_WORD = re.compile(r"\S*[/\\]\S*")
+# Besides a resumed_from with resume false, what a session record may name the call a new session
+# replaced because its session could not be resumed.
+REPLACED_KEYS = ("replaces", "lost")
+UUID7 = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-", re.IGNORECASE)
+
+
+def short_id(session_id):
+    """A session id in eight characters, as the pages name a session: the start of a Claude Code
+    session id (a random UUID), the end of a Codex thread id (a UUID whose start is the time it
+    began, the same for the threads of one minute). '' without an id."""
+    text = as_text(session_id)
+    if len(text) <= 12:
+        return text
+    return text[-8:] if UUID7.match(text) else text[:8]
+
+
+def stream_session(path):
+    """The session id a CLI printed first in its event stream: Claude Code's init event
+    (session_id), Codex's thread.started (thread_id); None when its first 64 KB name none."""
+    try:
+        with open(path, "rb") as stream:
+            head = stream.read(65536).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in head.splitlines():
+        if '"session_id"' not in line and '"thread_id"' not in line:
+            continue
+        try:
+            event = loads(line)
+        except ValueError:
+            continue  # The cut last line of the head.
+        if not isinstance(event, dict):
+            continue
+        if event.get("type") == "system" and event.get("subtype") == "init":
+            found = event.get("session_id")
+        elif event.get("type") == "thread.started":
+            found = event.get("thread_id")
+        else:
+            continue
+        return found if isinstance(found, str) and found else None
+    return None
+
+
+def call_session(request, goal, stream_id, own=True):
+    """What a call's own records say of its CLI session (link_sessions links the calls by it):
+
+    id        request.json's session id, else a goal session's thread, else the session its stream
+              names first (stream_id; a failed attempt has only its stream: its request.json is the
+              call's that holds it, `own` False)
+    kept      whether the CLI keeps the session, so that it can be resumed (request.json
+              session.kept; a goal session's thread is kept); None when nothing says
+    resume    whether the call resumed an earlier call's session (request.json session.resume, a
+              goal's goal.json "resumed"); None when nothing says
+    from      the call it names as resumed (session.resumed_from, request.json's resumed_from,
+              goal.json's), as recorded
+    replaces  the call a new session names as the one whose session could not be resumed
+              (REPLACED_KEYS), as recorded
+    stated    whether the session record has the key "replaces" (the runner's records since
+              2026-10-09 always say, also None): then no lost session is guessed (_new_sessions)
+    missing   None here; _call_fields sets the CLI's words when a resume found no such session"""
+    request = request if isinstance(request, dict) and own else {}
+    goal = goal if isinstance(goal, dict) else {}
+    record = request.get("session") if isinstance(request.get("session"), dict) else {}
+    replaces = next((record[key] for key in REPLACED_KEYS if record.get(key)), None)
+    if isinstance(replaces, dict):
+        replaces = replaces.get("call") or replaces.get("id")
+    thread = goal.get("thread_id") or goal.get("threadId")
+    recorded = (record.get("resumed_from"), request.get("resumed_from"), goal.get("resumed_from"),
+                goal.get("resumedFrom"))  # fmt: skip
+    return {
+        "id": _some_text(record.get("id"), thread, stream_id),
+        "kept": True if goal else _flag(record.get("kept")),
+        "resume": _flag(goal.get("resumed")) if goal else _flag(record.get("resume")),
+        "from": _some_text(*recorded),
+        "replaces": _some_text(replaces),
+        "stated": "replaces" in record,
+        "missing": None,
+    }
+
+
+def _some_text(*values):
+    """The first of the values that is a text with something in it, else None."""
+    return next((value for value in values if isinstance(value, str) and value), None)
+
+
+def _flag(value):
+    """A recorded true or false, None for anything else."""
+    return value if isinstance(value, bool) else None
+
+
+def _usage_limit_words(text):
+    """runtime.limit_words: the text (up to 300 characters) when it says the usage limit is
+    reached, else None."""
+    if not isinstance(text, str):
+        return None
+    plain = text
+    for pattern in NOT_A_USAGE_LIMIT:
+        plain = pattern.sub(" ", plain)
+    return text.strip()[:300] if any(pattern.search(plain) for pattern in USAGE_LIMIT) else None
+
+
+def _error_texts(event):
+    """runtime.error_words: the CLI's own error texts in one event, never the model's text."""
+    kind, texts = event.get("type"), []
+    if kind in ("error", "turn.failed"):
+        nested = event.get("error")
+        texts.append(event.get("message"))
+        texts.append(nested.get("message") if isinstance(nested, dict) else nested)
+    elif kind == "result" and event.get("is_error"):
+        texts.append(event.get("result"))
+    elif kind == "assistant" and event.get("error") and not event.get("parent_tool_use_id"):
+        message = event.get("message") if isinstance(event.get("message"), dict) else {}
+        content = message.get("content") if isinstance(message.get("content"), list) else []
+        texts.append(str(event.get("error")))
+        texts += [block.get("text") for block in content if isinstance(block, dict)]
+    return [text for text in texts if isinstance(text, str)]
+
+
+def _stderr_errors(directory):
+    """The error lines of a call's stderr.txt (its end), without the paths they name."""
+    text = tail_text(os.path.join(str(directory), "stderr.txt"), 65536)
+    return [PATH_WORD.sub(" ", line) for line in text.splitlines() if ERROR_LINE.match(line)]
+
+
+def limit_stop(directory, limit=FILE_LIMIT):
+    """The CLI's own words when the account's usage limit stopped a call (runtime.usage_limit), else
+    None: an error the CLI reported at the end of its stream (a result with is_error, its own
+    message's API error, a Codex error or turn.failed event) that says the limit is reached, or a
+    Claude Code rate_limit_event that rejected the request; else an error line of stderr.txt. The
+    run pauses on it, and Continue resumes the session once the limit is reset."""
+    said = rejected = None
+    for line in tail_text(os.path.join(str(directory), "stdout.jsonl"), limit).splitlines():
+        if not re.search(r"limit|usage|credits", line, re.IGNORECASE):
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        info = event.get("rate_limit_info") if event.get("type") == "rate_limit_event" else None
+        if isinstance(info, dict) and info.get("status") == "rejected":
+            window = as_text(info.get("rateLimitType")).replace("_", "-") or "usage"
+            rejected = f"{window} limit reached"
+        for text in _error_texts(event):
+            said = _usage_limit_words(text) or said
+    if said or rejected:
+        return said or rejected
+    found = (_usage_limit_words(line) for line in _stderr_errors(directory))
+    return next((words for words in found if words), None)
+
+
+def missing_session(directory, limit=FILE_LIMIT):
+    """runtime.session_missing: the CLI's words when a call that was to resume a session found none
+    (MISSING_SESSION), read from its stderr.txt and the error events at the end of its stream; else
+    None."""
+    lines = tail_text(os.path.join(str(directory), "stderr.txt"), 65536).splitlines()
+    for line in tail_text(os.path.join(str(directory), "stdout.jsonl"), limit).splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            lines += _error_texts(event)
+    for line in lines:
+        if any(words.lower() in line.lower() for words in MISSING_SESSION):
+            return line.strip()[:300]
+    return None
+
+
 # ---------------------------------------------------------------------------- call records
 def provider_of(backend, fake):
     if fake:
@@ -1877,6 +2210,10 @@ def _fields(**known):
         "goal": False,  # A goal session (llm(goal=True)): one Codex thread, many turns.
         "thread_id": None,  # Its Codex thread (goal.json).
         "resumed_from": None,  # The call whose session or goal thread this one continues (its id).
+        # Its CLI session (Claude Code's session, Codex's thread): what its records say (call_session),
+        # and once link_sessions has linked the calls of one session, which of them this one is.
+        "session": None,
+        "stopped_by": None,  # The CLI's words when the account's usage limit stopped it (limit_stop).
         "backend": "",
         "provider": "",
         "via": "",
@@ -2105,13 +2442,19 @@ def _call_fields(key, files, abandoned):
     prompt = stat(os.path.join(base, "prompt.txt"))
     stream = files["stdout.jsonl"]
     started = (stat(os.path.join(key, "launch.json")) or prompt or (0, None))[1]
+    named = stream_session(os.path.join(key, "stdout.jsonl")) if stream and stream[1] else None
+    session = call_session(request, goal, named, own=base == key)
+    # A call the account's usage limit stopped paused the run: it was stopped, not failed.
+    limited = limit_stop(key) if files["error.json"] and not stopped(error) else None
+    if session["resume"] and files["error.json"]:
+        session["missing"] = missing_session(key)
 
     # runtime.execute writes process.json as soon as the CLI exits, and the files that say how the
     # call went (usage.json, then response.txt or error.json) only after it has read the whole
     # event stream. Until one of the last two exists the call is still being finished, not failed.
     if not files["process.json"] or not (files["error.json"] or files["response.txt"]):
         status = "running"
-    elif stopped(error):
+    elif stopped(error) or limited:
         status = "interrupted"
     elif files["error.json"]:
         status = "error"
@@ -2166,9 +2509,9 @@ def _call_fields(key, files, abandoned):
         unreadable=unreadable,
         goal=is_goal,
         thread_id=as_text(goal.get("thread_id") or goal.get("threadId")) or None,
-        resumed_from=(as_text(request.get("resumed_from")) if base == key else "")
-        or as_text(goal.get("resumed_from") or goal.get("resumedFrom"))
-        or None,
+        resumed_from=session["from"],  # As recorded; link_sessions settles it.
+        session=session,
+        stopped_by=limited,
         _offered=offered,  # The price_* settings request.json carries (base model calls).
     )
     stored = read_json(os.path.join(key, "usage.json")) if files["usage.json"] else None
@@ -2195,16 +2538,19 @@ def call_row(directory, identifier, context, abandoned=False, books=None):
 
     `abandoned` is what those folders say: the episode, the judge or the proposal that made the
     call has ended, or a later attempt replaced it. A call without an end of its own is then not
-    in flight but was cut short (run.py itself was killed)."""
+    in flight but was cut short (run.py itself was killed). The fields are cached as the files
+    alone decide them, so that every reader of a folder (the ledger, chain) shares them."""
     key = str(directory)
-    mark = (bool(abandoned),) + signature(key, CALL_FILES)
+    mark = signature(key, CALL_FILES)
     with _lock:
         cached = _final.get(key)
     if cached is None or cached[0] != mark:
-        cached = (mark, _call_fields(key, dict(zip(CALL_FILES, mark[1:])), abandoned))
+        cached = (mark, _call_fields(key, dict(zip(CALL_FILES, mark)), False))
         with _lock:
             _final[key] = cached
     record = {name: value for name, value in cached[1].items() if name[0] != "_"}
+    if abandoned:
+        record = interrupted(record)
     record.update(context, id=identifier)
     _weigh(record, books or {}, cached[1].get("_offered"))
     return record
@@ -2447,23 +2793,41 @@ def _resumed_id(raw, identifier, folder):
     return raw
 
 
-def _judged(row, seen):
-    """A judge call's ledger columns: the verdict of its review on the call that gave the answer
-    (the conclusion, see _judge_record), and a note on an answer the review could not use."""
+def _judged(calls, seen):
+    """The ledger columns of one review's judge calls (`calls`, oldest first; not the failed
+    attempts): the verdict of the review on the call that gave the answer (the conclusion, see
+    _judge_record), and a note on each answer the review could not use.
+
+    The call that gave the answer is the newest one: once result.json is there, no call follows.
+    runtime counts the attempts of the step's calls since it last began (a Continue begins at 1
+    again), so result.json's `attempts` and the attempt of each failure are matched to the calls
+    by how far that count is from link_sessions's for the newest call."""
 
     def read(path):
         return _steady(os.path.dirname(path), os.path.basename(path), seen)
 
-    review = _judge_record(row, row["path"], read)
-    number = row.get("call")
-    if review["attempts"] == number:
-        row["verdict"] = review["category"]
-    why = [item.get("error") for item in review["failed_attempts"] if item.get("attempt") == number]
-    if why and row.get("status") == "ok":
+    newest = calls[-1]
+    review = _judge_record(newest, newest["path"], read)
+    failures = review["failed_attempts"]
+    if read(os.path.join(review["folder"], "result.json")):
+        newest["verdict"] = review["category"]
+        counted = review["attempts"]
+    else:  # Every attempt failed (error.json): the newest call is the last failure's.
+        counted = whole(failures[-1].get("attempt")) if failures else None
+    shift = (_attempt_of(newest) or 0) - counted if counted is not None else 0
+    last = {_attempt_of(row): row for row in calls}  # the newest call of each attempt
+    noted = set()
+    for item in failures:
+        number = whole(item.get("attempt"))
+        row = last.get(number + shift) if number is not None else None
+        if row is None or row.get("status") != "ok" or id(row) in noted:
+            continue
+        noted.add(id(row))
+        why = str(item.get("error"))[:300]
         row["note"] = (
-            f"The judge could not use this answer ({str(why[0])[:300]}), so it asked again."
-            if (number or 0) < 2
-            else f"The judge could not use this answer either ({str(why[0])[:300]})."
+            f"The judge could not use this answer ({why}), so it asked again."
+            if number + shift < 2
+            else f"The judge could not use this answer either ({why})."
         )
 
 
@@ -2531,12 +2895,34 @@ def _rows(folders, base, prefix, books, seen, describe):
             number = labels["call"] or 0
             retried = row.get("status") == "error" and retried_later(place, calls, number)
             row = retries(row, number, retried, warned, over)
-        if is_judge(row) and not failed:
-            _judged(row, seen)
         if row.get("resumed_from"):
             row["resumed_from"] = _resumed_id(row["resumed_from"], prefix + relative, folder)
+        facts = row.get("session")
+        if isinstance(facts, dict):  # The calls its records name, by their ids (in a copy).
+            named = {key: _resumed_id(facts[key], prefix + relative, folder)
+                     for key in ("from", "replaces") if facts.get(key)}  # fmt: skip
+            row["session"] = dict(facts, **named)
         rows.append(row)
     return rows
+
+
+def _reviews(rows, seen):
+    """The ledger columns of the judge calls (_judged), review by review, once link_sessions has
+    said which attempt each call works on: a call that resumed a session goes on with the attempt
+    of the call before it."""
+    reviews = {}
+    for row in rows:
+        if is_judge(row) and not _is_attempt(row):
+            reviews.setdefault(os.path.dirname(str(row["path"])), []).append(row)
+    for calls in reviews.values():
+        calls.sort(key=lambda row: (row.get("call") or 0, _start_key(row)))
+        _judged(calls, seen)
+
+
+def _attempt_of(row):
+    """Which attempt of its step a call works on: link_sessions's count, else its call's number."""
+    linked = row.get("session") if isinstance(row.get("session"), dict) else {}
+    return linked.get("attempt") or row.get("call")
 
 
 def scan_run(records, books=None, label="run"):
@@ -2580,9 +2966,33 @@ def scan_run(records, books=None, label="run"):
     folders = []
     for top in (("rounds",), ("private", "rounds")):
         folders += _call_folders(os.path.join(records, *top))
-    rows = _rows(sorted(folders, key=natural), records, "run:", books, seen, describe)
+    rows = link_sessions(_rows(sorted(folders, key=natural), records, "run:", books, seen, describe))
+    _resumed_retries(rows)
+    _reviews(rows, seen)
     _prune(records, seen)
     return rows
+
+
+def _resumed_retries(rows):
+    """A failed base model call whose session a later call resumed (or that a later call replaced
+    with a new session) was tried again: "retried". retried_later does not see such a retry, whose
+    prompt is the workflow file's continue text and not the call's own."""
+    continued = set()
+    where = {row.get("id"): row for row in rows}
+    for row in rows:
+        linked = row.get("session") if isinstance(row.get("session"), dict) else {}
+        if linked.get("resumed") and linked.get("resumed_from"):
+            continued.add(linked["resumed_from"])
+        if isinstance(linked.get("new_after"), dict):
+            # The new session goes on with the request of every call of the session it replaced
+            # (a resume that found that session gone failed too).
+            replaced = where.get(linked["new_after"].get("call")) or {}
+            continued.update((replaced.get("session") or {}).get("calls") or [])
+            continued.add(linked["new_after"].get("call"))
+    for row in rows:
+        failed = row.get("status") == "error" and not row.get("unreadable")
+        if failed and row.get("kind") == "base_model" and row.get("id") in continued:
+            row.update(status="retried", retry_pending=False)
 
 
 def scan_research(base, books=None):
@@ -2607,7 +3017,246 @@ def scan_research(base, books=None):
 
     rows = _rows(sorted(folders, key=natural), base, "research:", books, seen, describe)
     _prune(base, seen)
+    return link_sessions(rows)
+
+
+# ---------------------------------------------------------------------------- one session's calls
+# What link_sessions adds to a call's session record (call_session gives the rest).
+LINKED = ("short", "resumed", "resumed_from", "number", "of", "first", "calls", "before", "seconds",
+          "total", "new_after", "attempt")  # fmt: skip
+# The statuses of a call that stopped before it answered: its session goes on in a later call.
+CUT = ("interrupted", "running")
+
+
+def _spent(row):
+    """The seconds one call ran: its process record, else from its start to its end; None while
+    nothing says (a call in flight)."""
+    seconds = measure(row.get("seconds"))
+    if seconds is not None:
+        return float(seconds)
+    started, ended = measure(row.get("started")), measure(row.get("ended"))
+    return max(0.0, ended - started) if started is not None and ended is not None else None
+
+
+def _is_attempt(row):
+    """Whether a row is a failed attempt of a call that runtime tried again (call-NNN/failed-NN)."""
+    return bool(FAILED.fullmatch(os.path.basename(str(row.get("path") or ""))))
+
+
+def link_sessions(rows):
+    """Link the calls of one CLI session (Claude Code's session, Codex's thread) and say, for each
+    call, which of them it is: row["session"] (see LINKED) and row["resumed_from"] are set, in
+    place; the rows are returned. Called again on the same rows (once the server has settled the
+    calls that are no longer running), it gives the same links with the new figures.
+
+    Calls are of one session when a call's records say that it resumed one (call_session: resume,
+    or a resumed_from in a record that says nothing else): it joins the call its resumed_from names,
+    else the newest earlier call with its session id. A failed attempt (call-NNN/failed-NN) and the
+    call that holds it are of one session when they have the same id: the retry resumed it. Two
+    calls with the same id are never linked on that alone (a record says so).
+
+    The calls of a session are in the order they started. For each: number of `of`, first, calls
+    (ids), resumed and resumed_from (the call before it in its session; for the first one what its
+    records name), before (the seconds of the calls before it: what a clock counts on from),
+    seconds (with its own; None while it runs) and total (of every call of the session so far).
+
+    new_after {call, why} is set on a call that began a new session because the session of `call`
+    could not be resumed: a new session's record names it (REPLACED_KEYS, or resumed_from with
+    resume false); or, in older records that do not say (no "replaces" key) among the calls of an
+    ask step's folder, the call before it was cut off (interrupted, or never ended) or found its
+    session gone (missing). why: "not kept" (the CLI
+    did not keep that session), "missing" (the CLI no longer had it), else None. attempt (an ask
+    step's calls only): which answer a call works on; a call after one cut off before it answered
+    goes on with that attempt (it resumed that session, or that call had begun none), and a new
+    session after a lost one is attempt 1 again,
+    as runtime counts them."""
+    facts = []
+    for row in rows:
+        own = row.get("session") if isinstance(row.get("session"), dict) else {}
+        facts.append({key: value for key, value in own.items() if key not in LINKED})
+    where = {row.get("id"): position for position, row in enumerate(rows)}
+    order = sorted(range(len(rows)), key=lambda position: _start_key(rows[position]))
+    parent = list(range(len(rows)))
+
+    def find(position):
+        while parent[position] != position:
+            parent[position] = parent[parent[position]]
+            position = parent[position]
+        return position
+
+    def join(first, second):
+        first, second = find(first), find(second)
+        if first != second:
+            parent[max(first, second)] = min(first, second)
+
+    def resumed(position):
+        # A failed attempt's own copy of its request says so too (an attempt without one says nothing).
+        recorded = facts[position].get("resume")
+        return recorded if isinstance(recorded, bool) else bool(facts[position].get("from"))
+
+    newest = {}  # (records, session id) -> the newest call so far with it
+    for position in order:
+        key = (rows[position].get("records"), facts[position].get("id"))
+        if resumed(position):
+            # The call its records name; a record that names none: the newest call with its id.
+            named = facts[position].get("from")
+            target = where.get(named) if named else newest.get(key) if key[1] else None
+            if target is not None and target != position:
+                join(position, target)
+        if key[1]:
+            newest[key] = position
+    for position, row in enumerate(rows):
+        holder = where.get(str(row.get("id") or "").rsplit("/", 1)[0]) if _is_attempt(row) else None
+        own_id = facts[position].get("id")
+        # An attempt without its own request (older records): the retry resumed it when they have the
+        # same id, unless the retry's record says it did not (the attempt never began the session).
+        bare = described_by(row.get("path") or "") != str(row.get("path") or "")
+        if holder is not None and bare and own_id and own_id == facts[holder].get("id") \
+                and facts[holder].get("resume") is not False:
+            join(position, holder)
+
+    sessions = {}
+    for position in order:
+        sessions.setdefault(find(position), []).append(position)
+    for members in sessions.values():
+        # A later call resumed the session, so an earlier call that has no end of its own was cut off
+        # (run.py was killed, or the machine stopped): its time ends with its stream.
+        for member in members[:-1]:
+            if rows[member].get("status") == "running":
+                rows[member].update(interrupted(rows[member]))
+        ids = [facts[member]["id"] for member in members if facts[member].get("id")]
+        spent = [_spent(rows[member]) for member in members]
+        total = round(sum(value for value in spent if value is not None), 3)
+        before = 0.0
+        for number, member in enumerate(members):
+            own_id = facts[member].get("id") or (ids[0] if ids else None)
+            # The first call of a session that says it resumed one: its records name which.
+            alone = resumed(member) and not number
+            linked = dict(
+                facts[member],
+                id=own_id,
+                short=short_id(own_id),
+                resumed=bool(number) or alone,
+                resumed_from=rows[members[number - 1]].get("id") if number
+                else facts[member].get("from") if alone else None,
+                number=number + 1,
+                of=len(members),
+                first=rows[members[0]].get("id"),
+                calls=[rows[other].get("id") for other in members],
+                before=round(before, 3),
+                seconds=round(before + spent[number], 3) if spent[number] is not None else None,
+                total=total,
+                new_after=None,
+                attempt=None,
+            )
+            before += spent[number] or 0.0
+            rows[member]["session"] = linked
+            # The call it continues, as its records name it (also a new session's, which took the
+            # place of that call's lost session), else the call before it in its session.
+            rows[member]["resumed_from"] = facts[member].get("from") or linked["resumed_from"]
+    _new_sessions(rows, facts, where)
     return rows
+
+
+def _new_sessions(rows, facts, where):
+    """link_sessions's new_after and attempt, from the calls of each folder of calls in order."""
+    places = {}
+    for position, row in enumerate(rows):
+        if not _is_attempt(row):
+            places.setdefault(os.path.dirname(str(row.get("path") or "")), []).append(position)
+    for members in places.values():
+        members.sort(key=lambda position: (rows[position].get("call") or 0, _start_key(rows[position])))
+        attempt, previous = 0, None
+        for position in members:
+            row, linked, own = rows[position], rows[position]["session"], facts[position]
+            asked = row.get("kind") != "base_model"
+            cut = previous is not None and previous.get("status") in CUT
+            # A resume of the call before it found no such session (the CLI said so).
+            tried = bool(previous is not None and (previous.get("session") or {}).get("missing"))
+            if not linked["resumed"]:
+                replaced = own.get("replaces")
+                if not replaced and own.get("from") and own.get("resume") is False:
+                    replaced = own["from"]
+                # Older records (session {id, resume, kept}) do not say: a lost session is guessed
+                # from the call before. The runner's newer records say (replaces, also None).
+                if not replaced and asked and (cut or tried) and not own.get("stated"):
+                    replaced = previous.get("id")
+                if replaced:
+                    lost = facts[where[replaced]] if replaced in where else {}
+                    # Gone: a resume of that session found none (a call of it, or the call just
+                    # before this one), or a goal session's thread was gone (goal.json: not resumed).
+                    calls = (rows[where[replaced]].get("session") or {}).get("calls") if lost else None
+                    found = any(facts[where[call]].get("missing") for call in calls or () if call in where)
+                    gone = found or (asked and tried) or (row.get("goal") and lost.get("id"))
+                    why = "missing" if gone else "not kept" if lost.get("kept") is False else None
+                    linked["new_after"] = {"call": replaced, "why": why}
+            if asked:
+                # A call after one cut off before it answered goes on with its attempt: it resumed
+                # that session, or began one because that call had none yet.
+                if linked["new_after"]:
+                    attempt = 1
+                elif not cut:
+                    attempt += 1
+                linked["attempt"] = max(attempt, 1)
+            previous = row
+
+
+def _start_key(row):
+    """Calls in the order they started (those that do not say when, last), then by their ids."""
+    started = measure(row.get("started"))
+    return (started is None, started or 0, natural(str(row.get("id") or "")))
+
+
+def chain(folder, prefix="", settle=False):
+    """The calls of one folder (an ask step's or a review's, a harness run's, a research session's
+    step: call-NNN and the first version's attempt-K, with their failed-NN), oldest first, as
+    ledger rows (id: `prefix` + the call's name and, for a failed attempt, its own) with their
+    sessions linked (link_sessions). settle: no run.py works there any more, so a call that has no
+    end of its own was cut short (interrupted). The Overview's clock, the research card and the
+    evaluation's calls read it."""
+    folder, rows = str(folder), []
+    names = _attempts(folder, "call-") + _attempts(folder, "attempt-")
+    kind = "base_model" if _has(folder, "launch.json") else "ask"
+    for name in names:
+        path = os.path.join(folder, name)
+        context = {"call": _number_at_end(name), "sub": name, "records": prefix.partition(":")[0]}
+        inner = [os.path.join(path, other) for other in _attempts(path, "failed-")]
+        for place in [path] + [other for other in inner if _has(other, "stdout.jsonl")]:
+            if place == path and not _has(path, "prompt.txt", "request.json", every=True):
+                continue  # A folder still being made.
+            label = os.path.relpath(place, folder).replace(os.sep, "/")
+            row = _guarded(place, prefix + label, dict(context, sub=label), False, None)
+            row["kind"] = row["kind"] or kind
+            facts = row.get("session")
+            if isinstance(facts, dict):
+                named = {key: _sibling(facts[key], prefix, folder)
+                         for key in ("from", "replaces") if facts.get(key)}  # fmt: skip
+                row["session"] = dict(facts, **named)
+            rows.append(interrupted(row) if settle else row)
+    return link_sessions(rows)
+
+
+def session_clock(folder, prefix="", settle=False):
+    """The newest call of a folder (chain) as a clock of its step reads it: {id, call, status,
+    started, ended, seconds, stopped_by, session}; the time of its session's earlier calls is
+    session.before, so a clock of a resumed session counts on from there. None without a call."""
+    rows = [row for row in chain(folder, prefix, settle) if not _is_attempt(row)]
+    if not rows:
+        return None
+    newest = max(rows, key=lambda row: (row.get("call") or 0, _start_key(row)))
+    found = {key: newest.get(key) for key in ("id", "status", "started", "ended", "seconds",
+                                              "stopped_by", "session")}  # fmt: skip
+    return dict(found, call=call_name(newest.get("id")))
+
+
+def _sibling(raw, prefix, folder):
+    """The id of the call of `folder` a recorded resumed_from names (a path from the records folder
+    or the session, or a folder next to the call: its last part, or its last two for a failed
+    attempt), else the text as recorded."""
+    parts = [part for part in str(raw).split("/") if part]
+    tail = parts[-2:] if len(parts) > 1 and FAILED.fullmatch(parts[-1]) else parts[-1:]
+    name = "/".join(tail)
+    return prefix + name if tail and os.path.isdir(os.path.join(folder, *tail)) else raw
 
 
 # ---------------------------------------------------------------------------- token totals
@@ -2748,6 +3397,8 @@ EXPORT_COLUMNS = (
     "network",
     "prompt_bytes",
     "response_bytes",
+    "session_id",  # its CLI session (Claude Code's session, Codex's thread)
+    "resumed_from",  # the call it continues
     "path",
     "id",
 )
@@ -2764,6 +3415,8 @@ def export_row(call):
     weights = call.get("weights") if isinstance(call.get("weights"), dict) else {}
     row = {key: call.get(key) for key in EXPORT_COLUMNS}
     row["base_model"] = call.get("student")
+    session = call.get("session") if isinstance(call.get("session"), dict) else {}
+    row["session_id"] = session.get("id")
     row.update({key: (tokens or {}).get(key) for key in TOKEN_KEYS})
     row.update(
         input=usage.get("input") if usage else None,
@@ -3081,6 +3734,30 @@ def _limit_words(episode):
     return "time limit" + (f" ({number:,.0f} s of active time)" if number else "")
 
 
+def call_name(identifier):
+    """A call as the pages name it: the last part of its id (call-002), with the call that holds it
+    for a failed attempt (call-002/failed-01)."""
+    parts = str(identifier or "").split("/")
+    return "/".join(parts[-2:] if len(parts) > 1 and FAILED.fullmatch(parts[-1]) else parts[-1:])
+
+
+def _goes_on(record):
+    """What became of the session of a call that a pause stopped, in a sentence: a later call
+    resumed it; else Continue resumes it (the CLI kept it), or begins a new session (it was not
+    kept)."""
+    linked = record.get("session") if isinstance(record.get("session"), dict) else {}
+    calls = linked.get("calls") if isinstance(linked.get("calls"), list) else []
+    number = linked.get("number") if isinstance(linked.get("number"), int) else 0
+    its = "Its thread" if record.get("goal") else "Its session"
+    if 0 < number < len(calls):
+        return f"{its} was kept: {call_name(calls[number])} resumed it."
+    if linked.get("kept") is False:
+        return f"{its} was not kept, so it cannot be resumed: Continue begins a new session."
+    if linked.get("kept") is True:
+        return f"{its} was kept: Continue resumes it in a new call."
+    return "Everything was saved: Continue goes on from there."
+
+
 def _cut_short(record, path):
     """In plain words, why a call has no result of its own and where its figures come from."""
     error = read_json(os.path.join(path, "error.json"))
@@ -3099,13 +3776,18 @@ def _cut_short(record, path):
         )
     elif record.get("status") == "error":
         reason = "This call failed before runtime recorded its usage."
+    elif record.get("stopped_by"):
+        reason = (
+            f"The account's usage limit stopped this call ({record['stopped_by']}), and the run "
+            "paused. " + _goes_on(record)
+        )
     elif isinstance(error, dict) and error.get("type") in ("Interruption", "RunInterrupted"):
         detail = as_text(error.get("error"))
         reason = (
             "The run was paused while this call was in flight"
             + (f" ({detail})" if detail else "")
-            + ". Everything was saved: Continue resumes it, and a goal session goes on in its "
-            "thread while a plain call starts again."
+            + ". "
+            + _goes_on(record)
         )
     elif isinstance(error, dict) and error.get("type") == "KeyboardInterrupt":
         reason = "The search was stopped (Stop or Ctrl-C) while this call was in flight."
@@ -3191,19 +3873,25 @@ def _about(record):
     """The explanations of what a call's record shows and does not show. They hold for every call of
     the kind, so the page keeps them apart (collapsed) from the notes about how this call went."""
     about = []
+    # What a pause does to a call that was running, the same for every kind of call.
+    kept = (
+        " A pause (Pause, a usage limit, an outage) keeps the session of a call that was running, "
+        "with its working folder: Continue resumes that session in the next call. Only a session "
+        "the CLI no longer has is replaced by a new one, with a warning."
+    )
     if record.get("kind") == "base_model":
         about.append(
             "A base model call is one llm() call of a harness: one session of the base model it "
             "named, in the harness run's working folder. The harness only chooses which base model "
             "answers (and whether as a goal session); every call runs with that model's settings "
-            "from the workflow file."
+            "from the workflow file." + kept
         )
     elif record.get("kind") == "ask":
         about.append(
             "An ask call is one session of the model named in the step (its entry under models in "
             "the workflow file), run with the step's settings: its tools, folders and network. "
             "Where the step has a schema, an answer that cannot be used is asked for again in a "
-            "new call of the same step; a session that was interrupted can be resumed in a new call."
+            "new call of the same step." + kept
         )
     if record.get("goal"):
         about.append(

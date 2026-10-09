@@ -11,6 +11,7 @@ import { continueResearch, startResearch, stopResearch, forceStopResearch } from
 import { flowOf, field } from '../flow.js';
 import { plainFlowFigure } from '../diagram.js';
 import { openCall } from './drawers.js';
+import { sessionMark } from './call.js';
 
 const BADGES = { running: ['running', 'accent live'], paused: ['paused', 'warn'], finished: ['finished', 'good'], abandoned: ['abandoned', 'warn'], stopped: ['stopped', 'warn'], v1: ['old format', 'warn'] };
 
@@ -103,13 +104,38 @@ function stateNotice(model, researcher, since, buttons) {
   return [note('info', `No research session yet. ${holdsWords(model.papers)}.`), [buttons.start('Start research')]];
 }
 
+// When the researcher's clock starts and what it ends at: from the session's start to now while it runs, else to when it
+// ended. With the server's clock of the session's newest call (session.clock), a resumed session counts on from its
+// earlier calls instead (the running call's start less the time they took), and one that is not running shows the time its
+// calls worked, not the hours it waited between them. { since, until, word }.
+function timing(model) {
+  const session = model.session || {};
+  const clock = session.clock && typeof session.clock === 'object' ? session.clock : null;
+  const linked = clock && clock.session && typeof clock.session === 'object' ? clock.session : null;
+  if (linked && model.running && clock.status === 'running' && clock.started) {
+    return { since: clock.started - (Number(linked.before) || 0), until: null, word: 'running for' };
+  }
+  const until = model.running ? null : fmt.epoch(session.ended);
+  if (linked && !model.running && until && linked.seconds !== null && linked.seconds !== undefined) {
+    return { since: until - Number(linked.seconds), until, word: model.state === 'finished' ? 'took' : 'worked' };
+  }
+  return { since: model.job ? model.job.started : fmt.epoch(session.started), until, word: until ? 'took' : 'running for' };
+}
+
+// The line under the notice about the researcher's session: the call it resumed, or why a new session began.
+function sessionLine(model) {
+  const clock = model.session && model.session.clock;
+  const mark = clock ? sessionMark(clock) : '';
+  return mark ? h('div', { class: 'small muted' }, `${clock.call}: ${mark}.`) : null;
+}
+
 export function researchCard(model) {
   const session = model.session;
   const [label, kind] = model.state === 'never' ? ['never run', ''] : BADGES[model.state] || [model.state, ''];
-  const since = model.job ? model.job.started : fmt.epoch(session && session.started);
-  const until = model.running ? null : fmt.epoch(session && session.ended);
-  const clock = since ? [h('span', { class: 'small muted' }, `started ${fmt.time(since)}`),
-    h('span', { class: 'small muted', dataset: { since: String(since), until: until ? String(until) : '' } })] : [];
+  const { since, until, word } = timing(model);
+  const started = model.job ? model.job.started : fmt.epoch(session && session.started);
+  const clock = since ? [h('span', { class: 'small muted' }, `started ${fmt.time(started || since)}`),
+    h('span', { class: 'small muted', dataset: { since: String(since), until: until ? String(until) : '', word } })] : [];
   const researcher = field(researchStep(), 'model') || 'researcher';
   const buttons = {
     call: session && session.call ? named('research-call', button({ label: 'Open the call', icon: 'ledger', small: true, kind: 'ghost', onClick: () => openCall(session.call),
@@ -122,6 +148,7 @@ export function researchCard(model) {
   return h('div', { class: 'stack' },
     h('div', { class: 'row' }, badge(label, kind), ...clock),
     notice,
+    model.state !== 'never' ? sessionLine(model) : null,
     model.state !== 'never' ? h('div', { class: 'small' }, holdsWords(model.papers)) : null,
     session && session.task ? h('div', { class: 'small' }, h('strong', null, 'Task: '), fmt.short(session.task, 300)) : null,
     session && (session.warnings || []).length ? note('warn', h('strong', null, 'Warnings: '), session.warnings.join('; ')) : null,
@@ -142,6 +169,7 @@ export function tickClocks(container) {
   for (const element of container.querySelectorAll('[data-since]')) {
     const since = Number(element.dataset.since);
     const until = element.dataset.until ? Number(element.dataset.until) : null;
-    element.textContent = ` · ${until ? 'took' : 'running for'} ${fmt.seconds(Math.max(0, (until || (store.run ? store.run.now : Date.now() / 1000)) - since))}`;
+    const word = element.dataset.word || (until ? 'took' : 'running for');
+    element.textContent = ` · ${word} ${fmt.seconds(Math.max(0, (until || (store.run ? store.run.now : Date.now() / 1000)) - since))}`;
   }
 }

@@ -172,9 +172,11 @@ Claude Code's sub-agent tools. The call's `prompt.txt` is exactly what was sent.
 | Text | Used by | Placeholders |
 | --- | --- | --- |
 | `proposer_prompt` (`prompts/proposer.md`) | step `proposal` | `round`, `records`, `problems`, `answers`, `papers`, `web_search`, `network`, `base_models`, `limits`, `objective_max_chars` |
-| `research_prompt`, `research_task`, `research_continue` | step `find_papers` | `task`, `keep_top`, `papers_dir`, `date` |
-| `judge_prompt`, `judge_schema`, `judge_retry`, `judge_previous_*`, `judge_blank_bugs` | steps `judge` and `verdict` | `statement`, `solution`; the retry has `prompt`, `schema`, `previous` |
+| `proposer_continue`, `proposer_incomplete`, `proposer_lost` | step `proposal`: a resumed session, a session resumed because it ended without `src/harness.py`, a new session in place of a lost one | none; `proposer_incomplete` has `missing` and the step's values, `proposer_lost` `prompt`, `calls` and the step's values |
+| `research_prompt`, `research_task`, `research_continue`, `research_incomplete`, `research_lost` | step `find_papers`: the prompt, the Start research dialog's task, a resumed session, a session resumed because it ended without `index.md`, a new session in place of a lost one | `task`, `keep_top`, `papers_dir`, `date`; `research_incomplete` also `missing`, `research_lost` also `prompt` |
+| `judge_prompt`, `judge_schema`, `judge_retry`, `judge_previous_*`, `judge_blank_bugs`, `judge_continue` | steps `judge` and `verdict` | `statement`, `solution`; the retry has `prompt`, `schema`, `previous` |
 | `goal_*` | the goal sessions of step `solver` | `prompt` in `goal_resume_long_prompt` |
+| `call_continue`, `call_lost` | the plain `llm()` calls of step `solver`: a resumed session, a new session in place of a lost one | `prompt` (the harness's prompt) |
 
 ## Records
 
@@ -194,7 +196,9 @@ runs/tcs2/
     01/
       use_seed/, use_seed.json      the seed copy (round 1 with a seed)
       proposal/, proposal.json      the proposer's session (every other round): call-NNN/
-                                    for each CLI call, set-aside-NNN/, rationale.md
+                                    for each CLI call (call-002 resumes call-001's session after
+                                    a pause), session.json (the session's id), set-aside-001/
+                                    (the previous round's src/ and rationale.md), rationale.md
       harness/, harness.json        the frozen harness the round evaluated
       evaluation/                   items.json and one folder per problem
       evaluation.json               the round's totals
@@ -271,8 +275,10 @@ start and uses the markers:
 stall, an unexplained exit) is tried again after 30, 60, 120 and then 300 seconds, for 900 seconds
 of waiting at most (`runner.retries`). Then the flow pauses. A reached usage limit, or a signed-out
 CLI, pauses at once. HTTP 400, 404 and 422 (the provider refuses the request) fail at once. Waiting
-does not count against a problem's time limit. A paused harness run resumes: its finished `llm()`
-calls are answered from the records at no cost, and a goal session continues its Codex thread.
+does not count against a problem's time limit. A retry goes on in the session of the attempt that
+failed. A paused harness run resumes: its finished `llm()` calls are answered from the records at
+no cost, and a call that was running goes on in its own session (Sessions, in "What the runner
+does by itself").
 
 **Limits of one problem.** `limits.problem_timeout_seconds` is active time (a pause or a retry wait
 does not count). `limits.problem_token_limit` is weighted tokens over all its calls. When either
@@ -328,12 +334,13 @@ workflow. Each call keeps its exact prompt (`prompt.txt`), command (`launch.json
 
 **Fixed flags.**
 
-- `codex exec`: `--ephemeral` (unless the step keeps the session, or the model has
-  `sub_agents: true`), `--ignore-user-config`, `--ignore-rules`, `--skip-git-repo-check`, `--json`,
-  `--output-schema` when the step has a schema, and `-c` settings: `approval_policy="never"`, no
-  history, no update check, the model's effort and web search, `runner.codex_settings`. With
+- `codex exec`: no `--ephemeral` (the session is kept, see Sessions below; only an ask step with
+  `resume_session: false` gets it, unless its model has `sub_agents: true`),
+  `--ignore-user-config`, `--ignore-rules`, `--skip-git-repo-check`, `--json`, `--output-schema`
+  when the step has a schema (also on `exec resume`), and `-c` settings: `approval_policy="never"`,
+  no history, no update check, the model's effort and web search, `runner.codex_settings`. With
   `runner.sandbox: true`, a Codex permission profile gives the call the folders it may read and
-  write. Without it, Codex's own `--sandbox` mode.
+  write. Without it, Codex's own `--sandbox` mode. A resumed session ends with `resume <thread> -`.
 - A Codex model's `sub_agents: true`: every call of the model (exec or goal session) gets
   `agents.default_subagent_reasoning_effort` = the model's effort, then `runner.codex_sub_agents`,
   after `runner.codex_settings` so that they win: `agents.enabled=true`,
@@ -359,10 +366,11 @@ workflow. Each call keeps its exact prompt (`prompt.txt`), command (`launch.json
   the runner something, the runner answers with the error "This client answers no request from
   the server.", which Codex may show to the model. A goal thread also gets `features.goals`,
   `notify=[]` and `include_apps_instructions=false`.
-- `claude -p`: `--print --output-format stream-json`, `--safe-mode --restricted`,
-  `--no-session-persistence` (or `--session-id` and `--resume` for a step that keeps its
-  session), `--add-dir` for the folders a step reads or writes, `--strict-mcp-config` with no
-  server, `--permission-mode dontAsk`, `--tools`, `--model`, `--effort`, and a `--settings` JSON.
+- `claude -p`: `--print --output-format stream-json --verbose --include-partial-messages`,
+  `--session-id <a new id>` or `--resume <id>` (see Sessions below; `--no-session-persistence`
+  only for an ask step with `resume_session: false`), `--safe-mode --restricted`, `--add-dir` for
+  the folders a step reads or writes, `--strict-mcp-config` with no server, `--permission-mode
+  dontAsk`, `--tools`, `--model`, `--effort`, and a `--settings` JSON.
   The settings turn off hooks, memory and connectors; allow only the step's tools; deny MCP,
   Skill and, unless the step has `ultracode`, Agent; deny reading the hidden paths; and enable the
   Bash sandbox with its filesystem rules and its network list (`runner.network_sites` when the
@@ -374,6 +382,54 @@ workflow. Each call keeps its exact prompt (`prompt.txt`), command (`launch.json
 - A harness runs as `codex sandbox -P mh_harness -C <work> python -I -B -X utf8 boot.py harness.py`:
   it reads its bundle and writes its working folder, has no network and sees only a few variables
   of the environment.
+
+**Sessions.** Every model call keeps its session: Claude Code's (`--session-id`, given before the
+CLI starts) and Codex's thread (no `--ephemeral`; its id is saved as soon as Codex prints it), and
+its working folder. Nothing in a working folder is moved or removed before a call resumes (an ask
+step's `move_aside` works only when the step starts: the proposer's last `src/` and `rationale.md`
+go to `set-aside-001/` when a round's proposal begins, never on a Continue). Whatever stops a call
+(a Pause, a usage limit, an outage longer than the retry window, the CLI or run.py killed, the
+machine asleep), it goes on in that same session: Continue resumes it in the next call folder
+(`claude --resume <id>`, `codex exec resume <id>`), sent the step's `continue_prompt`, and its
+final message is the call's answer. A retry after a failure that passes resumes the session of the
+failed attempt too. Every kind of call does so:
+
+- an ask step (the proposer, the researcher, the judge, any other): `resume_session` (true by
+  default) keeps the session; `session.json` in the step's folder (an inner step's: its try folder,
+  `judge-NNN/`) names it. A judge stopped in the middle of an attempt resumes that attempt's
+  thread, still held to its schema; an unusable answer still gets a new session with
+  `retry_prompt`. A session that ended by itself without a `must_exist` path pauses the flow, and
+  Continue resumes it with `incomplete_prompt` (the proposer's names what is missing).
+  `resume_session: false` keeps the old way: no kept session, and a Continue starts a new one from
+  the prompt, after `move_aside` (`run.py check` warns).
+- a harness's plain `llm()` call: the episode's journal (`state.json`) keeps each call's session id;
+  when the harness, started again, asks for a call that had not finished, that call's session is
+  resumed with the run_harness step's `continue_prompt`.
+- a goal session (`llm(..., goal=True)`): its Codex thread, as `goal_session` says.
+
+A new session starts only when the old one is gone: the CLI says it has no such session, its
+context window is full (Codex: `context_length_exceeded`, "ran out of room in the model's context
+window"; Claude Code: "Prompt is too long"), or it was never kept (records of an earlier runner
+version). A call gets one new session in place of a full one; when that one fills up too, the call
+fails. The new session runs in the same working folder, is sent the step's `lost_prompt` (the
+prompt with a note that a session was cut off, and for the proposer where its records are; a step
+without one, such as the judge, sends its prompt), and a warning names the call. A call whose CLI
+never started (it printed nothing) is simply made again. If run.py itself was killed during a
+call, its CLI (in a process group of its own) may still be running: before the step or the
+harness run goes on (whether its next call resumes that session, replaces it, or is never asked
+for again), the runner stops it (`launch.json` names its pid and start time), with a warning.
+
+Each call's `request.json` has `session: {id, resume, kept, resumed_from, replaces, restored}`:
+the call it resumed or the lost one it replaces, and the running total the CLI restored. Both CLIs
+report a resumed session's figures as running totals (Claude Code its result's `modelUsage` and
+`total_cost_usd`, Codex its `turn.completed`), so the runner takes off what the CLI restored: for
+Claude Code the last `cost-state` of the session's own file (written when a run ends by itself or
+by SIGTERM, not when it is killed), else what the session's earlier calls had reported. Each
+call's `usage.json` counts what that call spent, once. The CLIs keep the sessions in their homes
+(`~/.claude/projects`, `~/.codex/sessions`, or the `CLAUDE_CONFIG_DIR` and `CODEX_HOME` of a
+model's `env`), and nothing removes them. The weekly-limit view, which reads `~/.codex/sessions`
+for what the rest of the account used, leaves out the run's own threads by their working folder
+(under `runs/`).
 
 **Who can see what.** For every session the runner computes the paths it may not read and records
 them in the call's `request.json` (`hidden`).
@@ -428,7 +484,7 @@ environment of every Claude Code process. They are in the workflow file, and eac
 
 | Variable | Set in | Why |
 | --- | --- | --- |
-| `CLAUDE_CODE_MAX_RETRIES=15` | `runner.claude_env` | the CLI retries a failed API request 10 times by default (about 160 s). After that the session ends and cannot be resumed |
+| `CLAUDE_CODE_MAX_RETRIES=15` | `runner.claude_env` | the CLI retries a failed API request 10 times by default (about 160 s). After that the run ends, and the runner resumes its session (runner.retries) |
 | `DISABLE_AUTOUPDATER=1` | `runner.claude_env` | no update during a run. Another Claude Code on this machine can still move the `claude` link. To pin the version, give `command:` the full path of one version's file |
 | `CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION=2000` | `runner.claude_env` | the default is 200 per session, sub-agents included. After that every search returns "Web search was not performed" as a normal result |
 | `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` | `models.proposer.env`, `researcher` | by default the CLI ends background sub-agents 600 s after the main turn ended, and still reports success |

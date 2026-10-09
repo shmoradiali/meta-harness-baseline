@@ -648,6 +648,7 @@ def run_harness(step, context):
         raise Blocked(f"{harness} has no harness.py")
     check_harness(harness, context)
     goal_texts = make_goal_texts(step, context, scope)
+    call_texts = make_call_texts(step, scope)
     records = context.records
     sandbox_root = records / "sandbox"
     parent, name = context.place.folder, own_name(step, context)
@@ -664,6 +665,7 @@ def run_harness(step, context):
             sandbox_root=sandbox_root,
             sandbox=bool(engine.runner_value(workflow, "sandbox")),
             goal_texts=goal_texts,
+            call_texts=call_texts,
             cancel_event=context.cancel_event,
             deny_read=base_model_hidden(context),
             resume=state == "resume",
@@ -744,6 +746,21 @@ def make_goal_texts(step, context, scope):
         "idle_restart_seconds": float(engine.runner_value(workflow, "goal_sessions", "idle_restart_seconds")),
     }
     return goal.GoalTexts(**fields)
+
+
+def make_call_texts(step, scope):
+    """The texts of a plain llm() call that does not start from nothing (runtime.CallTexts): the
+    step's continue_prompt (a session that is resumed) and lost_prompt (a new session in place of
+    one that is gone); each None when the step has none (the harness's prompt is sent)."""
+    found = {}
+    for key, field_name in (("continuing", "continue_prompt"), ("lost", "lost_prompt")):
+        if step.get(field_name) is None:
+            continue
+        text = formula(step[field_name], scope)
+        if not isinstance(text, str):
+            raise Blocked(f"{field_name}: {step[field_name]} is not a text")
+        found[key] = text
+    return runtime.CallTexts(**found)
 
 
 def check_harness(harness, context):
@@ -830,6 +847,8 @@ class AskPlan:
     template: str  # the prompt's text before its placeholders are filled
     prompt: str  # the rendered prompt
     continuing: str  # the rendered continue_prompt, sent when a kept session is resumed
+    losing: Optional[str]  # lost_prompt's text, filled when a session that is gone is replaced
+    unfinished: Optional[str]  # incomplete_prompt's text: a session that ended without must_exist
     must_exist: list
     reads: list
     writes: list
@@ -885,6 +904,15 @@ def ask_plan(step, context, name, folder, model_name, model):
     continuing = prompt
     if step.get("continue_prompt") is not None:
         continuing = render(formula(step["continue_prompt"], scope), values)
+    losing, unfinished = None, None
+    if step.get("lost_prompt") is not None:
+        losing = formula(step["lost_prompt"], scope)
+        if not isinstance(losing, str):
+            raise Blocked(f"step {name}: lost_prompt: {step.get('lost_prompt')} is not a text")
+    if step.get("incomplete_prompt") is not None:
+        unfinished = formula(step["incomplete_prompt"], scope)
+        if not isinstance(unfinished, str):
+            raise Blocked(f"step {name}: incomplete_prompt: {step.get('incomplete_prompt')} is not a text")
     own = {"workspace": str(workspace), "folder": str(folder)}  # what must_exist may read
     must_exist = [
         as_path(workflow, formula(path, context.scope(step, own=own)), f"must_exist: {path}")
@@ -907,7 +935,7 @@ def ask_plan(step, context, name, folder, model_name, model):
             raise Blocked(f"step {name}: attempts is {attempts}, but there is no retry_prompt")
         retry_template = formula(step["retry_prompt"], scope)
         previous_rules = formula(step.get("retry_previous") or {}, scope)
-    resume_session = bool(step.get("resume_session", False))
+    resume_session = bool(step.get("resume_session", True))
     saved = read_json_file(folder / "session.json") if resume_session else None
     return AskPlan(
         name=name,
@@ -921,6 +949,8 @@ def ask_plan(step, context, name, folder, model_name, model):
         template=template,
         prompt=prompt,
         continuing=continuing,
+        losing=losing,
+        unfinished=unfinished,
         must_exist=must_exist,
         reads=reads,
         writes=writes,
@@ -940,8 +970,9 @@ def ask_plan(step, context, name, folder, model_name, model):
 
 def get_ready(plan, context):
     """Before the session: a path a Claude rule cannot name blocks (row 74 of SPEC_v2 7.2); the
-    folders are made; a new session's move_aside names go aside; inputs.json; the warning about
-    other flows that use the same folders (8.6)."""
+    folders are made; the move_aside names go aside when the step starts (no call-NNN/ yet; with
+    resume_session: false, before every new session), never on a Continue that goes on with the
+    step's work; inputs.json; the warning about other flows that use the same folders (8.6)."""
     if plan.claude:
         for path in [*plan.reads, *plan.writes, plan.workspace, *plan.hidden]:
             if "(" in str(path) or ")" in str(path):
@@ -954,7 +985,7 @@ def get_ready(plan, context):
         if path.exists() and not path.is_dir():
             raise Blocked(f"step {plan.name}: writes: {path} is not a folder")
         path.mkdir(parents=True, exist_ok=True)  # a folder the session writes (papers/) may not exist yet
-    if plan.tools and plan.saved is None:
+    if plan.tools and (not plan.resume_session or not numbered(plan.folder, "call")):
         set_aside(plan.workspace, plan.move_aside, plan.folder / f"set-aside-{next_number(plan.folder, 'call')}")
     if plan.tools:
         runtime.write_json(plan.workspace / "inputs.json", {"step": plan.name, "values": plan.values})
@@ -968,36 +999,70 @@ def get_ready(plan, context):
 def ask_until_answered(plan, context):
     """The session (SPEC_v2 5.5.4 points 2-4): one answer asked for at most `attempts` times,
     each attempt in a new call folder. With a schema, an answer that cannot be decoded or checked
-    gets the next attempt with retry_prompt; so does a call that failed. A kept session is resumed
-    with continue_prompt; when the CLI no longer has it, a new session gets the full prompt.
+    gets the next attempt with retry_prompt, in a new session; so does a call that failed. A kept
+    session (session.json) is resumed with continue_prompt; one that had ended without a
+    must_exist path, with incomplete_prompt (unfinished_text). A session that cannot be resumed is
+    replaced by a new one in the same working folder (nothing in it is moved), sent lost_prompt
+    (else the prompt) and with a warning: when the CLI no longer has it, when its context window
+    is full (runtime.SessionFull), or when an earlier call of the step ran a session that no
+    session.json names (it was not kept). When no call had started the session (the CLI was
+    stopped first), a new one gets the prompt.
     Returns {text, fields, attempt, failures, call, session}; every attempt failed: Blocked."""
     resuming = plan.saved is not None
     session = plan.saved["id"] if resuming else None
-    text, failures, attempt = "", [], 0
+    replacing = None  # the call whose session cannot be resumed, which a new session replaces
+    if not resuming and plan.resume_session and session_calls(plan):
+        replacing = session_calls(plan)[-1]
+        context.warn(
+            f"step {plan.name}: the session of {replacing} cannot be resumed: no session.json names "
+            f"it (it was not kept); {replacement_words(plan)}",
+            source="call",
+            where=str(replacing),
+        )
+    unfinished = unfinished_text(plan) if resuming else None  # (before a new call-NNN/ is made)
+    # A CLI that a killed runner left running is stopped first, whatever the next call does: it
+    # must not go on in the same working folder beside a new session.
+    runtime.stop_leftovers(attempt_folders(plan.folder), plan.folder)
+    text, failures, attempt, lost = "", [], 0, False
     while attempt < plan.attempts:
         attempt += 1
         stop_if_cancelled(context)
         call = plan.folder / f"call-{next_number(plan.folder, 'call')}"
         call.mkdir(parents=True)
-        if attempt == 1:
-            sent = plan.continuing if resuming else plan.prompt
-        else:
+        first = attempt == 1
+        if not first:
             sent = retry_text(plan, text)
+        elif resuming:
+            sent = unfinished or plan.continuing
+        elif replacing is not None:
+            sent = lost_text(plan)
+        else:
+            sent = plan.prompt
         try:
-            reply = ask_once(plan, context, call, sent, session if resuming else None, resume=resuming and attempt == 1)
+            reply = ask_once(plan, context, call, sent, session if resuming and first else None,
+                             resume=resuming and first, replaces=replacing if first else None)
+        except runtime.SessionMissing as error:
+            stop_if_cancelled(context)
+            if lost:  # a second time in a row: an attempt that failed
+                text = ""
+                failures.append({"attempt": attempt, "error": str(error)})
+                continue
+            earlier = session_calls(plan)
+            replacing = earlier[-1] if earlier else None
+            if isinstance(error, runtime.SessionFull):
+                words = (f"step {plan.name}: the context window of the session of {replacing or call} "
+                         f"is full, so it cannot go on (see {call}): {replacement_words(plan)}")
+            elif replacing is None:  # the CLI was stopped before it started the session: nothing was done
+                words = (f"step {plan.name}: the CLI has no session {session} (see {call}), which no call "
+                         "of the step had started: a new session starts with the prompt")
+            else:
+                words = (f"step {plan.name}: the CLI no longer has the session of {replacing} (see "
+                         f"{call}): {replacement_words(plan)}")
+            context.warn(words, source="call", where=str(call))
+            lost, resuming, session, attempt = True, False, None, 0
+            continue
         except runtime.InfrastructureError as error:
             stop_if_cancelled(context)
-            if resuming and attempt == 1 and isinstance(error, runtime.SessionMissing):
-                context.warn(
-                    f"step {plan.name}: the CLI no longer has the session {session} (see {call}): a new "
-                    "session starts with the full prompt",
-                    source="call",
-                    where=str(call),
-                )
-                resuming, attempt = False, 0
-                if plan.tools:
-                    set_aside(plan.workspace, plan.move_aside, plan.folder / f"set-aside-{next_number(plan.folder, 'call')}")
-                continue
             text = ""
             failures.append({"attempt": attempt, "error": str(error)})
             continue
@@ -1022,6 +1087,58 @@ def ask_until_answered(plan, context):
     raise Blocked(f"every attempt of step {plan.name} failed (see {plan.folder / 'error.json'}): {message}")
 
 
+def attempt_folders(folder):
+    """Every attempt of an ask step's calls so far, oldest first: each call-NNN/ after its failed
+    attempts (call-NNN/failed-NN/, which runtime set aside before it tried the call again)."""
+    found = []
+    for call in numbered(folder, "call"):
+        found += [*numbered(call, "failed"), call]
+    return found
+
+
+def session_calls(plan):
+    """The step's call folders whose CLI started a session (in the call itself or in one of its
+    failed attempts), oldest first: the earlier sessions' records."""
+    backend = plan.model.get("backend")
+    return [
+        call
+        for call in numbered(plan.folder, "call")
+        if any(runtime.session_started(folder, backend) for folder in [*numbered(call, "failed"), call])
+    ]
+
+
+def lost_text(plan):
+    """What a new session that replaces one that is gone is sent: lost_prompt with the step's
+    values, {prompt} (the prompt, as a first session gets it) and {calls} (the call folders of the
+    earlier sessions, their records); without lost_prompt, the prompt."""
+    if plan.losing is None:
+        return plan.prompt
+    calls = ", ".join(str(call) for call in session_calls(plan))
+    return render(plan.losing, {**plan.values, "prompt": plan.prompt, "calls": calls})
+
+
+def unfinished_text(plan):
+    """What a resumed session is sent when it had ended (its newest call has response.txt and no
+    error.json) and a must_exist path is still missing: incomplete_prompt with the step's values
+    and {missing} (those paths); None otherwise (a session that was cut off: continue_prompt)."""
+    calls = numbered(plan.folder, "call")
+    if plan.unfinished is None or not calls:
+        return None
+    newest = calls[-1]
+    if not (newest / "response.txt").is_file() or (newest / "error.json").exists():
+        return None
+    missing = [str(path) for path in plan.must_exist if not os.path.lexists(path)]
+    if not missing:
+        return None
+    return render(plan.unfinished, {**plan.values, "missing": ", ".join(missing)})
+
+
+def replacement_words(plan):
+    """The end of the warning about a session that is replaced."""
+    sent = "the step's lost_prompt" if plan.losing is not None else "the full prompt"
+    return f"a new session starts in the same working folder, sent {sent}"
+
+
 def retry_text(plan, previous):
     """The prompt of attempt 2 and later (SPEC_v2 4.3): retry_prompt with {prompt} (attempt 1's,
     exactly), {schema} (on one line, keys sorted) and {previous} (the earlier answer)."""
@@ -1038,17 +1155,27 @@ def retry_text(plan, previous):
     )
 
 
-def ask_once(plan, context, call, text, session_id, resume):
+def ask_once(plan, context, call, text, session_id, resume, replaces=None):
     """One CLI call in the call folder: the line `ultracode` first when the step asks for it
-    (U2; Claude only), the schema file next to it, and the Session that says what it may do."""
-    sent = f"{ULTRACODE_LINE}\n\n{text}" if plan.ultracode and plan.claude else text
+    (U2; Claude only), the schema file next to it, and the Session that says what it may do. A
+    resumed session names the newest earlier call that ran it (resumed_from) and every earlier
+    attempt (earlier: runtime takes what they reported off the session's running total); a new
+    session that replaces a lost one names that call (replaces)."""
+    def first_line(words):
+        return f"{ULTRACODE_LINE}\n\n{words}" if plan.ultracode and plan.claude else words
+
+    sent = first_line(text)
     schema_file = None
     if plan.schema is not None:
         schema_file = call / "schema.json"
         runtime.write_json(schema_file, plan.schema)
-    resumed_from = None
-    if resume and plan.saved.get("call"):
-        resumed_from = relative_to(plan.folder / plan.saved["call"], context.records)
+    resumed_from, earlier = None, ()
+    if resume:
+        earlier = tuple(folder for folder in attempt_folders(plan.folder) if folder != call)
+        backend = plan.model.get("backend")
+        ran = [folder for folder in earlier if runtime.session_started(folder, backend) == session_id]
+        newest = ran[-1] if ran else plan.folder / plan.saved["call"] if plan.saved.get("call") else None
+        resumed_from = relative_to(newest, context.records) if newest is not None else None
     session = runtime.Session(
         kind="ask",
         step=relative_to(plan.folder, context.records),
@@ -1063,6 +1190,8 @@ def ask_once(plan, context, call, text, session_id, resume):
         resume=resume,
         keep=plan.resume_session,
         resumed_from=resumed_from,
+        replaces=relative_to(replaces, context.records) if replaces is not None else None,
+        earlier=earlier,
         record={
             "template": plan.template_name,
             "template_sha256": sha256_text(plan.template),
@@ -1072,8 +1201,11 @@ def ask_once(plan, context, call, text, session_id, resume):
 
     def retry_hook(failed):
         """Before a retry of a call that failed for a passing reason: what the failed attempt
-        wrote of the move_aside names goes with its records (call-NNN/failed-NN/)."""
-        set_aside(plan.workspace, plan.move_aside, Path(failed))
+        wrote of the move_aside names goes with its records (call-NNN/failed-NN/). Not with
+        resume_session: the retry resumes the session that attempt ran (runtime.ask_call), or,
+        when the CLI had not started it, starts one in the folder as the step's sessions left it."""
+        if not plan.resume_session:
+            set_aside(plan.workspace, plan.move_aside, Path(failed))
 
     def remember(found):
         """session.json: the kept session's id, as soon as the CLI has it (Claude: before it
@@ -1093,6 +1225,7 @@ def ask_once(plan, context, call, text, session_id, resume):
         cancel_event=context.cancel_event,
         on_retry=retry_hook,
         on_session=remember if plan.resume_session and not resume else None,
+        resume_prompt=first_line(plan.continuing),
     )
 
 
@@ -1146,7 +1279,10 @@ def ask_workspace(step, context, folder, scope):
 
 def ask_try(parent, name, step, context):
     """The try folder of an inner ask step: the latest <id>-NNN with a result.json is reused (its
-    outputs are returned), else a new one is made."""
+    outputs are returned); one whose calls were cut off (a pause, a usage limit, an outage, a
+    crash: it has a call-NNN/ or a session.json, and no error.json, which says that every attempt
+    failed) goes on, and its session is resumed; else a new one is made (also after the records
+    of the first version, which have no call-NNN/)."""
     tries = numbered(parent, name)
     if tries:
         result = read_json_file(tries[-1] / "result.json")
@@ -1161,6 +1297,10 @@ def ask_try(parent, name, step, context):
                 session=None,
             )
             return folder, outputs
+        latest = tries[-1]
+        cut_off = numbered(latest, "call") or (latest / "session.json").is_file()
+        if cut_off and not (latest / "error.json").exists():
+            return latest, None
     folder = next_folder(parent, name)
     folder.mkdir(parents=True)
     return folder, None
@@ -1168,8 +1308,9 @@ def ask_try(parent, name, step, context):
 
 def set_aside(workspace, names, target):
     """move_aside: the names go from the working folder into `target`, made only when something
-    moves: <step folder>/set-aside-NNN/ before a new session (NNN: the call about to start), or a
-    failed attempt's call-NNN/failed-NN/ before its retry. Nothing is made in their place."""
+    moves: <step folder>/set-aside-NNN/ when the step starts (NNN: the call about to start), or,
+    with resume_session: false, a failed attempt's call-NNN/failed-NN/ before its retry. Nothing
+    is made in their place."""
     for entry in names:
         source = workspace / entry
         if os.path.lexists(source):

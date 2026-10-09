@@ -24,6 +24,7 @@ import time
 from datetime import datetime
 from urllib.parse import quote, unquote
 
+import ledger  # The calls of one folder with their sessions linked (ledger.chain).
 import live as measures  # The module: a harness run's memory samples (resources.json, .jsonl).
 
 LOCK_FILE = ".lock"  # Held (an flock) by the run.py that works in a folder; its pid is inside.
@@ -409,6 +410,27 @@ def run_state(records):
     if old:
         state["after_round"] = _whole(_object(_record(records, OLD_PAUSED)).get("after_round"))
     return state
+
+
+def step_folder(records, now):
+    """The folder of the step that now.json names in its round, where its calls are: rounds/NN/<step>
+    (<step>-N for a later visit in the round; under private/ for a private step), the newest visit
+    that holds a call-NNN; None when no such folder holds one (a for_each step keeps its calls in
+    its items' folders)."""
+    now, records = _object(now), str(records or "")
+    number, step = _whole(now.get("round")), now.get("step")
+    if not records or number is None or not isinstance(step, str) or not step:
+        return None
+    found = []
+    for base in (os.path.join(records, "rounds", "%02d" % number),
+                 os.path.join(records, "private", "rounds", "%02d" % number)):  # fmt: skip
+        for name in _folders(base, step):
+            visit = 1 if name == step else name[len(step) + 1 :]
+            if name != step and not (name[len(step)] == "-" and visit.isdecimal()):
+                continue
+            if _numbered(os.path.join(base, name), "call-"):
+                found.append((int(visit), os.path.join(base, name)))
+    return max(found)[1] if found else None
 
 
 def run_index(records):
@@ -852,7 +874,13 @@ def _judging_words(folder, records, outcome):
         return "starting the judge"
     newest = os.path.join(private, tries[-1])
     attempts = len(_numbered(newest, "call-")) or len(_numbered(newest, "attempt-"))
-    return "judge attempt %d" % attempts if attempts else "starting the judge"
+    # A call that resumed the judge's session goes on with the attempt it was cut off in.
+    clock = ledger.session_clock(newest) if attempts else None
+    linked = _object((clock or {}).get("session"))
+    if linked.get("attempt"):
+        attempts = linked["attempt"]
+    words = "judge attempt %d" % attempts if attempts else "starting the judge"
+    return words + (" (resumed)" if linked.get("resumed") else "")
 
 
 def _solving_words(latest, held):
@@ -1291,6 +1319,24 @@ def _call(folder, name, records):
     }
 
 
+def _sessions(base, records, calls, held):
+    """The calls of one harness run or review with their sessions (ledger.chain): each call gets
+    "session" (which call of its CLI session it is: resumed_from, before, new_after, ...) and
+    "stopped_by" (the usage limit's words when the limit stopped it: it was stopped, not failed).
+    `held`: a run.py works on the records, so a call without an end may still be running."""
+    try:
+        rows = ledger.chain(base, "run:" + _relative(base, records) + "/", settle=not held)
+    except Exception:  # noqa: BLE001 -- the calls are still listed without their sessions.
+        rows = []
+    linked = {row.get("id"): row for row in rows}
+    for call in calls:
+        row = linked.get(call["id"]) or {}
+        call.update(session=row.get("session"), stopped_by=row.get("stopped_by"))
+        if call["stopped_by"] and call["state"] == "error":
+            call["state"] = "interrupted"
+    return calls
+
+
 def _work_files(folder, limit=300):
     """The files a harness left in its work folder (solver-NNN/work): its trajectory, as
     {name, size, path}. Links are left out."""
@@ -1304,7 +1350,7 @@ def _work_files(folder, limit=300):
     return sorted(found, key=lambda item: item["name"])[:limit]
 
 
-def _solver_entry(base, records):
+def _solver_entry(base, records, held=False):
     """One harness run (solver-NNN) of an evaluation, in full."""
     result = _record(base, "result.json")
     done = _object(result)
@@ -1321,6 +1367,7 @@ def _solver_entry(base, records):
     # The base models of the harness run: launch.json keeps them under the key "students".
     models = [_pick(m, ("model", "backend", "effort")) for m in _list(launch.get("students"))]
     stopped_at = {key: done.get(key) for key in ("limit", "limit_value", "used")}
+    calls = [_call(base, name, records) for name in _numbered(base, "call-")]
     return {
         "name": os.path.basename(base),
         "dir": base,
@@ -1336,7 +1383,7 @@ def _solver_entry(base, records):
         "sandbox": _text(launch.get("sandbox")),
         "limits": {key: _number(value) for key, value in _object(launch.get("limits")).items()},
         "started": (saved or {}).get("launched_at") or _mtime(os.path.join(base, "launch.json")),
-        "calls": [_call(base, call, records) for call in _numbered(base, "call-")],
+        "calls": _sessions(base, records, calls, held),
         "work": _work_files(os.path.join(base, "work")),
         "tokens": done["tokens"] if isinstance(done.get("tokens"), dict) else None,
         "memory": memory,
@@ -1349,7 +1396,7 @@ def _solver_entry(base, records):
     }
 
 
-def _judge_entry(base, records):
+def _judge_entry(base, records, held=False):
     """One review of the proof (judge-NNN), in full: its answer as the judge gave it (result.json;
     an imported round's holds a category), why it failed (error.json) and its calls (call-NNN, or
     the attempt-K of an imported round)."""
@@ -1366,7 +1413,7 @@ def _judge_entry(base, records):
         "result": _record(base, "result.json"),
         "error": None if stopped(failure) else failure,
         "interrupted": stopped(failure),
-        "attempts": attempts,
+        "attempts": _sessions(base, records, attempts, held),
     }
 
 
@@ -1397,6 +1444,7 @@ def evaluation_detail(folder):
     fixed = os.path.join(folder, "judge-fixed-proof.md")
     if identifier is None:
         identifier = unquote(name.partition("_")[2])  # the folder's name, when nothing else says
+    held = lock_held(os.path.join(records, LOCK_FILE))
     return {
         "dir": folder,
         "evaluation": {"problem_id": str(identifier), "round": number},
@@ -1407,8 +1455,8 @@ def evaluation_detail(folder):
         "problem": _text_file(os.path.join(folder, "problem.md"), TEXT_LIMIT)[0],
         "solution": _text_file(os.path.join(folder, "solution.md"), PROOF_LIMIT)[0],
         "fixed_proof": _text_file(fixed, PROOF_LIMIT)[0] if os.path.isfile(fixed) else None,
-        "solvers": [_solver_entry(os.path.join(folder, n), records) for n in solvers],
+        "solvers": [_solver_entry(os.path.join(folder, n), records, held) for n in solvers],
         "judge_dir": os.path.join(private, reviews[-1]) if reviews else None,
         "judge_hidden": None,
-        "judges": [_judge_entry(os.path.join(private, n), records) for n in reviews],
+        "judges": [_judge_entry(os.path.join(private, n), records, held) for n in reviews],
     }

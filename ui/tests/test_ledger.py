@@ -2187,7 +2187,8 @@ class GoalTests(Folders):
         notes = " ".join(ledger.call_detail(row)["notes"])
         paused = "The run was paused while this call was in flight"
         self.assertIn(f"{paused} (usage_limit: You've hit your usage limit)", notes)
-        self.assertIn("a goal session goes on in its thread", notes)
+        self.assertIn("Its thread was kept: Continue resumes it in a new call.", notes)
+        self.assertNotIn("starts again", notes)
         # Both shapes of a usage record are read: the exec dialect, and the app-server's own names.
         camel = {
             "inputTokens": 40,
@@ -3149,8 +3150,9 @@ class RetriedSessionTests(unittest.TestCase):
         call = self.records / "rounds" / "02" / "proposal" / "call-001"
         failed = sorted(path.name for path in call.glob("failed-*"))
         self.assertTrue(failed)
-        # What runtime.set_aside moves: the CLI's own files, not the prompt and the request.
-        self.assertFalse((call / failed[0] / "request.json").exists())
+        # What runtime.set_aside moves: the CLI's own files. The prompt and the request stay for the next
+        # attempt; a runner that copies them keeps the attempt's own beside its records.
+        own = (call / failed[0] / "request.json").exists()
         books = ledger.price_books({}, self.text)
         rows = [r for r in ledger.scan_run(self.records, books=books) if r["step"] == "proposal"]
         self.assertEqual(
@@ -3162,12 +3164,13 @@ class RetriedSessionTests(unittest.TestCase):
             self.assertEqual((attempt["status"], attempt["kind"], attempt["model_name"], attempt["backend"]),
                              ("error", "ask", "proposer", "claude"))  # fmt: skip
             self.assertIn("Process exited 7", attempt["error"])
-            self.assertIsNone(attempt["resumed_from"])
             self.assertEqual(attempt["round"], 2)
             detail = ledger.call_detail(attempt)
-            self.assertEqual(detail["prompt"], (call / "prompt.txt").read_text(encoding="utf-8"))
+            described = Path(attempt["path"]) if own else call
+            self.assertEqual(detail["prompt"], (described / "prompt.txt").read_text(encoding="utf-8"))
             self.assertEqual(detail["request"]["template"], "texts.proposer_prompt")
-            self.assertIn("that call's", " ".join(detail["notes"]))
+            self.assertEqual("that call's" in " ".join(detail["notes"]), not own)
+        self.assertIsNone(attempts[0]["resumed_from"])  # The first attempt resumed nothing.
         self.assertEqual(ledger.usage_totals(rows)["total"]["calls"], len(rows))
         self.assertEqual(ledger.usage_totals(rows)["total"]["failed"], len(attempts))
 

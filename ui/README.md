@@ -47,7 +47,7 @@ once round N's evaluation is over, before round N + 1's Propose. Any other YAML 
 
 | Page | What it answers |
 | --- | --- |
-| Overview | The workflow drawn from the YAML's flows, with the node that works now, the rounds strip (each round's harness, solved problems, weighted tokens and time, the handover marked), the research card, the warnings, the tokens used so far, the weekly limit, the memory (RAM), the console. **Start search**, **Continue**, **Pause (stop and save)**, **Force stop** (only after a pause that takes longer than usual), **Cancel run**, the **Pause after round** field, **Start research**, Check setup, the offline demo. |
+| Overview | The workflow drawn from the YAML's flows, with the node that works now (its clock counts on from the earlier calls of a resumed session), the rounds strip (each round's harness, solved problems, weighted tokens and time, the handover marked), the research card, the warnings, the tokens used so far, the weekly limit, the memory (RAM), the console. **Start search**, **Continue**, **Pause (stop and save)**, **Force stop** (only after a pause that takes longer than usual), **Cancel run**, the **Pause after round** field, **Start research**, Check setup, the offline demo. |
 | Rounds | Problems Ã— rounds: each cell holds the category, the weighted tokens and the time of that problem in that round; a click opens that problem's records (verdict, proof, the judge's fix, trajectory, calls, and its **Tokens** tab). Two cells of a row open side by side. Each round's head has **tokens** (that round: its proposer, base model and judge, by problem and over time); **Proposer tokens** shows the proposer's every round. See [Token views](#token-views). |
 | History | Every run of the runs folder, newest first: its name (the current one marked), state, when it was created and last active, the rounds done and the problems solved in each. **View** shows a run's index; **Delete** moves a run to `archive/deleted-runs/`. See [Runs](#runs-names-cancel-history-delete). |
 | Harnesses | Every round's harness: files, rationale, where it came from, the proposal's calls with that round's proposer tokens, and the changes against any other round's harness. |
@@ -115,8 +115,9 @@ researcher's model and effort, how many items `papers/` holds and that **they ar
 the runner), and a warning when a search or another research is running. The values are saved into the workflow file
 first, so that the file says what ran; then `runner/run.py research --config F [--new]` runs in the background: Pause
 keeps the session, **Continue research** resumes the same session without archiving anything, **Start new
-research** abandons a paused one. The Overview's research card shows the session by state (running with live counts,
-paused with the reason, finished with its sources and files against *keep top*, abandoned); the Library page shows
+research** abandons a paused one. The Overview's research card shows the session by state (running with live counts and a
+clock that counts on from the session's earlier calls, paused with the reason and the time its calls worked, finished with its
+sources and files against *keep top*, abandoned); the Library page shows
 `papers/` and the archive. **Restore** there brings an archived library back: what `papers/` holds then is archived
 first, and `papers/.gitkeep`, which git tracks, stays as it is.
 
@@ -170,7 +171,9 @@ step and problem it is), then two blocks that are always in view: *Sent to the â
 Claude Code CLI, and *Returned by the CLI*, its final message exactly as returned, followed by a collapsed *Reasoning summary
 the CLI exposed*. Both texts are shown verbatim in a scrollable box (Copy, Download, and Rendered to read them as Markdown);
 nothing is parsed, highlighted or relabelled. A call made from a text of the workflow file says so (`texts.proposer_prompt`)
-with the values it was filled with, and a resumed session links the call it resumed. The other panels are tabs after it:
+with the values it was filled with, and a resumed session links the call it resumed. The header's **Session** line names the
+call's CLI session (Claude Code's session, Codex's thread, by its first or last eight characters), which of its calls this is, and
+how long the session worked before it and with it. The other panels are tabs after it:
 Timeline (every event, with the tool results returned to the model), Goal details (goal sessions only: thread id, the full
 input of every turn, goal status changes, compactions and the exact running token total), Tokens, Sandbox, Settings and Files.
 For a judge call the conclusion (category, score, verdict, edits, bugs) is read from the problem's `verdict.json`; the judge's
@@ -235,8 +238,9 @@ How the curve is made, from the finest record with times each call has:
 
 A finished call always ends at its exact total: when its records hold fewer tokens (a sub-agent the stream does not show),
 the rest is a step at its end; the view says so. A call still running adds what it has reported so far (a goal session's
-running total is exact); its live estimate stays apart. The view reads its figures again every ~15 s while the run is live
-and stops when it is closed.
+running total is exact); its live estimate stays apart. A session that was paused and resumed is one row per call, each with
+what that call spent, so the curve goes on from the calls before it. The view reads its figures again every ~15 s while the run
+is live and stops when it is closed.
 
 ## Pausing and continuing
 
@@ -254,6 +258,39 @@ that was asked for, suspends everything the job started, then kills it all; Cont
 Between rounds the file may change (the runner reads it at every Continue and keeps a copy of the file it read in
 `<records>/private/workflow/`): the dialog lists what changed as a note. Finished steps never run again whatever the file now
 says.
+
+### Sessions are kept and resumed
+
+Every pause (Pause, a usage limit, an outage, Force stop, a crash of `run.py`) keeps the session of every model call that was
+running (Claude Code's session, Codex's thread) and its working folder. Continue resumes that very session in the next
+`call-NNN` of the same step (or harness run), whose `request.json` says so: `session: {id, resume, kept, resumed_from, replaces,
+restored}`. A new session starts only when the old one is gone (the CLI no longer has it, its context window is full, or older code
+did not keep it), and the runner warns; that call's `session.replaces` names the call it takes the place of. A failed call that the
+runner tries again resumes its session too.
+
+The pages link the calls of one session (`ledger.link_sessions`): the calls whose records say they resumed a session (a failed
+attempt `call-NNN/failed-NN` too, by the copy of its request kept there), and a failed attempt without such a copy (older records)
+with the call that holds it when both ran the same session and that call's record does not say `resume: false`. Two calls are never
+linked only because their ids are the same. An earlier call of a session that has no end of its own (`run.py` was killed while it
+ran) ended when its event stream did: a later call resumed it.
+
+- **Clocks count on.** Wherever a page shows how long a step or a call has run, a resumed session counts on from its earlier calls
+  (the sum of their times, plus the running one): the Overview's flow diagram and its panel (`/api/state`'s `run.at_work`: the
+  newest call of the step that `now.json` names, with its session), the research card (`research.session.clock`), the calls in
+  flight, a call's page. Per-call tables (the ledger, the token views) keep each call's own time and mark it.
+- **Marks.** A call shows `resumed from call-001 (session 997dc56b)`, or `new session: the previous one (call-001) could not be
+  resumed (it was not kept)` / `(the CLI no longer had it)`: in the ledger, the token views, the evaluation's calls, the calls in
+  flight and the call page. Records that have `session.replaces` (also `null`) say whether a call replaced a lost session; only in
+  older records without it is a lost session guessed from an ask step's call before that was cut off. A judge call that resumed the attempt a pause cut off is still that attempt, and the verdict is on the
+  call that gave the answer: the newest call of the review (the runner counts `attempts` again from 1 after a Continue).
+- **A usage limit** that stopped a call (the CLI's own words: Claude Code's rejected `rate_limit_event`, a result with
+  `api_error_status` 429, Codex's error events) makes it *interrupted*, not *failed*: the run paused, and Continue resumes it.
+- **Tokens count once.** Each call folder is one row with what that call spent: a resumed call's `usage.json` holds its own
+  tokens (the runner takes off what the CLI restored: the running total a resumed Claude Code session's `modelUsage` and a
+  resumed Codex thread's `turn.completed` go on from), so the ledger, `/api/usage` and `/api/tokens` add every call once and the
+  curve goes on across the pause. A call without `usage.json` (a usage limit, a Pause) is read from its stream as
+  `runtime.usage_of` reads it: `session.restored` is taken off, and a Claude Code result's `usage` is raised to the sums of its
+  `modelUsage` (sub-agents and every model).
 
 ## The offline demo
 
@@ -322,15 +359,15 @@ moves what `papers/` holds into `archive/papers/` (never a delete); Restore (Lib
 | `GET /api/workflow/text?path=F&key=K` | one text (`texts.<name>`: a prompt file's content exactly), a block (`flows.search`, comments included) or the whole file |
 | `POST /api/workflow/preview`, `/save`, `/render` | the diff of a change (YAML and prompt files); the write (with `base_sha256`, `confirm_shipped`, `save_as`); a text with its placeholders filled by the runner's function |
 | `GET /api/plan?path=F` | `run.py check --json`: warnings, what changed since the last start, each flow's state and what Continue does next, the calls of a round |
-| `GET /api/state?config=F` | the jobs, `run` (`now.json`, rounds, handover, warnings, pause-after, `cancelled`, the old-format run next to it), `pause_late_after_seconds`, `research`, `research_job`, `external`, `external_research` |
+| `GET /api/state?config=F` | the jobs, `run` (`now.json`, rounds, handover, warnings, pause-after, `cancelled`, the old-format run next to it, `at_work`: the newest call of the ask step `now.json` names, `{step, round, folder, call, id, status, started, ended, seconds, stopped_by, session}`), `pause_late_after_seconds`, `research` (its session's `clock`, of the same shape), `research_job`, `external`, `external_research` |
 | `GET /api/rounds?config=F` | `rounds/index.json` plus the live cells of the running round |
 | `GET /api/runs?config=F` | History: `{parent, current, runs}`, every run of the runs folder, newest first, each `{name, folder, current, format, state, now, cancelled, created, last, after_round, rounds, lock_pid, workflow}` (`rounds`: each round's problems, solved, pass, pass_with_fix, reject, harness_failures, limit_exceeded, tokens_weighted, seconds) |
 | `GET /api/runs/view?config=F&name=N` | one run as Markdown: `{name, folder, format, markdown}` (`rounds/index.md`, or a table made from an old-format run's `rounds.json` and `paused.json`) |
 | `POST /api/run/cancel {config}` | writes `<records>/cancelled.json` and answers `{cancelled, folder}`; nothing is moved; the same marker when cancelled already |
 | `POST /api/run/delete {config, name}` | moves the run's folder to `archive/deleted-runs/<name>-<YYYYMMDD-HHMMSS>/` with a `deleted.json`: `{moved_to, was_current}` |
 | `GET /api/library`, `/api/library/file`, `/api/library/archive`, `POST /api/library/restore {config, name}` | `papers/`, one file's bytes, the archived libraries (newest first), and Restore: `{restored, archived_current_as}` |
-| `GET /api/evaluation?dir=D` | one problem of one round: solver calls, judge calls, the verdict |
-| `GET /api/ledger`, `/api/call`, `/api/call/timeline`, `/api/call/line`, `/api/usage`, `/api/memory`, `POST /api/export` | calls (the call page reads its timeline in parts) and what they used |
+| `GET /api/evaluation?dir=D` | one problem of one round: solver calls, judge calls (each with its `session` and `stopped_by`), the verdict |
+| `GET /api/ledger`, `/api/call`, `/api/call/timeline`, `/api/call/line`, `/api/usage`, `/api/memory`, `POST /api/export` | calls (the call page reads its timeline in parts) and what they used. A call's `session`: what its records say (`id`, `kept`, `resume`, `from`, `replaces`, `stated`, `missing`) and its links (`short`, `resumed`, `resumed_from`, `number` of `of`, `first`, `calls`, `before`, `seconds`, `total`, `new_after {call, why}`, `attempt`); `stopped_by`: the usage limit's words |
 | `GET /api/tokens?config=F&round=N&problem=P&dir=D&role=R&series=1&calls=1` | the tokens of a part of the run, every filter optional (`dir`: an evaluation's folder): `scope` (the filters, `words`, `calls`, `roles`, `rounds`), `totals` (as `/api/usage`'s, for those calls), `calls` (in time order: id, role, round, problem, model, status, started, ended, seconds, `tokens` by kind and weighted, `live` estimate apart, `so_far`, `unreported`, `partial`, `lower_bound`, `curve`), `series` (`roles`, `weighted` and `tokens`: points `{t, <role>, total}`), `folders` (each problem's evaluation folder), `notes`; `series=0` and `calls=0` leave those out; a filter that matches nothing gives an empty scope, with a note only when it is malformed (a round that is not a whole number, a folder that is no evaluation of this run) |
 | `POST /api/run/pause-after {config, round or null}` | writes or removes `<records>/pause-after.json` |
 | `POST /api/job/start {kind: "search", config, pause_after}` / `{kind: "research", config, new}` / `check` / `demo` / `tests` / `ui-tests` / `setup` | the argv of `runner/run.py <flow>` |
@@ -359,7 +396,8 @@ start the real server on a free port with its state in a temporary folder (`ui/t
 | `test_jobs.py`, `test_detached.py` | starting, watching, adopting, pausing and force-stopping processes (also after the UI restarts) |
 | `test_usage.py`, `test_problems.py`, `test_streams.py` | the weekly limit and memory, the problem folder, event-stream parsing |
 | `test_tokens.py` | the token views (`/api/tokens`) on a run built on disk: scoped totals, sums, the curve, resumed threads, sub-agents, the reading cache; and on a real search with Codex's sub-agents on, the ledger, `/api/usage` and `/api/tokens` counting every agent of a call |
-| `test_demo.py` | the offline demo's stand-ins run a whole search and a whole research, and their failure scenarios |
+| `test_sessions.py` | resumed sessions, on records in the shapes of Claude Code 2.1.289 and Codex 0.160.0: a proposer session stopped by the weekly limit and resumed, a resumed plain call and judge call, a retry, a new session after a lost one; the links, the clocks of `/api/state` and the research card, the evaluation's calls, every call counted once by the ledger, `/api/usage` and `/api/tokens`; and real offline runs (`run.py search` on the stand-ins): one whose proposer meets the weekly limit twice and is continued (the Overview's clock, the marks and the tokens), one whose base model call and judge call each meet the usage limit and are continued (the evaluation's calls and the tokens) |
+| `test_demo.py` | the offline demo's stand-ins run a whole search and a whole research, and their failure scenarios (with the ledger's links of the sessions a usage limit stopped and Continue resumed) |
 | `test_fixtures.py`, `test_js.py`, `test_ui_wording.py` | the recorded fixtures, the JavaScript tests, the words ("base model", no money) |
 
 The JavaScript tests (`ui/tests/js/*.mjs`, one module per area, `ONLY=<part of a test name>` runs one) drive the page's own modules

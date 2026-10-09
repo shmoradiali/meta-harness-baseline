@@ -8,6 +8,7 @@ import { h, button, badge, note, replace, fmt, tabs, kv, emptyState, spinner, pr
 import { codeBlock, document_, languageOf } from '../text.js';
 import { configPath, isLive, navigate, runOf, folderName, handoverOf } from '../store.js';
 import { openCall } from './drawers.js';
+import { callName, sessionMark } from './call.js';
 import { tokenPanel, proposerBlock } from './tokens.js';
 
 const TABS = ['code', 'rationale', 'diff', 'proposal', 'source'];
@@ -21,7 +22,9 @@ let tab = 'code';
 let file = 'harness.py';
 let against = null;    // the round the Changes tab compares with
 let lastLoad = 0;
-let proposerTokens = null;  // the Proposal tab's tokens of the round's proposer: { round, panel }, while that tab is shown
+// The Proposal tab's tokens of the round's proposer, while that tab is shown: { round, panel, marks (call name -> the call it
+// resumed, in words), box (the call buttons) }.
+let proposerTokens = null;
 
 function stopTokens() {
   if (proposerTokens) proposerTokens.panel.stop();
@@ -188,6 +191,16 @@ function sourceView() {
     h('p', { class: 'small muted' }, 'Every problem of the round ran this frozen copy. If a file of it is changed later, run.py warns and goes on with the files as they are.'));
 }
 
+// One button per call of the proposal, with the call it resumed (or why it began a new session) once the token view knows.
+function callButtons(shown) {
+  return detail.calls.map((name) => {
+    const mark = (shown && shown.marks[name]) || '';
+    return button({ label: mark ? `${name} · ${mark}` : name, icon: 'ledger', small: true,
+      tip: `Open ${name} of round ${selected}'s proposal: the exact prompt, every event of the session, its tokens and files.`,
+      onClick: () => openCall(`run:${String(detail.proposal).replace(`${(runOf() || {}).folder || ''}/`, '')}/${name}`) });
+  });
+}
+
 function proposalView() {
   if (detail.seed) {
     return note('info', h('strong', null, 'No proposer session made this harness. '), `The round's first node copied the seed harness${detail.seed.from ? ` (${detail.seed.from})` : ''} into `,
@@ -196,14 +209,21 @@ function proposalView() {
   if (!detail.proposal) return note('info', 'No proposal is recorded for this round.');
   if (!proposerTokens || proposerTokens.round !== selected || !proposerTokens.panel.alive()) {
     stopTokens();
-    proposerTokens = { round: selected, panel: tokenPanel({ round: selected, role: 'proposer' }, { empty: `No proposer call of round ${selected} is recorded yet.` }) };
+    const round = selected;
+    proposerTokens = { round, marks: {}, box: null, panel: null };
+    const shown = proposerTokens;
+    // The calls of the token view name the call each one resumed: the buttons say it too.
+    shown.panel = tokenPanel({ round, role: 'proposer' }, { empty: `No proposer call of round ${round} is recorded yet.`,
+      onAnswer: (answer) => {
+        shown.marks = Object.fromEntries(((answer && answer.calls) || []).map((call) => [callName(call.id), sessionMark(call)]));
+        if (shown.box) replace(shown.box, callButtons(shown));
+      } });
   }
+  proposerTokens.box = h('div', { class: 'row' }, callButtons(proposerTokens));
   return h('div', { class: 'stack' },
-    detail.calls.length ? h('div', { class: 'row' }, detail.calls.map((name) => button({ label: name, icon: 'ledger', small: true,
-      tip: `Open ${name} of round ${selected}'s proposal: the exact prompt, every event of the session, its tokens and files.`,
-      onClick: () => openCall(`run:${String(detail.proposal).replace(`${(runOf() || {}).folder || ''}/`, '')}/${name}`) })))
-      : note('info', 'The proposal has no call folder yet.'),
-    h('p', { class: 'small muted' }, 'Each call-NNN is one proposer session; a session that failed for a passing reason was tried again in the next one (what it had written of src/ and rationale.md went with its records).'),
+    detail.calls.length ? proposerTokens.box : note('info', 'The proposal has no call folder yet.'),
+    h('p', { class: 'small muted' }, 'Each call-NNN is one call of the proposer\'s CLI. A pause, a usage limit or an outage keeps the proposer\'s session and its working folder: '
+      + 'the next call resumes that session where it stopped, and the calls below say which call each one resumed. A new session starts only when the old one is gone.'),
     h('p', { class: 'tiny muted mono' }, detail.proposal),
     proposerBlock(proposerTokens.panel));
 }

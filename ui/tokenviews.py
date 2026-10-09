@@ -610,7 +610,7 @@ def series_of(picked, curves, now, live):
 # ---------------------------------------------------------------------------- the answer
 ROW_KEYS = ("id", "kind", "model_name", "step", "sub", "problem", "attempt", "call", "student",
             "model", "backend", "effort", "status", "verdict", "started", "ended", "seconds",
-            "resumed_from")  # fmt: skip
+            "resumed_from", "session", "stopped_by")  # fmt: skip
 
 
 def _row(call, found):

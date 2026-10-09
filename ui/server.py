@@ -90,8 +90,8 @@ print(json.dumps(result))
 # The offline demo's problems (ui/demo/jobs), in the order a smaller demo keeps them.
 DEMO_PROBLEMS = ("tournament-path", "tree-edges", "pigeonhole-divisors", "nonregular-language")
 STOPPED = (
-    "The run was paused or stopped. Everything that finished is kept, and so is the work that was in "
-    "flight when run.py could save it; Continue goes on from the records."
+    "The run was paused or stopped. Everything that finished is kept, and so is every session that was in "
+    "flight (its CLI session and its working folder); Continue goes on from the records and resumes them."
 )
 STOPPED_RESEARCH = (
     "The research was paused or stopped. The papers folder keeps what was downloaded so far, and "
@@ -105,9 +105,9 @@ YAML_ERROR = (
 BUSY = "A run.py works in this records folder: pause it first."
 # Where Delete moves a run (below the repository's ROOT): nothing is ever erased.
 DELETED_RUNS = ("archive", "deleted-runs")
-# What /api/usage tells of each call in flight.
+# What /api/usage tells of each call in flight (its session: the time of its earlier calls).
 FLYING = ("id", "kind", "model_name", "step", "sub", "model", "backend", "student", "problem", "round",
-          "iteration", "started", "activity", "live")
+          "iteration", "started", "activity", "live", "session")
 
 # (text to look for at the end of a failed job's console, what to tell the user). {python} and {module} in a
 # hint are filled in with the interpreter that ran the job and the package it missed.
@@ -824,9 +824,19 @@ class App:
             if run.get("format") == 1:
                 # The records folder itself holds the old run: its copy goes to a new folder beside it.
                 run["import_command"] = self.import_command(run["folder"], None, context["path"])
+            run["at_work"] = self.at_work(paths["run"], run, live or bool(run.get("lock_pid")))
             if not live:
                 # .lock stays after a search ends: its pid only means something while one runs.
                 run["lock_pid"] = None
+        research = scan.research_state(paths["research"], paths["papers"])
+        session = research.get("session")
+        if isinstance(session, dict) and session.get("format") == 2 and session.get("folder"):
+            name = os.path.basename(session["folder"].rstrip("/\\"))
+            session["clock"] = self.clock(
+                os.path.join(session["folder"], scan.FIND_PAPERS),
+                f"research:{name}/{scan.FIND_PAPERS}/",
+                session.get("state") == "running",
+            )
         state = {
             "now": time.time(),
             "live": live,
@@ -835,7 +845,7 @@ class App:
             "external": external,
             "run": run,
             "pause_late_after_seconds": late,
-            "research": scan.research_state(paths["research"], paths["papers"]),
+            "research": research,
             "research_job": research_job,
             "external_research": research_outside,
             # Read on every request, so the page follows edits made to the files after it selected them.
@@ -849,6 +859,32 @@ class App:
         if ended and not (job["status"] == "ended" and settled):
             state["diagnosis"] = self.diagnose(job, context)
         return state
+
+    @staticmethod
+    def clock(folder, prefix, writing):
+        """The newest call of a step's folder and its CLI session (ledger.session_clock): the clock of the
+        step counts on from the time of the session's earlier calls (session.before). `writing`: a run.py
+        works there, so a call without an end is still running. None when the folder holds no call, or
+        its calls cannot be read."""
+        try:
+            return ledger.session_clock(folder, prefix, settle=not writing)
+        except Exception as error:  # noqa: BLE001 -- the page goes on without the clock.
+            report(f"the calls of {folder}", error)
+            return None
+
+    def at_work(self, records, run, writing):
+        """The `at_work` of /api/state's run: the step that now.json names in its round (at work, or where
+        the flow stopped) when it is an ask step with calls (scan.step_folder): its folder, the round and
+        the step, and the clock of its newest call (see clock). None for any other step."""
+        now = run.get("now") if isinstance(run.get("now"), dict) else {}
+        folder = scan.step_folder(records, now) if run.get("exists") else None
+        if not folder:
+            return None
+        relative = os.path.relpath(folder, records).replace(os.sep, "/")
+        found = self.clock(folder, f"run:{relative}/", writing)
+        if found is None:
+            return None
+        return dict(found, folder=folder, round=now.get("round"), step=now.get("step"))
 
     @staticmethod
     def import_command(old, new, config):
@@ -1154,6 +1190,8 @@ class App:
                     live_estimate = ledger.live_estimate(stream, call["backend"], call.get("prompt_bytes") or 0)
                     call = dict(call, activity=activity, live=live_estimate)
             result.append(call)
+        # The calls of one session again, with the times of the calls that were settled just now.
+        ledger.link_sessions(result)
         with self.lock:
             self.index[context["path"]] = {call.get("id"): call for call in result}
         return result, live

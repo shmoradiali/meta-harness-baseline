@@ -33,7 +33,9 @@ const TREE = `runs/tcs2/                    a search's records folder (folders.r
         problem_<id>.json    the problem's marker: it has finished
       evaluation.json        the step's marker: the round's totals
     02/
-      proposal/  proposal.json   Propose by the proposer: call-NNN/ of its session, set-aside-NNN/, rationale.md; the marker
+      proposal/  proposal.json   Propose by the proposer: call-NNN/ of its session (a resumed session goes on in the next
+                             call-NNN), session.json, set-aside-001/ (the last round's src/ and rationale.md, moved
+                             when the step starts), rationale.md; the marker
       harness/ harness.json evaluation/ evaluation.json
     NN/handover/ handover.json   the last round, Final evaluate: the harness chosen to hand over, and every candidate's figures
   private/                   nothing in here is readable by a model
@@ -140,6 +142,8 @@ export async function render(container) {
           [b('Pause (stop and save). '), 'One interrupt: no new step or problem starts, the running ones save themselves (goal threads, working folders, finished calls), and run.py exits by itself. ',
             `The UI never kills anything on its own: past ${lateAfterWords()} it says "Still pausing" and offers Force stop, which asks first.`],
           [b('Interruptions pause too. '), 'A reached usage limit, a sign-out, or an outage that outlasts runner.retries saves everything and pauses the whole flow. After a usage limit, press Continue once it is reset.'],
+          [b('Every session is kept. '), 'A model call that was running when the flow paused (the proposer\'s, the judge\'s, the researcher\'s, a base model\'s) keeps its session (Claude Code\'s session, Codex\'s thread) and its working folder. ',
+            'Continue resumes that very session in the next call-NNN, and its clock counts on from the calls before it. A new session starts only when the CLI no longer has the old one; a warning names the call.'],
           [b('Continue '), 'walks the flow from its start: a step whose marker exists is never run again (its outputs are read back), and the first unfinished step goes on from its own records. The workflow file is read again: an edit applies from the next step that runs, and the Continue dialog lists what changed.'],
           [b('More rounds. '), 'A finished search offers "Continue with more rounds". ', moreRoundsWords()],
           [b('Research '), 'pauses and continues the same way: Continue research resumes the same session.'])),
@@ -147,7 +151,8 @@ export async function render(container) {
       section('What a harness is',
         p('A harness is a folder with harness.py, which defines ', c('solve(problem, llm)'), ', plus .md or .txt files it reads. Each ', c('llm(prompt, model=None, goal=False)'),
           ' call is one session of a base model; the string ', c('solve'), ' returns is the proof. The runner adds nothing to the text passed to ', c('llm'), ': the harness alone decides what the base model is told. ',
-          'With runner.sandbox on, it runs in ', c('codex sandbox'), ' and sees only its episode\'s folders. After a pause, ', c('solve'), ' starts again and the calls that had finished are answered from the records, so a harness must be deterministic given the model replies.')),
+          'With runner.sandbox on, it runs in ', c('codex sandbox'), ' and sees only its episode\'s folders. After a pause, ', c('solve'), ' runs again from the top: the calls that had finished are answered from the records, '
+          + 'and a call that was running resumes its session, so a harness must be deterministic given the model replies.')),
 
       section('Files on disk', p('Everything is plain files. This is what the pages of this UI read; the step folders are named after the steps of the shipped workflow.yaml, another file names its own.'), h('pre', { class: 'tree', tabindex: '0' }, TREE)),
 

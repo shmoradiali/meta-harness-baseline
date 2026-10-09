@@ -12,10 +12,12 @@ Any other run answers "fake proof N", counting calls in counter.txt in its worki
 
 Sessions: every run prints thread.started with a thread id. A call without --ephemeral keeps its
 session: a new id (a uuid) recorded in fake-sessions.json in the working folder, a list of
-{"session_id", "resumed", "prompt_sha256", "pid"}. `codex exec ... resume <id> -` resumes one: the
-same id again, recorded with resumed true; an id that is not recorded (or mode resume-missing)
-ends with an error event "thread/resume failed: no rollout found for thread id <id>" and exit 1.
-A call with --ephemeral prints the id "fake-thread" and records nothing.
+{"session_id", "resumed", "prompt_sha256", "pid"} (tests/fake_sessions.py). `codex exec ... resume
+<id> -` resumes one: the same id again, recorded with resumed true; an id that is not recorded (or
+mode resume-missing) ends with an error event "thread/resume failed: no rollout found for thread
+id <id>" and exit 1. A call with --ephemeral prints the id "fake-thread" and records nothing. As
+the real CLI's, a kept thread's turn.completed has the thread's total: a resumed thread's goes on
+from what its earlier turns reported (fake-totals.json).
 
 --fake-mode=MODE (default ok):
   ok              a normal completion
@@ -54,6 +56,10 @@ A call with --ephemeral prints the id "fake-thread" and records nothing.
                         the real CLI leaves it); counted in fake-limits.txt there
 --fake-stalls=K         the first K runs in a working folder print nothing and sleep 60 s (a
                         startup stall); counted in fake-stalls.txt there
+--fake-full=WHICH       runs that fail as Codex does when the thread's context window is full (an
+                        error event and turn.failed: "Codex ran out of room in the model's context
+                        window. ...", exit code 1), after thread.started: WHICH is resume (every
+                        `resume` run; a new thread works) or all
 --fake-signed-out       every run fails as Codex does when it cannot refresh its login (an error
                         event and turn.failed: "... you have since logged out or signed in to
                         another account. Please sign in again.", exit code 1)
@@ -82,7 +88,6 @@ answers initialize and account/rateLimits/read with a weekly window --fake-used=
 tests/fake_appserver.py instead, which takes its own --fake-goal=... options.
 """
 
-import hashlib
 import json
 import os
 import re
@@ -92,6 +97,8 @@ import sys
 import time
 import uuid
 from pathlib import Path
+
+import fake_sessions
 
 # Inclusive counts, as Codex reports them: input includes cached and cache-write tokens, output
 # includes reasoning. At 10 / 1 / 12.5 / 50 USD per million: 0.003 + 0.0008 + 0.00125 + 0.015.
@@ -374,20 +381,24 @@ elif (workspace / "context.json").is_file():  # the older runner's proposer
 
 # The session: a resumed one (`resume <id>`), a kept one (no --ephemeral) or neither.
 resumed = arguments[arguments.index("resume") + 1] if "resume" in arguments else None
-sessions_file = workspace / "fake-sessions.json"
-known = read_json(sessions_file) or []
 if resumed is not None:
-    known_ids = {entry.get("session_id") for entry in known if isinstance(entry, dict)}
-    if mode == "resume-missing" or resumed not in known_ids:
+    if mode == "resume-missing" or resumed not in fake_sessions.known(workspace):
         words = f"thread/resume failed: no rollout found for thread id {resumed}"
         emit({"type": "error", "message": words})
         print(f"Error: {words}", file=sys.stderr)
         raise SystemExit(1)
 thread = resumed or ("fake-thread" if "--ephemeral" in arguments else str(uuid.uuid4()))
 if "--ephemeral" not in arguments:
-    digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
-    entry = {"session_id": thread, "resumed": resumed is not None, "prompt_sha256": digest}
-    sessions_file.write_text(json.dumps([*known, {**entry, "pid": os.getpid()}]), encoding="utf-8")
+    fake_sessions.record(workspace, thread, resumed is not None, prompt)
+
+
+def completed(usage):
+    """turn.completed as Codex prints it: a kept thread's total (what its earlier turns reported,
+    and this one), which the thread keeps; an ephemeral call's own usage."""
+    if "--ephemeral" not in arguments:
+        usage = fake_sessions.added(fake_sessions.total(workspace, thread) or {}, usage)
+        fake_sessions.keep_total(workspace, thread, usage)
+    emit({"type": "turn.completed", "usage": usage})
 
 
 def note(**fields):
@@ -420,6 +431,18 @@ if limited or (option("fake-limits") and first_runs("fake-limits.txt", int(optio
     # As the real CLI does on a failed turn: "no last agent message; wrote empty content".
     output.write_text("", encoding="utf-8")
     print(f"Warning: no last agent message; wrote empty content to {output}", file=sys.stderr)
+    raise SystemExit(1)
+full = option("fake-full")
+if full == "all" or (full == "resume" and resumed is not None):
+    # Codex 0.160.0's words when the thread's history no longer fits the model's context window.
+    words = (
+        "Codex ran out of room in the model's context window. Start a new thread or clear earlier "
+        "history before retrying."
+    )
+    emit({"type": "turn.started"})
+    emit({"type": "error", "message": words})
+    emit({"type": "turn.failed", "error": {"message": words}})
+    output.write_text("", encoding="utf-8")
     raise SystemExit(1)
 if "--fake-signed-out" in arguments:
     words = (
@@ -476,7 +499,7 @@ if mode == "fail-then-ok":
             note(end=time.time())
             raise SystemExit(1)
         # Tokens were spent before the failure: the run's tokens must include them.
-        emit({"type": "turn.completed", "usage": USAGE})
+        completed(USAGE)
         output.write_text("", encoding="utf-8")  # as the real CLI leaves it on a failure
         print("fake transient provider failure", file=sys.stderr)
         note(end=time.time())
@@ -583,10 +606,7 @@ elif proposal is not None:
         )
     response = "Fake proposal complete"
 else:
-    scratch = workspace / "counter.txt"
-    count = int(scratch.read_text()) + 1 if scratch.exists() else 1
-    write_count(scratch, count)
-    response = f"fake proof {count}"
+    response = f"fake proof {fake_sessions.next_count(workspace / 'counter.txt')}"
 
 if "--fake-echo-prompt" in arguments:
     response = prompt
@@ -615,8 +635,7 @@ if mode != "no_response":
     output.write_text("" if mode == "empty_response" else response, encoding="utf-8")
 emit({"type": "item.completed", "item": {"type": "agent_message", "text": response}})
 if mode != "no_completion":
-    usage = json.loads(option("fake-usage")) if option("fake-usage") else USAGE
-    emit({"type": "turn.completed", "usage": usage})
+    completed(json.loads(option("fake-usage")) if option("fake-usage") else USAGE)
 if memory_child is not None:
     memory_child.kill()
 note(end=time.time())

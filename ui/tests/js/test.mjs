@@ -39,4 +39,4 @@
 
 // The areas run one after the other (importing a module that waits at its top level returns when it has finished). Each file is
 // a list of tests; every test starts from setup(), so none depends on the one before it.
-for (const area of ['overview', 'dialogs', 'research', 'rounds', 'settings', 'calls', 'pages', 'history', 'tokens', 'contract']) await import(`./${area}.mjs`);
+for (const area of ['overview', 'dialogs', 'research', 'rounds', 'settings', 'calls', 'pages', 'history', 'tokens', 'sessions', 'contract']) await import(`./${area}.mjs`);

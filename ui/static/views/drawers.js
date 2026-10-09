@@ -6,7 +6,7 @@ import { codeBlock, document_ } from '../text.js';
 import { configPath, navigate, runOf } from '../store.js';
 import { timeChart } from '../charts.js';
 import { MEMORY_ROLES, tokenTip, limitsText, pauseReason, stoppedAtText } from '../usage.js';
-import { openCall, viewButton, roleName } from './call.js';
+import { openCall, viewButton, roleName, sessionMark, sessionOf } from './call.js';
 import { tokenPanel } from './tokens.js';
 
 // The call dialog lives in call.js; the pages that open a call import it from here as well.
@@ -67,14 +67,20 @@ function callId(folder, call) {
 
 const CALL_STATE = { ok: ['completed', 'good'], error: ['failed', 'bad'], interrupted: ['interrupted', 'warn'], unfinished: ['no end recorded', 'warn'] };
 
+// One button per call. A call that resumed an earlier call's session says so (and how long the session had worked before
+// it); a new session after a lost one says that too.
 function callButtons(calls, open, what) {
   if (!calls.length) return h('span', { class: 'small muted' }, `No ${what} call was made.`);
   return h('div', { class: 'row' }, calls.map((call) => {
     const state = CALL_STATE[call.state] || [call.state, ''];
+    const mark = sessionMark(call);
+    const before = Number((sessionOf(call) || {}).before) || 0;
     return button({
-      label: `${call.name}${call.model ? ' · ' + call.model : ''}${call.seconds !== null && call.seconds !== undefined ? ' · ' + fmt.seconds(call.seconds) : ''}`,
+      label: `${call.name}${call.model ? ' · ' + call.model : ''}${call.seconds !== null && call.seconds !== undefined ? ' · ' + fmt.seconds(call.seconds) : ''}${mark ? ` · ${mark}` : ''}`,
       small: true, icon: call.state === 'ok' ? 'ledger' : 'alert',
-      tip: `Open ${call.name} (${state[0]}): the prompt, the timeline, the reply and its tokens.`, onClick: () => open(call),
+      tip: `Open ${call.name} (${state[0]}${call.stopped_by ? `: the usage limit stopped it, ${call.stopped_by}` : ''}): the prompt, the timeline, the reply and its tokens.`
+        + (before ? ` Its session had worked ${fmt.seconds(before)} before this call.` : ''),
+      onClick: () => open(call),
     });
   }));
 }
@@ -108,7 +114,8 @@ function solverView(solver, dir) {
     solver.stopped_at ? note('warn', h('strong', null, 'Stopped at the limit, with no output: '), stoppedAtText(solver.stopped_at),
       '. Nothing this harness run had produced was used: the problem scored 0 without a judge call. Its work folder and calls are kept below.') : null,
     paused && !solver.stopped_at ? note('warn', h('strong', null, 'Paused'), saved.pause ? ` (${pauseReason(saved.pause)})` : '',
-      '. Everything is saved: Continue resumes this very harness run in its working folder. A call that had finished is not paid for again, a goal session goes on in its thread, and a plain call that was running starts again.') : null,
+      '. Everything is saved: Continue resumes this very harness run in its working folder. A call that had finished is not paid for again, '
+      + 'and a call that was running resumes its session (a goal session its thread) in a new call. Only a session that is gone is replaced by a new one, with a warning.') : null,
     solver.interrupted && !paused && !solver.stopped_at ? note('warn', 'This harness run was stopped or cancelled before it returned. It is not a failure: a resumed search runs the harness on this problem again.') : null,
     !solver.interrupted && result.error && !solver.stopped_at ? note('bad', h('strong', null, result.status === 'infrastructure_error' ? 'Infrastructure failure (unscored): ' : 'The harness failed: '), result.error) : null,
     solver.warnings.length ? note('warn', h('strong', null, 'Warnings: '), solver.warnings.join(' ')) : null,
@@ -142,7 +149,7 @@ function reviewView(review, judgeDir) {
   return h('div', { class: 'card stack' },
     h('div', { class: 'row' }, h('h3', null, review.name),
       view ? [glyph(view), h('strong', null, view.label)] : result ? badge('answered', 'info') : review.interrupted ? badge('interrupted', 'warn') : review.error ? badge('failed', 'bad') : badge('no answer yet', 'warn')),
-    review.interrupted ? note('warn', 'This review was stopped before it gave an answer. It is not a failure: Continue starts a new review of the same proof, without solving again.') : null,
+    review.interrupted ? note('warn', 'This review was stopped before it gave an answer. It is not a failure: Continue goes on with the review of the same proof, without solving again.') : null,
     review.error ? note('bad', h('strong', null, 'Every attempt failed: '), review.error.error || JSON.stringify(review.error)) : null,
     result && !result.category ? h('p', { class: 'small muted' }, 'The judge\'s answer, as it gave it, before the workflow\'s rules (the verdict step); the Verdict tab shows the conclusion.') : null,
     result ? kv([['Verdict', result.verdict], ['Edits', result.edits], ['Bugs', result.bugs || null], ['Attempts', result.attempts],

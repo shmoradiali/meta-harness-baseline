@@ -1,6 +1,7 @@
 // One model call in full. It opens on the exchange: the exact text sent to the model and the exact message that came
 // back, one above the other, with nothing parsed, highlighted or relabelled; for a call made from a text of the workflow
-// file, which text and the values it was filled with; for a resumed session, a link to the call it resumed. The rest is
+// file, which text and the values it was filled with; for a resumed session, a link to the call it resumed (and for a new
+// session after a lost one, to the call whose session could not be resumed). The rest is
 // on tabs of its own: what happened during the session (Timeline, Goal details), the tokens it used, the sandbox it ran
 // in, its settings and the files it left. Opened from the LLM ledger and from any page that names a call by its id:
 // run:<path in the records folder> (run:rounds/02/proposal/call-001,
@@ -10,7 +11,7 @@
 import { get } from '../api.js';
 import { h, button, badge, note, replace, fmt, tabs, kv, openDialog, reportError, spinner, emptyState, preserve, named } from '../ui.js';
 import { codeBlock, jsonBlock, document_ } from '../text.js';
-import { configPath, callNotes } from '../store.js';
+import { store, configPath, callNotes } from '../store.js';
 import { KINDS, tokensOf, liveText, weightsText, withoutMoney, limitsText } from '../usage.js';
 
 // retried: a failed base model call that runtime tried again in a later call (normal when that one succeeded);
@@ -52,14 +53,18 @@ export function baseModelWords(number) {
   return number === 1 ? 'base model' : number === 2 ? 'second base model' : '';
 }
 
-// Which call of its step this is: 'solver-001/call-006' -> 'call 6'; 'judge-001/call-002' -> 'judge attempt 2';
-// v1's 'judge-001/attempt-2' -> 'judge attempt 2'; a session step's 'call-002' -> 'call 2'.
+// Which call of its step this is: 'solver-001/call-006' -> 'call 6'; 'judge-001/call-002' -> 'judge attempt 2' (a call that
+// resumed the judge's session goes on with the attempt the server counts: session.attempt); v1's 'judge-001/attempt-2' ->
+// 'judge attempt 2'; a session step's 'call-002' -> 'call 2'.
 export function stepName(call) {
   const sub = String(call.sub || '');
   let match = sub.match(/^solver-(\d+)\/call-(\d+)$/);
   if (match) return `call ${Number(match[2])}` + (Number(match[1]) > 1 ? `, harness run ${Number(match[1])}` : '');
   match = sub.match(/^judge-(\d+)\/call-(\d+)$/);
-  if (match) return (Number(match[2]) > 1 ? `judge attempt ${Number(match[2])}` : 'judge call') + (Number(match[1]) > 1 ? `, review ${Number(match[1])}` : '');
+  if (match) {
+    const attempt = Number((sessionOf(call) || {}).attempt) || Number(match[2]);
+    return (attempt > 1 ? `judge attempt ${attempt}` : 'judge call') + (Number(match[1]) > 1 ? `, review ${Number(match[1])}` : '');
+  }
   match = sub.match(/^proposal-(\d+)$/);
   if (match) return `proposal attempt ${Number(match[1])}`;
   match = sub.match(/^(?:judge-(\d+)\/)?attempt-(\d+)$/);
@@ -67,6 +72,53 @@ export function stepName(call) {
   match = sub.match(/^call-(\d+)$/);
   if (match) return `call ${Number(match[1])}`;
   return sub;
+}
+
+// ------------------------------------------------------------------ a call's CLI session
+// Every pause keeps the session of a call that was running (Claude Code's session, Codex's thread), and Continue resumes it
+// in the next call; a new session starts only when the old one is gone. The server links the calls of one session
+// (ledger.link_sessions): record.session says which of them a call is, the time of the ones before it (`before`, what a
+// clock counts on from) and, for a new session, the call whose session could not be resumed (`new_after`).
+
+// A call as the pages name it: 'call-002', or 'call-002/failed-01' for a failed attempt.
+export function callName(id) {
+  const parts = String(id || '').replace(/^[a-z]+:/, '').split('/');
+  return (parts.length > 1 && /^failed-\d+$/.test(parts[parts.length - 1]) ? parts.slice(-2) : parts.slice(-1)).join('/');
+}
+
+// The session record of a call, a clock or a call of an evaluation, or null.
+export function sessionOf(record) {
+  const found = record && record.session;
+  return found && typeof found === 'object' ? found : null;
+}
+
+const LOST = { 'not kept': 'it was not kept', missing: 'the CLI no longer had it' };
+
+// 'new session: the previous one (call-001) could not be resumed (it was not kept)', or '' for any other call.
+export function newSessionWords(record) {
+  const after = (sessionOf(record) || {}).new_after;
+  if (!after) return '';
+  const why = LOST[after.why];
+  return `new session: the previous one (${callName(after.call)}) could not be resumed${why ? ` (${why})` : ''}`;
+}
+
+// What a page shows next to a call: 'resumed from call-001 (session 997dc56b)', the words of a new session after a lost
+// one, or ''.
+export function sessionMark(record) {
+  const session = sessionOf(record);
+  if (!session) return '';
+  if (session.resumed) {
+    return `resumed from ${session.resumed_from ? callName(session.resumed_from) : 'an earlier call'}${session.short ? ` (session ${session.short})` : ''}`;
+  }
+  return newSessionWords(record);
+}
+
+// The seconds a call's session has worked by `now` (epoch seconds): the calls before it and this one, which counts until
+// now while it runs.
+export function sessionSeconds(record, now) {
+  const before = Number((sessionOf(record) || {}).before) || 0;
+  if (record.seconds !== null && record.seconds !== undefined) return before + Number(record.seconds);
+  return before + (record.status === 'running' && record.started ? Math.max(0, now - record.started) : 0);
 }
 
 // The judge's categories, in words that never rely on colour.
@@ -159,6 +211,7 @@ function headerView(record, detail) {
   return h('div', { class: 'stack call-head' },
     h('div', { class: 'row' },
       statusBadge(record.status), record.unreadable ? badge('not fully readable', 'warn', 'alert') : null,
+      record.stopped_by ? badge('stopped by the usage limit', 'warn') : null,
       record.goal ? badge('goal session', 'info') : null,
       routeName(record) ? badge(routeName(record), record.fake ? 'info' : '') : null,
       record.model ? badge(record.model + (record.effort ? ' · ' + record.effort : '')) : null,
@@ -169,9 +222,23 @@ function headerView(record, detail) {
       ['Call', h('span', { class: 'mono small' }, record.id)],
       ['Belongs to', where(record)],
       ['Duration', record.seconds !== null && record.seconds !== undefined ? fmt.seconds(record.seconds) : record.status === 'running' ? 'still running' : null],
+      ['Session', sessionLine(record)],
       ['Tokens', spent],
       ['Goal thread', goal && goal.thread_id ? h('span', { class: 'mono small' }, goal.thread_id) : null],
     ]));
+}
+
+// The header's line on the call's CLI session: which of its calls this one is, what it resumed or why it began a new one,
+// and how long the session has worked (the calls before this one, and with it). null for a call without a session record.
+function sessionLine(record) {
+  const session = sessionOf(record);
+  if (!session || (!session.id && !session.resumed && !session.new_after)) return null;
+  const now = store.run ? store.run.now : Date.now() / 1000;
+  const words = [session.short ? `session ${session.short}` : 'its session', session.of > 1 ? `call ${session.number} of ${session.of}` : '',
+    sessionMark(record), session.kept === false ? 'not kept by the CLI' : ''].filter(Boolean).join(' · ');
+  const before = Number(session.before) || 0;
+  const worked = before ? `${fmt.seconds(before)} of work before this call; ${fmt.seconds(sessionSeconds(record, now))} with it${record.status === 'running' ? ' so far' : ''}` : '';
+  return h('span', null, words, worked ? h('div', { class: 'small muted' }, worked) : null);
 }
 
 // What a call that did not end well says about it, from its own records: error.json, else the row's error.
@@ -207,11 +274,15 @@ function exchangeView(record, detail) {
         codeBlock(detail.stderr, { wrap: true, label: 'stderr.txt' })) : null);
   }
   const request = detail.request && typeof detail.request === 'object' ? detail.request : {};
+  const session = sessionOf(record);
+  // The server links the calls of a session (record.session); a record without that link names the call it resumed itself.
+  const resumed = session ? (session.resumed && session.resumed_from) : request.resumed_from;
   return h('div', { class: 'stack exchange' },
     h('section', { class: 'stack sent' },
       h('h3', null, `Sent to the ${roleName(record).toLowerCase()}`),
       h('p', { class: 'small muted' }, `The exact text piped to the ${cli} CLI`),
-      request.resumed_from ? resumedNote(record, request.resumed_from) : null,
+      resumed ? resumedNote(record, resumed) : null,
+      session && session.new_after ? newSessionNote(record) : null,
       detail.prompt_truncated ? note('warn', `Showing the first ${fmt.bytes(prompt.length)} of ${fmt.bytes(detail.prompt_bytes)}. Open prompt.txt under Files for the rest.`) : null,
       document_(prompt, { raw: true, label: 'prompt.txt', name: 'prompt.txt' }),
       detail.prompt_sha256 ? h('p', { class: 'tiny muted mono' }, 'sha256 ', detail.prompt_sha256) : null,
@@ -224,12 +295,25 @@ function exchangeView(record, detail) {
       reasoning));
 }
 
-// "Resumed the session of call-001": a call that went on with a saved session (resume_session: true).
+// "Resumed the session of call-001": a call that went on with the saved session of an earlier call (a pause, a usage limit, an
+// outage, a retry).
 function resumedNote(record, from) {
   const id = siblingId(record, from);
-  return note('info', h('strong', null, `Resumed the session of ${String(from).split('/').pop()}. `),
-    'The CLI went on with the saved session: this prompt is the continue text of the step, and the model also had everything that session held.',
-    h('div', { class: 'row' }, named('resumed-from', button({ label: `Open ${String(from).split('/').pop()}`, icon: 'ledger', small: true, tip: 'Open the call whose session this one resumed.', onClick: () => openCall(id) }))));
+  const session = sessionOf(record);
+  const name = callName(from);
+  return note('info', h('strong', null, `Resumed the session of ${name}${session && session.short ? ` (session ${session.short})` : ''}. `),
+    'The CLI went on with the saved session: the model had everything that session held, and then this prompt.',
+    session && Number(session.before) ? ` The session had worked ${fmt.seconds(session.before)} before this call.` : '',
+    h('div', { class: 'row' }, named('resumed-from', button({ label: `Open ${name}`, icon: 'ledger', small: true, tip: 'Open the call whose session this one resumed.', onClick: () => openCall(id) }))));
+}
+
+// A call that began a new session because the session of an earlier call could not be resumed (the runner warns about it).
+function newSessionNote(record) {
+  const after = sessionOf(record).new_after;
+  const words = newSessionWords(record);
+  return note('warn', h('strong', null, `${words.charAt(0).toUpperCase()}${words.slice(1)}. `),
+    'This call began a new session.',
+    h('div', { class: 'row' }, named('replaced', button({ label: `Open ${callName(after.call)}`, icon: 'ledger', small: true, tip: 'Open the call whose session could not be resumed.', onClick: () => openCall(siblingId(record, after.call)) }))));
 }
 
 // "Made from texts.<name>": the template of the workflow file and the values it was filled with (request.json).

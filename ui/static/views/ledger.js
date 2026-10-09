@@ -5,7 +5,7 @@ import { get, post } from '../api.js';
 import { h, button, badge, note, replace, fmt, plural, emptyState, openDialog, reportError, toast, spinner, preserve, activate, named } from '../ui.js';
 import { store, configPath, isLive } from '../store.js';
 import { stackedBars, stackedColumns } from '../charts.js';
-import { openCall, statusBadge, statusName, roleName, roleKey, roundOf, stepName, baseModelWords, weightsSource, VERDICTS } from './call.js';
+import { openCall, statusBadge, statusName, roleName, roleKey, roundOf, stepName, baseModelWords, weightsSource, VERDICTS, sessionMark, sessionOf, sessionSeconds } from './call.js';
 import { KINDS, tokensOf, tokenTip, liveText } from '../usage.js';
 
 const PAGE = 100;
@@ -303,14 +303,24 @@ function tokenCell(key) {
   };
 }
 
+// The hint of a call's time when its session has more than one call: how long the session has worked up to this one.
+function sessionTime(call) {
+  const session = sessionOf(call);
+  if (!session || !(session.of > 1)) return null;
+  const now = (data && data.now) || Date.now() / 1000;
+  return `This call's own time. Its session${session.short ? ` ${session.short}` : ''} has worked ${fmt.seconds(sessionSeconds(call, now))} up to `
+    + `${call.status === 'running' ? 'now' : 'its end'} (call ${session.number} of ${session.of}).`;
+}
+
 const COLUMNS = [
   { key: 'started', label: 'Started', tight: true, value: (c) => c.started || 0, cell: (c) => fmt.time(c.started), tip: 'When the call began (local time).' },
   { key: 'kind', label: 'Role', value: (c) => roleName(c), cell: (c) => roleName(c), tip: 'Proposer, base model, judge, researcher, or another models entry of the workflow file.' },
   { key: 'sub', label: 'Step', tight: true, value: (c) => `${c.step || ''} ${stepName(c)}`,
     cell: (c) => h('div', null, h('div', null, c.step || stepName(c)), c.step ? h('div', { class: 'tiny muted' }, stepName(c)) : null,
+      sessionMark(c) ? h('div', { class: 'tiny muted' }, sessionMark(c)) : null,
       c.verdict ? h('div', { class: 'tiny muted' }, VERDICTS[c.verdict] || c.verdict) : null),
     hint: (c) => c.note || null,
-    tip: 'The step of the workflow file the call belongs to, and which call of it: the n-th llm() call of a harness run, a session\'s call (a resumed session is the next one), a judge attempt. A judge call shows the conclusion of its review.' },
+    tip: 'The step of the workflow file the call belongs to, and which call of it: the n-th llm() call of a harness run, a session\'s call, a judge attempt. A call that resumed a session (after a pause, a usage limit, an outage) names the call it resumed. A judge call shows the conclusion of its review.' },
   { key: 'model', label: 'Model', tight: true, value: (c) => c.model,
     cell: (c) => h('div', null, h('div', null, (c.model || '-') + (c.effort ? ` · ${c.effort}` : '')),
       h('div', { class: 'tiny muted' }, [baseModelWords(c.student), c.provider, c.goal ? 'goal session' : ''].filter(Boolean).join(' · '))),
@@ -325,7 +335,9 @@ const COLUMNS = [
     hint: (c) => (c.unreadable ? 'Some files of this call do not have the shape runtime writes, so parts of this row may be blank or wrong. Open the row to see what could be read and the files themselves.'
       : c.warnings ? 'Errors or sandbox denials that did not fail the call: open it and see its Warnings tab.' : c.error || null),
     tip: 'Completed, running, failed or interrupted.' },
-  { key: 'seconds', label: 'Time', num: true, value: (c) => c.seconds || 0, cell: (c) => (c.seconds !== null && c.seconds !== undefined ? fmt.seconds(c.seconds) : c.status === 'running' ? 'running' : '-'), tip: 'Wall-clock duration.' },
+  { key: 'seconds', label: 'Time', num: true, value: (c) => c.seconds || 0, cell: (c) => (c.seconds !== null && c.seconds !== undefined ? fmt.seconds(c.seconds) : c.status === 'running' ? 'running' : '-'),
+    hint: (c) => sessionTime(c),
+    tip: 'Wall-clock duration of the call. A resumed session is one row per call, each with its own time.' },
   { key: 'input', label: 'Input', num: true, value: (c) => (c.usage ? c.usage.input || 0 : -1),
     cell: (c) => {
       const shown = c.usage ? (c.usage_lower_bound ? '≥ ' : '') + fmt.compact(c.usage.input) : '-';
@@ -385,7 +397,7 @@ async function exportLedger(format, content) {
         note('good', `${plural(result.calls, 'row')} written (${fmt.bytes(result.bytes)}).`),
         h('p', null, 'The file is on this computer:'), h('p', { class: 'mono small', style: { overflowWrap: 'anywhere' } }, result.path),
         h('p', { class: 'small muted' }, format === 'csv'
-          ? 'One row per call: time, role, model and effort, where it belongs, its tokens by kind (fresh input, cached input, cache write, visible output, reasoning, total), its weighted tokens with the weights applied (and where they come from), and the folder holding its files. usage_partial marks figures read from the event stream, usage_lower_bound those that are lower bounds.'
+          ? 'One row per call: time, role, model and effort, where it belongs, its tokens by kind (fresh input, cached input, cache write, visible output, reasoning, total), its weighted tokens with the weights applied (and where they come from), its CLI session (session_id) and the call it continues (resumed_from), and the folder holding its files. usage_partial marks figures read from the event stream, usage_lower_bound those that are lower bounds.'
           : 'One JSON object per line. Each has the same fields plus, under "sent", the exact prompt, the settings and sandbox of the call and the full text of every tool result returned to the model during the session and, under "received", the reply. '
             + 'What the CLIs add themselves (system prompt, tool definitions) is never written to disk, so it is not in the file.')),
     });

@@ -112,11 +112,13 @@ KIND_KEYS = {
     "for_each": {"items": REQUIRED, "as": "item", "parallel": 1, "do": REQUIRED, "summary": {},
                  "index": {}},
     "run_harness": {"harness": REQUIRED, "problem": REQUIRED, "models": REQUIRED,
-                    "limits": REQUIRED, "goal_session": None},
+                    "limits": REQUIRED, "goal_session": None, "continue_prompt": None,
+                    "lost_prompt": None},
     "ask": {"model": REQUIRED, "prompt": REQUIRED, "values": {}, "tools": False, "ultracode": False,
             "network": False, "workspace": None, "reads": [], "writes": [], "move_aside": [],
             "must_exist": [], "keep": [], "schema": None, "attempts": 1, "retry_prompt": None,
-            "retry_previous": None, "resume_session": False, "continue_prompt": None},
+            "retry_previous": None, "resume_session": True, "continue_prompt": None,
+            "lost_prompt": None, "incomplete_prompt": None},
     "compute": {"compute": REQUIRED, "outputs": None},
     "choose": {"candidates": REQUIRED, "order": REQUIRED, "copy": None},
     "trash": {"folder": REQUIRED, "keep": [], "to": None},
@@ -125,6 +127,8 @@ KIND_KEYS = {
 WORKED_OUT = {
     "workspace": "<step folder>/workspace",
     "continue_prompt": "the prompt",
+    "lost_prompt": "the prompt",
+    "incomplete_prompt": "the continue_prompt",
     "only": "every file",
     "outputs": "every name it computes",
     "copy": "nothing is copied",
@@ -135,6 +139,12 @@ WORKED_OUT = {
 }
 GOAL_SESSION_KEYS = ("long_prompt_objective", "resume", "resume_long_prompt", "continue")
 RETRY_PREVIOUS_KEYS = ("when_empty", "max_chars", "cut")
+# What run.py fills in an ask step's lost_prompt besides the step's values: the prompt as a first
+# session gets it, and the call folders of the earlier sessions (steps.lost_text).
+LOST_FILLED = ("prompt", "calls")
+# What run.py fills in an ask step's incomplete_prompt besides the step's values: the must_exist
+# paths that are missing (steps.unfinished_text).
+INCOMPLETE_FILLED = ("missing",)
 # The limits of one harness run (a run_harness step's `limits`); 0 = none. There is no limit on
 # the number of calls (the user's decision of 2026-10-07).
 LIMIT_KEYS = {"problem_timeout_seconds": 0, "problem_token_limit": 0, "max_parallel_calls": 2}
@@ -167,7 +177,8 @@ OUTPUTS = {
 ITEM_FIELDS = ("id", "file", "sha256", "text")  # an item of problems_in(...)
 # The fields of a step that hold formulas (README.md, "Formulas"); lists and mappings of them too.
 FORMULA_FIELDS = ("if", "items", "from", "harness", "problem", "limits", "workspace", "folder",
-                  "prompt", "continue_prompt", "schema", "retry_prompt")
+                  "prompt", "continue_prompt", "lost_prompt", "incomplete_prompt", "schema",
+                  "retry_prompt")
 FORMULA_LISTS = ("reads", "writes", "must_exist")
 FORMULA_MAPS = ("values", "set", "compute", "save", "index")
 
@@ -1203,6 +1214,13 @@ def check_run_harness(workflow, warn, where, step):
                     if word not in allowed:
                         warn(f"texts.{name} has {{{word}}}, which nothing fills: it is sent as "
                              "written", f"{where}.goal_session.{key}")
+    for key in ("continue_prompt", "lost_prompt"):  # a plain llm() call's (runtime.CallTexts)
+        name = text_name(step.get(key))
+        text = workflow.texts.get(name) if name else None
+        for word in placeholders(text if isinstance(text, str) else ""):
+            if word != "prompt":
+                warn(f"texts.{name} has {{{word}}}: a plain llm() call fills only {{prompt}} (it "
+                     "is sent as written)", f"{where}.{key}")
     limits = static_value(workflow, step.get("limits"))
     if limits is not None and not isinstance(limits, dict):
         warn(f"{where}.limits must be a mapping of {', '.join(LIMIT_KEYS)}, not {kind_of(limits)}"
@@ -1225,6 +1243,11 @@ def check_ask(workflow, warn, where, step):
     for key in ("tools", "ultracode", "network", "resume_session"):
         if key in step and not isinstance(step[key], bool):
             warn(f"{where}.{key} must be true or false", f"{where}.{key}")
+    if step.get("resume_session") is False:
+        warn(f"{where}.resume_session is false: the CLI does not keep this step's session, so "
+             "after a pause, a usage limit or an outage Continue starts a new session that knows "
+             "nothing of the earlier one (true, the default, resumes it)",
+             f"{where}.resume_session")
     for key in ("move_aside", "keep"):
         if key in step and not is_text_list(step[key]):
             warn(f"{where}.{key} must be a list of names", f"{where}.{key}")
@@ -1241,13 +1264,15 @@ def check_ask(workflow, warn, where, step):
     if not isinstance(values, dict):
         warn(f"{where}.values must be a mapping of placeholders to formulas", f"{where}.values")
         values = {}
-    for field in ("prompt", "continue_prompt"):
+    for field in ("prompt", "continue_prompt", "lost_prompt", "incomplete_prompt"):
         name = text_name(step.get(field))
         if name is None or not isinstance(workflow.texts.get(name), str):
             continue
         used = placeholders(workflow.texts[name])
+        filled = {"lost_prompt": (*values, *LOST_FILLED),
+                  "incomplete_prompt": (*values, *INCOMPLETE_FILLED)}.get(field, values)
         for word in used:
-            if word not in values:
+            if word not in filled:
                 warn(f"texts.{name} has {{{word}}}, which step {where} does not fill: a likely "
                      "missing value (it is sent as written)", f"{where}.{field}")
         if field == "prompt":
@@ -2684,10 +2709,15 @@ def outline_texts(workflow, lines, text_users):
               "goal_resume_long_prompt": {"prompt"}}  # filled by run.py
     for _, step in every_step(workflow):
         values = step.get("values") if isinstance(step.get("values"), dict) else {}
-        for field_name in ("prompt", "continue_prompt"):
+        plain = step.get("kind") == "run_harness"  # a plain llm() call's texts: {prompt}
+        for field_name in ("prompt", "continue_prompt", "lost_prompt", "incomplete_prompt"):
             name = text_name(step.get(field_name))
             if name:
-                filled.setdefault(name, set()).update(values)
+                filled.setdefault(name, set()).update({"prompt"} if plain else values)
+                if field_name == "lost_prompt" and not plain:
+                    filled[name].update(LOST_FILLED)
+                if field_name == "incomplete_prompt":
+                    filled[name].update(INCOMPLETE_FILLED)
         if step.get("kind") == "ask" and text_name(step.get("retry_prompt")):
             filled.setdefault(text_name(step["retry_prompt"]), set()).update(
                 {"prompt", "schema", "previous"})
