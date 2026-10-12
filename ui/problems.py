@@ -274,13 +274,15 @@ def answer_name(identifier, suffix):
     return ""
 
 
-def run_check(records, rows):
+def run_check(records, rows, folder=None):
     """How the problem folder differs from the problems the run in `records` evaluated last.
 
     None when there is no run there. Otherwise {path, round, changes, more_changes}: changes lists in
     plain words what was added, removed or changed since the newest round that kept its problems
-    (rounds/NN/<step>/items.json). Nothing is refused because of it: the next evaluation takes the folder
-    as it is and warns that it differs."""
+    (rounds/NN/<step>/items.json). `folder` is the folder the rows were read from: a step may
+    also take problems from other folders (workflow.v3.yaml's campaign tier), and only the items
+    read from this one are compared (see _read_items). Nothing is refused because of it: the next
+    evaluation takes the folder as it is and warns that it differs."""
     if not records or not os.path.isfile(os.path.join(records, "now.json")):
         return None
     last, items = 0, None
@@ -290,7 +292,7 @@ def run_check(records, rows):
         names = []
     for name in names:
         for step in sorted(os.listdir(os.path.join(records, "rounds", name))):
-            kept = _read_items(os.path.join(records, "rounds", name, step, "items.json"))
+            kept = _read_items(os.path.join(records, "rounds", name, step, "items.json"), folder)
             if kept is not None and int(name) >= last:
                 last, items = int(name), kept
     changes = []
@@ -311,8 +313,13 @@ def run_check(records, rows):
     }
 
 
-def _read_items(path):
-    """{problem id: sha256} of an evaluation's items.json, or None when the file is not one."""
+def _read_items(path, folder=None):
+    """{problem id: sha256} of an evaluation's items.json, or None when the file is not one. An
+    item made by repeat() (workflow.v3.yaml: several runs of one problem) counts as its problem
+    (its base). With `folder`, only the items read from it count (v3 also runs the campaign tier's
+    problems in the same step): those whose file is in it or, when none is (the run was made in
+    another checkout, say), in a folder of the same name. A list that holds none is not one of
+    the folder's: None. An item that names no file counts wherever it came from."""
     try:
         with open(path, encoding="utf-8") as stream:
             listed = json.load(stream)
@@ -320,11 +327,25 @@ def _read_items(path):
         return None
     if not isinstance(listed, list):
         return None
-    return {
-        str(item["id"]): item.get("sha256")
-        for item in listed
-        if isinstance(item, dict) and "id" in item
-    }
+    listed = [item for item in listed if isinstance(item, dict) and "id" in item]
+    if folder:
+        home = os.path.realpath(folder)
+        places = [_folder_of(item) for item in listed]
+        if home not in places:
+            name = os.path.basename(home)
+            named = [place for place in places if place and os.path.basename(place) == name]
+            home = named[0] if named else home
+        if listed and home not in places and None not in places:
+            return None
+        listed = [item for item, place in zip(listed, places) if place in (home, None)]
+    return {str(item.get("base", item["id"])): item.get("sha256") for item in listed}
+
+
+def _folder_of(item):
+    """The folder an item's problem file was read from (problems_in gives each item its `file`), or
+    None when the item names none."""
+    name = item.get("file")
+    return os.path.realpath(os.path.dirname(name)) if isinstance(name, str) and name else None
 
 
 def readme(folder):

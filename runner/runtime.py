@@ -4503,6 +4503,21 @@ class Connection:
             raise ValueError(reply["error"])
         raise RuntimeError(reply["error"])
 
+    def budget(self):
+        slot = [threading.Event()]
+        with self.lock:
+            if self.closed:
+                raise RuntimeError("The controller closed the connection")
+            self.last += 1
+            self.pending[self.last] = slot
+            self.writer.write(json.dumps({"type": "budget", "id": self.last}) + "\n")
+            self.writer.flush()
+        slot[0].wait()
+        reply = slot[1]
+        if "error" in reply:
+            raise RuntimeError(reply["error"])
+        return json.loads(reply["text"])
+
 
 def main():
     connection = Connection()
@@ -4512,6 +4527,7 @@ def main():
         return connection.call(prompt, model, goal)
 
     llm.models = list(SETTINGS["models"])
+    llm.budget = connection.budget
     try:
         with open("problem.md", encoding="utf-8", newline="") as stream:
             problem = stream.read()
@@ -4539,10 +4555,10 @@ main()
 '''
 
 
-def copy_files(source, target, limit=None):
+def copy_files(source, target, limit=None, single_links=False):
     """Copy regular files of at most limit bytes (default COPY_LIMIT: runner.copy_limit_mb);
-    return the skipped ones (links, special files, larger or unreadable files). Only a failure to
-    write the copy raises."""
+    return the skipped ones (links, special files, larger or unreadable files; with single_links
+    also files with more than one hard link). Only a failure to write the copy raises."""
     limit = COPY_LIMIT if limit is None else limit
     skipped = []
     for folder, folders, files in os.walk(source):
@@ -4550,7 +4566,11 @@ def copy_files(source, target, limit=None):
         relative = here.relative_to(source)
         (target / relative).mkdir(parents=True, exist_ok=True)
         for name in list(folders):
-            if (here / name).is_symlink():
+            try:
+                link = (here / name).is_symlink()
+            except OSError:
+                link = True  # cannot be looked at: left out like a link
+            if link:
                 folders.remove(name)
                 skipped.append((relative / name).as_posix())
         for name in files:
@@ -4558,6 +4578,8 @@ def copy_files(source, target, limit=None):
                 info = (here / name).lstat()
                 if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
                     raise OSError("not copied")
+                if single_links and info.st_nlink > 1:
+                    raise OSError("a hard link: not copied")
                 stream = (here / name).open("rb")
             except OSError:
                 skipped.append((relative / name).as_posix())
@@ -4588,6 +4610,8 @@ def skipped_words(work, names):
         elif not stat.S_ISREG(info.st_mode):
             words.append(f"{name} (a special file)" if not stat.S_ISDIR(info.st_mode)
                          else f"{name} (a folder)")
+        elif info.st_size <= COPY_LIMIT and info.st_nlink > 1:
+            words.append(f"{name} (a hard link)")
         else:
             words.append(f"{name} ({size_words(info.st_size)})")
     return ", ".join(words)
@@ -4646,6 +4670,7 @@ def child_environment():
 #    "tokens_weighted": weighted tokens of all its calls so far (what problem_token_limit counts),
 #    "paused_seconds", "waits": its waits for failed calls (result.json has them too),
 #    "calls": [the journal: one entry per call folder, in call order],
+#    "budgets": [the llm.budget() answers, in the order asked: replayed in order on a resume],
 #    "warnings": the episode's warnings so far (they survive a pause: result.json gets them all),
 #    "resumed": [{"kind", "detail", "at"} of each pause it was resumed after] (a note, not a
 #               warning; result.json has it too),
@@ -4769,6 +4794,52 @@ def call_key(entry):
     return (entry["model"], bool(entry["goal"]), entry["prompt_sha256"])
 
 
+# llm.budget() answers journaled in state.json, at most (a harness that polls it in a loop would
+# make state.json grow without end; past this its answers are live: Episode.budget).
+BUDGET_JOURNAL_MAX = 1000
+
+# Carried folders (run_harness `carry`): one lock per kept folder, so that two episodes never
+# write the same one at once, and the checks that keep a carried folder inside the working folder.
+CARRY_LOCKS = {}
+CARRY_GUARD = threading.Lock()
+
+
+def carry_lock(keeper):
+    """The lock of one kept folder: every episode that carries it in or out holds it."""
+    with CARRY_GUARD:
+        return CARRY_LOCKS.setdefault(str(keeper), threading.Lock())
+
+
+def carry_name_ok(name):
+    """A carried folder's name: one plain folder name inside the working folder (the check of
+    run_harness `carry` in workflow.py warns about the same names)."""
+    return (isinstance(name, str) and bool(name) and name not in (".", "..")
+            and "/" not in name and "\\" not in name and not name.startswith(".")
+            and name != "problem.md")
+
+
+def carry_history(keeper):
+    """The earlier versions of a kept folder: <keeper>.history/NNN/, oldest first."""
+    history = keeper.with_name(keeper.name + ".history")
+    if not history.is_dir():
+        return []
+    return sorted((entry for entry in history.iterdir()
+                   if entry.name.isdecimal() and entry.name.isascii() and entry.is_dir()
+                   and not entry.is_symlink()), key=lambda entry: int(entry.name))
+
+
+def holds_file(folder):
+    """Whether a folder holds a regular file anywhere below it (links are not followed)."""
+    for here, _, files in os.walk(folder):
+        for name in files:
+            try:
+                if stat.S_ISREG(os.lstat(os.path.join(here, name)).st_mode):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
 class Episode:
     """One harness run on one problem: a sandboxed child process, and the model calls it asks
     for, which this process makes, counts, limits and kills. Its base models are `models` (model
@@ -4816,6 +4887,12 @@ class Episode:
         self.goal_texts = options.get("goal_texts")
         self.call_texts = options.get("call_texts") or CallTexts()
         self.deny_read = [*options.get("deny_read", ()), ROOT, self.sandbox_root]
+        # Folders carried from run to run of one problem (run_harness `carry`): name in the working
+        # folder -> the folder that keeps it between runs. A new episode starts with a copy (an
+        # empty folder the first time); a run that ends scored (ok, limit, candidate_error) puts
+        # its version back, every version before it kept in <folder>.history/NNN/.
+        self.carry_folders = {str(name): Path(path) for name, path in
+                              (options.get("carry") or {}).items()}
         if options.get("sandbox", True) and not self.sandbox:
             self.warnings.append(
                 "No OS sandbox: codex is not on PATH or this is Windows; the harness ran "
@@ -4867,6 +4944,11 @@ class Episode:
         self.recorded = []
         self.differs = False
         self.resumed = []  # the pauses it was resumed after: {kind, detail, at} each
+        # llm.budget() answers, in the order the harness asked (state.json "budgets"): a resumed
+        # harness gets the recorded ones again, in the same order, so that what it does next is
+        # what it did before; asked beyond them, it gets the live figures.
+        self.budgets = []
+        self.budgets_asked = 0
         self.temp = None  # the episode's temp folder: TMPDIR of the harness and its Codex calls
         self.harness_tag = None  # MH_CALL of the harness's launch
 
@@ -4934,6 +5016,7 @@ class Episode:
                 "paused_seconds": round(self.waited_before + self.waited_seconds(), 3),
                 "waits": waits,
                 "calls": list(self.journal.values()),
+                "budgets": list(self.budgets),
                 "warnings": list(self.warnings),
                 "resumed": list(self.resumed),
             }
@@ -4962,6 +5045,8 @@ class Episode:
             self.first_launch = state["launched_at"]
             self.waited_before = float(state.get("paused_seconds", 0))
             self.waits = list(state.get("waits", []))
+            self.budgets = [entry for entry in state.get("budgets") or []
+                            if isinstance(entry, dict)]
             for entry in journal.values():
                 self.recount(entry)
         except (OSError, ValueError, KeyError, TypeError) as error:
@@ -5080,6 +5165,7 @@ class Episode:
 
     def prepare(self):
         self.sandbox_root.mkdir(parents=True, exist_ok=True)
+        fresh = self.episode is None
         if self.episode is None:  # a resumed episode keeps its folder (see restore)
             self.episode = Path(
                 tempfile.mkdtemp(prefix=f"{self.directory.name}-", dir=self.sandbox_root)
@@ -5094,6 +5180,8 @@ class Episode:
         )
         self.work = self.episode / "work"
         self.work.mkdir(exist_ok=True)
+        if fresh:
+            self.carry_in()
         # The temp folder of the harness and its Codex calls (their TMPDIR; the machine's temp
         # folders are denied to them), next to the working folder: it goes with the episode.
         self.temp = self.episode / "tmp"
@@ -5272,6 +5360,8 @@ class Episode:
             self.outcome, self.done_at = message, time.monotonic()
         elif kind == "call" and isinstance(message.get("id"), int):
             self.request(message)
+        elif kind == "budget" and isinstance(message.get("id"), int):
+            self.budget(message["id"])
         elif kind != "done":
             self.broken = "The harness process broke the llm protocol"
 
@@ -5292,6 +5382,135 @@ class Episode:
         except (OSError, subprocess.SubprocessError):
             return True  # Cannot tell; the deadline, if any, still applies.
         return bool(state) and "E" not in state and "Z" not in state
+
+    def budget(self, identifier):
+        """Answer llm.budget(): the weighted tokens counted so far (goal sessions as they go, a
+        plain call when it ends), the problem's token limit and what is left of it, and the active
+        seconds and the time limit (None: no limit). Journaled: see self.budgets. The journal is not
+        written at every answer: a call the harness starts afterwards writes state.json first, so
+        an answer is saved before anything is done with it (a pause saves it too). Past
+        BUDGET_JOURNAL_MAX answers, the answers are live and not journaled (a warning)."""
+        with self.state_lock:
+            number = self.budgets_asked
+            self.budgets_asked += 1
+            if number < len(self.budgets) and not self.differs:
+                answer = self.budgets[number]  # a resumed harness asks what it asked before
+            else:
+                del self.budgets[number:]  # its calls differ from the recorded ones: live from here
+                used = round(sum(self.spent.values()), 1)
+                answer = {
+                    "used": used,
+                    "limit": self.token_limit or None,
+                    "remaining": round(max(self.token_limit - used, 0), 1)
+                    if self.token_limit else None,
+                    "seconds": round(self.active_seconds(), 1),
+                    "time_limit": self.timeout or None,
+                    "plain_calls_running": sum(
+                        1 for entry in self.journal.values()
+                        if entry.get("state") == "running" and not entry.get("goal")
+                    ),
+                }
+                if len(self.budgets) < BUDGET_JOURNAL_MAX:
+                    self.budgets.append(answer)
+                else:
+                    text = (f"llm.budget() was asked more than {BUDGET_JOURNAL_MAX} times: later "
+                            "answers are not kept, so a resumed run gets the live figures for "
+                            "them")
+                    if text not in self.warnings:
+                        self.warnings.append(text)
+        self.reply(identifier, text=json.dumps(answer))
+
+    def carry_in(self):
+        """A new episode's copies of the carried folders, in its working folder: the kept
+        version, else (it is missing) the latest of its history, else an empty folder. What the
+        run gets is also recorded in its folder, carried/<name>/ (what it started with)."""
+        for name, keeper in self.carry_folders.items():
+            if not carry_name_ok(name):
+                self.warnings.append(f"Carried folder {name!r}: not a plain folder name, nothing "
+                                     "carried")
+                continue
+            target, record = self.work / name, self.directory / "carried" / name
+            skipped, source = [], None
+            try:
+                with carry_lock(keeper):
+                    if keeper.is_dir() and not keeper.is_symlink():
+                        source = keeper
+                    elif carry_history(keeper):
+                        source = carry_history(keeper)[-1]
+                        self.warnings.append(f"Carried folder {name}: {keeper} is missing; this "
+                                             f"run starts from its latest earlier version, {source}")
+                    if source is None:
+                        target.mkdir(parents=True, exist_ok=True)
+                        record.mkdir(parents=True, exist_ok=True)
+                        continue
+                    skipped = copy_files(source, target, single_links=True)
+                    try:
+                        copy_files(source, record, single_links=True)
+                    except OSError as problem:
+                        self.warnings.append(f"Carried folder {name}: what the run got is not "
+                                             f"recorded in carried/ ({problem})")
+            except OSError as problem:
+                self.warnings.append(f"Carried folder {name} not carried in ({problem}): the run "
+                                     "starts without it")
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            if skipped:
+                self.warnings.append(f"Carried folder {name}: not copied in: "
+                                     f"{skipped_words(source, skipped)}")
+
+    def carry_out(self):
+        """Put the run's version of each carried folder back where it is kept; the version
+        before it goes to <folder>.history/NNN/. Never carried: a link, or anything that is not a
+        folder inside the working folder (whatever it points to stays where it is), and a version
+        in which no file could be kept (links, hard-linked files and files over
+        runner.copy_limit_mb are skipped) in place of a kept one that holds files. A failure is a
+        warning: the kept version stays, and the run's records keep a copy in work/."""
+        kept = {}
+        for name, keeper in self.carry_folders.items():
+            if not carry_name_ok(name):
+                continue  # said in carry_in
+            source = self.work / name
+            try:
+                with carry_lock(keeper):
+                    # Partial copies a crash left behind (one run.py per records folder, and this
+                    # lock: none is in use now).
+                    for old in keeper.parent.glob(glob.escape(keeper.name) + ".partial-*"):
+                        shutil.rmtree(old, ignore_errors=True)
+                    if (source.is_symlink() or not source.is_dir()
+                            or source.resolve().parent != self.work.resolve()):
+                        self.warnings.append(f"Carried folder {name} is not a folder in the "
+                                             "working folder at the end (a link is never "
+                                             f"carried): {keeper} keeps its earlier version")
+                        continue
+                    keeper.parent.mkdir(parents=True, exist_ok=True)
+                    partial = Path(tempfile.mkdtemp(prefix=f"{keeper.name}.partial-",
+                                                    dir=keeper.parent))
+                    try:
+                        skipped = copy_files(source, partial, single_links=True)
+                        if (not holds_file(partial) and keeper.is_dir()
+                                and holds_file(keeper)):
+                            self.warnings.append(f"Carried folder {name}: no file of it could be "
+                                                 f"kept: {keeper} keeps its earlier version")
+                            continue
+                        if keeper.exists() or keeper.is_symlink():
+                            history = keeper.with_name(keeper.name + ".history")
+                            history.mkdir(exist_ok=True)
+                            earlier = carry_history(keeper)
+                            number = int(earlier[-1].name) + 1 if earlier else 1
+                            keeper.rename(history / f"{number:03d}")
+                        partial.rename(keeper)
+                        partial = None
+                        kept[name] = str(keeper)
+                    finally:
+                        if partial is not None:
+                            shutil.rmtree(partial, ignore_errors=True)
+                    if skipped:
+                        self.warnings.append(f"Carried folder {name}: not kept: "
+                                             f"{skipped_words(source, skipped)}")
+            except OSError as problem:
+                self.warnings.append(f"Carried folder {name} not kept ({problem}): {keeper} keeps "
+                                     "its earlier version")
+        return kept
 
     def reply(self, identifier, text=None, error=None, kind=None):
         message = {"type": "reply", "id": identifier}
@@ -5356,6 +5575,10 @@ class Episode:
                     f"The harness's call to {request.name} is not one of the calls recorded "
                     "before the pause: it and the calls after it are new calls"
                 )
+            # A new call while recorded llm.budget() answers are left: those answers were given
+            # on another path, so they are dropped now (the next state.json write drops them too)
+            # and the next llm.budget() is answered live.
+            del self.budgets[self.budgets_asked:]
         return None
 
     def recorded_answer(self, entry):
@@ -5854,6 +6077,14 @@ class Episode:
                     )
             except OSError as problem:
                 self.warnings.append(f"Work folder not copied ({problem}); kept {self.episode}")
+        carried = {}
+        if (self.carry_folders and status in ("ok", "limit", "candidate_error")
+                and self.work is not None and self.work.is_dir()):
+            try:
+                carried = self.carry_out()
+            except Exception as problem:  # noqa: BLE001 -- result.json must be written
+                self.warnings.append(f"Carried folders not kept ({type(problem).__name__}: "
+                                     f"{problem})")
         if status == "ok":
             (self.directory / "proof.md").write_text(self.outcome["proof"], encoding="utf-8")
         usage = self.usage()
@@ -5881,6 +6112,8 @@ class Episode:
             result["warnings"] = self.warnings
         if self.resumed:
             result["resumed"] = self.resumed  # the pauses it went on after: a note
+        if carried:
+            result["carried"] = carried
         write_json(self.directory / "result.json", result)
         self.save_state("limit" if status == "limit" else "done")
         if copied and self.episode is not None:
@@ -5902,6 +6135,7 @@ def run_harness(
     cancel_event=None,
     deny_read=(),
     resume=False,
+    carry=None,
 ):
     """Run solve(problem, llm) from the frozen source in a sandboxed child process.
 
@@ -5919,7 +6153,9 @@ def run_harness(
     call fails for good). call_texts: the step's CallTexts for a plain call that resumes a session
     or replaces one that is gone (None: the harness's prompt is sent). deny_read: folders a Claude
     base model's shell must not read (ROOT and sandbox_root are always added). Only this process
-    writes result.json, so a harness cannot forge its result.
+    writes result.json, so a harness cannot forge its result. llm.budget() tells the harness
+    what it has spent and what is left (Episode.budget). carry: {name: folder}: folders carried
+    from run to run of a problem (Episode.carry_folders).
 
     When INTERRUPT is set the episode saves its state in directory/state.json and returns status
     "paused" (no result.json); resume=True continues such an episode (or one whose process was
@@ -5937,5 +6173,6 @@ def run_harness(
         cancel_event=cancel_event,
         deny_read=deny_read,
         resume=resume,
+        carry=carry,
     )
     return episode.run()

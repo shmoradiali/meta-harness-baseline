@@ -3840,8 +3840,9 @@ def _cut_short(record, path):
     elif episode.get("status") == "limit":
         reason = (
             f"The harness run that made this call reached its whole-problem {_limit_words(episode)}"
-            ", and runtime stopped the calls still in flight. The problem is scored 0 "
-            "(LIMIT_EXCEEDED) without a judge call, and nothing this call returned is used."
+            ", and runtime stopped the calls still in flight. Nothing this call returned is used: "
+            "the problem is LIMIT_EXCEEDED, or, when the workflow judges a file the run left "
+            "(run_harness draft), LIMIT_PASS, LIMIT_PASS_WITH_FIX or LIMIT_REJECT."
         )
     elif ending == "Interrupted":
         reason = "The search was stopped (Stop or Ctrl-C) while this call was in flight."

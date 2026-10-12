@@ -55,7 +55,7 @@ WEB_SEARCH = ("live", "disabled")
 PRICES = ("price_input", "price_cached_input", "price_cache_write", "price_output")
 KINDS = ("copy", "for_each", "run_harness", "ask", "compute", "choose", "trash")
 INNER_KINDS = ("run_harness", "ask", "compute", "copy")  # the kinds a for_each may run per item
-AGGREGATES = ("count", "sum", "mean", "max", "min")
+AGGREGATES = ("count", "sum", "mean", "max", "min", "distinct")
 # Names formulas give a meaning of their own.
 RESERVED = ("step", "true", "false", "none", "True", "False", "None")
 WALK_LIMIT = 1000  # nodes a dry walk visits before it says the flow may never end
@@ -105,15 +105,15 @@ FLOW_KEYS = {
 }
 NODE_KEYS = {"title": None, "steps": [], "new_round": None, "next": REQUIRED}
 ARROW_KEYS = {"if": None, "go": REQUIRED, "label": None}
-STEP_KEYS = {"kind": REQUIRED, "id": None, "title": None, "if": None, "set": {}, "save": {},
-             "private": False}
+STEP_KEYS = {"kind": REQUIRED, "id": None, "title": None, "if": None, "let": {}, "set": {},
+             "save": {}, "private": False}
 KIND_KEYS = {
     "copy": {"from": REQUIRED, "only": None},
     "for_each": {"items": REQUIRED, "as": "item", "parallel": 1, "do": REQUIRED, "summary": {},
                  "index": {}},
     "run_harness": {"harness": REQUIRED, "problem": REQUIRED, "models": REQUIRED,
                     "limits": REQUIRED, "goal_session": None, "continue_prompt": None,
-                    "lost_prompt": None},
+                    "lost_prompt": None, "draft": None, "carry": {}},
     "ask": {"model": REQUIRED, "prompt": REQUIRED, "values": {}, "tools": False, "ultracode": False,
             "network": False, "workspace": None, "reads": [], "writes": [], "move_aside": [],
             "must_exist": [], "keep": [], "schema": None, "attempts": 1, "retry_prompt": None,
@@ -134,6 +134,7 @@ WORKED_OUT = {
     "outputs": "every name it computes",
     "copy": "nothing is copied",
     "goal_session": "none (llm(..., goal=True) then pauses the step)",
+    "draft": "none (the output draft is empty)",
     "retry_prompt": "none",
     "retry_previous": "none",
     "schema": "none",
@@ -172,19 +173,22 @@ OUTPUTS = {
     "copy": ("folder", "from", "files"),
     "run_harness": ("status", "output", "calls", "seconds", "paused_seconds", "waits", "tokens",
                     "memory_peak_mb", "memory", "usage", "limit", "limit_value", "used", "error",
-                    "folder"),
+                    "folder", "draft"),
     "ask": ("text", "attempts", "failed_attempts", "workspace", "folder", "calls", "session",
             "model", "effort"),
     "choose": ("round", "folder", "files", "ranking"),
     "trash": ("moved", "trash_name", "in_trash"),
 }
 ITEM_FIELDS = ("id", "file", "sha256", "text")  # an item of problems_in(...)
+# Item lists made with repeat() or assign() have fields of their own (base, rep, and whatever
+# assign sets): when an items formula calls one of them, the names check lets any field through.
+OPEN_ITEM_CALLS = ("repeat(", "assign(")
 # The fields of a step that hold formulas (README.md, "Formulas"); lists and mappings of them too.
 FORMULA_FIELDS = ("if", "items", "from", "harness", "problem", "limits", "workspace", "folder",
                   "prompt", "continue_prompt", "lost_prompt", "incomplete_prompt",
-                  "environment_prompt", "schema", "retry_prompt")
+                  "environment_prompt", "schema", "retry_prompt", "draft")
 FORMULA_LISTS = ("reads", "writes", "must_exist")
-FORMULA_MAPS = ("values", "set", "compute", "save", "index")
+FORMULA_MAPS = ("values", "let", "set", "compute", "save", "index", "carry")
 
 
 # ==================================================================================================
@@ -949,7 +953,7 @@ def check_flows(workflow, warn, notes):
                     and looks_like_formula(value, workflow.sections):
                 warn(f"{where}.variables.{key} looks like a formula but is taken as the text "
                      f"{short(value)}: a formula of a variable may read only the sections and "
-                     "call the six functions", f"{where}.variables.{key}")
+                     "call the functions", f"{where}.variables.{key}")
         nodes = flow.get("nodes")
         if not isinstance(nodes, dict):
             if "nodes" in flow:
@@ -1117,7 +1121,8 @@ def check_sources(workflow, warn):
                      f"{', '.join(runs[name])} runs: those steps pause when they run", where)
 
 
-def check_step(workflow, warn, where, step, inner):
+def check_step(workflow, warn, where, step, inner, item=None):
+    """One step's keys and values. An inner step of a for_each gets the item's name (`as`)."""
     kind = step.get("kind")
     if kind not in KINDS:
         shown = "missing" if "kind" not in step else f"`{kind}`"
@@ -1135,9 +1140,34 @@ def check_step(workflow, warn, where, step, inner):
         warn(f"{where}.id: a step under steps: is named by its key: ignored", f"{where}.id")
     if "private" in step and not isinstance(step["private"], bool):
         warn(f"{where}.private must be true or false", f"{where}.private")
-    for key in ("set", "save"):
+    for key in ("let", "set", "save"):
         if key in step and not isinstance(step[key], dict):
             warn(f"{where}.{key} must be a mapping", f"{where}.{key}")
+    if isinstance(step.get("let"), dict):
+        for key in step["let"]:
+            if not isinstance(key, str) or not key.isidentifier() or key.startswith("_"):
+                warn(f"{where}.let.{key}: a let value needs a name (letters, digits, _)",
+                     f"{where}.let.{key}")
+            elif key in RESERVED:
+                warn(f"{where}.let.{key}: {key} is a word of the formula language: the let value "
+                     "cannot be read", f"{where}.let.{key}")
+            elif key in workflow.sections:
+                warn(f"{where}.let.{key}: the name is also a section: the let value hides it in "
+                     "set and save", f"{where}.let.{key}")
+            elif key in workflow.steps or (item is not None and key == item):
+                what = "a step" if key in workflow.steps else "the item of the for_each"
+                warn(f"{where}.let.{key}: the name is also {what}: the let value hides it in set "
+                     "and save", f"{where}.let.{key}")
+            elif key in (step_outputs(workflow, step) or ()):
+                warn(f"{where}.let.{key}: the name is also an output of this step: the let value "
+                     "hides it in set and save", f"{where}.let.{key}")
+            elif any(isinstance(flow, dict) and isinstance(flow.get("variables"), dict)
+                     and key in flow["variables"] for flow in workflow.flows.values()):
+                warn(f"{where}.let.{key}: the name is also a flow variable: the let value hides "
+                     "it in set and save", f"{where}.let.{key}")
+        if not step.get("set") and not step.get("save"):
+            warn(f"{where}.let: only set and save read let values, and this step has neither",
+                 f"{where}.let")
     CHECKS[kind](workflow, warn, where, step)
 
 
@@ -1172,7 +1202,8 @@ def check_for_each(workflow, warn, where, step):
             seen.add(identifier)
             if identifier == name:
                 warn(f"{place}: the inner step's id is also the item's name ({name})", place)
-        check_step(workflow, warn, place, inner, inner=True)
+        check_step(workflow, warn, place, inner, inner=True,
+                   item=name if isinstance(name, str) else None)
     summary = step.get("summary", {})
     if not isinstance(summary, dict):
         warn(f"{where}.summary must be a mapping of names to aggregates", f"{where}.summary")
@@ -1184,7 +1215,7 @@ def check_for_each(workflow, warn, where, step):
                  if word not in AGGREGATES and word != "where"]
         if len(kinds) != 1 or extra:
             warn(f"{place} must be one of {{count: F}}, {{sum: F}}, {{mean: F}}, {{max: F}}, "
-                 "{min: F}, with an optional where: F", place)
+                 "{min: F}, {distinct: F}, with an optional where: F", place)
     if not isinstance(step.get("index", {}), dict):
         warn(f"{where}.index must be a mapping of columns to formulas", f"{where}.index")
 
@@ -1230,6 +1261,19 @@ def check_run_harness(workflow, warn, where, step):
             if word != "prompt":
                 warn(f"texts.{name} has {{{word}}}: a plain llm() call fills only {{prompt}} (it "
                      "is sent as written)", f"{where}.{key}")
+    carry = step.get("carry", {})
+    if not isinstance(carry, dict):
+        warn(f"{where}.carry must be a mapping of folder names (in the working folder) to "
+             "folders", f"{where}.carry")
+    else:
+        for key in carry:  # the names runtime.carry_name_ok accepts (keep the two in step)
+            if (not isinstance(key, str) or not key or key in (".", "..") or "/" in key
+                    or "\\" in key or key.startswith(".") or key == "problem.md"):
+                warn(f"{where}.carry.{key}: the name of a folder inside the working folder is "
+                     "expected (no /, not problem.md)", f"{where}.carry.{key}")
+    if step.get("draft") is not None and not isinstance(step["draft"], str):
+        warn(f"{where}.draft must be a formula giving a file name in the working folder, e.g. "
+             "'\"ANSWER.md\"'", f"{where}.draft")
     limits = static_value(workflow, step.get("limits"))
     if limits is not None and not isinstance(limits, dict):
         warn(f"{where}.limits must be a mapping of {', '.join(LIMIT_KEYS)}, not {kind_of(limits)}"
@@ -1605,7 +1649,7 @@ def check_step_names(workflow, report, where, name, step, scope):
                 report(path, leaf, working)
             working[key] = known(f"the value {key}", None)
         after = {**working, name: after[name], **own}
-    for key in FORMULA_FIELDS + ("values", "reads", "writes", "goal_session"):
+    for key in FORMULA_FIELDS + ("values", "reads", "writes", "goal_session", "carry"):
         if key not in step:
             continue
         for path, leaf in formula_leaves(step[key], f"{where}.{key}"):
@@ -1615,13 +1659,21 @@ def check_step_names(workflow, report, where, name, step, scope):
         for key in ("when_empty", "cut"):
             if isinstance(previous.get(key), str):
                 report(f"{where}.retry_previous.{key}", previous[key], plain)
-    for key in ("set", "save", "must_exist"):
+    for path, leaf in formula_leaves(step.get("must_exist", {}), f"{where}.must_exist"):
+        report(path, leaf, after)  # must_exist does not see let values
+    lets = step.get("let") if isinstance(step.get("let"), dict) else {}
+    for key, text in lets.items():  # each let sees the ones above it (steps.with_lets)
+        for path, leaf in formula_leaves(text, f"{where}.let.{key}"):
+            report(path, leaf, after)
+        after = {**after, key: known(f"the let value {key}", None)}
+    for key in ("set", "save"):
         for path, leaf in formula_leaves(step.get(key, {}), f"{where}.{key}"):
             report(path, leaf, after)
     if step.get("kind") == "for_each" and isinstance(step.get("do"), list):
         item = step.get("as", "item") if isinstance(step.get("as", "item"), str) else "item"
         items = step.get("items")
-        fields = ITEM_FIELDS if isinstance(items, str) and "problems_in(" in items else None
+        fields = (ITEM_FIELDS if isinstance(items, str) and "problems_in(" in items
+                  and not any(call in items for call in OPEN_ITEM_CALLS) else None)
         item_scope = {**scope, item: known(f"the item {item}", fields)}
         inner_known = {}
         for position, inner in enumerate(step["do"]):
@@ -1840,7 +1892,7 @@ def refused_form(node):
         return "a name starting with _" if node.attr.startswith("_") else None
     if isinstance(node, ast.Call):
         if not isinstance(node.func, ast.Name) or node.func.id not in FUNCTIONS:
-            return "a call of anything but len, strip, same_text, first, problems_in, today"
+            return "a call of anything but " + ", ".join(FUNCTIONS)
         if node.keywords:
             return "a keyword argument"
         return None
@@ -1977,6 +2029,8 @@ class Walker:
         left, right = self.value(node.left), self.value(node.right)
         if isinstance(node.op, ast.Add) and isinstance(left, str) and isinstance(right, str):
             return left + right  # + joins two texts
+        if isinstance(node.op, ast.Add) and isinstance(left, list) and isinstance(right, list):
+            return left + right  # and two lists
         self.number(left, node.left)
         self.number(right, node.right)
         if isinstance(node.op, ast.Add):
@@ -2015,7 +2069,7 @@ def short(value):
     return text if len(text) <= 60 else text[:57] + "..."
 
 
-# --- The six functions ----------------------------------------------------------------------------
+# --- The functions --------------------------------------------------------------------------------
 def length(value):
     """len(x): the length of a text or a list."""
     if isinstance(value, (str, list, dict)):
@@ -2055,6 +2109,51 @@ def first(items, count):
     if isinstance(count, bool) or not isinstance(count, int) or count < 0:
         raise FormulaError("first() needs a whole number >= 0 as its second value")
     return items[:count]
+
+
+def repeat(items, count, tag="r"):
+    """repeat(list, k[, tag]): each item (a mapping with an id, such as a problem of
+    problems_in) k times over, as copies whose id is <id>-<tag><n> (n = 1..k, tag "r" unless
+    given), with base = the item's first id and rep = n. k = 0 gives an empty list. Each copy is
+    an item of its own in a for_each: its own folder, its own run."""
+    if not isinstance(items, list):
+        raise FormulaError(f"repeat() needs a list, not {kind_of(items)}")
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        raise FormulaError("repeat() needs a whole number >= 0 as its second value")
+    if not isinstance(tag, str) or not tag or not all(c.isalnum() or c == "_" for c in tag):
+        raise FormulaError("repeat()'s third value is a tag of letters, digits and _")
+    copies = []
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+            raise FormulaError("repeat() needs items that have an id (like problems_in(...)'s)")
+        base = item.get("base", item["id"])
+        for number in range(1, count + 1):
+            copies.append({**item, "id": f"{item['id']}-{tag}{number}", "base": base,
+                           "rep": number})
+    return copies
+
+
+def assign(items, *pairs):
+    """assign(list, name, value, name, value, ...): each item (a mapping) with the named fields
+    set to the given values, e.g. assign(problems, "tier", "search") (a field the item has is
+    replaced; its id cannot be)."""
+    if not isinstance(items, list):
+        raise FormulaError(f"assign() needs a list, not {kind_of(items)}")
+    if not pairs or len(pairs) % 2:
+        raise FormulaError("assign() needs a list, then pairs of a field name and a value")
+    fields = {}
+    for name, value in zip(pairs[0::2], pairs[1::2]):
+        if not isinstance(name, str) or not name.isidentifier() or name.startswith("_"):
+            raise FormulaError(f"assign(): {short(name)} is not a field name")
+        if name == "id":
+            raise FormulaError("assign() cannot change an item's id (repeat() makes new ids)")
+        fields[name] = value
+    changed = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise FormulaError(f"assign() needs items that are mappings, not {kind_of(item)}")
+        changed.append({**item, **fields})
+    return changed
 
 
 def today():
@@ -2143,6 +2242,8 @@ FUNCTIONS: Dict[str, Callable] = {
     "first": first,
     "problems_in": problems_in,
     "today": today,
+    "repeat": repeat,
+    "assign": assign,
 }
 
 
@@ -2307,6 +2408,8 @@ def walk_compute(step, scope, names):
         return
     computed = dict(scope)
     for key, text in (step.get("compute") or {}).items():
+        computed[key] = formula(text, computed)
+    for key, text in (step.get("let") or {}).items():  # as steps.with_lets
         computed[key] = formula(text, computed)
     for key, text in (step.get("set") or {}).items():
         names[key] = formula(text, computed)

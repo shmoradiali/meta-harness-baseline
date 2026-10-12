@@ -733,7 +733,7 @@ def run_step(workflow, records, flow_name, node, name, step, place, names, outpu
             return SKIPPED
         values = steps.compute_values(step, context)
         result = steps.kept_outputs(step, values)
-        own = context.scope(step, own=values)
+        own = steps.with_lets(step, context.scope(step, own=values))
         changed = {key: formula(text, own) for key, text in (step.get("set") or {}).items()}
         if step.get("save"):
             place.folder.mkdir(parents=True, exist_ok=True)
@@ -786,13 +786,14 @@ def run_step(workflow, records, flow_name, node, name, step, place, names, outpu
         if "set" in marker:  # set and save were applied before
             names.update(marker["set"])
             return result
-    own = context.scope(step, own=result)
+    own = steps.with_lets(step, context.scope(step, own=result))
     changed = {key: formula(text, own) for key, text in (step.get("set") or {}).items()}
     if step.get("save"):
         place.folder.mkdir(parents=True, exist_ok=True)
         steps.save_files(step, place.folder, own)
     names.update(changed)
-    write_marker(place.marker, {**marker, "set": changed})
+    lets = {key: own[key] for key in (step.get("let") or {})}
+    write_marker(place.marker, {**marker, "set": changed, **({"let": lets} if lets else {})})
     write_index(records, workflow, flow_name)
     return result
 
@@ -1394,7 +1395,7 @@ def plan_next(workflow, flow_name, records):
                         outputs[name] = SKIPPED
                         continue
                     values = steps.compute_values(step, context)
-                    own = context.scope(step, own=values)
+                    own = steps.with_lets(step, context.scope(step, own=values))
                     names.update({key: formula(text, own) for key, text in (step.get("set") or {}).items()})
                     outputs[name] = steps.kept_outputs(step, values)
                     continue
@@ -1474,14 +1475,36 @@ def warning_dict(text, where="", line=None, flows=None):
     return {"text": text, "where": where, "line": line, "flows": list(flows or [])}
 
 
+class StepPlaceholder(dict):
+    """The outputs of a step that has not run, as `check` counts items: every output is the text
+    <step>.<output> (an items formula may pass, say, the frozen harness's folder to its items:
+    what it is does not change how many there are)."""
+
+    def __init__(self, name):
+        super().__init__()
+        self.name = name
+
+    def __contains__(self, key):
+        return True
+
+    def __getitem__(self, key):
+        return f"<{self.name}.{key}>"
+
+    def get(self, key, default=None):
+        return self[key]
+
+
 def items_count(workflow, flow, warnings):
     """{step: {count, formula, folder}} of the flow's for_each steps, as the problem folders are
-    now; what could not be worked out is a warning."""
+    now; what could not be worked out is a warning. An earlier step's outputs are placeholders
+    (StepPlaceholder)."""
     found = {}
     try:
         names = {**workflow.sections, **start_values(workflow, flow)}
     except FormulaError:
         return found
+    for step_name in workflow.steps:
+        names.setdefault(step_name, StepPlaceholder(step_name))
     for name in flow_steps(workflow, flow):
         step = workflow.steps.get(name) or {}
         if step.get("kind") != "for_each":
@@ -1496,7 +1519,17 @@ def items_count(workflow, flow, warnings):
         first = items[0] if isinstance(items, list) and items and isinstance(items[0], dict) else {}
         folder = str(Path(first["file"]).parent) if first.get("file") else None
         count = len(items) if isinstance(items, list) else None
-        found[name] = {"count": count, "formula": step.get("items"), "folder": folder}
+        # The problems among them: an item made by repeat() stands for its base; only the items
+        # of the first item's folder count (assign() may join lists of several folders).
+        problems = None
+        if isinstance(items, list):
+            problems = len({
+                item.get("base", item.get("id")) for item in items
+                if isinstance(item, dict)
+                and (folder is None or str(Path(item.get("file") or "").parent) == folder)
+            })
+        found[name] = {"count": count, "problems": problems, "formula": step.get("items"),
+                       "folder": folder}
     return found
 
 
@@ -1635,7 +1668,10 @@ def check(workflow, notes):
             continue
         if counts and result["problems"]["count"] is None:
             first = next(iter(counts.values()))
-            result["problems"] = {"count": first["count"], "folder": first["folder"]}
+            # The problems (an item made by repeat() stands for its base): the items of each
+            # step are in flows.<flow>.items.
+            result["problems"] = {"count": first.get("problems", first["count"]),
+                                  "folder": first["folder"]}
         result["calls"]["per_round"] = result["calls"]["per_round"] or calls_per_round(workflow, flow, counts)
     unique = {}
     for warning in warnings:  # one entry per warning, with every flow it concerns

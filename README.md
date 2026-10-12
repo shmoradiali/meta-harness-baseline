@@ -11,18 +11,25 @@ The method is not in the Python code. One YAML file, the workflow file, says whi
 the order of the work (its loops and conditions), the limits and every text a model is given.
 `runner/run.py` is a general runner: it reads that file and does what it says.
 
+**Version 3** (`workflows/workflow.v3.yaml`, explained in [META_HARNESS_V3.md](META_HARNESS_V3.md))
+is a search that measures what it changes. It has three tiers of problems: search problems scored
+by repeated runs, campaign problems graded against their answers with a dossier carried from round
+to round, and held-out test problems. A run stopped at its limit has its `ANSWER.md` judged. An
+incumbent harness is kept, and a gate decides whether each candidate replaces it.
+
 ## Layout
 
-The root holds four files and these folders:
+The root holds five files and these folders:
 
 | Path | What it holds |
 | --- | --- |
-| `README.md`, `pyproject.toml`, `requirements.txt`, `.gitignore` | the four files |
+| `README.md`, `META_HARNESS_V3.md`, `pyproject.toml`, `requirements.txt`, `.gitignore` | the five files (`META_HARNESS_V3.md` explains version 3) |
 | `runner/` | the runner. `run.py` is the command line. `workflow.py` reads the YAML, `yamledit.py` edits it without losing comments, `engine.py` walks a flow, `steps.py` has the step kinds, `trash.py` archives a folder's contents (or moves them to the macOS Trash). `runtime.py`, `goal.py`, `appserver.py` start and watch the model CLIs. `resources.py`, `limits.py` measure memory and the weekly limit. `import_v1_run.py` imports a run of the old format |
 | `ui/` | the web UI (`python ui/web_ui.py`) |
-| `prompts/` | the long texts the YAML refers to: `proposer.md`, `research.md`, `research_task.md`, `judge.md`, `judge_retry.md`, `judge_schema.json` |
-| `workflows/` | workflow files. `workflow.yaml` and `workflow.smoke.yaml` are shipped. `workflow.local.yaml` is yours (git-ignored) |
-| `seeds/` | the starting harness, `seeds/goal/` (see The seed harness) |
+| `prompts/` | the long texts the YAML refers to: `proposer.md`, `research.md`, `research_task.md`, `judge.md`, `judge_retry.md`, `judge_schema.json`; for v3 also `proposer_v3.md`, `grader.md`, `grader_retry.md`, `grader_schema.json` |
+| `workflows/` | workflow files. `workflow.yaml`, `workflow.smoke.yaml` and `workflow.v3.yaml` are shipped. `workflow.local.yaml` is yours (git-ignored) |
+| `datasets/`, `papers-evolution/` | v3's data set (`datasets/v3/`: search, campaign, test, answers) and the harness-evolution library (git-ignored, like `jobs/`) |
+| `seeds/` | the starting harnesses: `seeds/goal/` (see The seed harness) and v3's `seeds/v3/` |
 | `jobs/` | your problems, one file each (see [jobs/README.md](jobs/README.md)) |
 | `answers/` | reference answers, read by the proposer only |
 | `papers/` | the research library: `index.md` and the papers it keeps |
@@ -30,9 +37,9 @@ The root holds four files and these folders:
 | `tests/` | offline tests |
 | `archive/` | old material, and the runs you deleted (`archive/deleted-runs/`) |
 
-Git tracks the code, the prompts and the two shipped workflow files. It does not track `jobs/`,
-`answers/`, `papers/`, `runs/`, `seeds/`, `tests/` and `archive/` (an empty `.gitkeep` file keeps
-most of them as folders).
+Git tracks the code, the prompts, the three shipped workflow files and the two documents. It does
+not track `jobs/`, `answers/`, `papers/`, `runs/`, `seeds/`, `datasets/`, `papers-evolution/`,
+`tests/` and `archive/` (an empty `.gitkeep` file keeps most of them as folders).
 
 ## Quick start
 
@@ -131,14 +138,18 @@ the web UI's Library page lists the archived libraries and has a Restore button 
 and writes `papers/index.md`. Each research session has its own folder in `runs/research/`.
 
 **Steps and kinds.** Every step has a `kind`, and may have `title`, `if` (when it does not hold,
-the step is skipped), `set` (flow variables to change), `save` (files to write) and `private`
-(everything it writes goes under `private/`, which no model can read).
+the step is skipped), `let` (named values worked out in order, each seeing the ones above it, for
+`set` and `save` to read; a step with a marker keeps them in it; a let named like a section, a
+step, the for_each's item, an output of its step or a flow variable hides that name, and is a
+warning), `set` (flow variables to change: every `set` formula sees the variables as they were
+before the step), `save` (files to write) and `private` (everything it writes goes under
+`private/`, which no model can read).
 
 | Kind | What it does | Outputs |
 | --- | --- | --- |
 | `copy` | copies a folder into the step's records | `folder`, `from`, `files` (name to sha256) |
 | `for_each` | runs inner steps (`do`) for each item of `items`, `parallel` items at a time (0 means all), and sums them up with `summary` | the `summary` values |
-| `run_harness` | runs a harness on one problem. Its `llm()` calls reach the base models in `models` | `status` (`ok`, `limit`, `candidate_error`), `output`, `calls`, `seconds`, `tokens`, `memory_peak_mb`, `usage`, `limit`, `error`, `folder` |
+| `run_harness` | runs a harness on one problem. Its `llm()` calls reach the base models in `models`. Optional: `draft` (a file name in the working folder, or none: when the run returned no text, the output `draft` is that file as the run left it, a limit included, read from the records' copy of `work/`; over 400,000 bytes it is not read, with a warning), `carry` (`{name: folder}`: a folder carried from run to run of a problem; a new run starts with a copy in its working folder (the kept version, else the latest of its history, else an empty folder), and its records keep that copy in `solver-NNN/carried/<name>/`; a run that ends scored puts its version back, every earlier version kept in `<folder>.history/NNN/`; links, hard-linked files and files over `runner.copy_limit_mb` are never carried, and a version in which no file is left never replaces a kept one that holds files; partial copies a crash left behind are removed; an error is a warning, and `result.json` is always written; a formula giving none carries nothing; give each problem its own folder) | `status` (`ok`, `limit`, `candidate_error`), `output`, `draft`, `calls`, `seconds`, `tokens`, `memory_peak_mb`, `usage`, `limit`, `error`, `folder` |
 | `ask` | one session of a model with a prompt from `texts`: a single call (the judge) or an agent with tools and folders (the proposer, the researcher). A `schema` holds the answer to a JSON object | `text` or the fields of the answer, `attempts`, `workspace`, `folder`, `calls`, `session` |
 | `compute` | named values from formulas | the names it computes |
 | `choose` | picks one round by ordered figures and copies one of its folders | `round`, `folder`, `files`, `ranking` |
@@ -147,13 +158,18 @@ the step is skipped), `set` (flow variables to change), `save` (files to write) 
 In the search flow, the evaluation of one problem is four inner steps: `solver` (`run_harness`),
 `judge` (`ask`, private), `verdict` (`compute`) and `result` (`compute`). The judge runs only when
 the harness returned a proof. A problem that goes over a limit is `LIMIT_EXCEEDED` and is not
-judged.
+judged (in `workflow.yaml`; `workflow.v3.yaml` judges the `ANSWER.md` such a run left).
 
 **Formulas.** Every value that is worked out is a formula: `if`, `items`, `values`, `set`,
 `compute`, `save`, `summary`, `index`, `from`, `harness`, `problem`, `limits`, `prompt` and more.
 The language is small: names, numbers, `"texts"`, `true`, `false`, `none`, `== != < <= > >=`, `in`,
-`and`, `or`, `not`, `+ - * /`, `A if CONDITION else B`, lists, and the functions `len`, `strip`,
-`same_text`, `first`, `problems_in` and `today`. A name is a section (`folders.run`), a flow
+`and`, `or`, `not`, `+ - * /` (`+` also joins two texts or two lists), `A if CONDITION else B`,
+lists, and the functions `len`, `strip`, `same_text`, `first`, `problems_in`, `today`,
+`repeat(list, k, tag)` (each item k times as `<id>-<tag><n>`, with `base` = the first id and
+`rep` = n: independent runs of one problem) and `assign(list, name, value, ...)` (each item with
+fields set, e.g. a tier or the harness to run). A `summary` line is `count`, `sum`, `mean`, `max`,
+`min` or `distinct` (how many different values, e.g. problems solved at least once), with an
+optional `where`. A name is a section (`folders.run`), a flow
 variable (`round`), the current item (`problem.id`), `step` (the step's own fields), or the output
 of an earlier step of the same round or problem (`solver.status`). Reading the outputs of a step that
 did not run is an error. Anything else is refused when the file is read.
@@ -175,6 +191,7 @@ Claude Code's sub-agent tools. The call's `prompt.txt` is exactly what was sent.
 | `proposer_continue`, `proposer_incomplete`, `proposer_lost` | step `proposal`: a resumed session, a session resumed because it ended without `src/harness.py`, a new session in place of a lost one | none; `proposer_incomplete` has `missing` and the step's values, `proposer_lost` `prompt`, `calls` and the step's values |
 | `research_prompt`, `research_task`, `research_continue`, `research_incomplete`, `research_lost` | step `find_papers`: the prompt, the Start research dialog's task, a resumed session, a session resumed because it ended without `index.md`, a new session in place of a lost one | `task`, `keep_top`, `papers_dir`, `date`; `research_incomplete` also `missing`, `research_lost` also `prompt` |
 | `judge_prompt`, `judge_schema`, `judge_retry`, `judge_previous_*`, `judge_blank_bugs`, `judge_continue` | steps `judge` and `verdict` | `statement`, `solution`; the retry has `prompt`, `schema`, `previous` |
+| `grader_prompt`, `grader_schema`, `grader_retry`, `grader_continue` (`workflow.v3.yaml`) | step `grader` (campaign items) | `statement`, `reference`, `work`, `inherited` (the dossier the run started with), `status`; the retry has `prompt`, `schema`, `previous` (it is `judge_retry` without web search) |
 | `goal_*` | the goal sessions of step `solver` | `prompt` in `goal_resume_long_prompt` |
 | `call_continue`, `call_lost` | the plain `llm()` calls of step `solver`: a resumed session, a new session in place of a lost one | `prompt` (the harness's prompt) |
 
@@ -213,6 +230,7 @@ runs/tcs2/
 progress. A step's marker holds its outputs and what it set. Continue reads markers: a finished
 step never runs again. An item of a `for_each` has its own folder and marker
 (`problem_<id>.json`). The marker of a private step's outputs is in `private/` at the same path.
+An item of a private `for_each` (v3's test) has one marker, in `private/`, with every output.
 
 **A problem's folder** (`rounds/NN/evaluation/problem_<id>/`): `problem.md` (the statement),
 `solution.md` (what the harness returned; none when it returned nothing), `verdict.json` (the
@@ -224,7 +242,9 @@ that was run again has several `solver-NNN/` folders. The last one is the scored
 
 **Categories.** `PASS` and `PASS_WITH_FIX` score 1. `REJECT` scores 0. `LIMIT_EXCEEDED` (over the
 time or token limit) and `HARNESS_FAILURE` (the harness raised, crashed or returned no text) score
-0 too.
+0 too. `workflow.v3.yaml` adds `LIMIT_PASS`, `LIMIT_PASS_WITH_FIX` and `LIMIT_REJECT`: the limit
+stopped the run and its `ANSWER.md` was judged (kept as `draft.md`). A `LIMIT_PASS` scores 1 when
+the flow variable `draft_counts` is true, else 0.
 
 **The run index** (`rounds/index.md` and `index.json`) is written at every start and after every
 step. It is built from the YAML and the markers only. It holds, for each round, the folders of the
@@ -288,8 +308,11 @@ with as `cause`).
 
 **Limits of one problem.** `limits.problem_timeout_seconds` is active time (a pause or a retry wait
 does not count). `limits.problem_token_limit` is weighted tokens over all its calls. When either
-is exceeded the harness run is stopped at once, nothing it made is used, and the problem is
-`LIMIT_EXCEEDED`. A harness cannot see or catch a limit.
+is exceeded the harness run is stopped at once and returns no text: in `workflow.yaml` the
+problem is `LIMIT_EXCEEDED`. A `run_harness` step with `draft` reads one file the run left in
+its working folder, and a workflow may judge it (`workflow.v3.yaml` judges `ANSWER.md`). A
+harness can see what it has spent (`llm.budget()`, in "What the runner does by itself"), but it
+cannot catch the stop.
 
 ## Runs: names, Cancel, History, Delete
 
@@ -563,7 +586,9 @@ result and its exit, and has 60 s to start. `state.json` of a running episode is
 a goal turn's input (`turns.jsonl` keeps every turn's input in full). `request.json` keeps the first
 2,000 characters of each value. Files of a working folder larger than `runner.copy_limit_mb` (20)
 are not copied into the records: they are deleted with the harness's temporary folder, and a
-warning names each with its size.
+warning names each with its size. Symbolic links and special files are never copied; a
+hard-linked file is copied like any other (a carried folder skips it). A step's `draft`, and
+what a later step reads of `work/` (v3's grader), come from this copy.
 
 **What `llm()` does.** `llm(prompt, model=None, goal=False)` returns the final message of one base
 model session. `model` names one of the step's base models by its `model` setting. Every call
@@ -571,6 +596,15 @@ runs with that model's settings from the YAML. `goal=True` runs a Codex goal ses
 starting turns until the model marks the goal complete. It needs a Codex base model. A call that
 fails for good raises an error in the harness. A harness that returns text is judged; a harness
 that raises, or returns nothing, is `HARNESS_FAILURE`.
+
+**What `llm.budget()` does.** It returns what the harness has spent and has left: `used` (weighted
+tokens counted so far: a goal session as it goes, a plain call when it ends), `limit` and
+`remaining` (the token limit and what is left of it; none without one), `seconds` and
+`time_limit` (active time) and `plain_calls_running`. Ask it from the harness's main thread,
+between calls. Its answers are kept in `state.json`, and a resumed run gets them again, in the
+order it asked, so a harness that makes the same calls takes the same decisions. As soon as the
+resumed harness makes a call that was not recorded, the answers left are dropped and the next
+ones are live. Only the first 1000 answers are kept: later ones are live, with one warning.
 
 ## Limits of the CLIs
 

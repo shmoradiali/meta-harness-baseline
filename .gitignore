@@ -25,6 +25,7 @@ node_modules/
 # --- Top level -----------------------------------------------------------------------------------
 !/.gitignore
 !/README.md
+!/META_HARNESS_V3.md
 !/pyproject.toml
 !/requirements.txt
 
@@ -38,6 +39,7 @@ node_modules/
 # --- Workflow files: the shipped ones only (workflow.local.yaml is yours and stays out) ----------
 !/workflows/workflow.yaml
 !/workflows/workflow.smoke.yaml
+!/workflows/workflow.v3.yaml
 
 # --- The web UI's code ---------------------------------------------------------------------------
 !/ui/*.py
@@ -58,3 +60,7 @@ node_modules/
 !/runs/.gitkeep
 /seeds/*
 !/seeds/.gitkeep
+/datasets/*
+!/datasets/.gitkeep
+/papers-evolution/*
+!/papers-evolution/.gitkeep

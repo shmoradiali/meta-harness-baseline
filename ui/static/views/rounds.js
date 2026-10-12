@@ -53,6 +53,15 @@ function itemIds(cells) {
   return [...ids].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }
 
+// The problem a row is a run of: the base its cells carry (repeat() runs one problem several times, as items
+// <problem>-<tag><n>: workflow.v3.yaml's k runs of each problem), else the row's id. One row per run; the problem folder's
+// statement and answers, the Problems page's "In the rounds" and the count of problems go by the problem.
+function problemOf(cells, id) {
+  const live = data.live && data.live.items ? data.live.items[id] : null;
+  const found = [...Object.values(cells[id] || {}), live].find((cell) => cell && cell.base);
+  return found ? String(found.base) : id;
+}
+
 // The cell of one problem in one round: { kind: 'done' | 'live' | 'none', ... }. The run index holds the finished ones; a
 // problem it lists without a category ("could not finish", "not finished") reads like a live one.
 function cellOf(cells, id, round) {
@@ -167,7 +176,9 @@ async function side(entry) {
       kv([['Weighted tokens', detail.tokens ? fmt.compact(detail.tokens.weighted) : null], ['Time', result.seconds !== undefined ? fmt.seconds(result.seconds) : null],
         ['Calls', result.calls], ['Verdict', judged.verdict], ['Edits', judged.edits]]),
       judged.bugs ? h('div', null, h('strong', { class: 'small' }, 'Bugs the judge reported'), h('p', { class: 'small', style: { whiteSpace: 'pre-wrap' } }, judged.bugs)) : null,
-      detail.solution ? document_(detail.solution, { label: 'solution.md', name: `round-${entry.round}-solution.md` }) : note('info', 'No proof was returned.'),
+      detail.solution ? document_(detail.solution, { label: 'solution.md', name: `round-${entry.round}-solution.md` })
+        : detail.draft ? document_(detail.draft, { label: `draft.md: the ANSWER.md the run left${detail.verdict ? ', which was judged' : ''}`, name: `round-${entry.round}-draft.md` })
+          : note('info', 'No proof was returned.'),
       detail.fixed_proof ? h('details', null, h('summary', null, 'The judge\'s fixed proof'), document_(detail.fixed_proof, { label: 'judge-fixed-proof.md' })) : null,
       button({ label: 'Open the whole evaluation', icon: 'open', small: true, tip: 'Open this evaluation in full: the trajectory and every call.', onClick: () => openEvaluation(entry.folder) }));
   } catch (error) {
@@ -187,9 +198,17 @@ async function compare(id, first, second) {
   return panel.closed;
 }
 
-function problemInfo(id) {
+// How many problems the rows are runs of, and how many runs when that is not as many: "6 problems (20 runs)".
+function problemCount(cells, ids) {
+  const count = new Set(ids.map((id) => problemOf(cells, id))).size;
+  const words = `${count} problem${count === 1 ? '' : 's'}`;
+  return count === ids.length ? words : `${words} (${ids.length} run${ids.length === 1 ? '' : 's'})`;
+}
+
+// The problem folder's row of a problem (/api/problems): its statement and its reference answers.
+function problemInfo(problem) {
   const rows = (problems && problems.problems) || [];
-  return rows.find((row) => row.id === id) || null;
+  return rows.find((row) => row.id === problem) || null;
 }
 
 function draw() {
@@ -209,12 +228,14 @@ function draw() {
       return seen.size > 1;
     });
   }
+  // The item asked for (a warning's), or every run of the problem asked for (the Problems page's "In the rounds").
   const focusItem = store.route.params.item || '';
   const rows = ids.map((id) => {
-    const info = problemInfo(id);
+    const problem = problemOf(cells, id);
+    const info = problemInfo(problem);
     const firstRound = rounds.find((round) => (cells[id] || {})[String(round)]);
     const firstSha = firstRound ? cells[id][String(firstRound)].sha256 : null;
-    return h('tr', { class: id === focusItem ? 'selected' : '' },
+    return h('tr', { class: focusItem && (id === focusItem || problem === focusItem) ? 'selected' : '' },
       h('th', { scope: 'row', class: 'item', tip: info ? fmt.short(info.statement || info.first_line || '', 400) : null },
         h('span', { class: 'mono small' }, id),
         info && (info.answers || []).length ? [' ', h('span', { class: 'badge info', tip: `A reference answer exists: answers/${info.answers.join(', answers/')} (only the proposer reads it).` }, 'ans')] : null),
@@ -232,7 +253,7 @@ function draw() {
           h('input', { type: 'checkbox', checked: comparing, id: 'compareRounds', onchange: (event) => { comparing = event.target.checked; picked = null; draw(); } }), h('span', null, 'compare two rounds')),
         button({ label: 'Proposer tokens', icon: 'ledger', small: true, tip: 'The proposer\'s tokens in every round: one bar per round, by kind of token, over time, and every call.',
           onClick: () => openProposerTokens() })),
-      h('span', { class: 'small muted' }, `${ids.length} problem${ids.length === 1 ? '' : 's'} · ${rounds.length} round${rounds.length === 1 ? '' : 's'} · ${name ? `step ${name}` : ''}`)),
+      h('span', { class: 'small muted' }, `${problemCount(cells, ids)} · ${rounds.length} round${rounds.length === 1 ? '' : 's'} · ${name ? `step ${name}` : ''}`)),
     comparing ? note('info', picked ? `Round ${picked.round} of ${picked.id} is picked: pick another round of the same problem.` : 'Pick a cell, then another round of the same problem.') : null,
     h('div', { class: 'table-wrap rounds-table', 'data-keep': 'rounds-table' }, h('table', { class: 'dense' },
       h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'problem'), rounds.map((round) => headCell(round, cells)))),

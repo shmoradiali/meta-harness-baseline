@@ -251,6 +251,58 @@ class SameAsTheRunnerTests(unittest.TestCase):
         write(records / "rounds" / "02" / "evaluation" / "items.json", json.dumps(listed))
         self.assertEqual((check()["round"], check()["changes"]), (2, []))
 
+    def test_the_run_check_compares_only_the_problems_read_from_the_folder_each_once(self):
+        """workflow.v3.yaml's evaluation runs each problem of folders.problems k times (repeat())
+        and, in the same step, the campaign folder's problems: items.json holds both. The page
+        compares its folder with the problems read from that folder, by problem (base)."""
+        records = self.root / "run"
+        campaign = self.root / "campaign"
+        write(self.jobs / "p1.md", "one")
+        write(self.jobs / "p2.md", "two")
+        write(campaign / "c1.md", "a problem of the campaign tier")
+        write(records / "now.json", json.dumps({"state": "paused"}))
+
+        def items_of(round_, step="evaluation", search=True):
+            """items.json as the YAML's formula makes it: the folder's problems 3 times each, then
+            the campaign folder's once each (or those only)."""
+            searched, _ = self.runs(self.jobs)
+            carried, _ = self.runs(campaign)
+            items = WORKFLOW.assign(WORKFLOW.repeat(searched, 3, "c"), "tier", "search")
+            items = (items if search else []) + WORKFLOW.assign(
+                WORKFLOW.repeat(carried, 1, "a"), "tier", "campaign"
+            )
+            write(records / "rounds" / round_ / step / "items.json", json.dumps(items))
+
+        def check(folder):
+            found = problems.listing(str(folder), answers=str(self.answers))
+            return problems.run_check(str(records), found["problems"], str(folder))
+
+        items_of("01")
+        self.assertEqual((check(self.jobs)["round"], check(self.jobs)["changes"]), (1, []))
+        # Were the campaign folder the page's, its own problems would be the ones compared.
+        self.assertEqual((check(campaign)["round"], check(campaign)["changes"]), (1, []))
+        # The folder may be named through a link: the folder it leads to is the same.
+        (self.root / "jobs-link").symlink_to(self.jobs, target_is_directory=True)
+        self.assertEqual(check(self.root / "jobs-link")["changes"], [])
+        # A change is one change of a problem, however many runs it had.
+        write(self.jobs / "p2.md", "two, edited")
+        write(self.jobs / "p3.md", "three")
+        (self.jobs / "p1.md").unlink()
+        expected = ["problem p1 was removed", "problem p2 was changed", "problem p3 was added"]
+        self.assertEqual(check(self.jobs)["changes"], expected)
+        # A later list that holds none of the folder's problems is another folder's: not compared.
+        items_of("02", step="campaign_only", search=False)
+        self.assertEqual((check(self.jobs)["round"], check(self.jobs)["changes"]), (1, expected))
+        self.assertEqual(check(campaign)["round"], 2)
+        # A run made in another checkout names the folders it read there: a folder of the same name
+        # is this one (and the campaign folder is still another).
+        items_of("03")
+        path = records / "rounds" / "03" / "evaluation" / "items.json"
+        moved = path.read_text(encoding="utf-8").replace(str(self.root), "/elsewhere/checkout")
+        path.write_text(moved, encoding="utf-8")
+        self.assertIn('"/elsewhere/checkout/jobs/p2.md"', moved)
+        self.assertEqual((check(self.jobs)["round"], check(self.jobs)["changes"]), (3, []))
+
 
 class IdTests(unittest.TestCase):
     def test_names_the_runner_would_skip_or_leave_out_are_not_ids(self):
@@ -513,6 +565,23 @@ class ProblemApiTests(ServerCase):
         # An answer says nothing about the problems: it changes nothing here.
         answered = self.change("/api/answer/save", id="p1", text="a reference proof")
         self.assertEqual(answered["run"]["changes"], ["problem p2 was added"])
+
+    def test_the_problems_a_run_read_from_another_folder_are_not_compared(self):
+        """workflow.v3.yaml: the evaluation's items are runs of this folder's problems (repeat())
+        and of the campaign folder's, which the page does not list: none of those is 'removed'."""
+        write(self.jobs / "p1.md", "one")
+        write(self.root / "campaign" / "c1.md", "a problem of the campaign tier")
+        records = self.root / "runs" / "search"
+        write(records / "now.json", json.dumps({"state": "paused", "reason": "requested"}))
+        flow = settings.runner_module("workflow")
+        items = flow.assign(flow.repeat(flow.problems_in(self.jobs), 3, "c"), "tier", "search")
+        others = flow.problems_in(self.root / "campaign")
+        items += flow.assign(flow.repeat(others, 1, "a"), "tier", "campaign")
+        write(records / "rounds" / "01" / "evaluation" / "items.json", json.dumps(items))
+        check = self.listing()["run"]
+        self.assertEqual((check["round"], check["changes"]), (1, []))
+        changed = self.change("/api/problem/add", id="p2", text="two")
+        self.assertEqual(changed["run"]["changes"], ["problem p2 was added"])
 
 
 if __name__ == "__main__":

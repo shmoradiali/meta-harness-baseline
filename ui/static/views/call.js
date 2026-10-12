@@ -144,13 +144,17 @@ export function sessionSeconds(record, now) {
   return before + (record.status === 'running' && record.started ? Math.max(0, now - record.started) : 0);
 }
 
-// The judge's categories, in words that never rely on colour.
+// The judge's categories, in words that never rely on colour. workflow.v3.yaml's verdict.json says LIMIT_PASS,
+// LIMIT_PASS_WITH_FIX or LIMIT_REJECT when the judge reviewed the ANSWER.md of a run its limit stopped.
 export const VERDICTS = {
   PASS: 'Pass',
   PASS_WITH_FIX: 'Pass after the judge fixed the proof',
   REJECT: 'Rejected',
   HARNESS_FAILURE: 'Harness failed',
   LIMIT_EXCEEDED: 'Stopped at the limit (no output)',
+  LIMIT_PASS: 'Pass (ANSWER.md at the limit)',
+  LIMIT_PASS_WITH_FIX: 'Pass after the judge fixed it (ANSWER.md at the limit)',
+  LIMIT_REJECT: 'Rejected (ANSWER.md at the limit)',
 };
 
 // Where the token weights of a call come from, in a few words.
@@ -239,7 +243,7 @@ function headerView(record, detail) {
       routeName(record) ? badge(routeName(record), record.fake ? 'info' : '') : null,
       record.model ? badge(record.model + (record.effort ? ' · ' + record.effort : '')) : null,
       record.student === 2 ? badge(baseModelWords(2)) : null,
-      record.verdict ? badge(VERDICTS[record.verdict] || record.verdict, record.verdict === 'REJECT' ? 'warn' : 'good') : null,
+      record.verdict ? badge(VERDICTS[record.verdict] || record.verdict, /REJECT$/.test(record.verdict) ? 'warn' : 'good') : null,
       record.warnings ? badge(`${record.warnings} warning${record.warnings === 1 ? '' : 's'}`, 'warn', 'alert') : null),
     kv([
       ['Call', h('span', { class: 'mono small' }, record.id)],

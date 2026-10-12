@@ -435,6 +435,8 @@ dialog.drawer {
 /* Saved by a pause (Resume goes on with it), and stopped at a limit with no output. */
 .cell.s-pause { border-left: 4px solid var(--warn); }
 .cell.s-limit { border-left: 4px solid var(--serious); }
+/* A category the page does not know (another workflow file's): a neutral mark, still a cell that opens. */
+.cell.s-other { border-left: 4px solid var(--line-2); }
 .glyph { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 0.7rem; font-weight: 800; flex: none; }
 .glyph.pass { background: var(--good-soft); color: var(--good-ink); }
 .glyph.fix { background: var(--warn-soft); color: var(--warn-ink); }
@@ -444,6 +446,7 @@ dialog.drawer {
 .glyph.wait { background: var(--surface-3); color: var(--muted); }
 .glyph.pause { background: var(--warn-soft); color: var(--warn-ink); }
 .glyph.limit { background: var(--serious-soft); color: var(--serious-ink); }
+.glyph.other { background: var(--surface-3); color: var(--ink-2); }
 .legend-row { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.8rem; color: var(--ink-2); }
 .legend-row span { display: inline-flex; align-items: center; gap: 6px; }
 

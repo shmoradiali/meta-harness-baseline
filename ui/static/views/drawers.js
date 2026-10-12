@@ -12,27 +12,34 @@ import { tokenPanel } from './tokens.js';
 // The call dialog lives in call.js; the pages that open a call import it from here as well.
 export { openCall, roleName };
 
-// The categories the shipped workflow file's `result` step gives (the `verdict` and `result` formulas say when):
-// [class, glyph, label]: the glyph and the label say it without relying on colour. Another workflow file may name other
-// categories: they are shown as written, with a neutral mark.
+// The categories the shipped workflow files' `result` steps give (the `verdict` and `result` formulas say when):
+// [class, glyph, label]: the glyph and the label say it without relying on colour. workflow.v3.yaml also judges the
+// ANSWER.md of a run its limit stopped: LIMIT_PASS, LIMIT_PASS_WITH_FIX, LIMIT_REJECT (a LIMIT_PASS counts as solved
+// when its draft_counts says so). Another workflow file may name other categories: they are shown as written, with a
+// neutral mark (OTHER).
 export const CATEGORY = {
   PASS: ['pass', '✓', 'Pass'],
   PASS_WITH_FIX: ['fix', '✎', 'Pass with fix'],
   REJECT: ['zero', '✗', 'Rejected'],
   HARNESS_FAILURE: ['fail', '!', 'Harness failed'],
   LIMIT_EXCEEDED: ['limit', '■', 'Stopped at the limit (no output)'],
+  LIMIT_PASS: ['pass', '✓', 'Pass (ANSWER.md at the limit)'],
+  LIMIT_PASS_WITH_FIX: ['fix', '✎', 'Pass with fix (ANSWER.md at the limit)'],
+  LIMIT_REJECT: ['zero', '✗', 'Rejected (ANSWER.md at the limit)'],
 };
+export const OTHER = ['other', '?', 'another category, as the workflow file names it'];
 
 // One row of glyphs that names the categories, with any extra [class, glyph, text] entries after them.
 export function legend(...extra) {
   const entries = Object.values(CATEGORY).map(([cls, mark, label]) => [cls, mark, label]);
-  return h('div', { class: 'legend-row' }, [...entries, ...extra].map(([cls, mark, text]) => h('span', null, glyph({ cls, glyph: mark }), text)));
+  return h('div', { class: 'legend-row' }, [...entries, OTHER, ...extra].map(([cls, mark, text]) => h('span', null, glyph({ cls, glyph: mark }), text)));
 }
 
 // The look of one (harness, problem) evaluation: class, glyph and a label that never relies on colour.
 export function verdict(cell) {
   if (cell.state === 'scored' || cell.category) {
-    const [cls, mark, label] = CATEGORY[cell.category] || ['zero', '?', cell.category || 'Scored'];
+    const known = typeof cell.category === 'string' && Object.hasOwn(CATEGORY, cell.category);
+    const [cls, mark, label] = known ? CATEGORY[cell.category] : [OTHER[0], OTHER[1], cell.category ? String(cell.category) : 'Scored'];
     return { cls, glyph: mark, label, score: cell.score };
   }
   if (cell.stopped_at) return { cls: 'limit', glyph: '■', label: 'Stopped at the limit (no output)' };
@@ -130,7 +137,9 @@ function solverView(solver, dir) {
       solver.tokens ? h('span', { class: 'small muted', tip: tokenTip(solver.tokens) }, `${fmt.compact(solver.tokens.weighted)} weighted tokens`) : null,
       solver.memory && solver.memory.summary ? h('span', { class: 'small muted' }, `peak ${fmt.mb(solver.memory.summary.peak_mb)}`) : null),
     solver.stopped_at ? note('warn', h('strong', null, 'Stopped at the limit, with no output: '), stoppedAtText(solver.stopped_at),
-      '. Nothing this harness run had produced was used: the problem scored 0 without a judge call. Its work folder and calls are kept below.') : null,
+      '. Nothing this harness run returned was used. Its work folder and calls are kept below. (A workflow that judges a file the run left, as '
+      + 'workflow.v3.yaml does with ANSWER.md, shows that file under Proof and the judge\'s verdict on it under Verdict: LIMIT_PASS, '
+      + 'LIMIT_PASS_WITH_FIX or LIMIT_REJECT.)') : null,
     paused && !solver.stopped_at ? note('warn', h('strong', null, 'Paused'), saved.pause ? ` (${pauseReason(saved.pause)})` : '',
       '. Everything is saved: Continue resumes this very harness run in its working folder. A call that had finished is not paid for again, '
       + 'and a call that was running resumes its session (a goal session its thread) in a new call. Only a session that is gone is replaced by a new one, with a warning.') : null,
@@ -181,6 +190,37 @@ function reviewView(review, judgeDir) {
 
 const EVALUATION_TABS = ['verdict', 'proof', 'problem', 'run', 'judge', 'tokens', 'memory'];
 
+// The categories of a run its limit stopped whose ANSWER.md the judge reviewed (workflow.v3.yaml).
+const JUDGED_AT_THE_LIMIT = ['LIMIT_PASS', 'LIMIT_PASS_WITH_FIX', 'LIMIT_REJECT'];
+
+// What the Verdict tab says first about such a run. A pass at the limit scores 0 when the workflow file does not count it
+// as solved (workflow.v3.yaml: draft_counts: false).
+function judgedAtTheLimit(result) {
+  const fixed = result.category === 'LIMIT_PASS_WITH_FIX';
+  return note('info', h('strong', null, 'Stopped at the limit: '), stoppedAtText(result),
+    `. The harness returned no text, so the judge reviewed the ANSWER.md the run left${fixed ? ', fixed it and passed it: both versions are under Proof' : ' (under Proof)'}.`,
+    result.category !== 'LIMIT_REJECT' && result.score === 0
+      ? ' It scored 0: this workflow file does not count a pass at the limit as solved (workflow.v3.yaml: draft_counts: false).' : '');
+}
+
+// The Proof tab: the text the harness returned (solution.md). A run that returned none may have left the file a run_harness
+// step's `draft` reads, saved as draft.md: workflow.v3.yaml's ANSWER.md, which the judge reviews when the limit stopped the
+// run. The judge's fixed version (judge-fixed-proof.md) is shown whenever it is there.
+function proofView(detail) {
+  const judged = Boolean(detail.verdict) || (detail.judges || []).length > 0;
+  const draft = !detail.solution && detail.draft;
+  if (!detail.solution && !draft && !detail.fixed_proof) return note('info', 'No proof was produced for this evaluation.');
+  return h('div', { class: 'stack' },
+    detail.solution ? document_(detail.solution, { label: 'solution.md, as returned by the harness', name: 'solution.md' }) : null,
+    draft ? note('info', h('strong', null, 'The harness returned no text. '), judged
+      ? 'The judge reviewed the ANSWER.md the run left, below (draft.md).'
+      : 'The ANSWER.md the run left is below (draft.md); it was not judged.') : null,
+    draft ? document_(detail.draft, { label: judged ? 'draft.md: the ANSWER.md that was judged' : 'draft.md: the ANSWER.md the run left', name: 'draft.md' }) : null,
+    !detail.solution && !draft ? note('info', 'The harness returned no text. The files it left are under Harness run (its work folder).') : null,
+    detail.fixed_proof ? h('div', null, h('h3', null, 'The judge\'s fixed proof'),
+      document_(detail.fixed_proof, { label: 'judge-fixed-proof.md', name: 'judge-fixed-proof.md' })) : null);
+}
+
 // One problem of one round in full; options.tab: the tab it opens on (verdict by default).
 export async function openEvaluation(dir, options = {}) {
   const body = h('div', { class: 'stack' }, spinner('Loading the evaluation'));
@@ -207,7 +247,8 @@ export async function openEvaluation(dir, options = {}) {
   const paint = () => {
     replace(tabBox, tabs([
       { id: 'verdict', label: 'Verdict', tip: 'What the judge decided and the bugs it reported (verdict.json), as the proposer reads them.' },
-      { id: 'proof', label: 'Proof', count: detail.fixed_proof ? 2 : undefined, tip: 'The proof the harness returned, and the judge\'s fixed version when it fixed it.' },
+      { id: 'proof', label: 'Proof', count: detail.fixed_proof ? 2 : undefined,
+        tip: 'The proof the harness returned (or the ANSWER.md a run stopped at its limit left, when the workflow judges it), and the judge\'s fixed version when it fixed it.' },
       { id: 'problem', label: 'Problem', tip: 'The problem statement given to the harness and to the judge.' },
       { id: 'run', label: 'Harness run', count: detail.solvers.length, tip: 'Every run of the harness on this problem: its base model calls, its log and the files it left (the trajectory).' },
       { id: 'judge', label: 'Judge', count: detail.judges.length, tip: 'Every review of the proof: the judge\'s calls and what each returned.' },
@@ -230,10 +271,11 @@ export async function openEvaluation(dir, options = {}) {
         result && result.category === 'LIMIT_EXCEEDED'
           ? note('warn', h('strong', null, 'Stopped at the limit, with no output: '), stoppedAtText(result),
             '. It scored 0 without a judge call, and nothing it had produced was used.') : null,
+        result && JUDGED_AT_THE_LIMIT.includes(result.category) ? judgedAtTheLimit(result) : null,
         result && result.category === 'PASS_WITH_FIX'
           ? note('info', h('strong', null, 'The judge fixed the proof and passed it. '), 'Both versions are under Proof.') : null,
         detail.verdict ? h('div', { class: 'stack' },
-          kv([['Verdict', judged.verdict], ['Edits', judged.edits], ['Score', judged.score]]),
+          kv([['Category', judged.category], ['Verdict', judged.verdict], ['Edits', judged.edits], ['Score', judged.score]]),
           judged.bugs ? h('div', null, h('h3', null, 'Bugs the judge reported'), h('p', { style: { whiteSpace: 'pre-wrap' } }, judged.bugs))
             : h('p', { class: 'small muted' }, 'The judge reported no bug.'),
           h('p', { class: 'tiny muted' }, 'This is verdict.json: the judge\'s answer after the workflow\'s verdict rules, saved in the problem\'s folder where the proposer reads it.'))
@@ -241,12 +283,7 @@ export async function openEvaluation(dir, options = {}) {
         detail.judge_hidden ? note('info', h('strong', null, 'The judge\'s own records are not shown. '),
           `They are in ${detail.judge_hidden}, in a run folder this workflow file does not name.`) : null));
     } else if (tab === 'proof') {
-      replace(content, detail.solution
-        ? h('div', { class: 'stack' },
-          document_(detail.solution, { label: 'solution.md, as returned by the harness', name: 'solution.md' }),
-          detail.fixed_proof ? h('div', null, h('h3', null, 'The judge\'s fixed proof'),
-            document_(detail.fixed_proof, { label: 'judge-fixed-proof.md', name: 'judge-fixed-proof.md' })) : null)
-        : note('info', 'No proof was produced for this evaluation.'));
+      replace(content, proofView(detail));
     } else if (tab === 'problem') {
       replace(content, document_(detail.problem, { label: 'problem.md', name: 'problem.md' }));
     } else if (tab === 'run') {
@@ -269,7 +306,7 @@ export async function openEvaluation(dir, options = {}) {
         detail.judge_hidden ? note('info', `The judge's records are in ${detail.judge_hidden}, in a run folder this workflow file does not name, so they are not shown.`) : null,
         detail.judges.length ? detail.judges.map((review) => reviewView(review, detail.judge_dir))
           : result && result.category === 'HARNESS_FAILURE' ? note('info', 'A harness that returns no proof is not judged.')
-            : result && result.category === 'LIMIT_EXCEEDED' ? note('info', 'A problem stopped at a limit is not judged.')
+            : result && result.category === 'LIMIT_EXCEEDED' ? note('info', 'A problem stopped at a limit with no text to judge is not judged.')
             : detail.judge_hidden ? null : note('info', 'The proof has not been judged yet.'),
         detail.judge_dir ? h('p', { class: 'tiny muted mono' }, 'Judge records: ', detail.judge_dir) : null));
     }

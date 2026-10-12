@@ -1273,6 +1273,57 @@ class RoundsViewTests(unittest.TestCase):
             )
 
     @needs_flock
+    def test_the_words_name_the_private_step_at_work_the_judge_or_the_grader(self):
+        """workflow.v3.yaml grades a campaign item with a private grader after its judge, or
+        without one when the limit stopped the run and it left no ANSWER.md: the words name the
+        step of the newest try in the item's private folder."""
+        records, ids = running_copy()
+        item = ids[2]  # its harness run returned; its judge has made a call and not answered
+        private = records / "private" / "rounds" / "02" / "evaluation" / ("problem_" + item)
+        solver = records / "rounds" / "02" / "evaluation" / ("problem_" + item) / "solver-001"
+        holder = Holder(records)
+
+        def words():
+            return scan.rounds_view(records, LOOPS)["live"]["items"][item]["activity"]
+
+        try:
+            self.assertEqual(words(), "judge attempt 1")
+            # The judge has answered and the grader works: a try with no result.json is at work.
+            (private / "grader-001" / "call-001").mkdir(parents=True)
+            write_json(private / "judge-001" / "result.json", {"verdict": "pass"})
+            self.assertEqual(words(), "grader attempt 1")
+            # Stopped at its limit with no ANSWER.md: no judge, only the grader.
+            shutil.rmtree(private / "judge-001")
+            write_json(solver / "result.json", dict(read(solver / "result.json"), status="limit"))
+            self.assertEqual(words(), "grader attempt 1")
+            shutil.rmtree(private / "grader-001")
+            self.assertEqual(words(), "scoring")
+        finally:
+            holder.close()
+
+    def test_a_cell_names_the_problem_its_item_is_a_run_of(self):
+        """repeat() makes several runs of one problem, items <id>-<tag><n> whose base is the
+        problem's id (workflow.v3.yaml): their cells carry the base, in the tables (read from each
+        round's items.json, which the index does not copy) and in the round at work. An item that
+        is its own problem has none."""
+        records, ids = running_copy()
+        for number in ("01", "02"):
+            path = records / "rounds" / number / "evaluation" / "items.json"
+            items = read(path)
+            for entry in items:
+                entry["base"] = "shared" if entry["id"] in ids[:2] else entry["id"]
+            write_json(path, items)
+        view = scan.rounds_view(records, LOOPS)
+        expected = ["shared", "shared", None, None]
+        table = view["tables"]["evaluation"]["items"]
+        for number in ("1", "2"):
+            self.assertEqual([table[name][number].get("base") for name in ids], expected, number)
+        self.assertEqual([view["live"]["items"][name].get("base") for name in ids], expected)
+        # The index itself is left as the runner wrote it.
+        written = read(records / "rounds" / "index.json")["tables"]["evaluation"]["items"]
+        self.assertNotIn("base", written[ids[0]]["1"])
+
+    @needs_flock
     def test_a_failed_call_that_run_py_will_try_again_is_said_so(self):
         records, ids = running_copy()
         call = (
@@ -1968,6 +2019,7 @@ class EvaluationTests(unittest.TestCase):
                     "verdict",
                     "problem",
                     "solution",
+                    "draft",
                     "fixed_proof",
                     "solvers",
                     "judge_dir",
@@ -1985,6 +2037,7 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(detail["memory_peak_mb"], detail["result"]["memory_peak_mb"])
         self.assertEqual(detail["problem"], (folder / "problem.md").read_text(encoding="utf-8"))
         self.assertEqual(detail["solution"], (folder / "solution.md").read_text(encoding="utf-8"))
+        self.assertEqual(detail["draft"], "")  # A run that returned its text left no draft.md.
         self.assertIsNone(detail["fixed_proof"])
         self.assertIsNone(detail["judge_hidden"])
         json.dumps(detail)
@@ -2151,6 +2204,25 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(detail["judges"][0]["result"]["verdict"], "pass")
         self.assertEqual(detail["fixed_proof"], "A repaired proof.")
 
+    def test_the_file_a_run_stopped_at_its_limit_left_is_its_draft(self):
+        """workflow.v3.yaml saves the ANSWER.md of a run that returned no text as draft.md (its
+        `draft`), and judges it when the limit stopped the run: there is no solution.md then."""
+        records = search_of("finished", build_finished, copy=True)
+        folder, identifier = self.item(records)
+        (folder / "solution.md").unlink()
+        write(folder / "draft.md", "The ANSWER.md the run left.")
+        write(folder / "judge-fixed-proof.md", "The judge's fixed version of it.")
+        write_json(
+            folder / "result.json",
+            dict(read(folder / "result.json"), category="LIMIT_PASS_WITH_FIX", score=1),
+        )
+        detail = scan.evaluation_detail(folder)
+        self.assertEqual(
+            (detail["solution"], detail["draft"], detail["fixed_proof"]),
+            ("", "The ANSWER.md the run left.", "The judge's fixed version of it."),
+        )
+        self.assertEqual(detail["result"]["category"], "LIMIT_PASS_WITH_FIX")
+
     def test_a_folder_that_is_no_problem_of_a_round_is_none(self):
         records = search_of("finished", build_finished)
         folder, identifier = self.item(records)
@@ -2204,7 +2276,8 @@ class EvaluationTests(unittest.TestCase):
             (None,) * 4,
         )
         self.assertEqual(
-            (detail["problem"], detail["solution"], detail["fixed_proof"]), ("", "", None)
+            (detail["problem"], detail["solution"], detail["draft"], detail["fixed_proof"]),
+            ("", "", "", None),
         )
         self.assertEqual((detail["solvers"], detail["judges"], detail["judge_dir"]), ([], [], None))
         write_json(folder.parent / "problem_07_x.json", {"status": "done", "id": "07.x"})

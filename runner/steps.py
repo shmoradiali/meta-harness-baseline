@@ -200,6 +200,19 @@ def file_hashes(folder):
     return dict(sorted(hashes.items()))
 
 
+def with_lets(step, names):
+    """The names of a step's set and save with its `let` values added: each let formula, in order,
+    sees the names and the let values above it (a let value of the same name as an output hides
+    it there)."""
+    lets = step.get("let") or {}
+    if not lets:
+        return names
+    names = dict(names)
+    for key, text in lets.items():
+        names[key] = formula(text, names)
+    return names
+
+
 def save_files(step, folder, names):
     """The step's `save`: each file written in `folder` from its formula (SPEC_v2 2.6). A text
     goes in as it is (an empty text, or none, writes no file); anything else as JSON."""
@@ -344,7 +357,9 @@ def for_each_items(step, context, folder, as_name):
 
 def warn_changed_items(step, context, items, as_name):
     """One warning when the items differ from the same step's items.json of the latest earlier
-    round that has one (SPEC_v2 5.4 point 2): ids added, removed, and changed (by sha256)."""
+    round that has one (SPEC_v2 5.4 point 2): ids added, removed, and changed (by sha256). Items
+    made by repeat() are compared by their problem (base), so that more or fewer runs of the same
+    problems, or runs of another harness, are not a change of problems."""
     current = context.place.round
     if current is None:
         return
@@ -369,7 +384,7 @@ def warn_changed_items(step, context, items, as_name):
 
     def keyed(listed):
         return {
-            item["id"]: item.get("sha256", json.dumps(item, sort_keys=True))
+            item.get("base", item["id"]): item.get("sha256", json.dumps(item, sort_keys=True))
             for item in listed
             if isinstance(item, dict) and "id" in item
         }
@@ -518,13 +533,16 @@ def run_item(step, context, entry, as_name, cancel):
             item_outputs[inner_name] = result
             if hidden:
                 private.append(inner_name)
-            save_files(inner, place.folder, inner_context.scope(inner, own=own))
+            save_files(inner, place.folder, with_lets(inner, inner_context.scope(inner, own=own)))
         public = {
             key: value
             for key, value in item_outputs.items()
             if key not in private and value is not SKIPPED
         }
-        if private:
+        # In a private for_each the item's marker is private already: it is written once and
+        # keeps every output (a separate private marker would be the same file).
+        whole = private_path(context.records, marker) == marker
+        if private and not whole:
             engine.write_marker(
                 private_path(context.records, marker),
                 {
@@ -541,8 +559,9 @@ def run_item(step, context, entry, as_name, cancel):
                 "started": started,
                 "ended": engine.now(),
                 "skipped": skipped,
-                "private": private,
-                "outputs": public,
+                "private": [] if whole else private,
+                "outputs": {key: value for key, value in item_outputs.items()
+                            if value is not SKIPPED} if whole else public,
             },
         )
         return ("done", None)
@@ -588,14 +607,18 @@ def item_names(context, folder, entry, as_name, step):
 def aggregate(summary, items):
     """The `summary` of a for_each (SPEC_v2 2.6.2) over its items' names ({as name: item, step
     id: outputs, ...}). Each line has one of count (the items for which the formula holds), sum,
-    mean, max, min, and optionally where (only the items for which it holds). A value that is
-    none is left out; a sum of nothing is 0, a mean, max or min of nothing is none; sums and
-    means are rounded to 3 decimals. The import of a v1 run uses this same function."""
+    mean, max, min, distinct (how many different values the formula has, e.g. the problems
+    solved at least once: {distinct: problem.base, where: result.score == 1}), and optionally where
+    (only the items for which it holds). A value that is none is left out; a sum of nothing is 0,
+    a mean, max or min of nothing is none; sums and means are rounded to 3 decimals. The import of
+    a v1 run uses this same function."""
     result = {}
     for name, rule in summary.items():
-        how = next((key for key in ("count", "sum", "mean", "max", "min") if key in rule), None)
+        how = next((key for key in ("count", "sum", "mean", "max", "min", "distinct")
+                    if key in rule), None)
         if how is None:
-            raise FormulaError(f"summary {name}: it needs one of count, sum, mean, max, min")
+            raise FormulaError(f"summary {name}: it needs one of count, sum, mean, max, min, "
+                               "distinct")
         values = []
         for names in items:
             if "where" in rule and not formula(rule["where"], names):
@@ -614,6 +637,10 @@ def aggregate(summary, items):
             result[name] = round(sum(values), 3) if values else 0
         elif how == "mean":
             result[name] = round(sum(values) / len(values), 3) if values else None
+        elif how == "distinct":
+            result[name] = len({json.dumps(float(value) if isinstance(value, int)
+                                           and not isinstance(value, bool) else value,
+                                           sort_keys=True) for value in values})
         elif how == "max":
             result[name] = max(values) if values else None
         else:
@@ -622,6 +649,10 @@ def aggregate(summary, items):
 
 
 # --- run_harness --------------------------------------------------------------------------------
+
+
+# A draft file (run_harness `draft`) larger than this is not read: the output draft is empty.
+DRAFT_MAX_BYTES = 400_000
 
 
 def run_harness(step, context):
@@ -647,6 +678,17 @@ def run_harness(step, context):
         raise Blocked("models: a run_harness step needs one base model or more")
     if not (harness / "harness.py").is_file():
         raise Blocked(f"{harness} has no harness.py")
+    carry = {}
+    for carry_name, carry_formula in (step.get("carry") or {}).items():
+        target = formula(carry_formula, scope)
+        if target is None or target == "":
+            continue  # none: nothing is carried for this item
+        carry[carry_name] = as_path(workflow, target, f"carry.{carry_name}: {carry_formula}")
+    draft_name = formula(step["draft"], scope) if step.get("draft") is not None else None
+    if draft_name is not None and (not isinstance(draft_name, str) or not draft_name.strip()
+                                   or Path(draft_name).is_absolute()
+                                   or ".." in Path(draft_name).parts):
+        raise Blocked(f"draft: {step.get('draft')} is not a file name in the working folder")
     check_harness(harness, context)
     goal_texts = make_goal_texts(step, context, scope)
     call_texts = make_call_texts(step, scope)
@@ -670,6 +712,7 @@ def run_harness(step, context):
             cancel_event=context.cancel_event,
             deny_read=base_model_hidden(context),
             resume=state == "resume",
+            **({"carry": carry} if carry else {}),
         )
     status = record.get("status")
     if status == "paused":
@@ -688,6 +731,19 @@ def run_harness(step, context):
     if status == "ok":
         with open(folder / "proof.md", encoding="utf-8", newline=None) as stream:
             output = stream.read()  # line ends made LF
+    draft = ""
+    if draft_name and status != "ok":  # the file as the run left it (kept in work/)
+        path = folder / "work" / draft_name
+        inside = (folder / "work").resolve() in path.resolve().parents
+        if inside and path.is_file() and not path.is_symlink():
+            if path.stat().st_size > DRAFT_MAX_BYTES:
+                context.warn_once(("draft", str(path)), f"{context.item_id}/{folder.name}: "
+                                  f"{draft_name} is over {DRAFT_MAX_BYTES} bytes: not read (the "
+                                  "output draft is empty)",
+                                  where=str(path))
+            else:
+                with open(path, encoding="utf-8", errors="replace", newline=None) as stream:
+                    draft = stream.read()
     return {
         "status": status,
         "output": output,
@@ -704,6 +760,7 @@ def run_harness(step, context):
         "used": record.get("used"),
         "error": record.get("error"),
         "folder": str(folder),
+        "draft": draft,
     }
 
 

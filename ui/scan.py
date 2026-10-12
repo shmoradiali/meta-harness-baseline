@@ -39,6 +39,9 @@ OLD_ROUNDS, OLD_PAUSED = "rounds.json", "paused.json"  # A run of the old format
 # names them otherwise still has its rounds and tables; only these details need the names.
 SOLVER, JUDGE, FIND_PAPERS = "solver", "judge", "find_papers"
 EVALUATION = "evaluation"  # The shipped workflow's evaluation step (a round's figures).
+# A try of an inner ask step (judge-001) has ended when it holds one: its answer, or why every
+# attempt failed.
+ENDED = ("result.json", "error.json")
 # The figures of a round that the History page shows (the evaluation's summary in the run index;
 # challenger_scores in a run of the old format).
 FIGURES = (
@@ -796,8 +799,10 @@ def rounds_view(records, loops=()):
     is None, or {round, step, folder, items} for the round at work: one cell per item of its
     for_each step, {state, folder, ...} (see _item_cell). `loops` is [(step name, "as" name)] of
     the flow's for_each steps; none given, the index's tables name them. A cell of a table carries
-    "warnings" (a count) when the item's records hold warnings. records and rounds_folder are the
-    folder read, whatever the index says (a copied run keeps the old paths in its files).
+    "warnings" (a count) when the item's records hold warnings. A cell, of a table or live, carries
+    "base" when its item is one run of a problem with another id (see _item_problems). records and
+    rounds_folder are the folder read, whatever the index says (a copied run keeps the old paths in
+    its files).
 
     Without an index (nothing has finished yet) the answer is built from what exists: no rounds.
     exists is false only when the folder holds neither an index nor a now.json."""
@@ -812,7 +817,7 @@ def rounds_view(records, loops=()):
             view[key] = empty
     view["exists"] = bool(index) or now is not None
     warned = _warning_counts(records) if view["exists"] else {}
-    view["tables"] = _tables_with_warnings(view["tables"], warned)
+    view["tables"] = _shown_tables(view["tables"], warned, view["rounds_folder"])
     if not loops:
         tables = view["tables"]
         loops = [(step, _object(tables[step]).get("as") or "item") for step in tables]
@@ -834,9 +839,11 @@ def _warning_counts(records):
     return counts
 
 
-def _tables_with_warnings(tables, warned):
-    """The index's tables with "warnings" added to the cells whose item has warnings."""
-    found = {}
+def _shown_tables(tables, warned, rounds_folder):
+    """The index's tables with "warnings" added to the cells whose item has warnings, and "base" to
+    the cells whose item is a run of a problem with another id. The index has no base: it is read
+    from the items.json next to the cell's folder (rounds/NN/<step>/), once per folder."""
+    found, problems = {}, {}
     for step, table in tables.items():
         items = {}
         for item_id, cells in _object(_object(table).get("items")).items():
@@ -844,9 +851,39 @@ def _tables_with_warnings(tables, warned):
             for number, cell in _object(cells).items():
                 count = warned.get((int(number) if number.isdecimal() else None, str(item_id)), 0)
                 shown = dict(cell, warnings=count) if count and isinstance(cell, dict) else cell
+                place = _object(cell).get("folder")
+                if isinstance(place, str) and rounds_folder:
+                    parent = os.path.dirname(place)
+                    if parent not in problems:
+                        problems[parent] = _item_problems(rounds_folder, parent)
+                    if str(item_id) in problems[parent]:
+                        shown = dict(shown, base=problems[parent][str(item_id)])
                 items[item_id][number] = shown
         found[step] = dict(_object(table), items=items)
     return found
+
+
+def _item_problems(rounds_folder, step_folder):
+    """{item id: base} of a for_each's items.json (`step_folder` is relative to rounds/), for the
+    items that are runs of a problem with another id: repeat() gives each copy of a problem the id
+    <id>-<tag><n> and base, the problem's id (workflow.v3.yaml runs every problem k times). {} for
+    an item list without such items, a missing file, or a folder outside rounds/."""
+    parts = step_folder.replace("\\", "/").split("/")
+    if not step_folder or os.path.isabs(step_folder) or ".." in parts:
+        return {}
+    found = {}
+    for item in _list(read_json(os.path.join(rounds_folder, *parts, "items.json"))):
+        if _base_of(item) is not None:
+            found[str(item["id"])] = _base_of(item)
+    return found
+
+
+def _base_of(item):
+    """The problem an item of items.json is a run of, when that is not its own id: its base (see
+    _item_problems). None otherwise."""
+    if not isinstance(item, dict) or "id" not in item or item.get("base") is None:
+        return None
+    return str(item["base"]) if str(item["base"]) != str(item["id"]) else None
 
 
 def _live(records, now, loops, held, warned):
@@ -877,6 +914,8 @@ def _live(records, now, loops, held, warned):
                 cells[item_id] = _item_cell(records, os.path.join(folder, step), name, held, count)
             except Exception as error:  # noqa: BLE001 -- one odd item must not blank the page.
                 cells[item_id] = {"state": "unreadable", "folder": None, "error": str(error)[:300]}
+            if _base_of(item) is not None:
+                cells[item_id]["base"] = _base_of(item)
         return {"round": number, "step": step, "folder": "%02d/%s" % (number, step), "items": cells}
     return None
 
@@ -952,22 +991,47 @@ def _harness_run(latest, folder, records, held):
 
 
 def _judging_words(folder, records, outcome):
-    """What the judge is doing for an item whose harness has returned."""
-    if outcome.get("status") != "ok":
-        return "scoring"  # No proof, so no judge.
+    """What an item does after its harness run returned: the newest try of a private ask step in
+    its private folder (see _newest_try: the judge, or workflow.v3.yaml's grader after it), in a
+    few words that name the step."""
     private = os.path.join(records, "private", _relative(folder, records))
-    tries = _numbered(private, JUDGE + "-")
-    if not tries:
-        return "starting the judge"
-    newest = os.path.join(private, tries[-1])
+    found = _newest_try(private)
+    if found is None:
+        if outcome.get("status") != "ok":
+            return "scoring"  # No proof (and no draft being judged), so no judge.
+        return "starting the " + JUDGE
+    step, newest = found
     attempts = len(_numbered(newest, "call-")) or len(_numbered(newest, "attempt-"))
-    # A call that resumed the judge's session goes on with the attempt it was cut off in.
+    # A call that resumed the step's session goes on with the attempt it was cut off in.
     clock = ledger.session_clock(newest) if attempts else None
     linked = _object((clock or {}).get("session"))
     if linked.get("attempt"):
         attempts = linked["attempt"]
-    words = "judge attempt %d" % attempts if attempts else "starting the judge"
+    words = "%s attempt %d" % (step, attempts) if attempts else "starting the " + step
     return words + (" (resumed)" if linked.get("resumed") else "")
+
+
+def _newest_try(private):
+    """(step, folder) of the newest try in an item's private folder, or None: of the folders
+    <step>-NNN that the runner makes there for each private ask step (judge-001, grader-001, ...),
+    the latest of each step, and of those the one at work (no result.json, no error.json yet),
+    else the one changed last."""
+    latest = {}
+    for name in _folders(private):
+        step, _, number = name.rpartition("-")
+        if step.isidentifier() and number.isdecimal():
+            if step not in latest or int(number) > latest[step][0]:
+                latest[step] = (int(number), os.path.join(private, name))
+
+    def order(step):
+        path = latest[step][1]
+        ended = any(os.path.exists(os.path.join(path, end)) for end in ENDED)
+        return (not ended, _mtime(path) or 0.0, step)
+
+    if not latest:
+        return None
+    step = max(latest, key=order)
+    return step, latest[step][1]
 
 
 def _solving_words(latest, held):
@@ -1633,10 +1697,12 @@ def evaluation_detail(folder):
     marker is next to it, the judge's records are in the same place under private/). None for a
     folder that is not such a place. The answer:
     {dir, evaluation {problem_id, round}, result, tokens, memory_peak_mb, verdict, problem,
-    solution, fixed_proof, solvers, judge_dir, judge_hidden, judges}. result and verdict are the
-    item's result.json and verdict.json; the texts are '' when missing (fixed_proof None);
-    solvers and judges hold one entry per try (_solver_entry, _judge_entry); judge_dir is the
-    newest review's folder."""
+    solution, draft, fixed_proof, solvers, judge_dir, judge_hidden, judges}. result and verdict are
+    the item's result.json and verdict.json; the texts are '' when missing (fixed_proof None).
+    draft is draft.md: the file a run that returned no text left (a run_harness step's `draft`,
+    workflow.v3.yaml's ANSWER.md, which its judge reviews when the limit stopped the run). solvers
+    and judges hold one entry per try (_solver_entry, _judge_entry); judge_dir is the newest
+    review's folder."""
     folder = os.path.abspath(str(folder)) if folder else ""
     place = _where(folder)
     if place is None:
@@ -1665,6 +1731,7 @@ def evaluation_detail(folder):
         "verdict": _record(folder, "verdict.json"),
         "problem": _text_file(os.path.join(folder, "problem.md"), TEXT_LIMIT)[0],
         "solution": _text_file(os.path.join(folder, "solution.md"), PROOF_LIMIT)[0],
+        "draft": _text_file(os.path.join(folder, "draft.md"), PROOF_LIMIT)[0],
         "fixed_proof": _text_file(fixed, PROOF_LIMIT)[0] if os.path.isfile(fixed) else None,
         "solvers": [_solver_entry(os.path.join(folder, n), records, held) for n in solvers],
         "judge_dir": os.path.join(private, reviews[-1]) if reviews else None,

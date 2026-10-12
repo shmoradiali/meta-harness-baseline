@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "properties": {
+    "progress": {"type": "number"},
+    "milestones": {"type": "string"},
+    "furthest": {"type": "string"},
+    "gap": {"type": "string"}
+  },
+  "required": ["progress", "milestones", "furthest", "gap"],
+  "additionalProperties": false
+}

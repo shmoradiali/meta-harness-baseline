@@ -457,7 +457,7 @@ class EpisodeTests(Folders):
         self.assertEqual(row["status"], "interrupted")
         notes = " ".join(ledger.call_detail(row)["notes"])
         self.assertIn("reached its whole-problem token limit (50,000 weighted tokens)", notes)
-        self.assertIn("scored 0 (LIMIT_EXCEEDED) without a judge call", notes)
+        self.assertIn("Nothing this call returned is used: the problem is LIMIT_EXCEEDED", notes)
         self.assertNotIn("another evaluation failed", notes)
         # The time limit says so in seconds of active time; a figure that is not a number is left out.
         episode(self.solver, {**limit, "limit": "time", "limit_value": 3600})

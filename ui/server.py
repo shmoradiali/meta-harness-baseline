@@ -1621,7 +1621,9 @@ class App:
             self.allow(found["path"])
         found["read_only"] = self._problems_read_only(context, found)
         found["answers_read_only"] = self._writable(found["answers_dir"], "answers")
-        found["run"] = problems.run_check(context["paths"]["run"], found["problems"])
+        # Only the problems the run read from this folder are compared (a step may read others too).
+        run = context["paths"]["run"]
+        found["run"] = problems.run_check(run, found["problems"], found["path"] or None)
         if found["run"] is not None:
             found["run"]["live"] = self.live(context)
         return found
