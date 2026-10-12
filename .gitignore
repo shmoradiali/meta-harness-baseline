@@ -26,6 +26,7 @@ node_modules/
 !/.gitignore
 !/README.md
 !/META_HARNESS_V3.md
+!/COST_OPT.md
 !/pyproject.toml
 !/requirements.txt
 
@@ -40,6 +41,7 @@ node_modules/
 !/workflows/workflow.yaml
 !/workflows/workflow.smoke.yaml
 !/workflows/workflow.v3.yaml
+!/workflows/workflow.costopt.yaml
 
 # --- The web UI's code ---------------------------------------------------------------------------
 !/ui/*.py

@@ -36,6 +36,7 @@ from pathlib import Path
 
 import leftovers
 import resources
+import tokenprofile
 
 ROOT = Path(__file__).resolve().parent.parent  # the repository: this file is in runner/
 GOAL_NEEDS_CODEX = "goal mode needs a Codex base model"
@@ -1766,6 +1767,243 @@ def fast_mode(model):
     return model.get("fast") is True
 
 
+# A call's own Codex options: llm(prompt, model=None, goal=False, codex={...}). A harness may set,
+# call by call, the named options below, as far as the workflow file offers them for the base model
+# (models.<name>.call_options: an option and what it may be: a list of values, {min, max} for a
+# whole number, or text; a missing option is not offered; Codex base models only). The controller
+# checks every option before the call (Episode.invalid: a bad one is a ValueError in the harness,
+# and no call is made) and then sets exactly one Codex setting for each, in the exec call and in
+# the goal session alike (codex_once, goal.config_overrides and the goal thread's config). Nothing
+# else of Codex can be set: not the sandbox, the approvals, the model, the service tier, the
+# sub-agents, nor any path (a path-valued setting is read by the Codex process, outside the
+# sandbox: base_instructions is a text, which the controller writes into the call folder). The
+# goal token budget is not offered: goal.py takes a goal stopped at its budget (budgetLimited) for
+# a permanent failure. workflow.py has the same table (CALL_OPTIONS), for run.py check.
+#   option: (the Codex setting, its kind, the values it may take: a choice's values, a whole
+#   number's bounds, a text's length in characters)
+CALL_OPTIONS = {
+    "effort": ("model_reasoning_effort", "choice", ("low", "medium", "high", "xhigh", "max")),
+    "verbosity": ("model_verbosity", "choice", ("low", "medium", "high")),
+    "web_search": ("web_search", "choice", ("disabled", "cached", "live")),
+    "web_context": ("tools.web_search.context_size", "choice", ("low", "medium", "high")),
+    "compact_tokens": ("model_auto_compact_token_limit", "number", (20000, 400000)),
+    "tool_output_tokens": ("tool_output_token_limit", "number", (500, 50000)),
+    "shell": ("features.shell_tool", "choice", (True, False)),
+    "developer_instructions": ("developer_instructions", "text", (0, 16000)),
+    "base_instructions": ("model_instructions_file", "text", (200, 60000)),
+}
+# The options that are settings of the model's own (with_call_options lays them over its profile,
+# so that what follows from them follows: the sub-agents' effort, the items a call may show,
+# request.json's "model").
+PROFILE_OPTIONS = {"effort": "effort", "web_search": "web_search",
+                   "compact_tokens": "compact_tokens"}
+# How open web search is: a call's web_search is never more open than its model's own.
+WEB_SEARCH_RANK = {"disabled": 0, "cached": 1, "indexed": 2, "live": 3}
+# The profile key of a call's own Codex settings (with_call_options). A workflow file's model
+# entry never brings it: Episode leaves it out of its models, and only a base model's call reads it.
+CALL_SETTINGS = "call_settings"
+BASE_INSTRUCTIONS_FILE = "base_instructions.md"  # in the call folder: model_instructions_file
+
+
+def same_value(value, allowed):
+    """Whether value is one of `allowed` with its type too (True is not 1, "1" is not 1)."""
+    return any(value == item and type(value) is type(item) for item in allowed)
+
+
+def whole_number(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def offered_options(model):
+    """What a base model offers a harness (llm.options), as the controller honours it: its
+    call_options without what it cannot take (an unknown option, a value outside CALL_OPTIONS, a
+    spec of the wrong kind, web_search more open than the model's own, shell when the model has no
+    tools), each range held to the hard bounds. {} for a model that is not Codex's. run.py check
+    warns about each of these (workflow.check_call_options)."""
+    offer = model.get("call_options")
+    if model.get("backend") != "codex" or not isinstance(offer, dict):
+        return {}
+    own = WEB_SEARCH_RANK.get(model.get("web_search", "live"), 0)
+    found = {}
+    for name, spec in offer.items():
+        if name not in CALL_OPTIONS:
+            continue
+        _, kind, allowed = CALL_OPTIONS[name]
+        if kind == "choice" and isinstance(spec, list):
+            values = []
+            for value in spec:
+                if same_value(value, allowed) and not same_value(value, values):
+                    values.append(value)
+            if name == "web_search":
+                values = [value for value in values if WEB_SEARCH_RANK[value] <= own]
+            if name == "shell" and model.get("tools", True) is not True:
+                values = [value for value in values if value is False]
+            if values:
+                found[name] = values
+        elif kind == "number" and isinstance(spec, dict) and spec and set(spec) <= {"min", "max"}:
+            low, high = spec.get("min", allowed[0]), spec.get("max", allowed[1])
+            if whole_number(low) and whole_number(high):
+                low, high = max(low, allowed[0]), min(high, allowed[1])
+                if low <= high:
+                    found[name] = {"min": low, "max": high}
+        elif kind == "text" and spec == "text":
+            found[name] = "text"
+    return found
+
+
+def option_value_problem(name, value, spec, model, label):
+    """Why `value` is not one that the offer `spec` (offered_options) allows for the option
+    `name` of the base model `label`, or None."""
+    _, kind, allowed = CALL_OPTIONS[name]
+    if kind == "choice":
+        if not same_value(value, spec):
+            why = ""
+            if name == "web_search":
+                own = model.get("web_search", "live")
+                why = f" (never more open than its own web_search, {own})"
+            elif name == "shell" and model.get("tools", True) is not True:
+                why = " (it has no tools: never a shell)"
+            return f"llm codex {name} is {value!r}; {label} offers {spec}{why}"
+        return None
+    if kind == "number":
+        if not whole_number(value) or not spec["min"] <= value <= spec["max"]:
+            return (f"llm codex {name} must be a whole number from {spec['min']} to "
+                    f"{spec['max']}, not {value!r}")
+        return None
+    low, high = allowed
+    if not isinstance(value, str):
+        return f"llm codex {name} must be a text, not {type(value).__name__}"
+    if not low <= len(value) <= high:
+        return (f"llm codex {name} must have {low} to {high} characters, not {len(value)}")
+    if name == "developer_instructions" and "\x00" in value:
+        return f"llm codex {name} must not hold a NUL character"
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return f"llm codex {name} is not valid Unicode text"
+    return None
+
+
+def call_option_problem(codex, model, label):
+    """Why the Codex options of an llm() call are not ones that its base model (`model`, named
+    `label`) offers, or None. `codex` is what the harness gave: None or a dict of named options; a
+    None value leaves that option to the model's own setting. The harness gets a ValueError with
+    these words, and no call is made."""
+    if codex is None:
+        return None
+    if not isinstance(codex, dict):
+        return "llm codex must be a dict of named Codex options, or None"
+    offered = offered_options(model)
+    for name, value in codex.items():
+        if not isinstance(name, str) or name not in CALL_OPTIONS:
+            return (f"Unknown Codex option {name!r}: the options are {', '.join(CALL_OPTIONS)}; "
+                    f"llm.options[{label!r}] is {offered}")
+        if value is None:
+            continue
+        if model.get("backend", "claude") != "codex":
+            return f"llm codex options need a Codex base model; {label} is not one"
+        if name not in offered:
+            return (f"llm codex {name} is not offered for {label}: llm.options[{label!r}] is "
+                    f"{offered}")
+        problem = option_value_problem(name, value, offered[name], model, label)
+        if problem:
+            return problem
+    return None
+
+
+def normal_options(codex):
+    """A call's options as they are journaled, keyed and recorded: the given ones without the None
+    values; None when none is left (a call with no options of its own)."""
+    if not isinstance(codex, dict):
+        return None
+    kept = {name: value for name, value in codex.items() if value is not None}
+    return kept or None
+
+
+def with_call_options(profile, options):
+    """The settings one call runs with: its model's (`profile`) with its own options laid over
+    them. Without options, the very same dict: an old harness's call is unchanged. effort,
+    web_search and compact_tokens replace the model's own settings (PROFILE_OPTIONS); every option
+    also becomes a Codex setting in profile[CALL_SETTINGS], which codex_once and
+    goal.config_overrides apply after every other setting (call_settings). web_context is not
+    applied when the call's web search is disabled (a note in request.json)."""
+    if not options:
+        return profile
+    model = dict(profile)
+    settings, notes = {}, []
+    for name, value in options.items():
+        if name in PROFILE_OPTIONS:
+            model[PROFILE_OPTIONS[name]] = value
+        if name != "base_instructions":
+            settings[CALL_OPTIONS[name][0]] = value
+    if "web_context" in options and model.get("web_search", "live") == "disabled":
+        del settings[CALL_OPTIONS["web_context"][0]]
+        notes.append("web_context is not applied: web search is disabled for this call")
+    own = {"settings": settings}
+    if "base_instructions" in options:
+        own["base_instructions"] = options["base_instructions"]
+    if notes:
+        own["notes"] = notes
+    model[CALL_SETTINGS] = own
+    return model
+
+
+def call_settings(model, directory=None):
+    """(settings, record) of a base model call with options of its own (with_call_options): the
+    Codex settings to apply after every other setting of the call, and what request.json keeps of
+    them: applied_settings (each setting as the call has it; the base instructions as their file,
+    sha256 and length) and call_option_notes. ({}, {}) for a call without options. The base
+    instructions are model_instructions_file = the call folder's base_instructions.md
+    (write_call_files writes it): never a path the harness gave."""
+    own = model.get(CALL_SETTINGS)
+    if not isinstance(own, dict):
+        return {}, {}
+    allowed = {setting for setting, _, _ in CALL_OPTIONS.values()} - {"model_instructions_file"}
+    given = own.get("settings") if isinstance(own.get("settings"), dict) else {}
+    settings = {key: value for key, value in given.items() if key in allowed}
+    applied = dict(settings)
+    text = own.get("base_instructions")
+    if isinstance(text, str) and directory is not None:
+        path = Path(directory).resolve() / BASE_INSTRUCTIONS_FILE
+        settings["model_instructions_file"] = str(path)
+        applied["model_instructions_file"] = {
+            "file": str(path),
+            "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            "length": len(text),
+        }
+    record = {"applied_settings": applied}
+    if own.get("notes"):
+        record["call_option_notes"] = list(own["notes"])
+    return settings, record
+
+
+def write_call_files(model, directory):
+    """The files a call's own options need in its folder, written before the CLI starts: the base
+    instructions (base_instructions.md). A retried or resumed call writes the same text again, in
+    its own folder."""
+    own = model.get(CALL_SETTINGS)
+    text = own.get("base_instructions") if isinstance(own, dict) else None
+    if isinstance(text, str):
+        Path(directory).mkdir(parents=True, exist_ok=True)
+        (Path(directory) / BASE_INSTRUCTIONS_FILE).write_text(text, encoding="utf-8", newline="")
+
+
+def recorded_model(model):
+    """A call's settings as request.json keeps them ("model"): its CALL_SETTINGS are recorded
+    apart (applied_settings), so that a long text is not kept twice."""
+    if CALL_SETTINGS not in model:
+        return model
+    return {key: value for key, value in model.items() if key != CALL_SETTINGS}
+
+
+# What a call's own settings may never change, set again after them: codex_once's and
+# goal.config_overrides' (the call options cannot name any of them; this keeps it so).
+PROTECTED_EXEC = {"approval_policy": "never", "history.persistence": "none",
+                  "check_for_update_on_startup": False}
+PROTECTED_GOAL = {"approval_policy": "never", "check_for_update_on_startup": False, "notify": []}
+ROLLOUT_COPY = "rollout.jsonl"  # a base model call's copy of Codex's session file (keep_rollout)
+
+
 def claude_warnings(model, shell):
     """What looks wrong in a Claude Code model, as warnings (SPEC 7.2 row 54): a gpt- model, and a
     shell on native Windows, where Claude Code cannot sandbox it (a `command` that starts with wsl
@@ -3236,24 +3474,30 @@ class Spending:
     model: str | None  # its model and effort (its last turn_context)
     effort: str | None
     limit: str | None  # Codex's words when a turn of it ended at the usage limit during the call
+    total: dict | None = None  # counted=True: the thread's running total, as Codex keeps it
 
 
 SPENDING_MARKS = ('"token_usage_record"', '"SubAgentActivity"', '"turn_context"', '"task_complete"')
+COUNTED_MARKS = (*SPENDING_MARKS, '"compacted"', '"token_count"')
 
 
-def session_spending(path, own, since, turns=None):
+def session_spending(path, own, since, turns=None, counted=False):
     """What the thread `own` of a session file did for a call that began at `since` (a Spending;
     None when the file cannot be read): its own token_usage_records of the call's root turns
     (`turns`; None: of the requests made from `since` on), the sub-agents its SubAgentActivity items
-    name, its model and effort, and the words of a turn that ended at the usage limit."""
+    name, its model and effort, and the words of a turn that ended at the usage limit. counted:
+    as Codex counts (stopped_usage): its compaction requests (named by its compacted records) are
+    left out, as Codex's totals leave them out, and Spending.total is the thread's running total
+    that its last token_count holds (what Codex goes on from when the thread is resumed)."""
     found = Spending({key: 0 for key in SUB_AGENT_KEYS}, [], None, None, None)
+    requests, compactions = [], set()  # (response id, usage) of the call's own requests
     try:
         stream = open(path, encoding="utf-8", errors="replace")
     except OSError:
         return None
     with stream:
         for line in stream:
-            if not any(mark in line for mark in SPENDING_MARKS):
+            if not any(mark in line for mark in (COUNTED_MARKS if counted else SPENDING_MARKS)):
                 continue  # only these lines matter, and a long session's file is large
             try:
                 event = json.loads(line)
@@ -3268,8 +3512,15 @@ def session_spending(path, own, since, turns=None):
                 usage = payload.get("usage")
                 mine = payload.get("root_turn_id") in turns if turns is not None else recent
                 if mine and isinstance(usage, dict):
-                    for key in SUB_AGENT_KEYS:
-                        found.spent[key] += count(usage.get(key))
+                    requests.append((payload.get("response_id"), usage))
+            elif counted and event.get("type") == "compacted":
+                if isinstance(payload.get("compaction_response_id"), str):
+                    compactions.add(payload["compaction_response_id"])
+            elif counted and payload.get("type") == "token_count":
+                info = payload.get("info") if isinstance(payload.get("info"), dict) else {}
+                total = info.get("total_token_usage")
+                if isinstance(total, dict):
+                    found.total = {key: count(total.get(key)) for key in SUB_AGENT_KEYS}
             elif event.get("type") == "turn_context":
                 found.model = text_or(payload.get("model"), found.model)
                 found.effort = text_or(payload.get("effort"), found.effort)
@@ -3282,6 +3533,11 @@ def session_spending(path, own, since, turns=None):
                 thread = item.get("agent_thread_id")
                 if isinstance(thread, str) and thread not in found.named:
                     found.named.append(thread)
+    for response, usage in requests:
+        if counted and response is not None and response in compactions:
+            continue
+        for key in SUB_AGENT_KEYS:
+            found.spent[key] += count(usage.get(key))
     return found
 
 
@@ -3395,27 +3651,102 @@ def with_sub_agents(usage, root, home, started, model):
 def stopped_usage(directory, model, environment, started, restored):
     """usage.json of a kept Codex exec call that ended before its turn.completed (a pause, a
     usage limit, a failure): what its thread's requests since the call began spent, as Codex's
-    session file holds them (one token_usage_record per request), marked "partial", with the
-    thread's total then ("thread_total": what the session had before, `restored`, and this), and a
-    record per sub-agent as with_sub_agents gives them. So the episode's tokens and the problem's
-    token limit count it at once, and a call that resumes the thread counts only its own
-    (session_totals). Nothing when the session file cannot be found or read. Never raises."""
+    session file holds them (one token_usage_record per request) and as Codex counts them (its
+    compaction requests left out, as its totals leave them out), marked "partial", with the
+    thread's total then ("thread_total": Codex's own running total, its file's last token_count;
+    without one, what the session had before, `restored`, and this), and a record per sub-agent as
+    with_sub_agents gives them. So the episode's tokens and the problem's token limit count it at
+    once, and a call that resumes the thread counts only its own (session_totals): the
+    turn.completed of the resumed thread goes on from that same running total, so a compaction of
+    the stopped call can no longer make it look smaller than the total taken off it, when
+    codex_own kept the whole total, counting the stopped call twice. Nothing when the session file
+    cannot be found or read. Never raises."""
     try:
         thread = thread_of(directory / "stdout.jsonl")
         home = codex_home({**os.environ, **(environment or {})})
         found = session_file(home, thread) if thread else None
-        spent = session_spending(found[0], thread, started) if found else None
+        spent = session_spending(found[0], thread, started, counted=True) if found else None
         if spent is None or not any(spent.spent.values()):
             return
         record = {**spent.spent, "partial": True, "source": str(found[0])}
         total = dict(restored or {})
         for key in CODEX_COUNTS:
             total[key] = count(total.get(key)) + count(spent.spent.get(key))
+        own = spent.total
+        if own and count(own.get("input_tokens")) >= count((restored or {}).get("input_tokens")):
+            total = {**total, **own}
         record["thread_total"] = total
         usage, _ = with_sub_agents([record], thread, home, started, model)
         write_json(directory / "usage.json", usage)
     except Exception:  # noqa: BLE001, S110 -- counting must never fail a call.
         pass
+
+
+# What a rollout copy leaves out (keep_rollout): the account's ids and the repository's git state
+# in the session header, and the plan's rate-limit details but the primary window (the records are
+# read by the proposer, which has the network).
+ROLLOUT_HIDDEN = {"session_meta": ("creator_account_id", "creator_user_id", "git")}
+
+
+def redacted_rollout_line(line):
+    """One line of a session file as the records keep it (ROLLOUT_HIDDEN). A line that is not a
+    JSON object is kept as it is."""
+    try:
+        record = json.loads(line)
+    except (ValueError, RecursionError):
+        return line
+    if not isinstance(record, dict) or not isinstance(record.get("payload"), dict):
+        return line
+    payload, changed = record["payload"], False
+    for key in ROLLOUT_HIDDEN.get(record.get("type"), ()):
+        if key in payload:
+            del payload[key]
+            changed = True
+    limits = payload.get("rate_limits")
+    if payload.get("type") == "token_count" and isinstance(limits, dict):
+        payload["rate_limits"] = {"primary": limits.get("primary")}
+        changed = True
+    if not changed:
+        return line
+    return json.dumps(record, ensure_ascii=False) + "\n"
+
+
+def keep_rollout(directory, thread, home, named=None):
+    """Copy Codex's session file of a base model call's thread (its rollout: one record per model
+    request, compaction requests included, and every item the model saw) into the call folder as
+    rollout.jsonl, at the end of the call, however it ended, without what ROLLOUT_HIDDEN names.
+    The proposer's sandbox cannot read the Codex home, and Codex may prune it, so the records must
+    hold every request (tokenprofile.py reads the copies and the Codex home, the largest first).
+    `named`: the path the server gave for the thread (a goal session), used when its file name
+    names the thread; else the thread's file in the Codex home `home`. A thread with no session
+    file (the stand-ins of the tests) is no warning; a file that cannot be copied is one. Never
+    raises. Returns the copy's path, or None."""
+    if not isinstance(thread, str) or not PLAIN_THREAD.fullmatch(thread):
+        return None
+    source = None
+    try:
+        if isinstance(named, str) and named:
+            path = Path(named)
+            if path.name.endswith(f"-{thread}.jsonl") and path.is_file():
+                source = path
+        if source is None and home is not None:
+            found = session_file(home, thread)
+            source = found[0] if found else None
+        if source is None:
+            return None
+        target = Path(directory) / ROLLOUT_COPY
+        temporary = target.with_name(target.name + ".tmp")
+        with open(source, encoding="utf-8", errors="replace") as reading, \
+                open(temporary, "w", encoding="utf-8") as writing:
+            for line in reading:
+                writing.write(redacted_rollout_line(line))
+        temporary.replace(target)
+        return target
+    except Exception as error:  # noqa: BLE001 -- a copy for the records must not fail a call
+        warn(f"Codex's session file of the call {directory} ({source}) could not be copied into "
+             f"its folder ({error!r}): its token profile reads the Codex home instead",
+             {"source": "call", "where": str(directory)})
+        return None
 
 
 def stopped_total(folder):
@@ -3502,6 +3833,13 @@ def codex_once(
         overrides["model_auto_compact_token_limit"] = model["compact_tokens"]
     if sys.platform == "win32":
         overrides["windows.sandbox"] = model.get("windows_sandbox", "unelevated")
+    # A base model call's own options (llm(..., codex=...)): after every other setting, so that
+    # they win, and the settings they may never change set again after them.
+    own, option_records = call_settings(model, directory) if not ask else ({}, {})
+    if own:
+        write_call_files(model, directory)
+        overrides.update(own)
+        overrides.update(PROTECTED_EXEC)
     kept = session.kept()
     command = [
         *model["command"],
@@ -3580,7 +3918,7 @@ def codex_once(
     write_json(
         directory / "request.json",
         {
-            "model": model,
+            "model": recorded_model(model),
             "kind": session.kind,
             "step": session.step,
             "model_name": session.model_name,
@@ -3600,6 +3938,7 @@ def codex_once(
             "requested_overrides": overrides,
             "note": "Requested settings; managed policy can further restrict permissions.",
             **session.record,
+            **option_records,
         },
     )
     warnings = {}
@@ -3746,6 +4085,10 @@ def codex_once(
             stopped_usage(directory, model, environment, started, restored)
         if ask:
             clear_temp(temp)
+        else:  # a base model call, however it ended: Codex's file of its thread, for the records
+            thread = (told[0] if told else None) or thread_of(directory / "stdout.jsonl")
+            thread = thread or (session.session_id if session.resume else None)
+            keep_rollout(directory, thread, codex_home({**os.environ, **environment}))
         record_reasoning(directory)
 
 
@@ -4478,13 +4821,20 @@ class Connection:
             slot.append({"error": "The controller closed the connection", "kind": "infrastructure"})
             slot[0].set()
 
-    def call(self, prompt, model, goal):
+    def call(self, prompt, model, goal, codex=None):
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("llm expects a nonempty string prompt")
         if model is not None and not isinstance(model, str):
             raise ValueError("llm model must be a string or None")
         if not isinstance(goal, bool):
             raise ValueError("llm goal must be True or False")
+        if codex is not None and not isinstance(codex, dict):
+            raise ValueError("llm codex must be a dict of named Codex options, or None")
+        if codex:
+            try:
+                json.dumps(codex)
+            except (TypeError, ValueError) as error:
+                raise ValueError(f"llm codex must hold JSON values only: {error}") from None
         slot = [threading.Event()]
         with self.lock:
             if self.closed:
@@ -4493,6 +4843,8 @@ class Connection:
             self.pending[self.last] = slot
             request = {"type": "call", "id": self.last, "prompt": prompt}
             request.update(model=model, goal=goal)
+            if codex:  # only then: the message of a call without options is as it always was
+                request["codex"] = codex
             self.writer.write(json.dumps(request) + "\n")
             self.writer.flush()
         slot[0].wait()
@@ -4523,10 +4875,13 @@ def main():
     connection = Connection()
     connection.send({"type": "ready", "pid": os.getpid()})
 
-    def llm(prompt, model=None, goal=False):
-        return connection.call(prompt, model, goal)
+    def llm(prompt, model=None, goal=False, codex=None):
+        return connection.call(prompt, model, goal, codex)
 
     llm.models = list(SETTINGS["models"])
+    # What each base model offers llm(..., codex=...): {model: {option: values, {min, max} or
+    # "text"}}; the controller checks every call's options against it.
+    llm.options = {name: dict(offer) for name, offer in (SETTINGS.get("options") or {}).items()}
     llm.budget = connection.budget
     try:
         with open("problem.md", encoding="utf-8", newline="") as stream:
@@ -4680,19 +5035,20 @@ def child_environment():
 #   call works in: a goal session's Codex thread, a plain call's Codex thread or Claude Code
 #   session; null until it is known), "usage" (token categories spent so far), "resumed_from" (the
 #   call folder it continues), "lost" (true: the session it was to resume was gone, or its context
-#   window was full), "full" (true: the latter)}. (Entries of
-#   older records may also have an "effort": nothing reads it: a call has no effort of its own,
-#   every call runs with its model's settings; and older plain calls have no thread_id: their
-#   sessions were not kept.)
+#   window was full), "full" (true: the latter), "codex" (only a call with options of its own:
+#   llm(..., codex={...}), as normal_options keeps them)}. (Entries of older records may also have
+#   an "effort", which nothing reads: a call sets its effort only through its "codex" options; and
+#   older plain calls have no thread_id: their sessions were not kept.)
 # Its state: "running" (started, not ended: a call that a pause or a crash stopped stays so),
 # "done" (its answer is in its response.txt), "failed" (a permanent failure) or "replaced" (a
 # later call continues it: a retry after a transient failure, or a call recorded before a pause).
 #
 # A resumed episode (run_harness(..., resume=True)) restarts the harness, whose solve() runs again
-# from the top. Each llm() call is matched to the journal by (model, goal, prompt hash), each
-# entry used once: a "done" entry answers at once from its response.txt (no new call, no new
-# cost); a "running" one is continued in a new call folder (a goal session resumes its thread, a
-# plain call resumes its session: Episode.plain_session); anything else is an ordinary new call.
+# from the top. Each llm() call is matched to the journal by (model, goal, prompt hash, and its
+# options when it has some: call_key), each entry used once: a "done" entry answers at once from
+# its response.txt (no new call, no new cost); a "running" one is continued in a new call folder
+# (a goal session resumes its thread, a plain call resumes its session: Episode.plain_session);
+# anything else is an ordinary new call.
 #
 # What a call type needs from its episode (Episode.call passes the journal entry along):
 #  * entry["thread_id"] and entry["resumed_from"] tell a call what to continue;
@@ -4736,10 +5092,11 @@ class Request:
 
     id: int
     name: str  # the base model's name (llm(model=...); its "model" setting)
-    profile: dict  # that base model's settings: every call runs with them
+    profile: dict  # the settings this call runs with: its model's, its own options laid over them
     prompt: str
     goal: bool = False  # a goal session
     recorded: dict | None = None  # the journal entry of this call from before a pause, if any
+    codex: dict | None = None  # its own options (llm(..., codex=...), normal_options); None: none
 
 
 @dataclass(frozen=True)
@@ -4790,8 +5147,14 @@ def prompt_hash(prompt):
 
 def call_key(entry):
     """What makes two calls the same call when a resumed harness repeats them: the model, whether
-    it is a goal session, and the exact prompt. (A call has no effort of its own.)"""
-    return (entry["model"], bool(entry["goal"]), entry["prompt_sha256"])
+    it is a goal session, the exact prompt, and the call's own Codex options when it has some (as
+    canonical JSON: another option is another call). A call without options keeps the key it
+    always had, and an older entry's "effort" is not part of it."""
+    key = (entry["model"], bool(entry["goal"]), entry["prompt_sha256"])
+    options = entry.get("codex")
+    if options:
+        key += (json.dumps(options, sort_keys=True, separators=(",", ":")),)
+    return key
 
 
 # llm.budget() answers journaled in state.json, at most (a harness that polls it in a loop would
@@ -4873,8 +5236,10 @@ class Episode:
                     f"Two base models of this step are both {model['model']!r}: "
                     "llm(model=...) reaches the first one"
                 )
-            else:
-                self.models[model["model"]] = dict(model)
+            else:  # (a call's own settings come from its options alone: with_call_options)
+                self.models[model["model"]] = {
+                    key: value for key, value in model.items() if key != CALL_SETTINGS
+                }
         self.names = list(self.models)
         # There is no limit on the number of llm() calls (the harness decides how many it needs).
         self.timeout = limits.get("problem_timeout_seconds", 0)
@@ -5106,6 +5471,8 @@ class Episode:
                 "thread_id": again["thread_id"] if again else None,
                 "usage": {},
             }
+            if request.codex:  # only a call with options of its own (call_key)
+                entry["codex"] = request.codex
             if again is not None:
                 entry["resumed_from"] = again["dir"]
                 if again["state"] == "running":
@@ -5187,7 +5554,9 @@ class Episode:
         self.temp = self.episode / "tmp"
         self.temp.mkdir(exist_ok=True)
         (self.work / "problem.md").write_text(self.problem, encoding="utf-8", newline="")
-        settings = json.dumps({"models": self.names})
+        # llm.models, and llm.options: what each base model offers llm(..., codex=...)
+        offers = {name: offered_options(model) for name, model in self.models.items()}
+        settings = json.dumps({"models": self.names, "options": offers})
         boot = self.episode / "boot.py"
         boot.write_text(BOOT.replace("__SETTINGS__", repr(settings)), encoding="utf-8")
         self.save_state()
@@ -5204,9 +5573,11 @@ class Episode:
                 "cwd": str(self.work),
                 "episode": str(self.episode),
                 "sandbox": "codex" if self.sandbox else "none",
-                # The base models ("students" is the key the web UI reads).
+                # The base models ("students" is the key the web UI reads), each with what it
+                # offers llm(..., codex=...) (llm.options).
                 "students": [
-                    {key: model.get(key) for key in ("model", "backend", "effort")}
+                    {**{key: model.get(key) for key in ("model", "backend", "effort")},
+                     "call_options": offered_options(model)}
                     for model in self.models.values()
                 ],
                 "limits": {
@@ -5517,9 +5888,10 @@ class Episode:
         message.update({"text": text} if error is None else {"error": error, "kind": kind})
         self.outbox.put(message)
 
-    def invalid(self, prompt, name, goal=False):
+    def invalid(self, prompt, name, goal=False, codex=None):
         """Why an llm() request is not one (the harness gets a ValueError with these words), or
-        None."""
+        None. This is the check that counts (the harness's own, in BOOT, only makes the errors
+        early): a Codex option is one its model offers (call_option_problem)."""
         if not isinstance(prompt, str) or not prompt.strip():
             return "llm expects a nonempty string prompt"
         try:
@@ -5530,10 +5902,10 @@ class Episode:
             return f"Unknown model {name!r}; llm.models is {self.names}"
         if not isinstance(goal, bool):
             return "llm goal must be True or False"
-        backend = self.models[name or self.names[0]].get("backend", "claude")
-        if goal and backend != "codex":
+        model = self.models[name or self.names[0]]
+        if goal and model.get("backend", "claude") != "codex":
             return GOAL_NEEDS_CODEX
-        return None
+        return call_option_problem(codex, model, name or self.names[0])
 
     def request(self, message):
         identifier = message["id"]
@@ -5542,12 +5914,15 @@ class Episode:
             self.reply(identifier, error=error, kind="infrastructure")
             return
         prompt, name, goal = message.get("prompt"), message.get("model"), message.get("goal", False)
-        problem = self.invalid(prompt, name, goal)
+        codex = message.get("codex")
+        problem = self.invalid(prompt, name, goal, codex)
         if problem:
             self.reply(identifier, error=problem, kind="invalid")
             return
         name = name or self.names[0]
-        request = Request(identifier, name, self.models[name], prompt, goal)
+        options = normal_options(codex)
+        profile = with_call_options(self.models[name], options)
+        request = Request(identifier, name, profile, prompt, goal, codex=options)
         request.recorded = self.match(request)
         if request.recorded is not None and request.recorded["state"] == "done":
             answer = self.recorded_answer(request.recorded)
@@ -5563,7 +5938,8 @@ class Episode:
         this run) that this call repeats, or None. The first call that matches none, while
         recorded calls are left, is where the harness's calls differ from the recorded ones: a
         warning, and it and the calls after it are new."""
-        wanted = (request.name, request.goal, prompt_hash(request.prompt))
+        wanted = call_key({"model": request.name, "goal": request.goal,
+                           "prompt_sha256": prompt_hash(request.prompt), "codex": request.codex})
         with self.state_lock:
             for entry in self.recorded:
                 if call_key(entry) == wanted:
@@ -5571,9 +5947,11 @@ class Episode:
                     return entry
             if self.recorded and not self.differs:
                 self.differs = True
+                options = (f" (with the Codex options {', '.join(sorted(request.codex))})"
+                           if request.codex else "")
                 self.warnings.append(
-                    f"The harness's call to {request.name} is not one of the calls recorded "
-                    "before the pause: it and the calls after it are new calls"
+                    f"The harness's call to {request.name}{options} is not one of the calls "
+                    "recorded before the pause: it and the calls after it are new calls"
                 )
             # A new call while recorded llm.budget() answers are left: those answers were given
             # on another path, so they are dropped now (the next state.json write drops them too)
@@ -5761,6 +6139,8 @@ class Episode:
             hidden=tuple(self.deny_read),
             profile=BASE_PROFILE,
             env={"MH_EPISODE": str(self.directory)},  # (leftovers.py)
+            # what the harness asked (its options; request.json also has what they set)
+            record={"call_options": request.codex} if request.codex else {},
         )
         prompt = request.prompt
         if request.goal:
@@ -6046,6 +6426,7 @@ class Episode:
         reason = INTERRUPT.reason() or {"kind": "stopped", "detail": "", "at": ""}
         pause = {key: reason[key] for key in ("kind", "detail", "at")}
         self.save_state("paused", pause)
+        self.profile()  # the token profile so far (its files; the end writes it again)
         return {
             "status": "paused",
             "pause": pause,
@@ -6115,10 +6496,27 @@ class Episode:
         if carried:
             result["carried"] = carried
         write_json(self.directory / "result.json", result)
+        # The token profile (token_profile.json and .md), which reads result.json: its summary
+        # goes into result.json too. It can never fail the episode: a failure is a warning.
+        result["profile"] = self.profile()
+        if not result["profile"].get("ok"):
+            self.warnings.append(f"The token profile of {self.directory.name} was not written: "
+                                 f"{result['profile'].get('error')}")
+            result["warnings"] = self.warnings
+        write_json(self.directory / "result.json", result)
         self.save_state("limit" if status == "limit" else "done")
         if copied and self.episode is not None:
             shutil.rmtree(self.episode, ignore_errors=True)
         return result
+
+    def profile(self):
+        """The token profile of the episode so far (tokenprofile.profile_episode: its files in
+        the episode's folder) and its summary; {"ok": false, "error"} when it failed. Never
+        raises."""
+        try:
+            return tokenprofile.profile_episode(self.directory)
+        except Exception as error:  # noqa: BLE001 -- the profile must never fail an episode
+            return {"ok": False, "error": f"{type(error).__name__}: {error}"}
 
 
 def run_harness(
@@ -6139,10 +6537,13 @@ def run_harness(
 ):
     """Run solve(problem, llm) from the frozen source in a sandboxed child process.
 
-    The harness's llm is llm(prompt, model=None, goal=False) -> str: a new session of a base model
-    that returns its final message. It chooses only WHICH base model; every call runs with that
-    model's settings (effort, tools, shell, web_search, ultracode, env ...), and there is no limit
-    on how many calls it makes.
+    The harness's llm is llm(prompt, model=None, goal=False, codex=None) -> str: a new session of
+    a base model that returns its final message. Every call runs with that model's settings
+    (effort, tools, shell, web_search, ultracode, env ...), but for what its own Codex options set
+    (codex: a dict of named options, CALL_OPTIONS, as far as the model offers them: llm.options;
+    the controller checks them, and a bad one is a ValueError in the harness). There is no limit
+    on how many calls it makes. At the end (and at a pause) the episode's token profile is written
+    in `directory` (token_profile.json and .md), and result.json has its summary ("profile").
 
     models (the base models): model entries, the default first; llm's model names are their
     "model" (an entry may carry its name in the workflow file as "name", for the records).

@@ -1145,7 +1145,7 @@ class EpisodeTests(Folder):
         )
         self.assertEqual(result["status"], "ok", result)
         shown = self.solver("proof.md").read_text().splitlines()
-        self.assertEqual(shown[0], "(prompt, model=None, goal=False)")
+        self.assertEqual(shown[0], "(prompt, model=None, goal=False, codex=None)")
         for line, name in zip(shown[1:4], ("effort", "max_calls", "n")):
             self.assertIn(f"unexpected keyword argument '{name}'", line)
         self.assertEqual(shown[4], "['fake-codex', 'fake-claude']")

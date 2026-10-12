@@ -87,14 +87,45 @@ MODEL_KEYS = {
     "windows_sandbox": "unelevated",  # codex only
     "compact_tokens": 0,  # codex only
     "ultracode": False,  # base models only, claude only: the sub-agent tools in its sessions
+    # base models only, codex only: what a harness may set per call (llm(..., codex={...})):
+    # {option: a list of values, {min, max} (a whole number) or text}; a missing option is not
+    # offered (CALL_OPTIONS, check_call_options)
+    "call_options": {},
     "price_input": None,  # required for a model a run_harness step lists
     "price_cached_input": None,
     "price_cache_write": None,
     "price_output": None,
 }
 ONLY_FOR = {"shell": "claude", "windows_sandbox": "codex", "compact_tokens": "codex",
-            "ultracode": "claude", "sub_agents": "codex"}
-BASE_MODEL_KEYS = ("tools", "shell", "compact_tokens", "ultracode") + PRICES  # base models only
+            "ultracode": "claude", "sub_agents": "codex", "call_options": "codex"}
+BASE_MODEL_KEYS = ("tools", "shell", "compact_tokens", "ultracode", "call_options") + PRICES
+# The named options of llm(..., codex={...}) (README.md, "What llm() does"): the Codex setting
+# each one sets, its kind and what it may be (a choice's values, a whole number's bounds, a
+# text's length in characters). runtime.CALL_OPTIONS is the same table (this file cannot import
+# the runner; tests/test_costopt_runtime.py checks that they agree); the controller holds every
+# offer to it, whatever call_options says.
+CALL_OPTIONS = {
+    "effort": ("model_reasoning_effort", "choice", ("low", "medium", "high", "xhigh", "max")),
+    "verbosity": ("model_verbosity", "choice", ("low", "medium", "high")),
+    "web_search": ("web_search", "choice", ("disabled", "cached", "live")),
+    "web_context": ("tools.web_search.context_size", "choice", ("low", "medium", "high")),
+    "compact_tokens": ("model_auto_compact_token_limit", "number", (20000, 400000)),
+    "tool_output_tokens": ("tool_output_token_limit", "number", (500, 50000)),
+    "shell": ("features.shell_tool", "choice", (True, False)),
+    "developer_instructions": ("developer_instructions", "text", (0, 16000)),
+    "base_instructions": ("model_instructions_file", "text", (200, 60000)),
+}
+WEB_SEARCH_RANK = {"disabled": 0, "cached": 1, "indexed": 2, "live": 3}  # how open web search is
+# Options that are not offered, and why (their warning says so).
+NOT_OFFERED = {
+    "goal_token_budget": "the goal token budget is not offered: goal.py takes a goal stopped at "
+                         "its budget for a permanent failure",
+    "fast": "never offered: what the Fast tier costs (the plan's usage) is not in the weighted "
+            "tokens",
+    "service_tier": "never offered: what the Fast tier costs (the plan's usage) is not in the "
+                    "weighted tokens",
+    "model": "never offered: llm(model=...) chooses the base model",
+}
 FLOW_KEYS = {
     "title": None,
     "records": REQUIRED,
@@ -173,7 +204,7 @@ OUTPUTS = {
     "copy": ("folder", "from", "files"),
     "run_harness": ("status", "output", "calls", "seconds", "paused_seconds", "waits", "tokens",
                     "memory_peak_mb", "memory", "usage", "limit", "limit_value", "used", "error",
-                    "folder", "draft"),
+                    "folder", "draft", "profile"),
     "ask": ("text", "attempts", "failed_attempts", "workspace", "folder", "calls", "session",
             "model", "effort"),
     "choose": ("round", "folder", "files", "ranking"),
@@ -792,6 +823,8 @@ def check_model(workflow, warn, name, entry, used, priced):
         warn(f"{where}.fast must be true or false: it counts as false", f"{where}.fast")
     if backend == "codex":
         check_sub_agents(workflow, warn, where, entry)
+        if "call_options" in entry:
+            check_call_options(warn, where, entry, priced)
     allowed = SUMMARIES.get(backend if isinstance(backend, str) else "codex", SUMMARIES["codex"])
     if "reasoning_summary" in entry and entry["reasoning_summary"] not in allowed:
         warn(f"{where}.reasoning_summary must be one of {', '.join(allowed)}",
@@ -843,6 +876,85 @@ def check_sub_agents(workflow, warn, where, entry):
         warn(f"runner.codex_sub_agents is missing: {where} gets only agents.enabled=true and "
              "features.multi_agent_v2.enabled=true; Codex's own mode text then applies (at max "
              "and xhigh it tells the model not to delegate unless asked)", f"{where}.sub_agents")
+
+
+def yaml_word(value):
+    """A value as the workflow file writes it: true, false, a word, a number."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def same_value(value, allowed):
+    """Whether value is one of `allowed` with its type too (true is not 1, "1" is not 1)."""
+    return any(value == item and type(value) is type(item) for item in allowed)
+
+
+def whole_number(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def check_call_options(warn, where, entry, priced):
+    """A Codex model's call_options: what a harness may set per call (llm(..., codex={...})).
+    Every finding is a warning, and what it names is not offered (runtime.offered_options leaves
+    it out; a range beyond the hard bounds is held to them): a call_options that is not a
+    mapping; an option that is not one of CALL_OPTIONS (NOT_OFFERED says why some never are); a
+    spec that is not the option's kind (a list of values, {min, max} of whole numbers, or text); a
+    value the option cannot take (effort ultra among them); a range beyond the hard bounds, or
+    empty; web_search more open than the model's own; shell true on a model without tools; and an
+    offer on a model that no run_harness step lists."""
+    path = f"{where}.call_options"
+    offer = entry.get("call_options")
+    if not isinstance(offer, dict):
+        warn(f"{path} must be a mapping of option: what a harness may give: nothing is offered",
+             path)
+        return
+    if offer and not priced:
+        warn(f"{path}: {where} is not a base model of any run_harness step, so no harness calls it",
+             path)
+    own = entry.get("web_search", "live")
+    for name, spec in offer.items():
+        place = f"{path}.{name}"
+        if name not in CALL_OPTIONS:
+            why = NOT_OFFERED.get(name, f"the options are {', '.join(CALL_OPTIONS)}")
+            warn(f"{place} is not an option of llm(..., codex=...) ({why}): ignored", place)
+            continue
+        _, kind, allowed = CALL_OPTIONS[name]
+        if kind == "choice":
+            if not isinstance(spec, list) or not spec:
+                warn(f"{place} must be a list of the values a harness may give (of "
+                     f"{', '.join(yaml_word(v) for v in allowed)}): not offered", place)
+                continue
+            for value in spec:
+                if not same_value(value, allowed):
+                    extra = " (ultra is never offered)" if value == "ultra" else ""
+                    warn(f"{place}: {yaml_word(value)} is not one of "
+                         f"{', '.join(yaml_word(v) for v in allowed)}{extra}: not offered", place)
+                elif name == "web_search" and WEB_SEARCH_RANK[value] > WEB_SEARCH_RANK.get(own, 0):
+                    warn(f"{place}: {value} is more open than {where}.web_search ({own}): a call "
+                         "never searches more than its model: not offered", place)
+                elif name == "shell" and value is True and entry.get("tools", True) is not True:
+                    warn(f"{place}: true, but {where}.tools is not true: a call never gets a shell "
+                         "its model has not: not offered", place)
+        elif kind == "number":
+            low, high = allowed
+            if not (isinstance(spec, dict) and spec and set(spec) <= {"min", "max"}
+                    and all(whole_number(value) for value in spec.values())):
+                warn(f"{place} must be {{min, max}}, whole numbers from {low} to {high}: not "
+                     "offered", place)
+                continue
+            given_low, given_high = spec.get("min", low), spec.get("max", high)
+            if given_low < low:
+                warn(f"{place}: min {given_low} is below {low}, the lowest a harness may give: "
+                     f"{low} is used", place)
+            if given_high > high:
+                warn(f"{place}: max {given_high} is above {high}, the highest a harness may give: "
+                     f"{high} is used", place)
+            if max(given_low, low) > min(given_high, high):
+                warn(f"{place}: no whole number is left between min and max: not offered", place)
+        elif spec != "text":
+            warn(f"{place} must be text (a harness gives a text of {allowed[0]} to {allowed[1]} "
+                 "characters): not offered", place)
 
 
 def check_runner(workflow, warn):

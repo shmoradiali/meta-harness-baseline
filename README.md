@@ -19,16 +19,16 @@ incumbent harness is kept, and a gate decides whether each candidate replaces it
 
 ## Layout
 
-The root holds five files and these folders:
+The root holds six files and these folders:
 
 | Path | What it holds |
 | --- | --- |
-| `README.md`, `META_HARNESS_V3.md`, `pyproject.toml`, `requirements.txt`, `.gitignore` | the five files (`META_HARNESS_V3.md` explains version 3) |
-| `runner/` | the runner. `run.py` is the command line. `workflow.py` reads the YAML, `yamledit.py` edits it without losing comments, `engine.py` walks a flow, `steps.py` has the step kinds, `trash.py` archives a folder's contents (or moves them to the macOS Trash). `runtime.py`, `goal.py`, `appserver.py` start and watch the model CLIs. `resources.py`, `limits.py` measure memory and the weekly limit. `import_v1_run.py` imports a run of the old format |
+| `README.md`, `META_HARNESS_V3.md`, `COST_OPT.md`, `pyproject.toml`, `requirements.txt`, `.gitignore` | the six files (`META_HARNESS_V3.md` explains version 3, `COST_OPT.md` the cost-opt search) |
+| `runner/` | the runner. `run.py` is the command line. `workflow.py` reads the YAML, `yamledit.py` edits it without losing comments, `engine.py` walks a flow, `steps.py` has the step kinds, `trash.py` archives a folder's contents (or moves them to the macOS Trash). `runtime.py`, `goal.py`, `appserver.py` start and watch the model CLIs. `tokenprofile.py` writes the token profiles of harness runs. `resources.py`, `limits.py` measure memory and the weekly limit. `import_v1_run.py` imports a run of the old format |
 | `ui/` | the web UI (`python ui/web_ui.py`) |
-| `prompts/` | the long texts the YAML refers to: `proposer.md`, `research.md`, `research_task.md`, `judge.md`, `judge_retry.md`, `judge_schema.json`; for v3 also `proposer_v3.md`, `grader.md`, `grader_retry.md`, `grader_schema.json` |
-| `workflows/` | workflow files. `workflow.yaml`, `workflow.smoke.yaml` and `workflow.v3.yaml` are shipped. `workflow.local.yaml` is yours (git-ignored) |
-| `datasets/`, `papers-evolution/` | v3's data set (`datasets/v3/`: search, campaign, test, answers) and the harness-evolution library (git-ignored, like `jobs/`) |
+| `prompts/` | the long texts the YAML refers to: `proposer.md`, `research.md`, `research_task.md`, `judge.md`, `judge_retry.md`, `judge_schema.json`; for v3 also `proposer_v3.md`, `grader.md`, `grader_retry.md`, `grader_schema.json`; for cost-opt also `proposer_costopt.md`, `research_costopt.md`, `research_task_costopt.md` |
+| `workflows/` | workflow files. `workflow.yaml`, `workflow.smoke.yaml`, `workflow.v3.yaml` and `workflow.costopt.yaml` are shipped. `workflow.local.yaml` is yours (git-ignored) |
+| `datasets/`, `papers-evolution/` | v3's data set (`datasets/v3/`: search, campaign, test, answers), the cost-opt data set (`datasets/costopt/`: problems, test, answers, `MANIFEST.json`) and the harness-evolution library (git-ignored, like `jobs/`) |
 | `seeds/` | the starting harnesses: `seeds/goal/` (see The seed harness) and v3's `seeds/v3/` |
 | `jobs/` | your problems, one file each (see [jobs/README.md](jobs/README.md)) |
 | `answers/` | reference answers, read by the proposer only |
@@ -37,7 +37,7 @@ The root holds five files and these folders:
 | `tests/` | offline tests |
 | `archive/` | old material, and the runs you deleted (`archive/deleted-runs/`) |
 
-Git tracks the code, the prompts, the three shipped workflow files and the two documents. It does
+Git tracks the code, the prompts, the four shipped workflow files and the three documents. It does
 not track `jobs/`, `answers/`, `papers/`, `runs/`, `seeds/`, `datasets/`, `papers-evolution/`,
 `tests/` and `archive/` (an empty `.gitkeep` file keeps most of them as folders).
 
@@ -92,7 +92,7 @@ value is hidden.
 | Section | What it holds |
 | --- | --- |
 | `folders` | names for paths: `run` (the search's records), `problems`, `answers`, `papers`, `research`. A relative path is relative to the folder of the YAML file |
-| `models` | how each model is called: `backend` (`codex` or `claude`), `command`, `model`, `effort` (`low` to `max`; Codex also `ultra` on the models that offer it: `xhigh` per agent for gpt-6.1-sol and gpt-6-astra, `max` for the others, handing work to sub-agents only with `sub_agents: true`), `reasoning_summary`, `timeout_seconds`, `web_search`, `env`, `fast`, and for Codex `sub_agents` (Codex's sub-agents in every call of the model, at the model's own effort, with `runner.codex_sub_agents`). A base model also has `tools`, `shell`, `ultracode`, `compact_tokens` and the four `price_*` token weights |
+| `models` | how each model is called: `backend` (`codex` or `claude`), `command`, `model`, `effort` (`low` to `max`; Codex also `ultra` on the models that offer it: `xhigh` per agent for gpt-6.1-sol and gpt-6-astra, `max` for the others, handing work to sub-agents only with `sub_agents: true`), `reasoning_summary`, `timeout_seconds`, `web_search`, `env`, `fast`, and for Codex `sub_agents` (Codex's sub-agents in every call of the model, at the model's own effort, with `runner.codex_sub_agents`). A base model also has `tools`, `shell`, `ultracode`, `compact_tokens` and the four `price_*` token weights, and a Codex base model `call_options`: what a harness may set call by call (`llm(..., codex={...})`, in "What `llm()` does"; the default `{}` offers nothing) |
 | `limits` | the limits of one harness run: `problem_timeout_seconds`, `problem_token_limit`, `max_parallel_calls` (0 means no cap). There is no limit on the number of calls |
 | `flows` | the graphs: `search` and `research` |
 | `steps` | what the nodes do |
@@ -149,7 +149,7 @@ before the step), `save` (files to write) and `private` (everything it writes go
 | --- | --- | --- |
 | `copy` | copies a folder into the step's records | `folder`, `from`, `files` (name to sha256) |
 | `for_each` | runs inner steps (`do`) for each item of `items`, `parallel` items at a time (0 means all), and sums them up with `summary` | the `summary` values |
-| `run_harness` | runs a harness on one problem. Its `llm()` calls reach the base models in `models`. Optional: `draft` (a file name in the working folder, or none: when the run returned no text, the output `draft` is that file as the run left it, a limit included, read from the records' copy of `work/`; over 400,000 bytes it is not read, with a warning), `carry` (`{name: folder}`: a folder carried from run to run of a problem; a new run starts with a copy in its working folder (the kept version, else the latest of its history, else an empty folder), and its records keep that copy in `solver-NNN/carried/<name>/`; a run that ends scored puts its version back, every earlier version kept in `<folder>.history/NNN/`; links, hard-linked files and files over `runner.copy_limit_mb` are never carried, and a version in which no file is left never replaces a kept one that holds files; partial copies a crash left behind are removed; an error is a warning, and `result.json` is always written; a formula giving none carries nothing; give each problem its own folder) | `status` (`ok`, `limit`, `candidate_error`), `output`, `draft`, `calls`, `seconds`, `tokens`, `memory_peak_mb`, `usage`, `limit`, `error`, `folder` |
+| `run_harness` | runs a harness on one problem. Its `llm()` calls reach the base models in `models`. Optional: `draft` (a file name in the working folder, or none: when the run returned no text, the output `draft` is that file as the run left it, a limit included, read from the records' copy of `work/`; over 400,000 bytes it is not read, with a warning), `carry` (`{name: folder}`: a folder carried from run to run of a problem; a new run starts with a copy in its working folder (the kept version, else the latest of its history, else an empty folder), and its records keep that copy in `solver-NNN/carried/<name>/`; a run that ends scored puts its version back, every earlier version kept in `<folder>.history/NNN/`; links, hard-linked files and files over `runner.copy_limit_mb` are never carried, and a version in which no file is left never replaces a kept one that holds files; partial copies a crash left behind are removed; an error is a warning, and `result.json` is always written; a formula giving none carries nothing; give each problem its own folder) | `status` (`ok`, `limit`, `candidate_error`), `output`, `draft`, `calls`, `seconds`, `tokens`, `memory_peak_mb`, `usage`, `limit`, `error`, `folder`, `profile` (the summary of the run's token profile: `ok`, `complete` (every call read from its session file, so its compaction requests are counted), `weighted_all`, `weighted_counted`, `compaction_weighted`, `requests`, `compactions`, `calls`, `shares` with `reasoning`, `output`, `web`, `shell`, `tool_outputs`, `turn_inputs`, `system_prefix`, `compaction`, `cache_misses`, `other`, and `sources`; a formula reads `solver.profile.weighted_all` or `solver.profile.shares.reasoning`; `{ok: false, error}` when there is none) |
 | `ask` | one session of a model with a prompt from `texts`: a single call (the judge) or an agent with tools and folders (the proposer, the researcher). A `schema` holds the answer to a JSON object | `text` or the fields of the answer, `attempts`, `workspace`, `folder`, `calls`, `session` |
 | `compute` | named values from formulas | the names it computes |
 | `choose` | picks one round by ordered figures and copies one of its folders | `round`, `folder`, `files`, `ranking` |
@@ -217,7 +217,8 @@ runs/tcs2/
                                     a pause), session.json (the session's id), set-aside-001/
                                     (the previous round's src/ and rationale.md), rationale.md
       harness/, harness.json        the frozen harness the round evaluated
-      evaluation/                   items.json and one folder per problem
+      evaluation/                   items.json, one folder per problem, and token_profiles.md
+                                    and .json: the round table of the runs' token profiles
       evaluation.json               the round's totals
     10/handover/, handover.json     the harness chosen at the end
   private/            no model can read this folder
@@ -237,8 +238,48 @@ An item of a private `for_each` (v3's test) has one marker, in `private/`, with 
 judge's decision: score, category, verdict, edits, bugs), `judge-fixed-proof.md` (a repaired proof,
 for `PASS_WITH_FIX`), `result.json` (score, category, calls, seconds, tokens, memory, usage, limit,
 error, `solver_dir`, `judge_dir`) and `solver-NNN/`: the trajectory, with `harness.log`, `work/`
-(what the base models left in their working folder) and one `call-NNN/` per `llm()` call. A problem
-that was run again has several `solver-NNN/` folders. The last one is the scored run.
+(what the base models left in their working folder), `result.json` (the run's own: status, tokens,
+usage, ..., and `profile`, the summary of its token profile), `token_profile.md` and
+`token_profile.json` (Token profiles, below) and one `call-NNN/` per `llm()` call. A Codex call's
+folder also holds `rollout.jsonl`, a copy of Codex's own session file of the call's thread, and a
+call with options of its own `base_instructions.md` (What `llm()` does). A problem that was run
+again has several `solver-NNN/` folders. The last one is the scored run.
+
+**Token profiles.** At the end of every harness run (and at its pause: the profile so far) the
+runner writes `solver-NNN/token_profile.md` and `token_profile.json` (runner/tokenprofile.py; it
+never fails a run: a failure is a warning). They say where the run's weighted tokens went, request
+by request:
+- `weighted_all` counts every model request of the run once, Codex's compaction requests included
+  (Codex does not report them, so `tokens.weighted` and the token limit leave them out);
+  `weighted_counted` is the same without them (what Codex reports), `compaction_weighted` the
+  difference. Each request is counted once, by its own record, also across a pause and its resume;
+  the reconciliation at the end of `token_profile.md` compares the result with what each call's
+  `usage.json`, `state.json` and `result.json` say (runs recorded before 2026-10-12 can show two
+  faults of the runner's own counting of resumed calls there, fixed since).
+- The parts (`shares`, of `weighted_all`): reasoning, visible output (file writes, commands,
+  messages, the final answer), web results, shell outputs, other tool outputs, turn inputs (the
+  prompts, the goal's continuations), the system prefix (Codex's own instructions and tools), the
+  compaction (its requests and the summaries read back), cache misses, other. Each part is split
+  into what it cost as output, as fresh input when first read, and as cached input carried along
+  by every later request until the next compaction.
+- `token_profile.md` begins with that table and, for each part, the harness choices and the call
+  options that act on it; then what stands out, the calls (with their own options), web and
+  shell, the costliest requests and tool outputs with excerpts, the timeline and the
+  reconciliation. `token_profile.json` has every request.
+- Its sources, for each Codex thread, the first that has the requests: the call folders'
+  `rollout.jsonl`, Codex's session file in the Codex home (`CODEX_HOME`, else `~/.codex`:
+  `sessions/`), a goal call's `appserver.jsonl` (no compaction requests, no web result sizes),
+  then `usage.json` (totals only, split by token kind: input is "other"). `sources` in the
+  summary says how many calls came from each, and `complete` is true when every call came
+  from a session file (a copy or the Codex home's), so that its compaction requests are counted.
+
+At the end of a `for_each` step whose items ran harnesses, the step's folder gets
+`token_profiles.md` and `token_profiles.json`: one row per run (the latest try of each item), the
+pooled parts, and, for items made by `repeat()`, the mean, lowest and highest per problem (per
+problem and `repeat()` tag, such as `<id>-c` and `<id>-i`, when the step's items have several
+tags). A private step's table is in `private/` with its records; a private inner step's runs are
+left out of a public step's table. `tokenprofile.py SOLVER_DIR` and `tokenprofile.py --aggregate`
+write the same files by hand.
 
 **Categories.** `PASS` and `PASS_WITH_FIX` score 1. `REJECT` scores 0. `LIMIT_EXCEEDED` (over the
 time or token limit) and `HARNESS_FAILURE` (the harness raised, crashed or returned no text) score
@@ -572,7 +613,9 @@ a scripted session ran each command and file tool and the runner's records were 
 cache writes, output and reasoning. Weighted tokens are the unit of the token limit and of the
 handover: `fresh + cached x w_cached + cache_write x w_write + (output + reasoning) x w_out`, with
 each weight a `price_*` setting divided by `price_input` (only the ratios matter), worked out with
-the prices of the model that made each call when the harness run ends. Time is active time. Memory
+the prices of the model that made each call when the harness run ends. Each harness run's token
+profile (Token profiles, under Records) splits them by where they went, and also counts Codex's
+compaction requests, which Codex does not report (`weighted_all`). Time is active time. Memory
 is the resident memory of each running episode, sampled every 10 seconds
 (`solver-NNN/resources.jsonl`, peak in `resources.json`). While a flow runs, `monitor.jsonl` gets a
 line every 10 seconds with the run's memory and the Codex weekly limit, read through
@@ -590,12 +633,59 @@ warning names each with its size. Symbolic links and special files are never cop
 hard-linked file is copied like any other (a carried folder skips it). A step's `draft`, and
 what a later step reads of `work/` (v3's grader), come from this copy.
 
-**What `llm()` does.** `llm(prompt, model=None, goal=False)` returns the final message of one base
-model session. `model` names one of the step's base models by its `model` setting. Every call
-runs with that model's settings from the YAML. `goal=True` runs a Codex goal session: Codex keeps
-starting turns until the model marks the goal complete. It needs a Codex base model. A call that
-fails for good raises an error in the harness. A harness that returns text is judged; a harness
-that raises, or returns nothing, is `HARNESS_FAILURE`.
+**What `llm()` does.** `llm(prompt, model=None, goal=False, codex=None)` returns the final message
+of one base model session. `model` names one of the step's base models by its `model` setting.
+Every call runs with that model's settings from the YAML, but for what its own Codex options set.
+`goal=True` runs a Codex goal session: Codex keeps starting turns until the model marks the goal
+complete. It needs a Codex base model. A call that fails for good raises an error in the harness.
+A harness that returns text is judged; a harness that raises, or returns nothing, is
+`HARNESS_FAILURE`.
+
+`codex` is none or a dict of named options; each sets one Codex setting of that call, in an exec
+call and in a goal session alike (the app-server's `-c` flags and the thread's config). Nothing
+else of Codex can be set: not the sandbox, the approvals, the model, the service tier, the
+sub-agents, nor any path.
+
+| Option | Codex setting | What it may be |
+| --- | --- | --- |
+| `effort` | `model_reasoning_effort` | `low`, `medium`, `high`, `xhigh`, `max` (never `ultra`) |
+| `verbosity` | `model_verbosity` | `low`, `medium`, `high` |
+| `web_search` | `web_search` | `disabled`, `cached`, `live`, never more open than the model's own (`disabled` < `cached` < `live`) |
+| `web_context` | `tools.web_search.context_size` | `low`, `medium`, `high`; not applied when the call's web search is disabled (a note in `request.json`) |
+| `compact_tokens` | `model_auto_compact_token_limit` | a whole number from 20,000 to 400,000 |
+| `tool_output_tokens` | `tool_output_token_limit` | a whole number from 500 to 50,000 |
+| `shell` | `features.shell_tool` | `true` or `false` (`true` only on a model with `tools: true`) |
+| `developer_instructions` | `developer_instructions` | a text of at most 16,000 characters, without NUL |
+| `base_instructions` | `model_instructions_file` | a text of 200 to 60,000 characters: the runner writes it to the call folder's `base_instructions.md` and names that file (never a path the harness gives); a retried or resumed call writes it again |
+
+- **The offer.** A base model offers what its `call_options` say in the workflow file: `{option:
+  spec}`, the spec a list of values, `{min, max}` for a whole number, or `text`. A missing option
+  is not offered, and a Claude base model offers nothing. The table's bounds hold whatever the
+  file says; `run.py check` warns about an unknown option, a value outside the table, a range
+  beyond its bounds, a spec of the wrong kind and a `web_search` more open than the model's. The
+  harness reads the offer as `llm.options` (`{model: offer}`), and the proposal step can give it
+  to the proposer in `{base_models}`. The goal token budget is not offered: a goal stopped at its
+  budget is a permanent failure in this runner.
+- **The check.** The runner checks every option before the call: a bad one (not offered, a value
+  outside the offer, a wrong type) is a `ValueError` in the harness, like an unknown model, and no
+  call is made. A `None` value leaves that option to the model's setting, and a call with none
+  (`codex=None`, `{}`) is exactly the call it always was: the same command, the same journal entry.
+- **Replays.** A call's options are part of what makes it the same call after a pause (`call_key`:
+  the model, goal, prompt and, when it has options, the options as canonical JSON). The same call
+  with the same options is answered from the records or resumed; with other options it is a new
+  call, and the "not one of the calls recorded" warning names its options.
+- **Records.** The call's `request.json` has `call_options` (what the harness asked) and
+  `applied_settings` (the Codex settings set, the base instructions as their file, sha256 and
+  length), its `model` the model's settings with `effort`, `web_search` and `compact_tokens` as the
+  call ran them; the journal entry in `state.json` has `codex`. Prices stay the model's: options
+  change how many tokens a call spends, never what one weighs.
+
+**Codex's session files.** At the end of every base model call, however it ended, the runner
+copies Codex's session file of the call's thread (`~/.codex/sessions/.../rollout-*-<thread>.jsonl`,
+or the file a goal session's server names) into the call folder as `rollout.jsonl`: one record per
+model request, compaction requests included, and every item the model saw. The proposer cannot
+read the Codex home, and Codex may prune it; the token profile reads these copies first. A thread
+without a session file (the stand-ins of the tests) has no copy and no warning.
 
 **What `llm.budget()` does.** It returns what the harness has spent and has left: `used` (weighted
 tokens counted so far: a goal session as it goes, a plain call when it ends), `limit` and

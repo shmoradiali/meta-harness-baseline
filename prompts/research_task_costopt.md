@@ -1,0 +1,21 @@
+A harness for mathematical research (a program that drives a large language model to write complete, rigorous solutions to research problems) whose one goal is to spend fewer tokens per solved problem while still solving the problems.
+
+The setting:
+- The harness is a Python program that drives one model, OpenAI's gpt-6.1-sol at reasoning effort max, through the Codex CLI (version 0.160.0). A plain call is one non-interactive Codex session (codex exec). A goal call is a Codex goal session (through the Codex app-server): the model keeps working, turn after turn, until it decides that the goal is done. The model has a shell and file tools in its working folder, and live hosted web search.
+- The problems are research-level questions in mathematics and theoretical computer science (algorithms, complexity, combinatorics), stated in natural language. A model judge checks the final proof, written in English with LaTeX. No formal proof checker is involved.
+- The simplest harness, one goal session that asks for a complete, rigorous solution, already solves these problems. The task is to solve the same problems for fewer tokens.
+- Cost is weighted tokens, summed over every model request of a run: fresh input + cached input / 20 + cache writes x 1.25 + (output + reasoning) x 5. In runs of the simplest harness, reasoning tokens are the largest part (about 40-60% of the weighted tokens), and each request's reasoning comes back as fresh input in the next request. The rest is mostly the context re-read from the cache on every request, visible output, web-search results and command output.
+- The harness is responsible for everything about how it uses the model, including the code that calls the Codex CLI: the prompts and instructions; how the work is split into calls and sessions; the reasoning effort and the other Codex settings of each call; which tools the model has and how it uses them (shell, file reads, web search); how much tool output reaches the model; when the context is compacted or a session is restarted; and when to stop. The model is not a black box here.
+
+What to look for, in papers and in open-source repositories alike (small and very recent repositories included):
+1. Harnesses and agents that use language models for mathematical or scientific research, especially ones that report tokens, dollars or time per solved problem, and ones built on command-line coding agents.
+2. Token- and cost-efficient language-model agents: methods that use fewer tokens for the same success rate, with measurements.
+3. Reasoning-effort and token-budget control: choosing the effort per call or per step, thinking budgets, length control, overthinking.
+4. Context management: compaction and summarization policies, agents that rebuild a short context from files, memory kept outside the context, what long contexts cost.
+5. Tool-output control: truncating and filtering command and web-search output, programmatic tool calling, fewer searches and file reads.
+6. Early stopping and restarts: recognizing that a complete answer exists, abandoning unpromising runs, restarting with a budget when run costs vary a lot, the cost of self-verification.
+7. Caching: prompt caching, a stable prompt prefix, cache-hit rates.
+8. The Codex CLI itself: its documentation, changelogs, issues and discussions, and measured reports on the settings and features that change token use (reasoning effort, verbosity, reasoning summaries, tool-output limits, compaction thresholds, web-search modes, goal token budgets, sub-agents).
+9. Studies of the token consumption of coding and research agents: where the tokens go, how much it varies between runs, how to predict it.
+
+How to judge relevance for this task: a source is relevant to the extent that a harness like the one above could use it to spend fewer tokens on research problems without losing solves. It need not be about mathematics: a method shown on coding or research agents counts fully if it carries over. A method shown only with much weaker models, or only without tools, counts for less: a saving there may not carry over to gpt-6.1-sol at max effort. A result that reports both the success rate and the cost, at a matched budget, counts for more than one that reports fewer tokens alone.

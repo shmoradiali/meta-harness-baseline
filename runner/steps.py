@@ -40,6 +40,7 @@ from typing import Any, Dict, List, Optional
 import engine
 import goal
 import runtime
+import tokenprofile
 import trash
 from workflow import SKIPPED, FormulaError, formula, item_folder_name, render
 
@@ -698,6 +699,14 @@ def run_harness(step, context):
     folder, state = harness_try(parent, name, sandbox_root, context)
     if state == "finished":
         record = read_json_file(folder / "result.json")
+        if isinstance(record, dict) and "profile" not in record:
+            # The run ended before its token profile was added (the process was killed between
+            # the two writes of result.json): profile it now (it never raises).
+            record["profile"] = tokenprofile.profile_episode(folder)
+            try:
+                runtime.write_json(folder / "result.json", record)
+            except OSError:
+                pass
     else:
         record = runtime.run_harness(
             harness / "harness.py",  # the episode copies its folder (the bundle) and runs it
@@ -761,6 +770,9 @@ def run_harness(step, context):
         "error": record.get("error"),
         "folder": str(folder),
         "draft": draft,
+        # the run's token profile (tokenprofile.py: weighted_all, its parts as shares, ...); a run
+        # recorded without one (an older runner) has {"ok": false}
+        "profile": record.get("profile") or {"ok": False, "error": "no profile"},
     }
 
 

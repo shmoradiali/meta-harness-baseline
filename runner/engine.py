@@ -14,6 +14,7 @@ What this module does by itself, for every flow:
     and a note listing what changed since the newest copy;
   - warnings.jsonl (every warning: printed, recorded, shown by the web UI; never a refusal);
   - the run index rounds/index.md and index.json (a flow with rounds);
+  - the table of the token profiles of a for_each step's harness runs (token_profiles.md, .json);
   - the memory and weekly-limit monitor (monitor.jsonl) and the signals that pause a run.
 It contains no workflow: no loop, order or decision that is not written in the YAML.
 """
@@ -38,6 +39,7 @@ import limits
 import resources
 import runtime
 import steps
+import tokenprofile
 import workflow as workflow_file
 from workflow import SKIPPED, FormulaError, formula
 
@@ -763,6 +765,8 @@ def run_step(workflow, records, flow_name, node, name, step, place, names, outpu
         write_index(records, workflow, flow_name)  # the run index says where the run is now
         started = now()
         result = steps.KINDS[kind](step, context)
+        if kind == "for_each":  # before the marker: a Continue after a crash writes it again
+            write_token_profiles(context, step)
         marker = write_marker(
             place.marker,
             {
@@ -796,6 +800,65 @@ def run_step(workflow, records, flow_name, node, name, step, place, names, outpu
     write_marker(place.marker, {**marker, "set": changed, **({"let": lets} if lets else {})})
     write_index(records, workflow, flow_name)
     return result
+
+
+TOKEN_PROFILES = "token_profiles"  # <step folder>/token_profiles.md and .json: the round table
+
+
+def write_token_profiles(context, step):
+    """At the end of a for_each step whose items ran harnesses: <step folder>/token_profiles.md
+    and token_profiles.json, the table of every run's token profile (tokenprofile.aggregate: per
+    run its weighted tokens in all and their parts, per problem the spread of its runs). A run is
+    the latest try of an inner run_harness step (the scored one), when it has a
+    token_profile.json; items made by repeat() are grouped by their problem (base), and by
+    problem and tag (base-c, base-i) when the step's items carry more than one repeat() tag (runs
+    of different harnesses, such as a candidate's and an incumbent's). A private inner step's
+    runs are left out of a step that is not private (its table would show them); a private
+    for_each's table is in private/ with its folder. Best effort: a failure is a warning."""
+    folder, private = context.place.folder, context.place.private
+    try:
+        harnesses = [inner.get("id") for inner in step.get("do") or []
+                     if isinstance(inner, dict) and inner.get("kind") == "run_harness"
+                     and isinstance(inner.get("id"), str)
+                     and (private or not inner.get("private"))]
+        items = steps.read_json_file(folder / "items.json")
+        if not harnesses or not isinstance(items, list):
+            return
+        as_name = step.get("as") or "item"
+        tags = {repeat_tag(item) for item in items}
+        profiles, seen = [], set()
+        for position, item in enumerate(items, 1):
+            name = workflow_file.item_folder_name(as_name, item, position)
+            if name.lower() in seen:
+                continue  # left out of the for_each as well (steps.item_entries)
+            seen.add(name.lower())
+            group = item.get("base") if isinstance(item, dict) else None
+            if isinstance(group, str) and len(tags) > 1 and repeat_tag(item):
+                group = f"{group}-{repeat_tag(item)}"
+            for harness in harnesses:
+                tries = steps.numbered(folder / name, harness)
+                if not tries or not (tries[-1] / "token_profile.json").is_file():
+                    continue  # only the scored try: an older try's profile is not this run's
+                profile = steps.read_json_file(tries[-1] / "token_profile.json")
+                if isinstance(profile, dict) and "totals" in profile:
+                    profiles.append((f"{name}/{tries[-1].name}", profile,
+                                     group if isinstance(group, (str, int)) else None))
+        if not profiles:
+            return
+        title = folder.relative_to(context.records).as_posix()
+        tokenprofile.write_aggregate(profiles, folder, TOKEN_PROFILES, title)
+    except Exception as error:  # noqa: BLE001 -- a table for the records must not stop the flow
+        context.warn(f"The table of the token profiles ({folder / (TOKEN_PROFILES + '.md')}) was "
+                     f"not written: {type(error).__name__}: {error}", where=str(folder))
+
+
+def repeat_tag(item):
+    """The tag of an item that repeat() made (id <base>-<tag><n>), else ""."""
+    if not isinstance(item, dict) or not isinstance(item.get("base"), str):
+        return ""
+    identifier = str(item.get("id", ""))
+    prefix = item["base"] + "-"
+    return identifier[len(prefix):].rstrip("0123456789") if identifier.startswith(prefix) else ""
 
 
 def planned_pause_due(records, number):

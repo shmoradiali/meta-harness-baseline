@@ -15,9 +15,11 @@ module imports runtime at its top):
 
   model         the base model's entry, the dict codex_once takes: command (the Codex command,
                 a list), model, effort, reasoning_summary, web_search, tools, compact_tokens, env,
-                fast and the price_* settings that turn tokens into weighted tokens. Its
-                timeout_seconds does not apply: a goal runs until it is complete (limits belong
-                to the episode).
+                fast and the price_* settings that turn tokens into weighted tokens, with the
+                call's own options laid over it (runtime.with_call_options: llm(..., codex=...);
+                their Codex settings come after every other one, in the flags and in the thread's
+                config). Its timeout_seconds does not apply: a goal runs until it is complete
+                (limits belong to the episode).
   prompt        the input of the first turn; the same for every attempt (prompt.txt)
   directory     the call folder (call-NNN); the files listed below are written there
   workspace     the working folder: the session's cwd and the only place it may write
@@ -90,8 +92,11 @@ process.json, error.json (on failure), usage.json, response.txt, reasoning.json/
 turns, compactions, tokens, resumed_from), turns.jsonl (the full input of every turn: one JSON
 object per line, {"at", "turn_id", "trigger" ("explicit": ours, "auto": Codex's own), "source"
 ("prompt", "resume", "continue", or "codex" for an input Codex echoed in a turn of its own),
-"text"}) and appserver.jsonl (every message to and from the server; appserver.LOG_LIMIT cuts a
-huge one).
+"text"}), appserver.jsonl (every message to and from the server; appserver.LOG_LIMIT cuts a
+huge one) and rollout.jsonl (Codex's own session file of the thread, copied when the session
+ends, however it ends: runtime.keep_rollout). A call with options of its own also has
+base_instructions.md (its base instructions, which model_instructions_file names), and
+request.json its call_options, applied_settings and call_option_notes.
 
 stdout.jsonl is written in the dialect of `codex exec --json` (thread.started, turn.started,
 item.completed with agent_message / reasoning / command_execution / file_change / web_search,
@@ -267,6 +272,8 @@ class Setup:
     overrides: dict  # the -c settings (for request.json)
     sandbox_param: dict  # a thread parameter: {"permissions": ...} or {"sandbox": ...}
     access: dict  # the access record of request.json
+    thread: dict | None = None  # a call's own settings (runtime.call_settings): thread_config's own
+    records: dict | None = None  # what request.json keeps of them (applied_settings, notes)
 
 
 def objective_for(prompt, texts):
@@ -321,13 +328,16 @@ def flags(settings):
     ]
 
 
-def config_overrides(model):
+def config_overrides(model, directory=None):
     """The settings of an exec call (codex_once), as -c flags of the app-server. The user's own
     config cannot be left out (there is no --ignore-user-config): its notify hook is emptied here,
     its MCP servers are disabled one by one in make_setup. Each goal session starts its own
     app-server for its own model, so a model with sub_agents: true gets Codex's sub-agents
     (runner.codex_sub_agents, runtime.sub_agent_settings) for its sessions alone; the thread's
-    config gets them too (thread_config), and only there do they reach the thread."""
+    config gets them too (thread_config), and only there do they reach the thread. As in an exec
+    call, a call's own options (llm(..., codex=...): runtime.call_settings, `directory` being the
+    call folder) come after every other setting, and the settings they may never change are set
+    again after them (runtime.PROTECTED_GOAL)."""
     overrides = {
         "approval_policy": "never",
         "check_for_update_on_startup": False,
@@ -344,6 +354,10 @@ def config_overrides(model):
         overrides["service_tier"] = runtime.CODEX_FAST_TIER
     if (model.get("compact_tokens") or 0) > 0:
         overrides["model_auto_compact_token_limit"] = model["compact_tokens"]
+    own, _ = runtime.call_settings(model, directory)
+    if own:
+        overrides.update(own)
+        overrides.update(copy.deepcopy(runtime.PROTECTED_GOAL))
     return overrides
 
 
@@ -378,8 +392,13 @@ def sandbox_setup(model, workspace, access, sandbox):
     return flags(settings), {"sandbox": "workspace-write"}, record
 
 
-def make_setup(model, workspace, access, sandbox):
-    overrides = config_overrides(model)
+def make_setup(model, workspace, access, sandbox, directory=None):
+    """The server's command line and what its threads are told. `directory`: the call folder,
+    where a call's own base instructions are written (runtime.write_call_files)."""
+    overrides = config_overrides(model, directory)
+    own, records = runtime.call_settings(model, directory)
+    if own and directory is not None:
+        runtime.write_call_files(model, directory)
     sandbox_flags, sandbox_param, record = sandbox_setup(model, workspace, access, sandbox)
     # A thread's own config does not stop the user's MCP servers; disabling each one does.
     disabled = {
@@ -388,7 +407,8 @@ def make_setup(model, workspace, access, sandbox):
     command = [*model["command"], "app-server", *flags(overrides), *sandbox_flags]
     command += [*flags(disabled), "--enable", "goals"]
     requested = access.describe() if access else None
-    return Setup(command, overrides, sandbox_param, {**record, "requested": requested})
+    return Setup(command, overrides, sandbox_param, {**record, "requested": requested},
+                 own or None, records or None)
 
 
 def table(overrides, name):
@@ -426,12 +446,16 @@ def put(table_, dotted, value):
         table_[last] = copy.deepcopy(value)
 
 
-def thread_config(overrides):
+def thread_config(overrides, own=None):
     """The thread's own config. Codex replaces whole tables here, so features and agents carry
     every setting of theirs from the -c settings (runner.codex_settings, and runner.codex_sub_agents
     for a model with sub_agents: true; the flags alone would be dropped: Codex 0.160.0 then offers
-    no sub-agent, or drops the mode text). Fixed: features.goals = true, notify = [] and
-    include_apps_instructions = false (the workflow file's RUNNER comment and README list them)."""
+    no sub-agent, or drops the mode text). A call's own settings (`own`: runtime.call_settings,
+    llm(..., codex=...)) are mirrored here as they are in the flags: a setting of a table by its
+    whole table (tools.web_search.context_size: the tools table with every tools.* setting of the
+    flags, runner.codex_settings' tools.update_plan.enabled among them), any other one as it is.
+    Fixed, whatever `own` says: features.goals = true, notify = [] and include_apps_instructions =
+    false (the workflow file's RUNNER comment and README list them)."""
     config = {
         "model_reasoning_effort": overrides["model_reasoning_effort"],
         "model_reasoning_summary": overrides["model_reasoning_summary"],
@@ -446,6 +470,15 @@ def thread_config(overrides):
         config["model_auto_compact_token_limit"] = overrides["model_auto_compact_token_limit"]
     if "service_tier" in overrides:  # the model's fast: the thread's tier, as the flag's
         config["service_tier"] = overrides["service_tier"]
+    for key in own or {}:
+        head = key.split(".")[0]
+        if "." in key:
+            config[head] = table(overrides, head) if head != "features" else config["features"]
+        else:
+            config[key] = copy.deepcopy(overrides.get(key, own[key]))
+    if own:
+        config["features"]["goals"] = True
+        config.update(notify=[], include_apps_instructions=False)
     return config
 
 
@@ -467,16 +500,19 @@ class Meter:
         self.seen = None  # the thread's total at the last report
         self.spent = counts(None)  # what this session spent
         self.taken = counts(None)  # what turn.completed events and usage.json carry already
+        self.earlier = None  # a resumed thread: the total its earlier session last heard
 
     def update(self, total, last, ran_here):
         """Take one report; True when the session spent something new. `ran_here` says that the
         report is about a turn of this session: a report before that (the server may repeat the
-        total of an earlier session when it resumes a thread) only sets the starting point."""
+        total of an earlier session when it resumes a thread) only sets the starting point, and
+        so does a first report that repeats exactly the total the thread's earlier session last
+        heard (`earlier`, GoalSession.seed_meter), even with a turn of this session."""
         total, last = counts(total), counts(last)
         if not any(total.values()):  # a marker without usage
             return False
         if self.seen is None:
-            if not ran_here:
+            if not ran_here or total == self.earlier:
                 self.seen = total
                 return False
             # The total before this request (a new thread: nothing; a resumed one: its history).
@@ -500,6 +536,38 @@ class Meter:
     def block(self, model):
         """What was spent, as runtime.tokens_block gives it (with the weighted figure)."""
         return block_of(self.spent, model)
+
+
+def reported_total(path, thread):
+    """The last running total of `thread` that a server reported in an appserver.jsonl (the
+    session of an earlier call of the thread), named as counts names it; None when there is none."""
+    found = None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                if "thread/tokenUsage/updated" not in line:
+                    continue  # a long session's log is large: only these lines matter
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(record, dict) or record.get("dir") != "in":
+                    continue
+                message = record.get("msg")
+                if not isinstance(message, dict):
+                    continue
+                params = message.get("params") if isinstance(message.get("params"), dict) else {}
+                if (message.get("method") != "thread/tokenUsage/updated"
+                        or params.get("threadId") != thread):
+                    continue
+                usage = params.get("tokenUsage") if isinstance(params.get("tokenUsage"),
+                                                               dict) else {}
+                total = counts(usage.get("total"))
+                if any(total.values()):
+                    found = total
+    except OSError:
+        return None
+    return found
 
 
 def block_of(spent, model):
@@ -744,9 +812,12 @@ class GoalSession:
             try:
                 self.shut_down()
             finally:  # what the call spent is recorded even when the shutdown was cut short
-                self.write_records()
-                if outcome is not None:  # the sub-agents' session files may have held more
-                    outcome.usage = block_of(self.spent(), self.model)
+                try:
+                    self.write_records()
+                    if outcome is not None:  # the sub-agents' session files may have held more
+                        outcome.usage = block_of(self.spent(), self.model)
+                finally:
+                    self.keep_rollout()
 
     # --- Start ---------------------------------------------------------------------------
 
@@ -768,7 +839,7 @@ class GoalSession:
         (self.directory / "prompt.txt").write_text(self.prompt, encoding="utf-8")
         record = self.options.record or {}
         request = {
-            "model": self.model,
+            "model": runtime.recorded_model(self.model),
             "kind": record.get("kind", "base_model"),
             "step": record.get("step", ""),
             "model_name": record.get("model_name", ""),
@@ -787,6 +858,7 @@ class GoalSession:
             "requested_overrides": self.setup.overrides,
             "note": "Requested settings; managed policy can further restrict permissions.",
             **record,
+            **(self.setup.records or {}),  # a call's own options: the settings they set
         }
         runtime.write_json(self.directory / "request.json", request)
         launch = {"command": self.setup.command, "cwd": str(self.workspace), "timeout_seconds": 0,
@@ -878,7 +950,7 @@ class GoalSession:
             "runtimeWorkspaceRoots": [str(self.workspace)],
             **self.setup.sandbox_param,
             "approvalPolicy": "never",
-            "config": thread_config(self.setup.overrides),
+            "config": thread_config(self.setup.overrides, self.setup.thread),
         }
         if resume:
             return {**params, "threadId": resume, "excludeTurns": True}
@@ -892,6 +964,8 @@ class GoalSession:
         if not thread:
             raise PermanentError("Codex returned no thread id; inspect appserver.jsonl")
         self.thread_id = thread
+        if self.resumed:
+            self.seed_meter()
         self.rollout = result["thread"].get("path")  # Codex's own record: `codex resume <id>`
         tier = result.get("serviceTier")  # the service tier Codex runs the thread in
         self.stream.event(
@@ -902,6 +976,19 @@ class GoalSession:
         self.call_hook(self.options.on_thread, thread)
         self.check_sandbox(result)
         self.check_mcp()
+
+    def seed_meter(self):
+        """A resumed thread's meter learns the running total that the thread's earlier session
+        (resumed_from: the call folder next to this one) last heard. The server may first repeat
+        that total, its last request included, and say it is about a turn of this session (Codex
+        0.160.0 did so 7 times in runs/tcs3): the meter then takes it for the starting point (it
+        costs nothing), where it would have counted the old request again. Any other first report
+        is taken as before. Without that record (no folder, no report) nothing changes."""
+        earlier = self.options.resumed_from
+        if not isinstance(earlier, str) or not THREAD_ID.fullmatch(earlier):
+            return
+        self.meter.earlier = reported_total(self.directory.parent / earlier / "appserver.jsonl",
+                                            self.thread_id)
 
     def check_tier(self, tier):
         """fast: true asks for the service tier Fast ("priority", config_overrides and
@@ -1482,6 +1569,16 @@ class GoalSession:
             if message is not None:
                 self.handle(message)
 
+    def keep_rollout(self):
+        """Codex's session file of the thread, copied into the call folder as rollout.jsonl
+        (runtime.keep_rollout): the file the server named for the thread, else the thread's file
+        in the Codex home the server reads. Every ending of the session does it."""
+        if self.thread_id is None:
+            return
+        home = self.codex_home or runtime.codex_home(
+            {**os.environ, **runtime.text_values(self.model.get("env"))})
+        runtime.keep_rollout(self.directory, self.thread_id, home, named=self.rollout)
+
     def save(self):
         """goal.json: what is needed to resume, and a record of the goal's course."""
         if self.thread_id is not None:
@@ -1579,7 +1676,7 @@ def run_goal(
         objective or objective_for(prompt, texts),
         directory,
         workspace,
-        make_setup(model, workspace, access, sandbox),
+        make_setup(model, workspace, access, sandbox, directory),
         options,
         texts,
     )
