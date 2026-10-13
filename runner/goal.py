@@ -303,6 +303,64 @@ def mcp_server_names():
     return sorted(servers) if isinstance(servers, dict) else []
 
 
+def provider_route(command, environment):
+    """Where a Codex server started with this command and environment sends its model requests,
+    as far as can be told before it starts (launch.json "route"): an openai_base_url on the
+    command line (-c), else OPENAI_BASE_URL in its environment, else the openai_base_url of the
+    Codex home's config.toml (CODEX_HOME, default ~/.codex: the app-server reads that config),
+    else Codex's own endpoint (None). A model_provider other than openai is named as well. The
+    token profile lists every call's route: calls that went different ways (a proxy switched on
+    in the middle of a run) are not one measurement."""
+    command = command or []
+    overrides = {}
+    for index, argument in enumerate(command or []):
+        value = None
+        if argument in ("-c", "--config") and index + 1 < len(command):
+            value = command[index + 1]
+        elif isinstance(argument, str) and argument.startswith("--config="):
+            value = argument.split("=", 1)[1]
+        elif isinstance(argument, str) and argument.startswith("-c") and len(argument) > 2:
+            value = argument[2:]
+        if isinstance(value, str) and "=" in value:
+            key, _, literal = value.partition("=")
+            try:
+                overrides[key.strip()] = tomllib.loads(f"value = {literal.strip()}")["value"]
+            except (ValueError, KeyError):
+                overrides[key.strip()] = literal.strip().strip("\"'")
+    user_home = Path(environment.get("HOME") or Path.home())
+    configured_home = environment.get("CODEX_HOME")
+    if configured_home == "~" or (configured_home or "").startswith("~/"):
+        home = user_home / configured_home[2:]
+    else:
+        home = Path(configured_home).expanduser() if configured_home else user_home / ".codex"
+    try:
+        config = ({} if "--ignore-user-config" in command else
+                  tomllib.loads((home / "config.toml").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        config = {}
+    provider = overrides.get("model_provider", config.get("model_provider"))
+    provider = provider if isinstance(provider, str) and provider else "openai"
+    route = {"provider": provider, "openai_base_url": None, "from": "built-in"}
+    supplied = table(overrides, "model_providers").get(provider)
+    explicit = supplied.get("base_url") if isinstance(supplied, dict) else None
+    if provider != "openai" or isinstance(explicit, str):
+        providers = config.get("model_providers")
+        configured = providers.get(provider) if isinstance(providers, dict) else None
+        base = configured.get("base_url") if isinstance(configured, dict) else None
+        if isinstance(explicit, str):
+            base = explicit
+        route.update({"openai_base_url": base if isinstance(base, str) else None,
+                      "from": "command" if isinstance(explicit, str) else "config.toml"})
+        return route
+    for value, origin in ((overrides.get("openai_base_url"), "command"),
+                          (environment.get("OPENAI_BASE_URL"), "environment"),
+                          (config.get("openai_base_url"), "config.toml")):
+        if isinstance(value, str) and value.strip():
+            route.update({"openai_base_url": value.strip(), "from": origin})
+            break
+    return route
+
+
 def rule_files(codex_home):
     """The exec policy files of a Codex home (rules/*.rules) that hold a rule, not only comments."""
     if not isinstance(codex_home, str) or not codex_home:
@@ -861,8 +919,10 @@ class GoalSession:
             **(self.setup.records or {}),  # a call's own options: the settings they set
         }
         runtime.write_json(self.directory / "request.json", request)
+        route = provider_route(self.setup.command,
+                               {**runtime.cli_environment(), **self.environment()})
         launch = {"command": self.setup.command, "cwd": str(self.workspace), "timeout_seconds": 0,
-                  "tag": self.tag}
+                  "tag": self.tag, "route": route}
         runtime.write_json(self.directory / "launch.json", launch)
         self.stream = StreamLog(self.directory / "stdout.jsonl")
 

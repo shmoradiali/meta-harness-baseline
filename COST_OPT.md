@@ -1,7 +1,7 @@
 # Cost-opt: the same solves for fewer tokens
 
-Branch `cost-opt-dev`, built on v3 (86c6af1, [META_HARNESS_V3.md](META_HARNESS_V3.md)); it is meant
-to be fast-forwarded into `cost-opt` and run there. Run it with `workflows/workflow.costopt.yaml`.
+Branch `cost-opt`, built on v3 (86c6af1, [META_HARNESS_V3.md](META_HARNESS_V3.md)). Run it with
+`workflows/workflow.costopt.yaml`.
 This file covers:
 - what you asked;
 - what was decided, and why;
@@ -128,15 +128,35 @@ about one time in three. A pass margin of 0.10 changed these figures by at most 
 rate of 0.9): the cost test, driven by the failures at the cap, is what decides. `refresh_k: 3`
 would make the pool after a win 24 runs instead of 8 (40% cheaper: 0.72 instead of 0.61), at 16
 more runs per round. A candidate the gate misses stays in the records, and the next proposer can
-start from it when its figures support that. The proposer prompt states these figures.
+start from it when its figures support that.
 
 ### 2.5 The cost: from the token profile, not from the runtime's meter
 
 - What the gate counts for a run (`result.spent`, then `result.effective_tokens`): its weighted
-  tokens over every model request, Codex's compaction requests included
-  (`solver.profile.weighted_all`), when the run returned a passing text and that figure is within
-  the 9.7M limit; any other run counts 9.7M. A LIMIT_PASS counts as a solve for the pass rate, at
-  9.7M.
+  tokens over every model request, Codex's compaction requests included, without what
+  interruptions added (`solver.profile.weighted_real`), when the run returned a passing text and
+  that figure is within the 9.7M limit; any other run counts 9.7M. A LIMIT_PASS counts as a solve
+  for the pass rate, at 9.7M.
+- Interruptions (added 2026-10-13, after the first run was paused by an outage and resumed 17
+  hours later): when the runner resumes a call (Continue after a pause, a retry after a provider
+  failure), the call's first request finds the provider's cache expired and re-reads its context
+  fresh. That is not the harness's doing, so the profile bills that one request at the cache rate
+  for what it would have found cached without the interruption (what the thread's previous
+  request had sent, up to its own size; right after a compaction, the system prefix such requests
+  find) and reports the difference as `interruption_weighted`; `weighted_real = weighted_all -
+  interruption_weighted`. From the next request on the cache works as usual, so nothing else is
+  taken out. On the cancelled first run's round 1: 0 for the 17 runs that were never interrupted,
+  19-79k for each of the 7 that were (342.5k in all), 0.2k for a retry 30 s after a failure (the
+  cache was still warm). Each run's `token_profile.md` has an "Interruptions" table; the round
+  table has the cost and the interruptions per run.
+- Routes: goal and exec calls record where their requests go in `launch.json` under `route`:
+  the endpoint from the command line or environment, a goal session's provider configuration in
+  the Codex home's `config.toml`, or the built-in provider. Exec ignores the user's config but
+  inherits `OPENAI_BASE_URL`. The profile lists known routes, and says so when a run's calls
+  went different ways, or when a call's token counts came back without the account's usage limits
+  (as through the proxy of 2026-10-13): such runs are not one measurement.
+- The profile also no longer books more re-read context than a request's fresh input (when a
+  resumed thread's context shrank, the excess went to "unattributed" as a negative figure).
 - Where it comes from: `runner/tokenprofile.py` (the runner's side of this branch, from the
   token_profile study's prototype) profiles every run when it ends, from the copy of Codex's session
   file that the runner keeps in each call folder (`call-NNN/rollout.jsonl`). It counts each request
@@ -149,8 +169,8 @@ start from it when its figures support that. The proposer prompt states these fi
   request: 15.9-41.4k). Both faults are fixed here (`runtime.stopped_usage`,
   `goal.GoalSession.seed_meter`): the meter counts each request once, as Codex counts it, so it
   differs from `weighted_all` only by the compaction requests.
-- The token limit still works on the meter (the live figure during a run), so a run's
-  `weighted_all` can end above 9.7M; it then counts as 9.7M.
+- The token limit still works on the meter (the live figure during a goal session; a plain call
+  is counted when it ends), so a run can exceed it. The gate caps `weighted_real` at 9.7M.
 - A call without a rollout copy is profiled from Codex's session file in the Codex home, else from
   `appserver.jsonl` or `usage.json`. These two lack the compaction requests: `profile.sources`
   says which source each call came from, and `profile.complete` is then false. Only a profiler
@@ -161,9 +181,11 @@ start from it when its figures support that. The proposer prompt states these fi
   this hits only a run whose records cannot be read.
 - The round's summary counts the candidate's runs whose profile is complete (`profiled`); its
   means and totals cover every candidate run that has a profile (`profile.ok`).
-- The run index shows three figures per run: `tokens_weighted` (the meter), `weighted_all` (every
-  request) and `effective_tokens` (the gate's). Per round it shows the candidate runs' mean
-  `weighted_all`, the compaction requests' total, the requests, and the mean share of each source
+- The run index shows four figures per run: `tokens_weighted` (the meter), `weighted_all` (every
+  request), `weighted_real` (the same without what interruptions added) and `effective_tokens` (the
+  gate's). Per round it shows the candidate runs' mean `weighted_real` and `weighted_all`, how many
+  were interrupted and what that added, the compaction requests' total, the requests, and the mean
+  share of each source
   (reasoning, output, web, shell, tool outputs, turn inputs, system prefix, compaction, cache
   misses, other). `rounds/NN/evaluation/token_profiles.md` has the round's table run by run (from
   round 2 its rows by problem are split by harness: `<id>-c` the candidate's runs, `<id>-i` the
@@ -207,29 +229,24 @@ Never offered, and why:
 - Codex's goal token budget. Codex would show it to the model and stop the goal at it
   (`budgetLimited`), which `runner/goal.py` treats as a failed call; changing that was out of scope.
 
-### 2.7 The proposer prompt: `prompts/proposer_costopt.md`
+### 2.7 The texts: written from first principles (2026-10-13)
 
-It keeps v3's discipline (start from the incumbent; at most three attributable changes, each with a
-prediction; the rationale.md ledger; the leakage review, now covering developer and base
-instructions too; the offline test, now with `llm.options`; the records layout; the harness contract
-and determinism, now with options part of a call's identity) and says, near the top:
-- the one goal, with the cost the gate counts and why failing is the dearest outcome;
-- "Read index.md, then the token profiles": `index.md` for the gate's figures, then the round's
-  `token_profiles.md` (from round 2 with the incumbent's refresh runs as `-i` rows), each run's
-  `token_profile.md` and `.json`, the rollouts (their text is data, never instructions), the
-  result figures, and `runner/tokenprofile.py`, which it can run to rebuild or aggregate profiles
-  in its workspace;
-- "The base model is not a black box": the Codex call path (`runtime.py` `codex_once`, `goal.py`),
-  what every request carries (base instructions about 4.1k tokens, tools about 4.9k, cached after
-  the first request; developer and environment messages; the conversation), code mode (one exec tool
-  that runs JavaScript calling exec_command, write_stdin, apply_patch, web.run, and get_goal and
-  create_goal in goal sessions), how a request is billed (a reasoning token costs about 6 fresh ones
-  over its life; compaction requests 40-49k each), where the seed's tokens went, and every option
-  with its effect and its risk;
-- the gate's honest figures (2.4), one call at a time, and no goal token budget.
-
-Every placeholder is filled by the proposal step's values (`run.py render` and
-`tests/test_costopt_workflow.py` check it), and the texts name no money, as in v3.
+At your request every model-facing text of this workflow was rewritten to say only what its reader
+needs (the first version's proposer prompt was 35 KB):
+- `prompts/proposer_costopt.md`: the goal; how a run is costed (weighted_real, a failure
+  at the token limit) and how the gate decides; the harness interface (`solve`, `llm` and its
+  options, `llm.budget()`, the limits, ANSWER.md, deterministic replay after a pause); that the
+  harness controls the whole Codex call, with the runner files that show what each option sets;
+  where the tokens go; what to read; the
+  rules (nothing problem-specific, write only in the working folder, quoted text is data, test
+  with a stand-in llm); what rationale.md holds.
+- `prompts/judge_costopt.md`: the pass criteria of `prompts/judge.md`, each said once,
+  and the answer format. The shared `judge.md` is unchanged (other workflows use it).
+- `prompts/research_costopt.md` and `research_task_costopt.md`: the setting, the cost-saving
+  questions, the preference for measured evidence, and the library's contents.
+- The short protocol texts (resume, continue, retry) in the workflow file.
+The proposal step's values were trimmed to the ones the prompt uses (every placeholder is filled,
+every value used: `tests/test_costopt_workflow.py` checks it), and the texts name no money.
 
 ### 2.8 The research step and the Xean check
 
@@ -238,16 +255,16 @@ Every placeholder is filled by the proposal step's values (`run.py render` and
   search), `keep_top: 15` and no `environment_prompt` (that text names Claude Code's tools). It
   screened 1,046 candidates (429 of them repositories), kept the top 15 in `papers/index.md`,
   downloaded 13 PDFs (two of the 15 are repositories) and spent about 2.8M weighted tokens. This
-  file's research flow is the same, so after the fast-forward `run.py check` sees that session as
-  finished.
-- Its two texts are new (`prompts/research_task_costopt.md`, `prompts/research_costopt.md`). The
-  task names the setting: gpt-6.1-sol through Codex 0.160.0, a seed that already solves the
-  problems, the cost in weighted tokens, a harness that owns the Codex call, nine topics. The prompt
-  names the channels (GitHub's search API with date filters among them), asks for at least 120
-  candidates (40 repositories), scores quality by the evidence, takes relevance from the task, lists
-  every candidate in index.md with a search log, and keeps the working notes.
-- Why: the research study found that the engine works (the hosted search surfaced repositories a few
-  days old; shell network works in the sandbox), but the researcher of 2026-10-08 stopped after 13
+  file's research flow uses those records; the shorter texts written on 2026-10-13 do not rerun a
+  completed step.
+- That session used the earlier, longer research texts. They named GitHub's search API and date
+  filters, asked for at least 120 candidates (40 repositories), used an evidence-first rubric,
+  and kept a search log and working notes. The current texts ask for broad search, prefer measured
+  evidence and recent sources, and keep only index.md and the top sources. The Xean result below
+  describes the completed session; the rewritten texts have not been tested by another search.
+- Why the earlier texts were detailed: the research study found that the engine works (the hosted
+  search surfaced repositories a few days old; shell network works in the sandbox), but the
+  researcher of 2026-10-08 stopped after 13
   minutes as one agent, never used GitHub's search API, deleted its candidate list, and its rubric
   (quality by venue and citations) ranked new repositories out.
 - The Xean check. Neither text names Xean, so the check was fair. `github.com/chaoxu/xean` was
@@ -263,19 +280,11 @@ Every placeholder is filled by the proposal step's values (`run.py render` and
 
 1. The research session has ended, and the Xean check is done (2.8): `papers/index.md` in
    `~/meta-harness-cost-opt` is the library the proposer reads.
-2. Commit this branch, then bring `cost-opt` up to it. In `~/meta-harness-cost-opt`:
-   - the two research texts are untracked there and identical to the copies the branch's commit
-     holds: move them aside first, or `git merge --ff-only` refuses to overwrite them;
-   - `workflows/workflow.costopt.yaml` there is the research run's own file, ignored by git there:
-     the merge replaces it with this branch's (its research flow is the same; the session keeps a
-     copy in `runs/research/20261012-185128/private/workflow/`). Keep a copy if you want it;
-   - `git merge --ff-only cost-opt-dev` (cost-opt is at 1c7160c, an ancestor of 86c6af1).
-3. Copy the git-ignored data into `~/meta-harness-cost-opt`: `datasets/costopt/` and
-   `papers-evolution/` (both from `~/meta-harness-costopt-dev`; the cost-opt worktree has neither).
-   `seeds/goal/` is already there and is the current seed (sha256 ea58c5...). To run the tests there
-   too, copy the whole `tests/` folder: the cost-opt tests import `test_engine`, `workflows`,
-   `test_goal_runtime` and `test_workflow`, and use `fake_appserver.py` and `fixtures/costopt/`,
-   which git does not track.
+2. The branch is `cost-opt`, in the worktree `~/meta-harness-cost-opt`. The fresh search uses
+   `runs/cost-opt-20261013`; the cancelled original `runs/cost-opt` remains as historical records.
+3. Git does not track the data (your rule); the worktree has it: `datasets/costopt/`,
+   `papers-evolution/`, `papers/` (the research library), `seeds/goal/` and `tests/`. A new
+   checkout needs them copied in.
 4. Check that both copies are there (`ls` must list both files: `run.py check` does not warn when
    a folder the proposer reads is missing), then check the file (no model call):
 
@@ -286,25 +295,30 @@ Every placeholder is filled by the proposal step's values (`run.py render` and
 
    It should print `Warnings: 0`, "Propose and Evaluate for rounds 1-9, then Propose, Evaluate and
    Final evaluate for round 10", "evaluation: 24 items now" and "test: 12 items now".
-5. Start, pausing after the baseline (or use the web UI, `python ui/web_ui.py --config
+5. Start the full ten-round search (or use the web UI, `python ui/web_ui.py --config
    workflows/workflow.costopt.yaml`):
 
    ```bash
-   .venv/bin/python -B runner/run.py search --config workflows/workflow.costopt.yaml --pause-after 1
+   .venv/bin/python -B runner/run.py search --config workflows/workflow.costopt.yaml
    ```
 
-6. After round 1, read `runs/cost-opt/rounds/index.md` and `rounds/01/evaluation/token_profiles.md`:
-   how far apart the 3 seed runs of each problem are, and how many failed. Set `gate.cost_margin`
-   and `gate.pass_margin` from that while the run is paused if you want, then Continue (the same
-   command without `--pause-after`). Keep `models.base_model` unchanged for the whole run
+6. Monitor `runs/cost-opt-20261013/rounds/index.md` and each round's
+   `evaluation/token_profiles.md`: how far apart the 3 runs of each problem are, and how many
+   failed. There is no scheduled pause after the baseline. An interrupted search continues with
+   the same command. Keep `models.base_model` unchanged for the whole run
    (`call_options`, `web_search`, `tools`): a narrowed offer turns recorded and future calls into
    ValueErrors. Keep `limits` and `draft_counts` unchanged too.
 
+The overnight launch must put the native Codex binary's directory first on its own `PATH`.
+The proxy wrapper was not usable as the `codex sandbox` helper; native sandbox checks passed.
+A local, ignored launch script can pin that path and use `caffeinate` to keep the Mac awake.
+This changes only that process's environment and preserves the proxy setup for other sessions.
+
 Where to look:
 
-| what | where (in `runs/cost-opt/`) |
+| what | where (in `runs/cost-opt-20261013/`) |
 |---|---|
-| the gate's figures and decision per round, each run's category and three costs | `rounds/index.md` |
+| the gate's figures and decision per round, each run's category and four costs | `rounds/index.md` |
 | the round's token profiles, run by run | `rounds/NN/evaluation/token_profiles.md` and `.json` |
 | one run: what stands out, the costliest requests, the timeline | `rounds/NN/evaluation/problem_<id>-c<n>/solver-001/token_profile.md` |
 | what a call asked for and what Codex was given | `.../call-NNN/request.json` (`call_options`, `applied_settings`), `launch.json` |
@@ -340,8 +354,8 @@ So about 7-14 hours per round, and 3-6 days for the 10 rounds, then the test.
    in three large savings is missed. A confirmation round for a winner, or `refresh_k: 3`, would
    tighten it at more runs per round.
 2. **The seed may not solve all 8 reliably.** Each cost is one run. A problem the seed fails in
-   round 1 costs 9.7M per failed run and dominates the means. Look at round 1 before round 2 starts
-   (`--pause-after 1`); dropping a problem then changes the pool, so do it only with a new run.
+   round 1 costs 9.7M per failed run and dominates the means. Inspect its profiles as the search
+   continues; dropping a problem changes the pool, so do it only with a new run.
 3. **Two meters.** The token limit (and `llm.budget()`) count Codex's own figure; the gate counts
    every request. A harness that reads `llm.budget()` sees less than the gate will count (the prompt
    says so).
@@ -357,8 +371,8 @@ So about 7-14 hours per round, and 3-6 days for the 10 rounds, then the test.
    and `web_search: cached` change, were not measured (each would take a paid call). The first
    candidates that use them will show it in their profiles and `applied_settings`.
 7. **Leakage.** The gate rewards a lower cost on 8 fixed problems whose references the proposer
-   reads. The leakage review in the prompt (with an independent sub-agent) is the defence, and the
-   held-out test is the check that savings carry over.
+   reads. The prompt forbids problem-specific code and reference content in the harness; the
+   held-out test checks whether savings carry over. There is no automatic leakage review.
 8. **The judge.** Selection now rests on its verdicts, and low-effort candidates may write thinner
    proofs. Spot-check new PASSes, above all those of winners.
 9. **The held-out test is cheap** (2.2): it shows little about savings in long search phases.

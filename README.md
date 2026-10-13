@@ -26,7 +26,7 @@ The root holds six files and these folders:
 | `README.md`, `META_HARNESS_V3.md`, `COST_OPT.md`, `pyproject.toml`, `requirements.txt`, `.gitignore` | the six files (`META_HARNESS_V3.md` explains version 3, `COST_OPT.md` the cost-opt search) |
 | `runner/` | the runner. `run.py` is the command line. `workflow.py` reads the YAML, `yamledit.py` edits it without losing comments, `engine.py` walks a flow, `steps.py` has the step kinds, `trash.py` archives a folder's contents (or moves them to the macOS Trash). `runtime.py`, `goal.py`, `appserver.py` start and watch the model CLIs. `tokenprofile.py` writes the token profiles of harness runs. `resources.py`, `limits.py` measure memory and the weekly limit. `import_v1_run.py` imports a run of the old format |
 | `ui/` | the web UI (`python ui/web_ui.py`) |
-| `prompts/` | the long texts the YAML refers to: `proposer.md`, `research.md`, `research_task.md`, `judge.md`, `judge_retry.md`, `judge_schema.json`; for v3 also `proposer_v3.md`, `grader.md`, `grader_retry.md`, `grader_schema.json`; for cost-opt also `proposer_costopt.md`, `research_costopt.md`, `research_task_costopt.md` |
+| `prompts/` | the long texts the YAML refers to: `proposer.md`, `research.md`, `research_task.md`, `judge.md`, `judge_retry.md`, `judge_schema.json`; for v3 also `proposer_v3.md`, `grader.md`, `grader_retry.md`, `grader_schema.json`; for cost-opt also `proposer_costopt.md`, `judge_costopt.md`, `research_costopt.md`, `research_task_costopt.md` |
 | `workflows/` | workflow files. `workflow.yaml`, `workflow.smoke.yaml`, `workflow.v3.yaml` and `workflow.costopt.yaml` are shipped. `workflow.local.yaml` is yours (git-ignored) |
 | `datasets/`, `papers-evolution/` | v3's data set (`datasets/v3/`: search, campaign, test, answers), the cost-opt data set (`datasets/costopt/`: problems, test, answers, `MANIFEST.json`) and the harness-evolution library (git-ignored, like `jobs/`) |
 | `seeds/` | the starting harnesses: `seeds/goal/` (see The seed harness) and v3's `seeds/v3/` |
@@ -149,7 +149,7 @@ before the step), `save` (files to write) and `private` (everything it writes go
 | --- | --- | --- |
 | `copy` | copies a folder into the step's records | `folder`, `from`, `files` (name to sha256) |
 | `for_each` | runs inner steps (`do`) for each item of `items`, `parallel` items at a time (0 means all), and sums them up with `summary` | the `summary` values |
-| `run_harness` | runs a harness on one problem. Its `llm()` calls reach the base models in `models`. Optional: `draft` (a file name in the working folder, or none: when the run returned no text, the output `draft` is that file as the run left it, a limit included, read from the records' copy of `work/`; over 400,000 bytes it is not read, with a warning), `carry` (`{name: folder}`: a folder carried from run to run of a problem; a new run starts with a copy in its working folder (the kept version, else the latest of its history, else an empty folder), and its records keep that copy in `solver-NNN/carried/<name>/`; a run that ends scored puts its version back, every earlier version kept in `<folder>.history/NNN/`; links, hard-linked files and files over `runner.copy_limit_mb` are never carried, and a version in which no file is left never replaces a kept one that holds files; partial copies a crash left behind are removed; an error is a warning, and `result.json` is always written; a formula giving none carries nothing; give each problem its own folder) | `status` (`ok`, `limit`, `candidate_error`), `output`, `draft`, `calls`, `seconds`, `tokens`, `memory_peak_mb`, `usage`, `limit`, `error`, `folder`, `profile` (the summary of the run's token profile: `ok`, `complete` (every call read from its session file, so its compaction requests are counted), `weighted_all`, `weighted_counted`, `compaction_weighted`, `requests`, `compactions`, `calls`, `shares` with `reasoning`, `output`, `web`, `shell`, `tool_outputs`, `turn_inputs`, `system_prefix`, `compaction`, `cache_misses`, `other`, and `sources`; a formula reads `solver.profile.weighted_all` or `solver.profile.shares.reasoning`; `{ok: false, error}` when there is none) |
+| `run_harness` | runs a harness on one problem. Its `llm()` calls reach the base models in `models`. Optional: `draft` (a file name in the working folder, or none: when the run returned no text, the output `draft` is that file as the run left it, a limit included, read from the records' copy of `work/`; over 400,000 bytes it is not read, with a warning), `carry` (`{name: folder}`: a folder carried from run to run of a problem; a new run starts with a copy in its working folder (the kept version, else the latest of its history, else an empty folder), and its records keep that copy in `solver-NNN/carried/<name>/`; a run that ends scored puts its version back, every earlier version kept in `<folder>.history/NNN/`; links, hard-linked files and files over `runner.copy_limit_mb` are never carried, and a version in which no file is left never replaces a kept one that holds files; partial copies a crash left behind are removed; an error is a warning, and `result.json` is always written; a formula giving none carries nothing; give each problem its own folder) | `status` (`ok`, `limit`, `candidate_error`), `output`, `draft`, `calls`, `seconds`, `tokens`, `memory_peak_mb`, `usage`, `limit`, `error`, `folder`, `profile` (the summary of the run's token profile: `ok`, `complete` (every call read from its session file, so its compaction requests are counted), `weighted_all`, `weighted_counted`, `compaction_weighted`, `weighted_real`, `interruption_weighted`, `interruptions`, `requests`, `compactions`, `calls`, `routes`, `shares` with `reasoning`, `output`, `web`, `shell`, `tool_outputs`, `turn_inputs`, `system_prefix`, `compaction`, `cache_misses`, `other`, and `sources`; a formula reads `solver.profile.weighted_all` or `solver.profile.shares.reasoning`; `{ok: false, error}` when there is none) |
 | `ask` | one session of a model with a prompt from `texts`: a single call (the judge) or an agent with tools and folders (the proposer, the researcher). A `schema` holds the answer to a JSON object | `text` or the fields of the answer, `attempts`, `workspace`, `folder`, `calls`, `session` |
 | `compute` | named values from formulas | the names it computes |
 | `choose` | picks one round by ordered figures and copies one of its folders | `round`, `folder`, `files`, `ranking` |
@@ -256,6 +256,14 @@ by request:
   the reconciliation at the end of `token_profile.md` compares the result with what each call's
   `usage.json`, `state.json` and `result.json` say (runs recorded before 2026-10-12 can show two
   faults of the runner's own counting of resumed calls there, fixed since).
+- `weighted_real` is `weighted_all` without what interruptions added (`interruption_weighted`):
+  when the runner resumes a call (Continue after a pause, a retry after a provider failure), the
+  call's first request re-reads fresh what the provider's cache held; that request is billed at
+  the cache rate for what it would have found cached without the interruption. The "Interruptions"
+  table of `token_profile.md` shows each resumed call. The profile also lists each call's route
+  (the endpoint or built-in provider recorded in `launch.json`; unknown for some older calls)
+  and whether its token counts came back with the account's usage limits. Both goal and exec calls
+  inherit `OPENAI_BASE_URL`; a goal session also reads the Codex home's provider configuration.
 - The parts (`shares`, of `weighted_all`): reasoning, visible output (file writes, commands,
   messages, the final answer), web results, shell outputs, other tool outputs, turn inputs (the
   prompts, the goal's continuations), the system prefix (Codex's own instructions and tools), the
@@ -753,17 +761,20 @@ What remains:
 
 The judge is tcs-prover's critic, run as one Codex call per proof (`models.judge`, no shell, no
 files, hosted web search). `prompts/judge.md` is its prompt, `prompts/judge_schema.json` the answer
-format and `prompts/judge_retry.md` the prompt of a second attempt. It decides one thing: does the
-text, as written, solve the exact problem? It may repair a routine gap (`PASS_WITH_FIX`). It never
+format and `prompts/judge_retry.md` the prompt of a second attempt. The cost-opt workflow uses the
+shorter `prompts/judge_costopt.md` with the same criteria, and its own retry text. It decides one
+thing: does the text, as written, solve the exact problem? It may repair a routine gap
+(`PASS_WITH_FIX`). It never
 supplies the main idea. It rejects a text that says the problem is open, reduces it to an unproved
 claim, reports partial progress or a plan, or leaves a gap the conclusion depends on. A result
 that assumes a well-established complexity conjecture (P != NP, FPT != W[1], ETH), stated
-explicitly, counts as a solution unless the problem asks for an unconditional result.
+explicitly, counts as a solution unless the problem explicitly asks for an unconditional result.
 
 The step `verdict` makes the answer consistent, in this order: `edits` is `none` for a reject or
 when the judge's text is the proof itself; a pass whose repaired text is shorter than half the
-proof is a reject; a reject without bugs gets a fixed sentence. A malformed answer is asked for
-once more with `judge_retry`. If both attempts fail, the problem cannot finish and the flow pauses.
+proof is a reject; a reject without bugs gets a fixed sentence. A failed call or an answer that
+fails JSON decoding or schema validation gets one more attempt with `judge_retry`, in a new
+session. If both attempts fail, the problem cannot finish and the flow pauses.
 Continue judges the proof again; it does not solve again.
 
 The judge's records are in `private/`. The proposer sees only `verdict.json` and

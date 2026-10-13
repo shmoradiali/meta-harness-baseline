@@ -8,9 +8,10 @@ profile so far) and at the end of a for_each step (engine.write_token_profiles):
     profile_episode(solver_dir, codex_home=None, top=10) -> summary
         writes token_profile.json (every request) and token_profile.md (the digest the proposer
         reads first) into solver_dir, and returns
-        {"ok": true, "weighted_all", "weighted_counted", "compaction_weighted", "requests",
-         "compactions", "calls", "shares": {"reasoning", "output", "web", "shell", "tool_outputs",
-         "turn_inputs", "system_prefix", "compaction", "cache_misses", "other"}, "sources"}.
+        {"ok": true, "weighted_real", "weighted_all", "weighted_counted", "compaction_weighted",
+         "interruption_weighted", "interruptions", "requests", "compactions", "calls",
+         "shares": {"reasoning", "output", "web", "shell", "tool_outputs", "turn_inputs",
+         "system_prefix", "compaction", "cache_misses", "other"}, "routes", "sources"}.
         It never raises: on a failure it returns {"ok": false, "error": "..."}.
     aggregate([(label, profile[, group]), ...]) -> the round table (aggregate_digest: its page)
 
@@ -21,9 +22,21 @@ It can also be run by hand (read only, the files go where --out says):
     tokenprofile.py --aggregate --out DIR [--name STEM] PROFILE.json...
 
 The figures:
+  weighted_real      weighted_all without interruption_weighted: what the harness itself spent, the
+                     cost a run is judged by (the cost-opt gate counts it)
+  interruption_weighted  what the run's interruptions cost on top: a call that the runner resumed
+                     (Continue after a pause, or a retry after a provider failure) re-reads its
+                     context fresh once the provider's prompt cache has expired. For each resumed
+                     call: its first request (a compaction request included), billed at the cache
+                     rate for what it would have found cached without the interruption, that is
+                     what the thread's previous request had sent (up to its own size), or right
+                     after a compaction the system prefix that such requests of the thread find.
+                     From its next request on the cache works as usual, so nothing else is taken
+                     out. The profile's "interruptions" list has one row per resumed call
+  interruptions      how many calls of the run were resumed
   weighted_all       every model request of the run counted once (by its response, so that a call
                      resumed after a pause counts nothing twice), Codex's compaction requests
-                     included: what the run really cost
+                     included: what the run cost, interruptions included
   weighted_counted   the same requests without the compaction requests: what Codex reports, and
                      what the runner's tokens.weighted and the token limit count (runs made
                      before this branch could count a resumed call twice; the reconciliation
@@ -34,6 +47,13 @@ The figures:
                      the server log or usage.json, which do not have them (sources says which)
   shares             the parts of weighted_all, every key always present (0 when empty); they add
                      up to 1 (rounding aside)
+  routes             where the calls sent their model requests: each distinct openai_base_url
+                     ("built-in": Codex's own endpoint), or another provider's name, from
+                     launch.json "route"; older exec calls use their command and recorded
+                     environment. Runs whose calls
+                     went different ways do not measure the same thing. Each call row also has
+                     plan_usage_readings: how many of its token counts carried the account's
+                     usage limits (none comes back through some proxies)
 
 Sources, for each Codex thread of the run, the first that has its requests:
   1. rollout.jsonl in the thread's call folders: the copy of Codex's session file that the runner
@@ -76,11 +96,12 @@ import json
 import os
 import re
 import sys
+import tomllib
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = 2
+VERSION = 3  # 3: weighted_real and the interruptions, routes, plan usage readings
 CHARS_PER_TOKEN = 3.7  # measured on prompts of these runs (first-request input vs prompt length)
 DEFAULT_WEIGHTS = {"fresh_input": 1.0, "cached_input": 0.1, "cache_write": 1.25, "output": 5.0}
 EXCERPT = 140
@@ -666,7 +687,8 @@ def rollout_events(path, thread, resume_texts=()):
             if pid is not None:
                 processes.setdefault(str(pid), item.get("command"))
     info = {"source": "rollout", "path": str(path), "turn_contexts": [], "base_instructions": None,
-            "token_count_total": None, "turns": {}, "rate_limit_last": None}
+            "token_count_total": None, "turns": {}, "rate_limit_last": None,
+            "limit_readings": []}
     events, codes, turn, before_first_usage = [], {}, None, True
     sessions = {key: shell_command_text(value) for key, value in processes.items()}
     for record in records:
@@ -706,8 +728,12 @@ def rollout_events(path, thread, resume_texts=()):
                 found = (payload.get("info") or {}).get("total_token_usage")
                 if isinstance(found, dict):
                     info["token_count_total"] = codex_usage(found)
-                if isinstance(payload.get("rate_limits"), dict):
-                    info["rate_limit_last"] = payload["rate_limits"].get("primary")
+                limits = payload.get("rate_limits")
+                if isinstance(limits, dict):
+                    info["rate_limit_last"] = limits.get("primary")
+                if at is not None:  # did the account's usage limits come back with it
+                    info["limit_readings"].append(
+                        (at, isinstance(limits, dict) and any(limits.values())))
         elif kind == "response_item":
             item_type = payload.get("type")
             if item_type == "reasoning":
@@ -772,12 +798,15 @@ def appserver_events(paths, thread, turn_sources):
     session before it last heard, even with a turn of its own (GoalSession.seed_meter). Web
     results are not recorded (their parts have unknown_size), and a compaction request reports
     nothing."""
-    events, seen, ran, starts, usage_count = [], None, set(), {}, 0
+    events, seen, earlier, ran, starts, usage_count = [], None, None, set(), {}, 0
     info = {"source": "appserver", "paths": [str(p) for p in paths]}
     for path in paths:
         # each server session has its own meter and its own turns (GoalSession.session_turns): a
-        # resumed thread first repeats the total of the earlier session, which is not spent
-        earlier, seen, ran = seen, None, set()
+        # resumed thread first repeats its last known total, which is not spent. A retry that
+        # ended before any report must not erase that baseline for the next retry.
+        if seen is not None:
+            earlier = seen
+        seen, ran = None, set()
         for record in read_jsonl(path):
             message = record.get("msg") if isinstance(record.get("msg"), dict) else {}
             method, at = message.get("method"), record.get("t")
@@ -1120,6 +1149,13 @@ class Profile:
                 note.append("the cache covered part of the new content")
             for category, value in entered.items():
                 parts[category] += value * scale
+            # The re-read is part of this request's fresh input, so no more than what is left of
+            # it: more would be booked when the context shrank (a resumed thread whose context
+            # Codex rebuilt), and "unattributed" would go negative by as much.
+            room = max(fresh - sum(value * scale for value in entered.values()), 0.0)
+            if miss > room + 0.5:
+                note.append("the context shrank: the re-read is at most the fresh input")
+                miss = room
             parts[MISS] += miss
             # Carry: the cached tokens over what the context held before this request.
             total = sum(ledger.values())
@@ -1134,7 +1170,7 @@ class Profile:
             for category, value in entered.items():
                 ledger[category] += value
             request["growth"] = growth
-            request["miss"] = prev["input"] - cached
+            request["miss"] = round(miss)  # the earlier context this request re-read fresh
             if note:
                 request["note"] = "; ".join(note)
             self.enter_items(came_in, news, live, factor_sum, request, last_produced,
@@ -1446,6 +1482,128 @@ def options_words(options):
     return ", ".join(f"{key} {value}" for key, value in sorted(shown.items())) or "-"
 
 
+BUILT_IN = "built-in"  # a route: Codex's own endpoint (no openai_base_url)
+
+
+def resumed_from_of(call):
+    """The call this one resumed, as the runner recorded it (state.json, request.json or goal.json
+    "resumed_from": a Continue after a pause, or a retry after a provider failure), or None."""
+    for record in (call["entry"], call["request"], call["goal"]):
+        value = record.get("resumed_from") if isinstance(record, dict) else None
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+def override_value(text):
+    """The value of a -c key=value override (TOML: a quoted string, mostly), as text."""
+    try:
+        return str(tomllib.loads(f"value = {text.strip()}")["value"])
+    except (tomllib.TOMLDecodeError, KeyError):
+        return text.strip().strip("\"'")
+
+
+def route_of(call):
+    """Where a call sent its model requests: its base URL, other provider's name, or BUILT_IN.
+    Prefer launch.json's recorded route. Older exec calls ignore user config and use their
+    command or recorded environment. None when unknown: no launch record, or a goal call
+    launched before routes were recorded (its server read config.toml, which may have changed)."""
+    launch = read_json(call["folder"] / "launch.json", None)
+    if not isinstance(launch, dict):
+        return None
+    if isinstance(launch.get("route"), dict):
+        route = launch["route"]
+        base = route.get("openai_base_url")
+        if isinstance(base, str) and base.strip():
+            return base.strip()
+        provider = route.get("provider")
+        return str(provider) if provider and provider != "openai" else BUILT_IN
+    if call["is_goal"]:
+        return None
+    command = launch.get("command") if isinstance(launch.get("command"), list) else []
+    overrides = {}
+    for index, argument in enumerate(command):
+        value = None
+        if argument in ("-c", "--config") and index + 1 < len(command):
+            value = command[index + 1]
+        elif isinstance(argument, str) and argument.startswith("--config="):
+            value = argument.split("=", 1)[1]
+        if isinstance(value, str):
+            key, _, literal = value.partition("=")
+            if literal.strip():
+                overrides[key.strip()] = override_value(literal)
+    provider = overrides.get("model_provider")
+    if provider and provider != "openai":
+        return overrides.get(f"model_providers.{provider}.base_url") or provider
+    if overrides.get("openai_base_url"):
+        return overrides["openai_base_url"]
+    request = call.get("request") or {}
+    environment = request.get("environment") if isinstance(request, dict) else None
+    base = environment.get("OPENAI_BASE_URL") if isinstance(environment, dict) else None
+    if isinstance(base, str) and base.strip():
+        return base.strip()
+    return BUILT_IN
+
+
+def plan_readings(call, info):
+    """How many of a call's token counts came back with the account's usage limits and how many
+    without ({"with", "without"}), from its thread's session file; None without one."""
+    readings = info.get("limit_readings") if isinstance(info, dict) else None
+    if readings is None:
+        return None
+    begin, end = (call["start"] or 0) - 5, (call["end"] or 9e12) + 5
+    inside = [flag for at, flag in readings if begin <= at <= end]
+    return {"with": sum(1 for flag in inside if flag),
+            "without": sum(1 for flag in inside if not flag)}
+
+
+def interruptions_of(calls, requests):
+    """One row per call that resumed an earlier call (see weighted_real at the top of this file),
+    with what its first request cost on top because of the interruption: the tokens it re-read
+    fresh that it would have found cached without it, at the fresh minus the cached weight.
+    `requests`: the episode's numbered requests (build's `mine`). Thread order comes from the
+    engine's `i`, since timestamps may be missing. Returns (rows, the exact weighted total)."""
+    rows, total = [], 0.0
+    for call in calls:
+        source = resumed_from_of(call)
+        if not source:
+            continue
+        own = sorted((r for r in requests if r["call"] == call["call"]), key=lambda r: r["i"])
+        row = {"call": call["call"], "resumed_from": source, "requests": len(own),
+               "request": None, "weighted": 0.0}
+        rows.append(row)
+        if not own:  # a retry that failed, or was paused, before its first request
+            continue
+        first = own[0]
+        thread = sorted((r for r in requests if r.get("thread") == first.get("thread")),
+                        key=lambda r: r["i"])
+        before = [r for r in thread if r["i"] < first["i"]]
+        if first.get("start") == "session":
+            # A new session (the thread was gone): nothing cached was lost. (The work of the
+            # earlier session is lost with it; that is not counted out.)
+            expected = first["cached_input"]
+            row["note"] = "a new session"
+        elif first.get("start") == "after compaction":
+            # Right after a compaction a request finds only the system prefix cached: what the
+            # thread's other such requests found.
+            usual = sorted(r["cached_input"] for r in thread
+                           if r is not first and r.get("start") == "after compaction")
+            expected = usual[len(usual) // 2] if usual else first["cached_input"]
+        elif before:
+            expected = min(first["context"], before[-1]["context"])
+        else:
+            expected = first["cached_input"]
+        extra = min(max(expected - first["cached_input"], 0), first["fresh_input"])
+        w = weights_for(first, calls)
+        weighted = extra * (w["fresh_input"] - w["cached_input"])
+        total += weighted
+        row.update(request=first["n"], kind=first["kind"], t=first["t"],
+                   gap_seconds=first.get("gap"), context=first["context"],
+                   cached=first["cached_input"], expected_cached=round(expected),
+                   extra_tokens=round(extra), weighted=round(weighted, 1))
+    return rows, total
+
+
 def build(solver, codex_home=None, source="auto", top=10):
     """The whole profile of one episode (a dict; token_profile.json holds it). Raises on what it
     cannot read at all: profile_episode turns that into {"ok": false}."""
@@ -1573,9 +1731,11 @@ def build(solver, codex_home=None, source="auto", top=10):
             "call": call["call"],
             "goal": call["is_goal"],
             "state": call["entry"].get("state"),
-            "resumed_from": call["entry"].get("resumed_from"),
+            "resumed_from": resumed_from_of(call),
             "thread": call["thread"],
             "options": call_options(call),
+            "route": route_of(call),
+            "plan_usage_readings": plan_readings(call, thread_info),
             "source": source_name,
             "requests": len(counted),
             "compactions": len(compaction) or sum(
@@ -1639,8 +1799,12 @@ def build(solver, codex_home=None, source="auto", top=10):
                        "share": round(value / weighted_all, 4) if weighted_all else 0.0,
                        **{m: round(v, 1) for m, v in modes.items() if abs(v) >= 0.05}}
     usage_total = {k: sum(r["tokens"][k] for r in call_rows) for k in TOKEN_KEYS}
+    interruptions, interruption_weighted = interruptions_of(calls, mine)
     totals = {
         **usage_total,
+        "weighted_real": round(weighted_all - interruption_weighted, 1),
+        "interruption_weighted": round(interruption_weighted, 1),
+        "interruptions": len(interruptions),
         "weighted_all": round(weighted_all, 1),
         "weighted": round(counted_weighted, 1),  # = weighted_counted
         "compaction_requests_not_counted_weighted": round(compaction_weighted, 1),
@@ -1712,12 +1876,15 @@ def build(solver, codex_home=None, source="auto", top=10):
         "launched_at": launched,
         "weights": {c["call"]: c["weights"] for c in calls},
         "chars_per_token": CHARS_PER_TOKEN,
-        "sources": {thread[:8]: {k: v for k, v in info.items() if k not in ("turns",)}
+        "sources": {thread[:8]: {k: v for k, v in info.items()
+                                 if k not in ("turns", "limit_readings")}
                     for thread, info in sources.items()},
         "totals": totals,
         "groups": groups,
         "categories": categories,
         "calls": call_rows,
+        "interruptions": interruptions,
+        "routes": dict(Counter(row["route"] or "not recorded" for row in call_rows)),
         "web": {**dict(web), "response_length": dict(web_lengths),
                 "weighted": round(categories.get(WEB, {}).get("weighted", 0.0)
                                   + categories.get(OUT_WEB, {}).get("weighted", 0.0), 1)},
@@ -1760,6 +1927,9 @@ def summary_of(profile):
     return {
         "ok": True,
         "complete": complete,
+        "weighted_real": t.get("weighted_real", t.get("weighted_all", 0.0)),
+        "interruption_weighted": t.get("interruption_weighted", 0.0),
+        "interruptions": t.get("interruptions", 0),
         "weighted_all": t.get("weighted_all", 0.0),
         "weighted_counted": t.get("weighted", 0.0),
         "compaction_weighted": t.get("compaction_requests_not_counted_weighted", 0.0),
@@ -1767,6 +1937,7 @@ def summary_of(profile):
         "compactions": t.get("compactions", 0),
         "calls": t.get("calls", 0),
         "shares": shares,
+        "routes": sorted(profile.get("routes") or {}),
         "sources": dict(counted),
     }
 
@@ -1815,6 +1986,30 @@ def highlights(profile):
 
     found = []
     requests = max(t.get("requests") or 0, 1)
+    if t.get("interruption_weighted"):
+        rows = [row for row in profile.get("interruptions") or [] if row.get("request")]
+        found.append(
+            f"Interruptions: {t['interruptions']} call(s) resumed after a pause or a provider "
+            f"failure. Their first requests re-read {k(sum(r['extra_tokens'] for r in rows))} "
+            f"tokens fresh that the cache would have held without the interruption: "
+            f"{k(t.get('interruption_weighted'))} weighted "
+            f"({pct((t.get('interruption_weighted') or 0) / total)}), not the harness's doing. "
+            f"The run's cost, weighted_real = {k(t.get('weighted_real'))}, leaves them out.")
+    routes = [r for r in profile.get("routes") or {} if r != "not recorded"]
+    if len(routes) > 1:
+        found.append(
+            "Routes: the calls sent their requests different ways (" + ", ".join(
+                f"{route}: {profile['routes'][route]} call(s)" for route in sorted(routes))
+            + "). The cache, the limits and the account may differ between routes: these calls "
+            "are not one measurement.")
+    silent = [row["call"] for row in profile.get("calls") or []
+              if (row.get("plan_usage_readings") or {}).get("without")
+              and not row["plan_usage_readings"].get("with")]
+    if silent:
+        found.append(
+            f"No usage limits came back with the token counts of {', '.join(silent)} (a proxy "
+            "that does not pass them on?): while they ran, neither Codex nor the runner could "
+            "see the account's usage limits.")
     if t.get("reasoning"):
         found.append(
             f"Reasoning: {pct(share(REASONING))} of the weighted tokens. {k(t['reasoning'])} "
@@ -1835,17 +2030,26 @@ def highlights(profile):
             f"fresh once ({k(weight(WEB, 'fresh'))}) and carried in the context until the next "
             f"compaction ({k(weight(WEB, 'cached'))}). Levers: {LEVERS['web']}; the tool's "
             f"default response_length is \"short\".")
-    big = [r for r in profile.get("requests", []) if r.get("kind") == "model"
+    interrupted_requests = {row["request"] for row in profile.get("interruptions") or []
+                            if row.get("request") and row.get("extra_tokens", 0) > 0}
+    other_requests = [r for r in profile.get("requests", [])
+                      if r.get("n") not in interrupted_requests]
+    interruption_misses = sum((r.get("attribution") or {}).get(f"{MISS}|fresh", 0.0)
+                              for r in profile.get("requests", [])
+                              if r.get("n") in interrupted_requests)
+    miss_share = max(weight(MISS) - interruption_misses, 0.0) / total
+    big = [r for r in other_requests if r.get("kind") == "model"
            and (r.get("miss") or 0) >= 5000]
-    if big or share(MISS) >= 0.01:
+    if big or miss_share >= 0.01:
         largest = max(big, key=lambda r: r["miss"], default=None)
         idle = max((r.get("idle") or 0 for r in big), default=0)
         found.append(
-            f"Cache misses: {pct(share(MISS))}. {len(big)} requests re-read 5k or more tokens "
+            f"Cache misses: {pct(miss_share)}" + (
+                " outside interruption requests" if interrupted_requests else "") +
+            f". {len(big)} requests re-read 5k or more tokens "
             f"of earlier context at the fresh price" + (
                 f" (largest: request {largest['n']}, {k(largest['miss'])} tokens; the longest "
-                f"idle before such a miss was {idle:.0f} s, so these are the provider's misses, "
-                f"not expiry while tools ran)" if largest else "") +
+                f"idle before such a miss was {idle:.0f} s)" if largest else "") +
             f". Levers: {LEVERS['cache_misses']}.")
     if t.get("compactions"):
         hidden = t.get("compaction_requests_not_counted_weighted") or 0
@@ -2027,6 +2231,18 @@ def digest(profile, name):
     t = profile["totals"]
     lines = [f"# Token profile: {name}", ""]
     hidden = t.get("compaction_requests_not_counted_weighted") or 0
+    if t.get("interruption_weighted"):
+        lines += [
+            f"**The run's cost: {k(t.get('weighted_real'))} weighted (weighted_real)** = "
+            f"{k(t['weighted_all'])} in all minus {k(t.get('interruption_weighted'))} that "
+            f"{t['interruptions']} interruption(s) added (see Interruptions below).", ""]
+    elif t.get("interruptions"):
+        lines += [f"**The run's cost: {k(t.get('weighted_real'))} weighted (weighted_real)**: "
+                  f"its {t['interruptions']} interruption(s) added nothing (the cache still "
+                  "held the context when the call resumed).", ""]
+    else:
+        lines += [f"**The run's cost: {k(t.get('weighted_real', t['weighted_all']))} weighted "
+                  "(weighted_real)**: it was not interrupted.", ""]
     lines.append(
         f"**{k(t['weighted_all'])} weighted tokens in all** (weighted_all: every request once, "
         f"Codex's compaction requests included) = {k(t['weighted'])} that Codex reports (the "
@@ -2092,6 +2308,30 @@ def digest(profile, name):
             f"{k(tk['reasoning'])} | {k(tk['weighted'])} | {pct(row.get('share'))} | "
             f"{clock(row.get('wall_seconds'))} | {row['source']}"
             f"{' (returned)' if row.get('returned') else ''} |")
+    if profile.get("interruptions"):
+        lines += ["", "## Interruptions (not the harness's cost)", "",
+                  "A call the runner resumed (Continue after a pause, a retry after a provider "
+                  "failure) re-reads fresh what the provider's cache held before. Its first "
+                  "request is billed here at the cache rate for what it would have found cached "
+                  "without the interruption; weighted_real leaves the difference out.", "",
+                  "| call | resumed | request | kind | after | context | cached | would have "
+                  "been cached | re-read | weighted |",
+                  "|---|---|---:|---|---:|---:|---:|---:|---:|---:|"]
+        for row in profile["interruptions"]:
+            if not row.get("request"):
+                lines.append(f"| {row['call']} | {row['resumed_from']} | - | no request | | | | "
+                             "| | 0 |")
+                continue
+            lines.append(
+                f"| {row['call']} | {row['resumed_from']} | {row['request']} | "
+                f"{row['kind']}{' (' + row['note'] + ')' if row.get('note') else ''} | "
+                f"{clock(row.get('gap_seconds'))} | {k(row['context'])} | {k(row['cached'])} | "
+                f"{k(row['expected_cached'])} | {k(row['extra_tokens'])} | "
+                f"{k(row['weighted'])} |")
+    routes = profile.get("routes") or {}
+    if routes:
+        lines += ["", "Routes (where the calls sent their requests): " + "; ".join(
+            f"{route} {count} call(s)" for route, count in sorted(routes.items())) + "."]
     web = profile["web"]
     if web.get("calls") or web.get("result_chunks"):
         lengths = ", ".join(f"{v} {key}" for key, v in web.get("response_length", {}).items())
@@ -2227,6 +2467,7 @@ def aggregate(profiles):
     web use and the call options its calls set; per group the mean, the lowest and the highest;
     then the pooled shares (each part over all the runs) and the costliest categories."""
     rows, pooled, total, counted, hidden, carried = [], Counter(), 0.0, 0.0, 0.0, 0.0
+    total_real, interrupted = 0.0, 0.0
     by_category, by_group = Counter(), defaultdict(list)
     for entry in profiles:
         label, found = entry[0], entry[1]
@@ -2249,8 +2490,15 @@ def aggregate(profiles):
         asked = [options_words((c.get("options") or {}).get("call_options"))
                  for c in found.get("calls") or []
                  if (c.get("options") or {}).get("call_options")]
+        real = t.get("weighted_real", weighted) or 0.0
+        total_real += real
+        interrupted += t.get("interruption_weighted") or 0.0
         row = {
             "run": label, "group": group, "status": found.get("status"),
+            "weighted_real": round(real, 1),
+            "interruption_weighted": t.get("interruption_weighted") or 0.0,
+            "interruptions": t.get("interruptions") or 0,
+            "routes": sorted(found.get("routes") or {}),
             "weighted_all": round(weighted, 1), "weighted_counted": t.get("weighted"),
             "compaction_weighted": t.get("compaction_requests_not_counted_weighted"),
             "requests": t.get("requests"), "calls": t.get("calls"),
@@ -2268,7 +2516,13 @@ def aggregate(profiles):
         if group is not None:
             by_group[group].append(row)
     summary = {
-        "runs": len(rows), "weighted_all": round(total, 1), "weighted_counted": round(counted, 1),
+        "runs": len(rows), "weighted_real": round(total_real, 1),
+        "interruption_weighted": round(interrupted, 1),
+        "interrupted_runs": sum(1 for row in rows if row["interruptions"]),
+        "mean_weighted_real": round(total_real / len(rows), 1) if rows else None,
+        "routes": sorted({route for row in rows for route in row["routes"]
+                          if route != "not recorded"}),
+        "weighted_all": round(total, 1), "weighted_counted": round(counted, 1),
         "compaction_weighted": round(hidden, 1),
         "mean_weighted_all": round(total / len(rows), 1) if rows else None,
         "pooled_shares": {key: round(pooled[key] / total, 4) if total else 0.0
@@ -2280,10 +2534,13 @@ def aggregate(profiles):
     groups = []
     for group, members in by_group.items():
         values = [m["weighted_all"] for m in members]
+        real = [m["weighted_real"] for m in members]
         mass = sum(values)
         shares = {key: round(sum(m["shares"][key] * m["weighted_all"] for m in members) / mass, 4)
                   if mass else 0.0 for key in SHARE_KEYS}
         groups.append({"group": group, "runs": len(members),
+                       "mean_weighted_real": round(sum(real) / len(members), 1),
+                       "min_weighted_real": min(real), "max_weighted_real": max(real),
                        "mean_weighted_all": round(mass / len(members), 1),
                        "min_weighted_all": min(values), "max_weighted_all": max(values),
                        "statuses": dict(Counter(str(m["status"]) for m in members)),
@@ -2301,8 +2558,16 @@ def aggregate_digest(found, title):
     """The round table's page (token_profiles.md)."""
     s = found["summary"]
     heads = " | ".join(AGGREGATE_HEADS[key] for key in SHARE_KEYS)
-    lines = [f"# Token profiles: {title}", "",
-             f"{s['runs']} runs, **{k(s['weighted_all'])} weighted in all** "
+    lines = [f"# Token profiles: {title}", ""]
+    if s.get("interruption_weighted"):
+        lines += [f"**The runs' cost: {k(s['weighted_real'])} weighted (weighted_real, "
+                  f"{k(s['mean_weighted_real'])} per run)**: {k(s['weighted_all'])} in all "
+                  f"minus {k(s['interruption_weighted'])} that interruptions added in "
+                  f"{s['interrupted_runs']} run(s).", ""]
+    if len(s.get("routes") or []) > 1:
+        lines += ["**The runs' calls went different ways to the provider** ("
+                  + ", ".join(s["routes"]) + "): they are not one measurement.", ""]
+    lines += [f"{s['runs']} runs, **{k(s['weighted_all'])} weighted in all** "
              f"({k(s['mean_weighted_all'])} per run), every request once: "
              f"{k(s['weighted_counted'])} that Codex reports + {k(s['compaction_weighted'])} of "
              f"compaction requests that it does not. Cached carrying: "
@@ -2316,29 +2581,34 @@ def aggregate_digest(found, title):
     lines += ["", "Costliest categories in all: " + "; ".join(
         f"{c} {pct(sh)}" for c, _, sh in s["top_categories"]) + "."]
     if found.get("groups"):
-        lines += ["", "## By problem", "",
-                  "| problem | runs | ended | mean weighted | lowest | highest | " + heads + " |",
+        lines += ["", "## By problem (the cost: weighted_real)", "",
+                  "| problem | runs | ended | mean | lowest | highest | " + heads + " |",
                   "|---|---:|---|---:|---:|---:|" + "---:|" * len(SHARE_KEYS)]
         for group in found["groups"]:
             ended = ", ".join(f"{n} {status}" for status, n in sorted(group["statuses"].items()))
             lines.append(
                 f"| {group['group']} | {group['runs']} | {ended} | "
-                f"{k(group['mean_weighted_all'])} | {k(group['min_weighted_all'])} | "
-                f"{k(group['max_weighted_all'])} | "
+                f"{k(group['mean_weighted_real'])} | {k(group['min_weighted_real'])} | "
+                f"{k(group['max_weighted_real'])} | "
                 + " | ".join(pct(group["pooled_shares"][key]) for key in SHARE_KEYS) + " |")
     lines += ["", "## Every run", "",
-              "| run | ended | weighted (all) | compaction requests | requests | calls | "
-              "compactions | " + heads + " | carried | web calls (long) | efforts | own options |",
-              "|---|---|---:|---:|---:|---:|---:|" + "---:|" * len(SHARE_KEYS)
-              + "---:|---:|---|---|"]
+              "| run | ended | cost (weighted_real) | interruptions | weighted (all) | "
+              "compaction requests | requests | calls | compactions | " + heads
+              + " | carried | web calls (long) | efforts | own options | routes |",
+              "|---|---|---:|---:|---:|---:|---:|---:|---:|" + "---:|" * len(SHARE_KEYS)
+              + "---:|---:|---|---|---|"]
     for row in found["runs"]:
+        interrupted = (f"{row['interruptions']}: {k(row['interruption_weighted'])}"
+                       if row["interruptions"] else "-")
         lines.append(
-            f"| {row['run']} | {row['status']} | {k(row['weighted_all'])} | "
+            f"| {row['run']} | {row['status']} | {k(row['weighted_real'])} | {interrupted} | "
+            f"{k(row['weighted_all'])} | "
             f"{k(row['compaction_weighted'])} | {row['requests']} | {row['calls']} | "
             f"{row['compactions']} | "
             + " | ".join(pct(row["shares"][key]) for key in SHARE_KEYS)
             + f" | {pct(row['carried_share'])} | {row['web_calls']} ({row['web_long']}) | "
-            f"{', '.join(row['efforts'])} | {cell('; '.join(row['call_options']) or '-')} |")
+            f"{', '.join(row['efforts'])} | {cell('; '.join(row['call_options']) or '-')} | "
+            f"{cell(', '.join(row['routes']) or '-')} |")
     lines += ["", "Each run's own token_profile.md (in its solver-NNN folder) has the requests, "
               "tool outputs and timeline behind its row, and token_profile.json every request."]
     return "\n".join(lines) + "\n"

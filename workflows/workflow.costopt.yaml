@@ -15,10 +15,11 @@
 # The outer loop is v3's (workflows/workflow.v3.yaml, META_HARNESS_V3.md) without its campaign tier,
 # grader and carry. From round 2 the incumbent runs again beside the candidate (refresh_k), and a
 # gate keeps the candidate only when it costs less per run without solving less often (THE GATE).
-# A run's cost is its weighted tokens over every model request (solver.profile.weighted_all) when it
-# returned a passing text, else the whole token limit. Final evaluate runs 4 held-out problems
-# (folders.test) with the seed and with the final incumbent, in private records. A run that hits
-# its limit has its ANSWER.md judged (LIMIT_PASS, LIMIT_REJECT), as in v3.
+# A run's cost is its weighted tokens over every model request, without what interruptions added
+# (solver.profile.weighted_real: a resume re-reads the context fresh once the provider's cache has
+# expired), when it returned a passing text, else the whole token limit. Final evaluate runs 4
+# held-out problems (folders.test) with the seed and with the final incumbent, in private records.
+# A run that hits its limit has its ANSWER.md judged (LIMIT_PASS, LIMIT_REJECT), as in v3.
 #
 # Commands (from the repository folder). check makes no model call; search and research start
 # their flow or continue it; the web UI opens with this file chosen:
@@ -29,7 +30,7 @@
 #
 # The rest of the file follows workflows/workflow.v3.yaml and workflows/workflow.yaml: README.md
 # ("The workflow file") is the reference for every key, and the comments of workflow.yaml explain
-# the parts kept unchanged here (the texts of the judge and of goal sessions, the runner section).
+# the parts kept unchanged here (the runner section).
 # WARNINGS, NOT REFUSALS, and PAUSE AND CONTINUE work as there: what looks wrong is a warning, a
 # step that cannot run pauses the flow with the reason, every model call keeps its session, a
 # pause saves everything and Continue resumes it. Only two things stop a command at once: this
@@ -44,9 +45,9 @@ version: 2
 # what the seed's run of it cost.
 # ==================================================================================================
 folders:
-  # This search's records: rounds/, workspace/ (the proposer's), private/ (judge, test). A new run
-  # needs a new folder.
-  run: ../runs/cost-opt
+  # This search's records: rounds/, workspace/ (the proposer's), private/ (judge, test). The
+  # cancelled runs/cost-opt stays as historical records; this search starts in a fresh folder.
+  run: ../runs/cost-opt-20261013
   # The 8 problems: one file per problem. The web UI's Problems page shows them.
   problems: ../datasets/costopt/problems
   # The held-out problems, used only in Final evaluate: each harness run gets its own statement and
@@ -325,8 +326,8 @@ steps:
   # ---- proposal (node Propose, every round but a seeded round 1) ---------------------------------
   # One session of the proposer, as in v3 (resumed on Continue, never restarted), with the cost-opt
   # prompt: one goal (fewer tokens, the same solves), the base model's call options, the run
-  # index and then the token profiles to read first, the incumbent to start from, few
-  # attributable edits, the gate's figures. It reads the records, the problems, the references,
+  # index and then the token profiles to read first, the incumbent to start from and the gate's
+  # figures. It reads the records, the problems, the references,
   # both libraries and the runner; never the test tier (its folder is not granted, its records
   # are private).
   # Records: rounds/NN/proposal/.
@@ -358,16 +359,10 @@ steps:
       papers: folders.papers
       papers_evolution: folders.papers_evolution
       runner: folders.runner
-      web_search: models.proposer.web_search
-      network: step.network
       base_models:
         - model: models.base_model.model
-          backend: models.base_model.backend
           effort: models.base_model.effort
-          reasoning_summary: models.base_model.reasoning_summary
-          tools: models.base_model.tools
           web_search: models.base_model.web_search
-          timeout_seconds: models.base_model.timeout_seconds
           compact_tokens: models.base_model.compact_tokens
           call_options: models.base_model.call_options
           price_input: models.base_model.price_input
@@ -379,7 +374,6 @@ steps:
       k: k
       refresh_k: refresh_k
       draft_counts: draft_counts
-      objective_max_chars: runner.goal_sessions.objective_max_chars
     must_exist: [proposal.workspace + "/src/harness.py"]
     keep: [rationale.md]
     resume_session: true
@@ -523,8 +517,12 @@ steps:
       # LIMIT_PASS / LIMIT_REJECT (and _WITH_FIX): the limit stopped the run and its ANSWER.md was
       # judged; LIMIT_PASS scores 1 when draft_counts is true (0 when false, though ANSWER.md was
       # judged all the same).
-      # spent: the run's weighted tokens over every model request, compaction requests included
-      # (the token profile's weighted_all). A call without its rollout copy is profiled from
+      # spent: the run's weighted tokens over every model request, compaction requests included,
+      # without what interruptions added (the token profile's weighted_real: when the runner
+      # resumes a call, after a pause or a provider failure, its first request re-reads fresh
+      # what the cache held; that difference is left out, see runner/tokenprofile.py and each
+      # run's token_profile.md, "Interruptions"). The token limit still counts Codex's own figure,
+      # interruptions included. A call without its rollout copy is profiled from
       # Codex's session file in the Codex home, else from appserver.jsonl or usage.json; these
       # two lack the compaction requests (profile.sources says which; profile.complete is then
       # false). Only a profiler failure gives profile.ok false (profile.error says why): such a
@@ -550,7 +548,7 @@ steps:
             verdict.score if judged and draft_counts else
             0
           cap: limits.problem_token_limit
-          spent: 'solver.profile.weighted_all if solver.profile.ok else cap'
+          spent: 'solver.profile.weighted_real if solver.profile.ok else cap'
           effective_tokens: >-
             spent if score == 1 and solver.status == "ok" and spent <= cap else cap
         outputs: [category, score, spent, effective_tokens]
@@ -615,13 +613,21 @@ steps:
       # The token profile of the candidate's runs (tier search). profiled: those whose profile is
       # complete (every call read from its session file, so its compaction requests are counted).
       # The other lines are over the candidate's runs that have a profile (profile.ok): their
-      # mean weighted tokens over every request, the total of the compaction requests (which
+      # mean cost (weighted_real: without what interruptions added) and mean weighted tokens over
+      # every request, how many were interrupted and what that added, the total of the
+      # compaction requests (which
       # Codex's own count leaves out) and of the requests, and the mean share of each source of
       # the weighted tokens (0.25 = a quarter). rounds/NN/evaluation/token_profiles.md has them
       # run by run, and each run's solver-NNN/token_profile.md says what stands out.
       profiled:               {count: solver.profile.complete,
                                where: problem.tier == "search" and solver.profile.ok}
+      weighted_real_mean:     {mean: solver.profile.weighted_real,
+                               where: problem.tier == "search" and solver.profile.ok}
       weighted_all_mean:      {mean: solver.profile.weighted_all,
+                               where: problem.tier == "search" and solver.profile.ok}
+      interrupted:            {count: solver.profile.interruptions > 0,
+                               where: problem.tier == "search" and solver.profile.ok}
+      interruption_weighted:  {sum: solver.profile.interruption_weighted,
                                where: problem.tier == "search" and solver.profile.ok}
       compaction_weighted:    {sum: solver.profile.compaction_weighted,
                                where: problem.tier == "search" and solver.profile.ok}
@@ -649,12 +655,14 @@ steps:
                                where: problem.tier == "search" and solver.profile.ok}
 
     # The run index's items x rounds table. tokens_weighted is the runtime's meter (what the token
-    # limit counts), weighted_all the token profile's (every request), effective_tokens the gate's.
+    # limit counts), weighted_all the token profile's (every request), weighted_real the same
+    # without what interruptions added (spent), effective_tokens the gate's.
     index:
       tier: problem.tier
       category: result.category
       tokens_weighted: solver.tokens.weighted
       weighted_all: 'solver.profile.weighted_all if solver.profile.ok else none'
+      weighted_real: 'solver.profile.weighted_real if solver.profile.ok else none'
       effective_tokens: result.effective_tokens
 
     # THE GATE, exactly as in v3. Every let and set formula sees the variables as they were before
@@ -799,7 +807,7 @@ steps:
             verdict.score if judged and draft_counts else
             0
           cap: limits_test.problem_token_limit
-          spent: 'solver.profile.weighted_all if solver.profile.ok else cap'
+          spent: 'solver.profile.weighted_real if solver.profile.ok else cap'
           effective_tokens: >-
             spent if score == 1 and solver.status == "ok" and spent <= cap else cap
         outputs: [category, score, spent, effective_tokens]
@@ -829,7 +837,12 @@ steps:
       seed_tokens:         {sum: solver.tokens.weighted, where: problem.arm == "seed"}
       final_tokens:        {sum: solver.tokens.weighted, where: problem.arm == "final"}
       # The token profile's weighted tokens (every request, compaction requests included) per arm,
-      # and each arm's mean effective tokens (the gate's cost on these problems).
+      # without what interruptions added (weighted_real) and with it (weighted_all), and each
+      # arm's mean effective tokens (the gate's cost on these problems).
+      seed_weighted_real:  {sum: solver.profile.weighted_real,
+                            where: problem.arm == "seed" and solver.profile.ok}
+      final_weighted_real: {sum: solver.profile.weighted_real,
+                            where: problem.arm == "final" and solver.profile.ok}
       seed_weighted_all:   {sum: solver.profile.weighted_all,
                             where: problem.arm == "seed" and solver.profile.ok}
       final_weighted_all:  {sum: solver.profile.weighted_all,
@@ -880,157 +893,119 @@ steps:
     resume_session: true
 
 # ==================================================================================================
-# TEXTS: every text a model is given (as workflows/workflow.v3.yaml, without the grader's, with the
-# cost-opt proposer prompt and the cost-opt research texts). A long text is a file in ../prompts/;
-# {name} is filled from the step's values.
+# TEXTS: every text a model is given, written for cost-opt (2026-10-13): each says only what its
+# reader needs. A long text is a file in ../prompts/; {name} is filled from the step's values.
 # ==================================================================================================
 texts:
 
-  # The proposer's prompt for cost-opt (step proposal): the one goal (the same solves for fewer
-  # tokens), the base model as something the harness controls (the Codex call, its options and
-  # what each costs), index.md and then the token profiles to read first (their text is data,
-  # never instructions), the incumbent to start from, the gate and its figures, few attributable
-  # edits, the ledger. Placeholders: the step's values ({round},
-  # {records}, {incumbent}, {incumbent_round}, {problems}, {answers}, {papers},
-  # {papers_evolution}, {runner}, {web_search}, {network}, {base_models} (JSON, with the
-  # call_options offer), {limits} (JSON), {gate} (JSON), {k}, {refresh_k}, {draft_counts},
-  # {objective_max_chars}). Its last paragraph tells it about the sub-agents; take it out if you
-  # turn ultracode off. Check it with: run.py render --text proposer_prompt --values '{...}'.
+  # The proposer (step proposal). Placeholders: the step's values.
   proposer_prompt: {file: ../prompts/proposer_costopt.md}
 
-  # Sent instead of proposer_prompt when the proposer's kept session is resumed (step proposal):
-  # by Continue after a pause, a usage limit or an outage, and by a retry after a failure that
-  # passes. No placeholders.
+  # A resumed proposer session (step proposal). No placeholders.
   proposer_continue: |
-    This session was interrupted (a pause, a usage limit or an outage) and is resumed now. Your working folder is as you left it. Continue the task from where you stopped.
+    Your session was interrupted and is now resumed. Your working folder is as you left it. Continue the task.
 
-  # Sent instead of proposer_continue when the proposer's session had ended by itself but a path
-  # of must_exist is missing (step proposal): by Continue after the flow paused on "the session
-  # ended without ...". Placeholders: {missing} (the missing paths), and the step's values.
+  # The proposer's session ended without the file the step needs. Placeholders: {missing}.
   proposer_incomplete: |
-    Your session ended, but {missing} does not exist, so the task is not done. Your working folder is as you left it. Finish the task now.
+    Your session ended, but {missing} does not exist. Finish the task.
 
-  # Sent instead of proposer_prompt when the proposer's session cannot be resumed (the CLI no
-  # longer has it, it was not kept, or its context window is full) and a new session takes its
-  # place in the same working folder (step proposal). Placeholders: {prompt} (proposer_prompt as a
-  # first session gets it), {calls} (the call folders of the earlier sessions), and the step's
-  # values.
+  # A new proposer session in place of one that cannot be resumed. Placeholders: {prompt} (the
+  # first prompt), {calls} (the earlier sessions' call folders).
   proposer_lost: |
     {prompt}
 
-    A session that worked on this task before you was cut off (or ran out of room in its context window) and cannot be resumed. The files it wrote are still in your working folder, src/ and rationale.md included: this time nothing was moved away. Its records are in {calls}: stdout.jsonl holds every event of that session, reasoning.md its reasoning. Read what you need of them, then continue the task from where it stopped.
+    An earlier session on this task was cut off and cannot be resumed. Its files are still in your working folder; its records are in {calls} (stdout.jsonl: its events, reasoning.md: its reasoning). Continue from where it stopped.
 
-  # Sent after proposer_prompt, in the same first message of every new session of the proposer
-  # (step proposal, environment_prompt), never to a resumed one: what its session has and has not.
-  # Placeholders: {temp} (its own temp folder, which run.py makes empty before every call and
-  # removes after it) and the step's values ({runner}).
+  # After proposer_prompt in every new proposer session: what the session has. Placeholders:
+  # {temp} (its own temp folder).
   proposer_environment: |
-    About this session's environment:
-    - The tools SendMessage and Monitor do not exist here. To follow up with a helper agent, start a new one and give it what it needs.
-    - Your own temp folder is {temp}: it is your shell's TMPDIR, and your file tools can read and write it too. It is emptied when this session ends or pauses, so keep what must last in your working folder.
-    - When a command prints more than about 128,000 characters, or WebFetch fetches a file such as a PDF, you see a preview and the path of a file that holds all of it. Read that file with Read (offset and limit) or with grep.
-    - Your file tools and your shell reach the same places: your working folder, your temp folder, the folders you may read (the run's records, the problems, the answers, both libraries and the runner's code in {runner}) and those saved outputs. Your shell can also read the system's folders. Nothing else on this machine can be read.
+    About this session:
+    - There are no SendMessage or Monitor tools.
+    - {temp} is your temp folder; it is emptied when the session ends, so keep what matters in your working folder.
+    - You can read only your working folder, your temp folder and the folders named above; you can write only your working folder and your temp folder.
 
-  # The researcher's prompt (step find_papers): the cost-opt research prompt of 2026-10-12 (the
-  # research study's revision of prompts/research.md: named channels, the GitHub search API, a
-  # minimum screening count, quality by the evidence, every candidate listed). Placeholders:
-  # {task}, {keep_top}, {papers_dir}, {date} (today, YYYY-MM-DD).
+  # The researcher (step find_papers). Placeholders: {task}, {keep_top}, {papers_dir}, {date}.
   research_prompt: {file: ../prompts/research_costopt.md}
 
-  # The research task, the default of the Start research dialog (flow research, variable task):
-  # a harness whose one goal is fewer tokens per solved problem. No placeholders.
+  # The research task, the default of the Start research dialog. No placeholders.
   research_task: {file: ../prompts/research_task_costopt.md}
 
-  # Sent instead of research_prompt when Continue resumes the researcher's saved session (step
-  # find_papers). Placeholders: {keep_top}, {papers_dir}.
+  # A resumed researcher session. Placeholders: {papers_dir}, {keep_top}.
   research_continue: |
-    Your session was interrupted and has now been resumed. Go on with the task above from where you stopped: what you already wrote is still in {papers_dir}. When you are done, {papers_dir} holds index.md and the downloaded papers of the top {keep_top} sources, and nothing else.
+    Your session was interrupted and is now resumed; what you wrote is still in {papers_dir}. Continue the task. At the end, {papers_dir} holds index.md and the top {keep_top} sources, and nothing else.
 
-  # Sent instead of research_continue when the researcher's session had ended by itself but
-  # index.md is missing (step find_papers): by Continue after the flow paused on "the session
-  # ended without ...". Placeholders: {missing} (the missing paths), and the step's values.
+  # The researcher's session ended without index.md. Placeholders: {missing}, {papers_dir},
+  # {keep_top}.
   research_incomplete: |
-    Your session ended, but {missing} does not exist, so the task is not done. What you wrote is still in {papers_dir}. Finish the task now: when you are done, {papers_dir} holds index.md and the downloaded papers of the top {keep_top} sources, and nothing else.
+    Your session ended, but {missing} does not exist. Finish the task: at the end, {papers_dir} holds index.md and the top {keep_top} sources, and nothing else.
 
-  # Sent instead of research_prompt when the researcher's session cannot be resumed (the CLI no
-  # longer has it, it was not kept, or its context window is full) and a new session takes its
-  # place (step find_papers). Placeholders: {prompt} (research_prompt as a first session gets it),
-  # {papers_dir} and the step's other values.
+  # A new researcher session in place of one that cannot be resumed. Placeholders: {prompt},
+  # {papers_dir}.
   research_lost: |
     {prompt}
 
-    A session that worked on this task before you was cut off (or ran out of room in its context window) and cannot be resumed. What it wrote is still in {papers_dir}: use it, and continue the task from where it stopped.
+    An earlier session on this task was cut off and cannot be resumed. What it wrote is still in {papers_dir}: continue from there.
 
-  # The judge's prompt (step judge): tcs-prover's critic, exactly the text runs/tcs round 1 was
-  # judged with (judge/prompts/critic_input.md with judge/prompts/critic.md written in, as
-  # judge/critic.py did). Placeholders: {statement}, {solution}.
-  judge_prompt: {file: ../prompts/judge.md}
+  # The judge (step judge and step test). Placeholders: {statement}, {solution}.
+  judge_prompt: {file: ../prompts/judge_costopt.md}
 
-  # Sent instead of judge_prompt when the judge's kept session is resumed (step judge): by Continue
-  # after a pause, a usage limit or an outage, and by a retry after a failure that passes. No
-  # placeholders.
+  # A resumed judge session. No placeholders.
   judge_continue: |-
-    This session was interrupted (a pause, a usage limit or an outage) and is resumed now. Continue the review from where you stopped. Your final message must be the JSON object your instructions ask for, and nothing else.
+    Your session was interrupted and is now resumed. Continue the review; your final message is the JSON object only.
 
-  # The judge's answer format, a JSON Schema (step judge): given to Codex (--output-schema) and
-  # used to check every answer. No placeholders.
+  # The judge's answer format (a JSON Schema, given to Codex with --output-schema).
   judge_schema: {file: ../prompts/judge_schema.json}
 
-  # The judge's next attempt after a failed call or an answer that is not usable (step judge).
-  # Placeholders: {prompt} (the first attempt's prompt, exactly), {schema} (the schema on one line,
-  # keys sorted), {previous} (the earlier answer: see the step judge). The file has no final line
-  # break.
-  judge_retry: {file: ../prompts/judge_retry.md}
+  # The judge's next attempt after a failed call or an answer that fails the schema. Placeholders:
+  # {prompt} (the first prompt), {schema}, {previous} (the earlier answer).
+  judge_retry: |-
+    {prompt}
 
-  # {previous} of judge_retry when the earlier attempt gave no answer. No placeholders.
+    An earlier attempt gave no usable answer (shown below; it may be empty or cut). Judge the text again yourself and return the complete substantive answer, including every line of any repaired solution. Do not copy an omission marker or return a placeholder. Answer with exactly one JSON object that matches this schema:
+    {schema}
+
+    EARLIER ATTEMPT (possibly incomplete):
+    {previous}
+
+  # {previous} when the earlier attempt gave no answer.
   judge_previous_empty: |-
-    (empty: the previous attempt produced no final message)
+    (no final message)
 
-  # Between the two halves of a long {previous} in judge_retry. No placeholders.
-  judge_previous_cut: "\n...[middle of previous output omitted]...\n"
+  # Between the two halves of a long {previous}.
+  judge_previous_cut: "\n[... middle omitted by the runner ...]\n"
 
-  # The bugs of a reject whose bugs are empty (step verdict); the proposer reads it in
-  # verdict.json. No placeholders.
+  # The bugs of a reject that gave none (the proposer reads them in verdict.json).
   judge_blank_bugs: |-
-    The critic did not return its decision in usable form; re-check the whole proof for gaps before resubmitting.
+    The judge gave no reason; check the whole proof for gaps.
 
-  # A goal session's objective when the harness's prompt is longer than objective_max_chars (step
-  # solver, goal_session). No placeholders.
+  # A goal session's objective when the harness's prompt is too long to be one (step solver).
   goal_long_prompt_objective: |-
-    Complete the task described in the first message of this thread. When it is complete, mark the goal complete and give the full result as the final message of that same turn.
+    Do the task in the first message of this thread. Mark the goal complete only when it is done, and give the full result as the final message of that turn.
 
-  # The first turn of a resumed goal session when the prompt is the objective (step solver). Sent
-  # in runs/tcs round 1 to problems 04 and 05 after "serverOverloaded". No placeholders.
+  # The first turn of a resumed goal session (step solver).
   goal_resume: |-
-    This session was interrupted and resumed. Continue working toward the goal; your files are in the working folder.
+    This session was interrupted and is now resumed. Continue toward the goal; your files are in the working folder.
 
-  # The first turn of a resumed goal session when the prompt is not the objective (step solver).
-  # Placeholders: {prompt} (the harness's prompt for that llm() call).
+  # The same when the prompt is not the objective. Placeholders: {prompt}.
   goal_resume_long_prompt: |-
-    This session was interrupted and resumed. Continue working toward the goal; your files are in the working folder.
+    This session was interrupted and is now resumed. Continue toward the goal; your files are in the working folder.
 
     {prompt}
 
-  # A turn run.py starts when a goal is blocked, complete without a final message, or quiet for
-  # idle_restart_seconds (step solver). No placeholders.
+  # A turn the runner starts when a goal is blocked, complete without a final message, or quiet
+  # (step solver).
   goal_continue: |-
-    Continue working toward the goal. Do not stop until the solution is complete.
+    Continue toward the goal until the solution is complete.
 
-  # Sent when the session of a plain llm() call (goal=False) is resumed, in the next call folder
-  # (step solver): by Continue after a pause, a usage limit, an outage or a crash, and by a retry
-  # after a failure that passes. Its final message is the call's answer. Placeholders: {prompt}
-  # (the harness's prompt).
+  # A resumed plain llm() call (step solver). Placeholders: {prompt}.
   call_continue: |-
-    This session was interrupted (a pause, a usage limit or an outage) and is resumed now. Your working folder is as you left it. Continue the task from where you stopped, and end with your complete answer to the original request as your final message.
+    This session was interrupted and is now resumed. Continue the task, and end with your complete answer to the original request.
 
-  # Sent instead of the harness's prompt when the session of a plain llm() call cannot be resumed
-  # (the CLI no longer has it, it was not kept, or its context window is full) and a new session
-  # takes its place in the same working folder (step solver). Placeholders: {prompt} (the
-  # harness's prompt).
+  # A new session in place of a plain call's that cannot be resumed. Placeholders: {prompt}.
   call_lost: |-
     {prompt}
 
-    (A session that worked on this request before you was cut off (or ran out of room in its context window) and cannot be resumed. Files it wrote may still be in your working folder.)
+    (An earlier session on this request was cut off; files it wrote may still be in your working folder.)
 
 # ==================================================================================================
 # RUNNER: the settings of run.py's own mechanics, the same for every workflow (as in
@@ -1069,7 +1044,7 @@ runner:
   # Goal sessions (llm(prompt, goal=True)): the objective is the prompt itself when it has at most
   # objective_max_chars characters (the Codex server refuses more than 4000), else
   # texts.goal_long_prompt_objective; run.py starts a turn of its own when a goal has been quiet for
-  # idle_restart_seconds. The proposer prompt quotes objective_max_chars.
+  # idle_restart_seconds.
   goal_sessions:
     objective_max_chars: 3900
     idle_restart_seconds: 120

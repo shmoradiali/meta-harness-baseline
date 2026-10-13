@@ -1138,6 +1138,7 @@ def execute(
     startup_timeout=0,
     watch=None,
     folders=(),
+    route=None,
 ):
     """0 means unlimited. Always retain launch details, output, and failure details.
 
@@ -1156,6 +1157,8 @@ def execute(
     directory.mkdir(parents=True, exist_ok=True)
     started, begun, tag = time.monotonic(), time.time(), new_tag()
     launch = {"command": command, "cwd": str(cwd), "timeout_seconds": timeout, "tag": tag}
+    if route is not None:
+        launch["route"] = route
     write_json(directory / "launch.json", launch)
     process = feeder = None
     try:
@@ -3960,6 +3963,8 @@ def codex_once(
     try:
         if session.resume and not session.session_id:
             raise PermanentError("A Codex session to resume needs its thread id")
+        from goal import provider_route
+
         execute(
             command,
             directory,
@@ -3971,6 +3976,7 @@ def codex_once(
             startup_timeout=STARTUP_WATCHDOG,
             env=environment or None,
             watch=watch,
+            route=provider_route(command, {**cli_environment(), **environment}),
             # (as claude_once: an ask session's own folders, not the ones it writes; a base
             # model's temp folder is its episode's, which the episode's sweep covers)
             folders=[workspace, *([temp] if temp is not None else [])] if ask else [],

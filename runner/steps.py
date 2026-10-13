@@ -600,6 +600,20 @@ def item_names(context, folder, entry, as_name, step):
     names = {as_name: item}
     names.update(marker.get("outputs") or {})
     names.update(hidden.get("outputs") or {})
+    for inner in step.get("do") or []:
+        if inner.get("kind") != "run_harness":
+            continue
+        output = names.get(inner.get("id"))
+        profile = output.get("profile") if isinstance(output, dict) else None
+        if isinstance(profile, dict) and profile.get("ok") and "weighted_real" not in profile:
+            # Finished items are not run again on Continue. Their older summaries have no
+            # interruption accounting: keep the cost they recorded (and their already computed
+            # outputs) while supplying the fields that newer for_each summaries read. This is
+            # only an in-memory compatibility view; no historical marker is rewritten.
+            names[inner["id"]] = {**output, "profile": {
+                **profile, "weighted_real": profile.get("weighted_all", 0.0),
+                "interruption_weighted": 0.0, "interruptions": 0,
+            }}
     for skipped in marker.get("skipped") or []:
         names[skipped] = SKIPPED
     return names
@@ -699,9 +713,12 @@ def run_harness(step, context):
     folder, state = harness_try(parent, name, sandbox_root, context)
     if state == "finished":
         record = read_json_file(folder / "result.json")
-        if isinstance(record, dict) and "profile" not in record:
+        found = record.get("profile") if isinstance(record, dict) else None
+        if isinstance(record, dict) and ("profile" not in record or (
+                isinstance(found, dict) and found.get("ok") and "weighted_real" not in found)):
             # The run ended before its token profile was added (the process was killed between
-            # the two writes of result.json): profile it now (it never raises).
+            # the two writes of result.json), or an older runner profiled it (no weighted_real,
+            # which the workflow's formulas read): profile it now (it never raises).
             record["profile"] = tokenprofile.profile_episode(folder)
             try:
                 runtime.write_json(folder / "result.json", record)
@@ -770,8 +787,8 @@ def run_harness(step, context):
         "error": record.get("error"),
         "folder": str(folder),
         "draft": draft,
-        # the run's token profile (tokenprofile.py: weighted_all, its parts as shares, ...); a run
-        # recorded without one (an older runner) has {"ok": false}
+        # the run's token profile (tokenprofile.py: weighted_real, weighted_all, its parts as
+        # shares, ...); a run recorded without one (an older runner) has {"ok": false}
         "profile": record.get("profile") or {"ok": False, "error": "no profile"},
     }
 
