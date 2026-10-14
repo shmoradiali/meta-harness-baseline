@@ -82,6 +82,7 @@ MODEL_KEYS = {
     "env": {},
     "fast": False,  # codex: the service tier Fast (priority); claude: Claude Code's fast mode
     "sub_agents": False,  # codex only: Codex's sub-agents in every call (runner.codex_sub_agents)
+    "agent_threads": 1,  # default total concurrent Codex agents, root included; harness may change
     "tools": True,  # base models only
     "shell": False,  # base models only, claude only
     "windows_sandbox": "unelevated",  # codex only
@@ -97,7 +98,7 @@ MODEL_KEYS = {
     "price_output": None,
 }
 ONLY_FOR = {"shell": "claude", "windows_sandbox": "codex", "compact_tokens": "codex",
-            "ultracode": "claude", "sub_agents": "codex", "call_options": "codex"}
+            "ultracode": "claude", "sub_agents": "codex", "agent_threads": "codex", "call_options": "codex"}
 BASE_MODEL_KEYS = ("tools", "shell", "compact_tokens", "ultracode", "call_options") + PRICES
 # The named options of llm(..., codex={...}) (README.md, "What llm() does"): the Codex setting
 # each one sets, its kind and what it may be (a choice's values, a whole number's bounds, a
@@ -143,12 +144,13 @@ KIND_KEYS = {
     "for_each": {"items": REQUIRED, "as": "item", "parallel": 1, "do": REQUIRED, "summary": {},
                  "index": {}},
     "run_harness": {"harness": REQUIRED, "problem": REQUIRED, "models": REQUIRED,
+                    "api": "auto",
                     "limits": REQUIRED, "goal_session": None, "continue_prompt": None,
                     "lost_prompt": None, "draft": None, "carry": {}},
     "ask": {"model": REQUIRED, "prompt": REQUIRED, "values": {}, "tools": False, "ultracode": False,
             "network": False, "workspace": None, "reads": [], "writes": [], "move_aside": [],
             "must_exist": [], "keep": [], "schema": None, "attempts": 1, "retry_prompt": None,
-            "retry_previous": None, "resume_session": True, "continue_prompt": None,
+            "retry_previous": None, "resume_session": True, "session_scope": "step", "continue_prompt": None,
             "lost_prompt": None, "incomplete_prompt": None, "environment_prompt": None},
     "compute": {"compute": REQUIRED, "outputs": None},
     "choose": {"candidates": REQUIRED, "order": REQUIRED, "copy": None},
@@ -864,6 +866,10 @@ def check_sub_agents(workflow, warn, where, entry):
     switches and the sub-agents' effort (no delegation text: Codex's own text for the effort
     applies)."""
     value = entry.get("sub_agents", False)
+    threads = entry.get("agent_threads", 1)
+    if type(threads) is not int or threads < 1:
+        warn(f"{where}.agent_threads must be a positive integer (root included)",
+             f"{where}.agent_threads")
     if not isinstance(value, bool):
         warn(f"{where}.sub_agents must be true or false: it counts as false",
              f"{where}.sub_agents")
@@ -980,6 +986,8 @@ def check_runner(workflow, warn):
                 if not (isinstance(value, list) and value
                         and all(is_number(item) and item >= 0 for item in value)):
                     warn(f"{where} must be a list of seconds, e.g. [30, 60, 120, 300]", where)
+            elif key == "retries" and inner == "give_up_after_seconds" and value is None:
+                pass  # an explicit null retries transient failures indefinitely
             elif inner in RUNNER_KEYS[key] and not (is_number(value) and value >= 0):
                 warn(f"{where} must be a number >= 0", where)
     sandbox = runner.get("sandbox", True)
@@ -1333,6 +1341,17 @@ def check_for_each(workflow, warn, where, step):
 
 
 def check_run_harness(workflow, warn, where, step):
+    api = step.get("api", "auto")
+    if api not in ("auto", "codex-cli-v1", "legacy"):
+        warn(f"{where}.api must be auto, codex-cli-v1 or legacy", f"{where}.api")
+    if api == "codex-cli-v1":
+        selected = step.get("models")
+        if (not isinstance(selected, list) or len(selected) != 1
+                or not isinstance(selected[0], str)
+                or not isinstance(workflow.models.get(selected[0]), dict)
+                or workflow.models[selected[0]].get("backend") != "codex"):
+            warn(f"{where}: codex-cli-v1 needs exactly one fixed Codex model", f"{where}.models")
+        # Its sub_agents and agent_threads are only defaults: the harness may change both.
     names = step.get("models")
     if "models" in step and not is_text_list(names):
         warn(f"{where}.models must be a list of model names", f"{where}.models")
@@ -1408,6 +1427,17 @@ def check_ask(workflow, warn, where, step):
     for key in ("tools", "ultracode", "network", "resume_session"):
         if key in step and not isinstance(step[key], bool):
             warn(f"{where}.{key} must be true or false", f"{where}.{key}")
+    scope = step.get("session_scope", "step")
+    if scope not in ("step", "run"):
+        warn(f"{where}.session_scope must be step or run", f"{where}.session_scope")
+    if scope == "run":
+        if step.get("resume_session", True) is not True:
+            warn(f"{where}.session_scope run requires resume_session: true", f"{where}.session_scope")
+        if not step.get("workspace"):
+            warn(f"{where}.session_scope run requires an explicit stable workspace", f"{where}.workspace")
+        if ".do." in where:
+            warn(f"{where}.session_scope run is only supported for node-level ask steps",
+                 f"{where}.session_scope")
     if step.get("resume_session") is False:
         warn(f"{where}.resume_session is false: the CLI does not keep this step's session, so "
              "after a pause, a usage limit or an outage Continue starts a new session that knows "
@@ -2638,7 +2668,7 @@ def outline(text, path=None):
                  "comment": comment_above(lines, key.start_mark.line, key.start_mark.column)}
         for setting in ("backend", "model", "effort", "web_search", "reasoning_summary",
                         "timeout_seconds", "tools", "shell", "compact_tokens", "ultracode",
-                        "fast", "sub_agents"):
+                        "fast", "sub_agents", "agent_threads"):
             if setting in entry:
                 model[setting] = workflow.data["models"][name][setting]
         model["fields"] = fields(workflow, lines, node, f"models.{name}",

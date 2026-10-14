@@ -1,3 +1,6 @@
+# CURRENT HARNESS API: codex-cli-v1. The standalone candidate owns Codex subprocesses,
+# prompts, sessions, goals and recovery. The evaluator validates fixed model/effort/agent/fast
+# policy, isolates the process and meters real CLI usage; it does not run a hidden goal loop.
 # ==================================================================================================
 # THE META-HARNESS, COST-OPT: fewer tokens on the problems the seed solves   workflow.costopt.yaml
 # ==================================================================================================
@@ -7,8 +10,8 @@
 #     (seeds/goal, one goal call) solved at the highest cost (folders.problems: 0.58M to 5.98M
 #     weighted tokens, one run each, by Codex's own count, without its compaction requests: the
 #     same work's weighted_all is 0-15% more, 7.6% on average), and keep solving them;
-#   - THE PROPOSER OWNS THE WHOLE HARNESS, the Codex call included: llm(prompt, codex={...})
-#     sets the named options of models.base_model.call_options for one call, inside the sandbox;
+#   - THE PROPOSER OWNS THE WHOLE HARNESS, including explicit Codex CLI subprocesses,
+#     prompts, sessions and recovery, within the fixed model/effort/agent/fast policy;
 #   - every round runs the candidate k = 3 times on each problem, and every run gets its FULL TOKEN
 #     PROFILE (every model request, Codex's compaction requests included), which the proposer reads
 #     right after the run index (index.md, the gate's figures).
@@ -31,9 +34,9 @@
 # The rest of the file follows workflows/workflow.v3.yaml and workflows/workflow.yaml: README.md
 # ("The workflow file") is the reference for every key, and the comments of workflow.yaml explain
 # the parts kept unchanged here (the runner section).
-# WARNINGS, NOT REFUSALS, and PAUSE AND CONTINUE work as there: what looks wrong is a warning, a
-# step that cannot run pauses the flow with the reason, every model call keeps its session, a
-# pause saves everything and Continue resumes it. Only two things stop a command at once: this
+# Recoverable diagnostics warn; invalid API markers, fixed policies or security settings block.
+# Pause retains the episode; Continue restarts the candidate, which owns checkpoint recovery.
+# Managed ask sessions retain their own continuation. Only two things stop a command at once: this
 # file cannot be read as YAML; another run.py already works in the same records folder (its
 # .lock).
 # ==================================================================================================
@@ -64,15 +67,15 @@ folders:
   papers_archive: ../archive/papers
   research: ../runs/research
   # The runner's code: the proposer may read it, never change it. It holds the code of the Codex
-  # call (runtime.py codex_once, goal.py) and the token profiler (tokenprofile.py).
+  # transport (cli_episode.py), policy (cli_policy.py) and usage observer (cli_observer.py).
   runner: ../runner
 
 # ==================================================================================================
 # MODELS (README.md, "The workflow file", lists every key). The proposer, the researcher, the base
 # model and the judge are as in the user's workflows/workflow.local.yaml (2026-10-12): the proposer
 # Claude Opus 5.5 at max; the researcher Codex gpt-6.1-sol at max, fast, live web search; the base
-# model gpt-6.1-sol at max; the judge gpt-6-astra at max. The base model also offers per-call
-# options to the harness (call_options).
+# model gpt-6.1-sol at max; the judge gpt-6-astra at max. The base-model policy is fixed
+# for a run; the proposer owns the permitted CLI orchestration and configuration.
 # ==================================================================================================
 models:
 
@@ -103,14 +106,17 @@ models:
       CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0"   # as in the user's file (Codex ignores it)
     fast: true
 
-  # What a harness's llm(prompt) calls (step solver); a Codex goal session with goal=True.
+  # The fixed Codex model for the standalone CLI harness (step solver).
   base_model:
+    fast: false
+    sub_agents: false
+    agent_threads: 1
     backend: codex
     command: [codex]
     model: gpt-6.1-sol
-    effort: max                    # what a call gets when the harness sets no effort
+    effort: max                    # fixed reasoning effort; not an optimization variable
     reasoning_summary: auto
-    timeout_seconds: 0             # per plain call; a goal session ends by itself or at a limit
+    timeout_seconds: 0             # managed-call timeout; CLI episodes use the problem limits
     windows_sandbox: unelevated
     tools: true                    # shell and file tools in the episode's working folder
     web_search: live
@@ -122,36 +128,8 @@ models:
     price_cached_input: 0.1
     price_cache_write: 2.5
     price_output: 10
-    # THE CALL OPTIONS: what a harness may set for one call, llm(prompt, codex={...}); llm.options
-    # shows this offer to the harness, and step proposal gives it to the proposer. Each option is
-    # a list of the values allowed, {min, max} (a whole number) or text; an option missing here is
-    # not offered. The controller checks every option before the call (a bad one is a ValueError in
-    # the harness, as an unknown model is) and sets only the Codex setting named below, in the call
-    # it starts (`codex exec -c`, or the goal session's app-server and thread); the call's
-    # request.json keeps what was asked (call_options) and what was set (applied_settings). A call
-    # with no options runs exactly as without this section. Never offered: anything that decides
-    # what a call may reach (the sandbox, approvals, the network), the model, paths, the service
-    # tier, sub-agents, prices. Codex's goal token budget is not offered in this run either: the
-    # runner treats a goal that Codex stops at its budget (budgetLimited) as a failed call.
-    # Keep models.base_model unchanged for the whole run (call_options, web_search, tools): a
-    # narrowed offer turns recorded and future calls into ValueErrors.
-    call_options:
-      effort: [low, medium, high, xhigh, max]  # model_reasoning_effort (never ultra)
-      verbosity: [low, medium, high]          # model_verbosity (gpt-6.1-sol's default: low)
-      web_search: [disabled, cached, live]    # web_search; never more open than the model's own
-      web_context: [low, medium, high]        # tools.web_search.context_size (not applied, with a
-                                              #   note in request.json, when web search is off)
-      compact_tokens: {min: 60000, max: 240000}   # model_auto_compact_token_limit, the range
-                                                  #   the codex_config study advised (the
-                                                  #   runner's own bounds: 20000-400000)
-      tool_output_tokens: {min: 1000, max: 10000} # tool_output_token_limit (own bounds: 500-50000)
-      shell: [true, false]                    # features.shell_tool
-      developer_instructions: text            # developer_instructions: at most 16000 characters
-      base_instructions: text                 # replaces Codex's base instructions: 200-60000
-                                              #   characters, which the controller writes to
-                                              #   <call folder>/base_instructions.md and passes
-                                              #   as model_instructions_file
-
+    # Model, effort, sub_agents, agent_threads and fast are frozen for this run.
+    # There is no per-call effort offer in the standalone CLI interface.
   # Reviews every returned text and every ANSWER.md of a run stopped at its limit (step judge): one
   # Codex call, no shell, no files. It never sees a reference.
   judge:
@@ -174,13 +152,13 @@ models:
 # unchanged for the whole run (see THE GATE). The limit is checked on the runtime's meter, which
 # leaves Codex's compaction requests out: a run's weighted_all can end above it.
 # problem_timeout_seconds: 86400 = 24 hours of ACTIVE time (pauses and retry waits do not count).
-# It is only a guard against a harness that hangs in Python without calling llm(): such a run
+# It is only a guard against a harness that hangs in Python without starting Codex: such a run
 # spends no tokens, so the token limit never stops it, and its round waits for it. The seed's
 # longest solve took 6.1 h, and a run to the token limit about 12 h. A run over it counts at the
 # token limit. A decision taken for the user, who chose the token limit for tcs3 (COST_OPT.md,
 # 2.3).
-# max_parallel_calls: 1, the user's "max parallel 1": a harness's llm() calls run one at a time (a
-# second call waits for the first). The runs of a round still run all at once (step evaluation).
+# max_parallel_calls: 1 limits the harness to one CLI process at a time. The separate
+# agent_threads policy counts Codex agents. Problem runs still run in parallel (step evaluation).
 limits:
   problem_timeout_seconds: 86400
   problem_token_limit: 9700000
@@ -324,8 +302,8 @@ steps:
       harness_to_evaluate: use_seed.folder
 
   # ---- proposal (node Propose, every round but a seeded round 1) ---------------------------------
-  # One session of the proposer, as in v3 (resumed on Continue, never restarted), with the cost-opt
-  # prompt: one goal (fewer tokens, the same solves), the base model's call options, the run
+  # One proposer session across all rounds (session_scope: run), with the cost-opt
+  # prompt: one goal (fewer tokens, the same solves), the fixed base-model settings, the run
   # index and then the token profiles to read first, the incumbent to start from and the gate's
   # figures. It reads the records, the problems, the references,
   # both libraries and the runner; never the test tier (its folder is not granted, its records
@@ -362,9 +340,11 @@ steps:
       base_models:
         - model: models.base_model.model
           effort: models.base_model.effort
+          sub_agents: models.base_model.sub_agents
+          agent_threads: models.base_model.agent_threads
+          fast: models.base_model.fast
           web_search: models.base_model.web_search
           compact_tokens: models.base_model.compact_tokens
-          call_options: models.base_model.call_options
           price_input: models.base_model.price_input
           price_cached_input: models.base_model.price_cached_input
           price_cache_write: models.base_model.price_cache_write
@@ -377,6 +357,7 @@ steps:
     must_exist: [proposal.workspace + "/src/harness.py"]
     keep: [rationale.md]
     resume_session: true
+    session_scope: run  # one proposer thread across rounds; interruptions resume it too
     set:
       harness_to_evaluate: proposal.workspace + "/src"
 
@@ -433,11 +414,13 @@ steps:
       - id: solver
         title: Run the harness
         kind: run_harness
+        api: codex-cli-v1
         harness: problem.harness
         problem: problem.text
         models: [base_model]
         limits: limits
         draft: '"ANSWER.md"'
+        # Legacy callback compatibility; ignored by the standalone CLI API.
         goal_session:
           long_prompt_objective: texts.goal_long_prompt_objective
           resume: texts.goal_resume
@@ -721,11 +704,13 @@ steps:
       - id: solver
         title: Run the harness
         kind: run_harness
+        api: codex-cli-v1
         harness: problem.harness
         problem: problem.text
         models: [base_model]
         limits: limits_test
         draft: '"ANSWER.md"'
+        # Legacy callback compatibility; ignored by the standalone CLI API.
         goal_session:
           long_prompt_objective: texts.goal_long_prompt_objective
           resume: texts.goal_resume
@@ -893,15 +878,15 @@ steps:
     resume_session: true
 
 # ==================================================================================================
-# TEXTS: every text a model is given, written for cost-opt (2026-10-13): each says only what its
-# reader needs. A long text is a file in ../prompts/; {name} is filled from the step's values.
+# TEXTS: managed ask-session prompts and legacy callback texts. A standalone harness supplies
+# its own base-model prompts. Files live in ../prompts/; {name} is filled from step values.
 # ==================================================================================================
 texts:
 
   # The proposer (step proposal). Placeholders: the step's values.
   proposer_prompt: {file: ../prompts/proposer_costopt.md}
 
-  # A resumed proposer session (step proposal). No placeholders.
+  # Same-round interruption only; a new round sends its full proposer_prompt. No placeholders.
   proposer_continue: |
     Your session was interrupted and is now resumed. Your working folder is as you left it. Continue the task.
 
@@ -909,14 +894,14 @@ texts:
   proposer_incomplete: |
     Your session ended, but {missing} does not exist. Finish the task.
 
-  # A new proposer session in place of one that cannot be resumed. Placeholders: {prompt} (the
+  # Legacy step-scope fallback; run scope blocks instead. Placeholders: {prompt} (the
   # first prompt), {calls} (the earlier sessions' call folders).
   proposer_lost: |
     {prompt}
 
     An earlier session on this task was cut off and cannot be resumed. Its files are still in your working folder; its records are in {calls} (stdout.jsonl: its events, reasoning.md: its reasoning). Continue from where it stopped.
 
-  # After proposer_prompt in every new proposer session: what the session has. Placeholders:
+  # After proposer_prompt at each new round, in the same session. Placeholders:
   # {temp} (its own temp folder).
   proposer_environment: |
     About this session:
@@ -978,7 +963,9 @@ texts:
   judge_blank_bugs: |-
     The judge gave no reason; check the whole proof for gaps.
 
+  # Legacy callback compatibility only: goal and call continuation texts below.
   # A goal session's objective when the harness's prompt is too long to be one (step solver).
+  # Legacy callback text; a CLI harness supplies its own goal objective.
   goal_long_prompt_objective: |-
     Do the task in the first message of this thread. Mark the goal complete only when it is done, and give the full result as the final message of that turn.
 
@@ -1008,20 +995,13 @@ texts:
     (An earlier session on this request was cut off; files it wrote may still be in your working folder.)
 
 # ==================================================================================================
-# RUNNER: the settings of run.py's own mechanics, the same for every workflow (as in
-# workflows/workflow.v3.yaml). What run.py does by itself beyond these (the fixed isolation flags of
-# each CLI, the Claude Code sandbox settings, the records' file formats, the episode's timings) is
-# listed in README.md ("What the runner does by itself"), and every call keeps its exact prompt
-# (prompt.txt), command (launch.json) and settings (request.json). Fixed details worth knowing:
-#   - a goal session's thread also always gets features.goals = true, notify = [] and
-#     include_apps_instructions = false (Codex's text about apps left out);
-#   - when the Codex app-server asks run.py something (an approval, a question), run.py answers
-#     with the error "This client answers no request from the server.", which Codex may pass on
-#     to the model;
-#   - the records keep 200,000 characters of a command's output and 600 of a goal turn's input in
-#     stdout.jsonl (turns.jsonl keeps every turn's input in full), and the first 2,000 characters
-#     of each value in request.json; each base-model call's Codex session file is copied whole
-#     into its call folder (rollout.jsonl).
+# RUNNER: isolation, transport, accounting and managed ask-session settings.
+# For codex-cli-v1, cli_episode.py forwards the real CLI protocol and cli_observer.py accounts
+# for its usage. The candidate owns prompts, goals, turns, checkpoints and recovery.
+# Managed proposer/researcher/judge calls and legacy callback harnesses retain the retry,
+# continuation and goal-wrapper settings below. Those settings do not inject a loop or prompts
+# into a standalone harness. See README.md for the current CLI contract and legacy compatibility.
+# Exact CLI commands, protocol and usage are retained in each episode's records.
 # ==================================================================================================
 runner:
 
@@ -1030,21 +1010,20 @@ runner:
   # Needs the codex command on PATH. false runs them without one (a warning at every start).
   sandbox: true
 
-  # A call that fails for a passing reason (the provider unavailable, the network, a stall) is tried
-  # again after these waits; waiting does not count against a problem's time limit. A reached usage
-  # limit or a sign-out pauses the flow at once.
+  # Retry policy for managed ask sessions and legacy callbacks. The CLI candidate owns
+  # retries; the transport also delays relaunches after observed connection failures.
+  # Waiting is tracked separately from active time. Account limits can pause the flow.
   retries:
-    waits_seconds: [30, 60, 120, 300]  # then 300 each time
-    give_up_after_seconds: 900         # then the whole flow pauses; Continue tries again
+    waits_seconds: [600]               # retry every 10 minutes after connection failures
+    give_up_after_seconds: null        # retry indefinitely; Pause/cancel still stop promptly
     silent_start_seconds: 120          # a call that prints nothing for this long has stalled
     pause_grace_seconds: 90            # after Pause, running problems have this long to save
                                        #   themselves; then they are stopped and redone on Continue
                                        #   (the web UI offers Force stop 60 s after that)
 
-  # Goal sessions (llm(prompt, goal=True)): the objective is the prompt itself when it has at most
-  # objective_max_chars characters (the Codex server refuses more than 4000), else
-  # texts.goal_long_prompt_objective; run.py starts a turn of its own when a goal has been quiet for
-  # idle_restart_seconds.
+  # Legacy callback goal wrapper only. Standalone candidates own goal objectives and
+  # turn continuations; these values do not control their loops.
+  # Legacy callback settings; unused by codex-cli-v1 orchestration.
   goal_sessions:
     objective_max_chars: 3900
     idle_restart_seconds: 120
@@ -1064,10 +1043,9 @@ runner:
                                        #   included (200 by default; past it every search returns
                                        #   "Web search was not performed" as a normal result)
 
-  # Given to every Codex call and goal session as -c key=value. Each switches off a part of Codex's
-  # own instructions or tools that these steps never use; delete a line and Codex adds it back.
-  # The calls of a model with sub_agents: true get codex_sub_agents (below) after these. A
-  # harness's call options (models.base_model.call_options) never touch these keys.
+  # Defaults for runner-managed Codex ask sessions and legacy callbacks. The current
+  # CLI transport separately enforces its fixed policy and evaluation security; a
+  # candidate cannot relax that boundary through configuration or RPC fields.
   codex_settings:
     agents.enabled: false
     features.multi_agent: false
@@ -1084,22 +1062,14 @@ runner:
     skills.include_instructions: false
     tools.update_plan.enabled: false
 
-  # Codex's sub-agents: given after codex_settings (so they win) to every call of a Codex model
-  # with sub_agents: true, as -c key=value and in a goal session's thread. No model of this file
-  # has sub_agents: true, so none of them gets these; they are kept as in the other files.
-  # multi_agent_v2.enabled also gives them to a goal thread resumed from a session without them.
-  # The text is Codex's own for the effort ultra, word for word, so that the model delegates at
-  # every effort as it does at ultra. run.py adds agents.default_subagent_reasoning_effort = the
-  # model's effort, and expose_spawn_agent_model_overrides: false takes the model and effort out of
-  # spawn_agent, so each sub-agent runs at the model's own effort (max: every agent at max). Codex
-  # runs up to 4 agents at once, the main one included (max_concurrent_threads_per_session below
-  # sets it). run.py adds every sub-agent's tokens to the call. Without this section such a model
-  # gets only the two switches and the effort, and Codex's own text for its effort.
+  # Runner-managed sub-agent defaults for ask sessions and legacy callbacks. Current
+  # CLI harnesses instead obey models.base_model.sub_agents and agent_threads (total
+  # including the root), with fixed model/effort; the observer counts child usage.
   codex_sub_agents:
     agents.enabled: true
     features.multi_agent_v2.enabled: true
     features.multi_agent_v2.expose_spawn_agent_model_overrides: false
-    # Agents at once, the main one included (Codex's default is 4):
+    # Legacy/managed-session example; current CLI total comes from agent_threads:
     # features.multi_agent_v2.max_concurrent_threads_per_session: 4
     features.multi_agent_v2.multi_agent_mode_hint_text: |-
       Proactive multi-agent delegation is active. Any earlier developer instruction requiring an explicit user request before spawning sub-agents no longer applies. This mode remains active until a later multi-agent mode developer message changes it. User requests override this hint.

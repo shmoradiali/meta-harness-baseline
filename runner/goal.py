@@ -559,24 +559,48 @@ class Meter:
         self.spent = counts(None)  # what this session spent
         self.taken = counts(None)  # what turn.completed events and usage.json carry already
         self.earlier = None  # a resumed thread: the total its earlier session last heard
+        self.reported = None  # last live report, before any shutdown recovery
+        self.earlier_reported = None  # earlier call's last live report (may precede recovered usage)
 
     def update(self, total, last, ran_here):
         """Take one report; True when the session spent something new. `ran_here` says that the
         report is about a turn of this session: a report before that (the server may repeat the
         total of an earlier session when it resumes a thread) only sets the starting point, and
-        so does a first report that repeats exactly the total the thread's earlier session last
-        heard (`earlier`, GoalSession.seed_meter), even with a turn of this session."""
+        so does a first report that repeats exactly the saved earlier total (`earlier`,
+        GoalSession.seed_meter), even with a turn of this session. When that baseline is known,
+        all growth since it counts, including requests whose individual notification was lost."""
         total, last = counts(total), counts(last)
         if not any(total.values()):  # a marker without usage
             return False
+        self.reported = dict(total)
+        baselines = [value for value in (self.earlier, self.earlier_reported)
+                     if value is not None]
         if self.seen is None:
-            if not ran_here or total == self.earlier:
+            if not ran_here or total in baselines:
                 self.seen = total
                 return False
             # The total before this request (a new thread: nothing; a resumed one: its history).
-            self.seen = {key: max(total[key] - last[key], 0) for key in total}
+            inferred = {key: max(total[key] - last[key], 0) for key in total}
+            if inferred in baselines:
+                self.seen = inferred
+                self.earlier = dict(inferred)
+            elif self.earlier is not None and all(total[key] >= self.earlier[key] for key in total):
+                self.seen = dict(self.earlier)
+            else:
+                # The resumed thread can rebase its counters. A smaller first total is not
+                # wholly new spending: infer its baseline from the reported last request.
+                self.seen = {key: max(total[key] - last[key], 0) for key in total}
+                self.earlier = dict(self.seen)
+        elif not any(self.spent.values()) and total != self.seen:
+            # An initial stale replay may precede continuation from either the old live
+            # counter or the recovered counter. The first new request identifies which one.
+            inferred = {key: max(total[key] - last[key], 0) for key in total}
+            if inferred in baselines:
+                self.seen = inferred
+                self.earlier = dict(inferred)
         if any(total[key] < self.seen[key] for key in total):  # the counts started again
             self.seen = counts(None)
+            self.earlier = counts(None)
         new = {key: total[key] - self.seen[key] for key in total}
         self.seen = total
         if not any(new.values()):
@@ -626,6 +650,43 @@ def reported_total(path, thread):
     except OSError:
         return None
     return found
+
+
+def previous_total(directory, thread, *, reported=False):
+    """The saved baseline of a resumed thread, crossing retries that reported no usage.
+
+    A goal's thread_total includes usage recovered from its rollout on shutdown. Older records
+    fall back to the app-server reports. A connection failure before thread/resume may leave
+    only request.json; follow its resumed_from without allowing paths outside the call folders.
+    """
+    directory, seen = Path(directory), set()
+    while directory not in seen:
+        seen.add(directory)
+        try:
+            record = runtime.read_json(directory / "goal.json")
+        except (OSError, ValueError):
+            record = {}
+        if not isinstance(record, dict):
+            record = {}
+        if record.get("thread_id") not in (None, thread):
+            return None
+        saved = record.get("reported_thread_total" if reported else "thread_total")
+        if isinstance(saved, dict):
+            return {key: runtime.count(saved.get(key)) for key in runtime.SUB_AGENT_KEYS}
+        total = reported_total(directory / "appserver.jsonl", thread)
+        if total is not None:
+            return total
+        earlier = record.get("resumed_from")
+        if not earlier:
+            try:
+                request = runtime.read_json(directory / "request.json")
+            except (OSError, ValueError):
+                request = {}
+            earlier = request.get("resumed_from") if isinstance(request, dict) else None
+        if not isinstance(earlier, str) or not THREAD_ID.fullmatch(earlier):
+            return None
+        directory = directory.parent / earlier
+    return None
 
 
 def block_of(spent, model):
@@ -1026,6 +1087,8 @@ class GoalSession:
         self.thread_id = thread
         if self.resumed:
             self.seed_meter()
+        else:
+            self.meter.earlier = counts(None)  # a new thread has no pre-call spending
         self.rollout = result["thread"].get("path")  # Codex's own record: `codex resume <id>`
         tier = result.get("serviceTier")  # the service tier Codex runs the thread in
         self.stream.event(
@@ -1038,17 +1101,15 @@ class GoalSession:
         self.check_mcp()
 
     def seed_meter(self):
-        """A resumed thread's meter learns the running total that the thread's earlier session
-        (resumed_from: the call folder next to this one) last heard. The server may first repeat
-        that total, its last request included, and say it is about a turn of this session (Codex
-        0.160.0 did so 7 times in runs/tcs3): the meter then takes it for the starting point (it
-        costs nothing), where it would have counted the old request again. Any other first report
-        is taken as before. Without that record (no folder, no report) nothing changes."""
+        """Restore the thread's running total, including usage recovered at shutdown and across
+        attempts that received no usage reports. A repeated total costs nothing even when Codex
+        attaches it to this attempt's turn; later growth counts only once."""
         earlier = self.options.resumed_from
         if not isinstance(earlier, str) or not THREAD_ID.fullmatch(earlier):
             return
-        self.meter.earlier = reported_total(self.directory.parent / earlier / "appserver.jsonl",
-                                            self.thread_id)
+        self.meter.earlier = previous_total(self.directory.parent / earlier, self.thread_id)
+        self.meter.earlier_reported = previous_total(self.directory.parent / earlier,
+                                                   self.thread_id, reported=True)
 
     def check_tier(self, tier):
         """fast: true asks for the service tier Fast ("priority", config_overrides and
@@ -1500,6 +1561,51 @@ class GoalSession:
         if self.spent() != before:  # the files hold more than the reports: say so as they do
             self.spent_more()
 
+    def count_own_usage(self):
+        """Recover persisted requests whose live usage notification was lost on disconnect.
+
+        As for stopped exec calls, compaction requests are excluded from Codex's running meter
+        (the separate token profile includes them). Only this attempt's turns count; the saved
+        baseline advances by exactly the recovered counts, so a retry cannot charge them again.
+        """
+        if self.thread_id is None or not self.session_turns:
+            return
+        home = self.codex_home or os.environ.get("CODEX_HOME") or Path.home() / ".codex"
+        try:
+            path = Path(self.rollout) if self.rollout else None
+            if path is None or not path.is_file():
+                found = runtime.session_file(home, self.thread_id)
+                path = found[0] if found else None
+            if path is None:
+                return
+            found = runtime.session_spending(path, self.thread_id, self.began,
+                                             turns=self.session_turns, counted=True)
+            if found is None:
+                return
+            extra = {key: max(found.spent[key] - self.meter.spent[key], 0)
+                     for key in runtime.SUB_AGENT_KEYS}
+            if not any(extra.values()):
+                return
+            for key, value in extra.items():
+                self.meter.spent[key] += value
+            # spent can span counter resets, and a pre-turn replay may advance the baseline.
+            # Advance the current provider counter, rather than adding all spending to the
+            # attempt's initial baseline. Its last live value is saved separately for replays.
+            baseline = self.meter.seen or self.meter.earlier or dict.fromkeys(extra, 0)
+            total = found.recovered_total or found.total
+            if total is not None and (found.total_current or
+                                      all(total[key] >= baseline[key] for key in extra)):
+                # The rollout orders counter snapshots and paid request identities. Unlike
+                # numerical replay inference, it distinguishes missed *first* notifications
+                # (already in seen) from missing final notifications (after seen).
+                self.meter.seen = dict(total)
+            else:
+                self.meter.seen = {key: baseline[key] + value for key, value in extra.items()}
+            self.spent_more()
+        except Exception as error:  # noqa: BLE001 -- counting must never fail the call
+            self.warn(f"The goal's persisted token usage could not be recovered ({error!r})",
+                      find=True)
+
     def take_usage(self):
         record = self.meter.take()
         self.records.append(record)
@@ -1660,6 +1766,9 @@ class GoalSession:
             "model": self.model["model"],
             "server": self.agent,
             "tokens": self.spent(),  # the session's thread and its sub-agents
+            "thread_total": self.meter.seen if self.meter.seen is not None else self.meter.earlier,
+            "reported_thread_total": (self.meter.reported if self.meter.reported is not None
+                                      else self.meter.earlier_reported),
             "sub_agents": [agent.summary() for agent in self.agents.values()],
             "ended": self.ending,
             "seconds": round(time.monotonic() - self.started, 3),
@@ -1669,7 +1778,8 @@ class GoalSession:
         """The files that say what the call cost and how it went: usage.json (the usage of every
         turn, and the rest, then one record per sub-agent that spent tokens, marked "sub_agent":
         runtime.sub_agent_record), process.json, goal.json, warnings.json, the reasoning
-        summaries. The sub-agents' session files are read first (count_sub_agents)."""
+        summaries. Persisted requests of the thread and sub-agents are reconciled first."""
+        self.count_own_usage()
         self.count_sub_agents()
         self.stream.close()
         rest = self.meter.take()

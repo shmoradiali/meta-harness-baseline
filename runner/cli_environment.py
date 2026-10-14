@@ -1,0 +1,241 @@
+"""Resolve trusted Codex installation settings without executing shell wrappers.
+
+Only the native executable (or the explicitly recognized local routing wrapper) is
+accepted in production. Credentials and provider definitions stay in memory and the
+private Codex home; neither should be included in launch/request telemetry.
+"""
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import threading
+import tomllib
+import uuid
+
+import runtime
+
+
+_UNSET = ("CODEX_HOME OPENAI_BASE_URL OPENAI_API_KEY ANTHROPIC_BASE_URL "
+          "ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY CLAUDE_CONFIG_DIR "
+          "ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL "
+          "ANTHROPIC_DEFAULT_HAIKU_MODEL")
+_WRAPPER_PREFIX = '''set -eu
+task_codex_command=''
+task_skip_next=0
+for task_argument in "$@"; do
+if (( task_skip_next )); then
+task_skip_next=0
+continue
+fi
+case "$task_argument" in
+-c|--config|-C|--cd|-m|--model|-p|--profile|-s|--sandbox|-a|--ask-for-approval|--enable|--disable|--remote|--remote-auth-token-env|--add-dir|-i|--image)
+task_skip_next=1 ;;
+--) break ;;
+-*) ;;
+*) task_codex_command="$task_argument"; break ;;
+esac
+done
+if [[ "$task_codex_command" == 'app' ]]; then
+'''
+_PROVIDER_FIELDS = frozenset({
+    "name", "base_url", "env_key", "env_key_instructions", "experimental_bearer_token",
+    "wire_api", "query_params", "http_headers", "env_http_headers", "request_max_retries",
+    "stream_max_retries", "stream_idle_timeout_ms", "requires_openai_auth", "supports_websockets",
+    "supports_responses_websockets_v2", "supports_audio", "supports_remote_compaction",
+})
+_NATIVE_HEADERS = (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
+                   b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"MZ")
+
+
+def _literal(value, environment):
+    """Parse one literal shell word; never evaluate shell code or substitutions."""
+    if any(x in value for x in ("`", "$(", "\n", "\r", ";", "|", "&", ">", "<")):
+        raise ValueError("Unsupported dynamic expression in configured Codex wrapper")
+    value = value.replace("${HOME}", environment.get("HOME", str(Path.home())))
+    value = value.replace("$HOME", environment.get("HOME", str(Path.home())))
+    if "$" in value:
+        raise ValueError("Only a literal HOME expansion is supported in the Codex wrapper")
+    try:
+        words = shlex.split(value)
+    except ValueError:
+        raise ValueError("Malformed literal in configured Codex wrapper") from None
+    if len(words) != 1 or not words[0]:
+        raise ValueError("Expected one literal path in configured Codex wrapper")
+    return words[0]
+
+
+def _wrapper(text, environment):
+    """Recognize the installed desktop/CLI split wrapper in its entirety.
+
+    This intentionally is not a shell interpreter. Even an extra command in a
+    recognized wrapper makes it unsupported, before any credential file is read.
+    """
+    lines = [line.strip() for line in text.splitlines()
+             if line.strip() and not line.lstrip().startswith("#")]
+    prefix = _WRAPPER_PREFIX.strip().splitlines()
+    if lines[:len(prefix)] != prefix:
+        raise ValueError("Unsupported Codex shell wrapper; configure the native executable explicitly")
+    tail = lines[len(prefix):]
+    if len(tail) != 9 or tail[0] != "unset " + _UNSET or tail[2] != "fi" \
+            or tail[3] != "unset " + _UNSET or tail[6] != 'export OPENAI_API_KEY="$task_proxy_key"' \
+            or tail[7] != "unset task_proxy_key":
+        raise ValueError("Unsupported Codex routing wrapper body")
+    first = re.fullmatch(r'exec (.+) "\$@"', tail[1])
+    last = re.fullmatch(r'exec (.+) --no-daemon "\$@"', tail[8])
+    home = re.fullmatch(r'export CODEX_HOME=(.+)', tail[4])
+    key = re.fullmatch(r'task_proxy_key=\$\(cat (.+)\)', tail[5])
+    if not all((first, last, home, key)):
+        raise ValueError("Unsupported Codex routing wrapper expressions")
+    native = _literal(last[1], environment)
+    if native != _literal(first[1], environment):
+        raise ValueError("Codex wrapper routes commands to different executables")
+    auth_home = _literal(home[1], environment)
+    key_path = Path(_literal(key[1], environment))
+    if not Path(native).is_absolute() or not Path(auth_home).is_absolute() or not key_path.is_absolute():
+        raise ValueError("Codex wrapper paths must be absolute")
+    resolved = dict(environment)
+    for name in _UNSET.split():
+        resolved.pop(name, None)
+    # Shell command substitution removes trailing newlines, not spaces.
+    try:
+        secret = key_path.read_text(encoding="utf-8").rstrip("\n")
+    except (OSError, UnicodeError):
+        raise ValueError("Cannot read the configured Codex wrapper credential file") from None
+    if not secret or "\x00" in secret:
+        raise ValueError("The configured Codex wrapper credential is empty or invalid")
+    resolved.update(CODEX_HOME=auth_home, OPENAI_API_KEY=secret)
+    return [native, "--no-daemon"], resolved
+
+
+def _native(path):
+    try:
+        with Path(path).open("rb") as stream:
+            return stream.read(4).startswith(_NATIVE_HEADERS)
+    except OSError:
+        return False
+
+
+def untrusted_project(cwd):
+    """A thread-config override, applied after candidate configuration."""
+    return {"projects": {str(Path(cwd).resolve()): {"trust_level": "untrusted"}}}
+
+
+@dataclass(repr=False)
+class Environment:
+    command: list[str]
+    environment: dict = field(repr=False)
+    auth_home: Path
+    provider: str
+    _config: dict = field(repr=False)
+    _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
+    _homes: dict = field(default_factory=dict, repr=False)
+
+    def __repr__(self):
+        return f"Environment(command={self.command!r}, provider={self.provider!r}, credentials=<private>)"
+
+    def for_home(self, home):
+        return {**self.environment, "CODEX_HOME": str(Path(home).resolve())}
+
+    def install_home(self, target, work):
+        """Import authentication and selected HTTP provider only; no user plugins/rules/trust."""
+        target = Path(target)
+        if target.is_symlink():
+            raise ValueError("The private Codex home must not be a symlink")
+        target.mkdir(mode=0o700, parents=True, exist_ok=True)
+        target.chmod(0o700)
+        if target.resolve() == self.auth_home.resolve():
+            raise ValueError("The private Codex home must differ from the source authentication home")
+        for name in ("auth.json", "models_cache.json"):
+            source, destination = self.auth_home / name, target / name
+            if destination.is_symlink():
+                raise ValueError("A private Codex authentication file must not be a symlink")
+            if source.is_file() and not destination.exists():
+                with source.open("rb") as incoming:
+                    fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    with os.fdopen(fd, "wb") as outgoing:
+                        shutil.copyfileobj(incoming, outgoing)
+            if destination.exists():
+                destination.chmod(0o600)
+        with self._lock:
+            self._homes[str(target.resolve())] = copy.deepcopy(self._config)
+            self.ensure_untrusted(target, work)
+
+    def ensure_untrusted(self, home, cwd):
+        """Call before each real CLI launch / thread cwd change, never from the candidate."""
+        with self._lock:
+            root = Path(home).resolve()
+            config = self._homes[str(root)]
+            config.setdefault("projects", {}).update(untrusted_project(cwd)["projects"])
+            text = "\n".join(f"{runtime.toml_key(k)} = {runtime.toml_value(v)}" for k, v in config.items()) + "\n"
+            path = root / (".config-" + uuid.uuid4().hex)
+            try:
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    stream.write(text)
+                os.replace(path, root / "config.toml")
+            finally:
+                path.unlink(missing_ok=True)
+
+
+def resolve(model, base_environment=None, *, allow_test_script=False):
+    """Resolve evaluator-owned model configuration. Never accept candidate environment.
+
+    allow_test_script is only for isolated fake-CLI unit tests, not production runs.
+    Unknown wrappers fail closed rather than changing authentication or routing.
+    """
+    environment = {**(runtime.cli_environment() if base_environment is None else base_environment),
+                   **model.get("env", {})}
+    command = list(model.get("command") or ["codex"])
+    executable = shutil.which(command[0], path=environment.get("PATH"))
+    if not executable:
+        raise ValueError("The configured Codex executable was not found")
+    executable = str(Path(executable).resolve())
+    if _native(executable):
+        command[0] = executable
+    elif allow_test_script:
+        command[0] = executable
+    else:
+        try:
+            wrapper = Path(executable).read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            raise ValueError("The configured Codex executable is neither native nor a recognized wrapper") from None
+        native, environment = _wrapper(wrapper, environment)
+        if not _native(native[0]):
+            raise ValueError("The Codex wrapper target is not a native executable")
+        command = [str(Path(native[0]).resolve()), *native[1:], *command[1:]]
+    if not allow_test_script and any(arg != "--no-daemon" for arg in command[1:]):
+        raise ValueError("Configure Codex routing in the trusted home, not extra executable arguments")
+    if not allow_test_script and "--no-daemon" not in command:
+        command.append("--no-daemon")
+    auth_home = runtime.codex_home(environment).resolve()
+    try:
+        source = tomllib.loads((auth_home / "config.toml").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        source = {}
+    except (OSError, ValueError):
+        raise ValueError("Cannot read the trusted Codex provider configuration") from None
+    provider = model.get("model_provider", model.get("provider", source.get("model_provider", "openai")))
+    if not isinstance(provider, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", provider):
+        raise ValueError("Invalid configured Codex provider name")
+    config = {"model_provider": provider, "cli_auth_credentials_store": "file"}
+    for name in ("openai_base_url", "forced_login_method"):
+        if name in source:
+            config[name] = source[name]
+    providers = source.get("model_providers", {})
+    definition = providers.get(provider)
+    if definition is not None:
+        if not isinstance(definition, dict) or set(definition) - _PROVIDER_FIELDS:
+            raise ValueError("Unsupported fields in the trusted Codex HTTP provider definition")
+        config["model_providers"] = {provider: copy.deepcopy(definition)}
+        needed = [definition.get("env_key"), *(definition.get("env_http_headers") or {}).values()]
+        for name in needed:
+            if isinstance(name, str) and name not in environment and name in os.environ:
+                environment[name] = os.environ[name]
+    elif provider != "openai":
+        raise ValueError("The selected custom Codex provider has no trusted provider definition")
+    return Environment(command, environment, auth_home, provider, config)

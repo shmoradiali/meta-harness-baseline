@@ -1,5 +1,9 @@
 # Problem set
 
+The current folder contains the ten reviewed jobs prepared on 2026-10-14. Use
+`workflows/workflow.costopt-top10.yaml` for their next run. It calibrates every exact statement
+three times before evolution, supplies no reference answers, and has not been launched.
+
 Put the problems here, one file per problem. Every evaluation takes all the problems in this
 folder as they are when it starts (the workflow file's `folders.problems`).
 
@@ -18,15 +22,16 @@ the problems it had, and a warning lists what was added, removed or changed.
 
 ## Reference answers (optional)
 
-If you have an answer to a problem, put it in `answers/` under the same id: a file
+For workflows that explicitly grant reference answers, put them in `answers/` under the same id: a file
 `answers/<id>.md` (any extension, or none) or a folder `answers/<id>/`. Only the proposer reads
-answers; the harness, the base models and the judge never see them.
+answers; the harness, the base models and the judge never see them. The prepared top-ten workflow
+does not grant this access and uses an empty answer directory.
 
 ## Check and run
 
 ```bash
-.venv/bin/python -B runner/run.py check --config workflows/workflow.local.yaml   # no model call
-.venv/bin/python -B runner/run.py search --config workflows/workflow.local.yaml  # the paid run
+.venv/bin/python -B runner/run.py check --config workflows/workflow.costopt-top10.yaml   # no model call
+.venv/bin/python -B runner/run.py search --config workflows/workflow.costopt-top10.yaml  # the paid run
 ```
 
 Your problems and answers stay private: git ignores everything in `jobs/` and `answers/`

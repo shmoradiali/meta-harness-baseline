@@ -17,7 +17,6 @@
 __pycache__/
 node_modules/
 /archive/
-/tests/
 /ui/tests/
 /ui/demo/
 /ui/.state/
@@ -27,6 +26,9 @@ node_modules/
 !/README.md
 !/META_HARNESS_V3.md
 !/COST_OPT.md
+!/COST_OPT_AUDIT.md
+!/COST_OPT_PROBLEM_RANKING.md
+!/COST_OPT_TOP10_REVIEW.md
 !/pyproject.toml
 !/requirements.txt
 
@@ -42,6 +44,9 @@ node_modules/
 !/workflows/workflow.smoke.yaml
 !/workflows/workflow.v3.yaml
 !/workflows/workflow.costopt.yaml
+!/workflows/workflow.costopt-hard.yaml
+!/workflows/workflow.costopt-qualification.yaml
+!/workflows/workflow.costopt-top10.yaml
 
 # --- The web UI's code ---------------------------------------------------------------------------
 !/ui/*.py
@@ -62,7 +67,20 @@ node_modules/
 !/runs/.gitkeep
 /seeds/*
 !/seeds/.gitkeep
+!/seeds/goal/
+/seeds/goal/*
+!/seeds/goal/harness.py
+!/seeds/goal/README.md
 /datasets/*
 !/datasets/.gitkeep
 /papers-evolution/*
 !/papers-evolution/.gitkeep
+
+# Standalone CLI contract regression tests (offline, no model calls).
+!/tests/test_cli_policy.py
+!/tests/test_cli_observer.py
+!/tests/test_cli_episode.py
+!/tests/test_cli_environment.py
+!/tests/test_cli_contract.py
+!/tests/test_proposal_sessions.py
+!/tests/test_seed_cli.py

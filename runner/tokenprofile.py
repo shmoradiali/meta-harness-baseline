@@ -44,7 +44,23 @@ The figures:
   compaction_weighted  the compaction requests: Codex makes them and does not report them
   complete           true when every call that ran was read from its session file (rollout), so
                      that its compaction requests are counted; false when a call was counted from
-                     the server log or usage.json, which do not have them (sources says which)
+                     the server log or usage.json, which do not have them (sources says which),
+                     or sub-agent usage is available only as totals
+  reported_usage_reconciled  the profile agrees with the saved usage and runtime totals. This
+                     verifies client records, not the provider's bill.
+  usage_may_be_missing  an active/failed/partial call, missing rollout, or a reconciliation
+                     difference prevents treating this as a complete measurement. A disconnected
+                     request can consume tokens without returning usage to any client log.
+  pause_stopped_calls  Codex CLI processes the run's pause stopped whose observer accounts for
+                     every response up to the stop (not usage_may_be_missing): a request in
+                     flight at the stop may be unrecorded.
+  provider_failed_turns  turns of such certified processes that Codex gave up on for a transient
+                     provider error (observer.json "provider_failures"; not
+                     usage_may_be_missing): the failed request in flight may be unrecorded.
+  retries            Codex's own retries of a request (willRetry, "Reconnecting..."): notes;
+                     the session files still decide coverage.
+  interruption_adjustment_estimated  weighted_real subtracts an estimated cache re-warm cost;
+                     weighted_all retains every observed request's reported cost.
   shares             the parts of weighted_all, every key always present (0 when empty); they add
                      up to 1 (rounding aside)
   routes             where the calls sent their model requests: each distinct openai_base_url
@@ -101,7 +117,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = 3  # 3: weighted_real and the interruptions, routes, plan usage readings
+VERSION = 5  # 5: passive CLI observer's per-thread request ownership
 CHARS_PER_TOKEN = 3.7  # measured on prompts of these runs (first-request input vs prompt length)
 DEFAULT_WEIGHTS = {"fresh_input": 1.0, "cached_input": 0.1, "cache_write": 1.25, "output": 5.0}
 EXCERPT = 140
@@ -159,28 +175,33 @@ GROUP_NAME = {key: name for name, key, _ in GROUPS}
 ORDER = [category for _, _, members in GROUPS for category in members]
 GROUP_OF = {category: key for _, key, members in GROUPS for category in members}
 MODES = ("output", "fresh", "cached", "write")
-# What acts on each part (the digest's first table): the harness's own choices, and the named
-# options of llm(..., codex={...}) that the workflow file offers (README.md, "What llm() does").
-# The effects are candidates for the proposer to test, not measured ones.
+# What acts on each part (the digest's first table): the harness's own choices, and the Codex
+# settings it may set (cli_policy.py; the older llm(..., codex={...}) options name the same ones:
+# verbosity, web_context, compact_tokens, tool_output_tokens, shell). The model, its reasoning
+# effort and the service tier are fixed, so no lever names them. The effects are candidates for
+# the proposer to test, not measured ones.
 LEVERS = {
-    "reasoning": "codex effort (low..max); fewer model requests (each one reasons again); prompts "
-                 "that ask for less deliberation where a step is routine",
-    "output": "codex verbosity; write the solution once and edit it with small patches; shorter "
+    "reasoning": "fewer model requests (each one reasons again); prompts that ask for less "
+                 "deliberation where a step is routine (the reasoning effort itself is fixed)",
+    "output": "model_verbosity; write the solution once and edit it with small patches; shorter "
               "notes and scripts (developer_instructions, the prompt)",
-    "web": "codex web_search (disabled, cached, live) and web_context (low, medium, high); fewer "
-           "whole-page opens; facts kept in a file instead of pages kept in the context",
-    "shell": "codex tool_output_tokens (what one tool output keeps in the history) and shell "
-             "(false: no shell); reading parts of files, printing less",
-    "tool_outputs": "goal or plain calls (get_goal echoes the whole objective); codex "
-                    "tool_output_tokens",
-    "turn_inputs": "the length of the harness's prompts, and how many calls and turns: each goal "
-                   "turn Codex starts itself adds a continuation text",
-    "system_prefix": "fewer new sessions (about 9.7k tokens each); codex base_instructions "
-                     "(replaces Codex's own instructions), shell and web_search (fewer tools)",
-    "compaction": "codex compact_tokens: a lower limit makes every request cheaper but compacts "
-                  "more often (each compaction about 40-50k weighted, not reported by Codex)",
-    "cache_misses": "a smaller context (compact_tokens) and fewer requests; the misses are the "
-                    "provider's",
+    "web": "web_search (disabled, cached, live) and tools.web_search.context_size (low, medium, "
+           "high); fewer whole-page opens; facts kept in a file instead of pages kept in the "
+           "context",
+    "shell": "tool_output_token_limit (what one tool output keeps in the history) and "
+             "features.shell_tool (false: no shell); reading parts of files, printing less",
+    "tool_outputs": "goal or plain turns (get_goal echoes the whole objective); "
+                    "tool_output_token_limit",
+    "turn_inputs": "the length of the harness's prompts, and how many processes, threads and "
+                   "turns: each goal turn Codex starts itself adds a continuation text",
+    "system_prefix": "fewer new sessions, sub-agents included (about 9.7k tokens each); "
+                     "base_instructions (replaces Codex's own instructions), features.shell_tool "
+                     "and web_search (fewer tools)",
+    "compaction": "model_auto_compact_token_limit: a lower limit makes every request cheaper but "
+                  "compacts more often (each compaction about 40-50k weighted, not reported by "
+                  "Codex)",
+    "cache_misses": "a smaller context (model_auto_compact_token_limit) and fewer requests; the "
+                    "misses are the provider's",
     "other": "nothing known: calls without a session file are counted, not attributed",
 }
 
@@ -690,6 +711,8 @@ def rollout_events(path, thread, resume_texts=()):
             "token_count_total": None, "turns": {}, "rate_limit_last": None,
             "limit_readings": []}
     events, codes, turn, before_first_usage = [], {}, None, True
+    seen_responses = {}
+    info.update(duplicate_usage_records=0, conflicting_usage_records=0)
     sessions = {key: shell_command_text(value) for key, value in processes.items()}
     for record in records:
         kind = record.get("type")
@@ -709,8 +732,16 @@ def rollout_events(path, thread, resume_texts=()):
             if payload.get("thread_id") not in (None, thread):
                 continue
             response = payload.get("response_id")
+            usage = codex_usage(payload.get("usage"))
+            if response and response in seen_responses:
+                info["duplicate_usage_records"] += 1
+                if seen_responses[response] != usage:
+                    info["conflicting_usage_records"] += 1
+                continue
+            if response:
+                seen_responses[response] = usage
             events.append({"ev": "usage", "t": at, "turn": payload.get("turn_id") or turn,
-                           "usage": codex_usage(payload.get("usage")), "response": response,
+                           "usage": usage, "response": response,
                            "kind": "compaction" if response in compaction_ids else "model",
                            "counted": response not in compaction_ids})
             before_first_usage = False
@@ -983,7 +1014,8 @@ class Profile:
             tokens = categories_of(usage)
             request = {
                 "i": len(self.requests) + 1,
-                "call": self.call_of(event.get("turn"), event.get("t")),
+                "call": (event["observed_call"] if "observed_call" in event else
+                         self.call_of(event.get("turn"), event.get("t"))),
                 "turn": event.get("turn"),
                 "t": event.get("t"),
                 "kind": event.get("kind", "model"),
@@ -1432,14 +1464,52 @@ def load_calls(solver):
         end = max(filter(None, [mtime(folder / n) for n in ("usage.json", "process.json",
                                                               "stdout.jsonl")]), default=None)
         process = read_json(folder / "process.json", {}) or {}
-        calls.append({
+        call = {
             "call": name, "folder": folder, "entry": entry, "request": request, "goal": goal,
             "turns": turns, "model": model, "thread": thread if isinstance(thread, str) else None,
             "is_goal": bool(entry.get("goal", bool(goal))),
             "start": start, "end": end,
             "process": process if isinstance(process, dict) else {},
             "weights": weights_of(model),
-        })
+        }
+        observed = read_json(folder / "observer.json", {}) or {}
+        observed = observed if isinstance(observed, dict) else {}
+        observed_threads = observed.get("threads")
+        if observed.get("version") == 1:
+            # The observer's verdict on its whole process: partial (not certified), or stopped by
+            # the run's pause and certified up to the stop (a request in flight may be missing),
+            # the turns Codex gave up on for a transient provider error, and Codex's retries.
+            failures, retries = observed.get("provider_failures"), observed.get("retries")
+            call.update(observed=True, observer_partial=observed.get("partial") is not False,
+                        pause_stopped=isinstance(observed.get("stopped_by_pause"), dict),
+                        provider_failures=[f for f in failures if isinstance(f, dict)]
+                        if isinstance(failures, list) else [],
+                        retries=len(retries) if isinstance(retries, list) else 0)
+        if observed.get("version") == 1 and isinstance(observed_threads, list) and observed_threads:
+            # A real CLI process can serve several roots and their descendants. Its usage.json
+            # is the process aggregate; the observer's private per-thread records replace it
+            # here, so children and their compactions are neither omitted nor counted twice.
+            expanded = []
+            for about in observed_threads:
+                if not isinstance(about, dict) or not isinstance(about.get("id"), str):
+                    continue
+                thread_id = about["id"]
+                relative = about.get("folder")
+                if (not isinstance(relative, str) or relative != f"threads/{thread_id}"
+                        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}", thread_id)):
+                    continue
+                thread_folder = folder / relative
+                thread_request = read_json(thread_folder / "request.json", {}) or {}
+                thread_goal = read_json(thread_folder / "goal.json", {}) or {}
+                expanded.append({**call, "call": f"{name}/{thread_id}", "folder": thread_folder,
+                    "thread": thread_id, "entry": {"state": entry.get("state")},
+                    "request": thread_request, "goal": thread_goal, "turns": [],
+                    "start": about.get("started", start), "end": about.get("ended", end),
+                    "observed_response_ids": about.get("response_ids") or [],
+                    "observer_call": name})
+            calls.extend(expanded or [call])
+        else:
+            calls.append(call)
     return state, calls
 
 
@@ -1652,13 +1722,14 @@ def build(solver, codex_home=None, source="auto", top=10):
 
         resume_texts = [t.get("text", "") for c in members for t in c["turns"]
                         if t.get("source") == "resume"]
-        events, info = [], {"source": "usage"}
+        events, info, empty = [], {"source": "usage"}, None
         if source in ("auto", "rollout"):
             for where, path in rollout_candidates(members, thread, codex_home):
                 found, found_info = rollout_events(path, thread, resume_texts)
                 if has_requests(found):
                     events, info = found, {**found_info, "where": where}
                     break
+                empty = empty or {**found_info, "where": where}
         if not events and source in ("auto", "appserver"):
             paths = [c["folder"] / "appserver.jsonl" for c in members
                      if (c["folder"] / "appserver.jsonl").is_file()]
@@ -1668,9 +1739,30 @@ def build(solver, codex_home=None, source="auto", top=10):
                 found, found_info = appserver_events(paths, thread, turn_sources)
                 if has_requests(found):
                     events, info = found, found_info
-        if not events:
+        if not events and empty and all(c.get("observed") and not c.get("observer_partial")
+                                        for c in members):
+            # Its CLI observers certified the thread, whose session file holds no request (a
+            # pause or a failure before its first response): a certain zero, not missing usage.
+            info = empty
+        elif not events:
             notes.append(f"thread {thread[:8]}: no session file and no server log with its "
                          "requests: its calls are counted from usage.json, not attributed")
+        observed_members = [c for c in members if "observed_response_ids" in c]
+        if observed_members:
+            owners = {}
+            for member in observed_members:
+                for response in member["observed_response_ids"]:
+                    if response in owners and owners[response] != member["call"]:
+                        notes.append(f"response {response}: two CLI invocations claim its usage")
+                        member["observer_partial"] = True
+                        for other in observed_members:
+                            if other["call"] == owners[response]:
+                                other["observer_partial"] = True
+                    else:
+                        owners[response] = member["call"]
+            for event in events:
+                if event.get("ev") == "usage":
+                    event["observed_call"] = owners.get(event.get("response"))
         engine = Profile(members[0]["weights"], call_of).run(events)
         if claimed[0]:
             notes.append(f"thread {thread[:8]}: {claimed[0]} request(s) outside every call's "
@@ -1760,6 +1852,7 @@ def build(solver, codex_home=None, source="auto", top=10):
                                3) if counted else None,
         }
         if row["sub_agents"]:
+            row["sub_agents"]["weighted"] = round(weigh(row["sub_agents"], weights), 1)
             usage_only.append((call, row["sub_agents"]))
         call_rows.append(row)
     for call, tokens in usage_only:  # what has no requests: split by token kind only
@@ -1798,7 +1891,8 @@ def build(solver, codex_home=None, source="auto", top=10):
         groups[key] = {"name": name, "weighted": round(value, 1),
                        "share": round(value / weighted_all, 4) if weighted_all else 0.0,
                        **{m: round(v, 1) for m, v in modes.items() if abs(v) >= 0.05}}
-    usage_total = {k: sum(r["tokens"][k] for r in call_rows) for k in TOKEN_KEYS}
+    usage_total = {k: sum(r["tokens"][k] + (r["sub_agents"] or {}).get(k, 0)
+                         for r in call_rows) for k in TOKEN_KEYS}
     interruptions, interruption_weighted = interruptions_of(calls, mine)
     totals = {
         **usage_total,
@@ -1902,6 +1996,7 @@ def build(solver, codex_home=None, source="auto", top=10):
         "notes": notes,
         "returned_call": returned,
     }
+    profile["accounting"] = accounting_of(profile, calls)
     profile["summary"] = summary_of(profile)
     profile["highlights"] = highlights(profile)
     return profile
@@ -1915,6 +2010,78 @@ def weights_for(request, calls):
     return calls[0]["weights"] if calls else dict(DEFAULT_WEIGHTS)
 
 
+def accounting_of(profile, calls):
+    """Separate source coverage and reconciled client telemetry from billing certainty.
+
+    The session file cannot recover usage a disconnected provider never reported. Keep the
+    measured totals, and identify the calls that need that qualification instead of silently
+    treating an empty failed attempt as a verified zero-cost request.
+    """
+    reconciliation = profile["reconciliation"]
+    run = reconciliation["run"]
+    reconciled = reconciliation["all_calls_match"] and all(
+        value is None or abs(value) < 0.15 for value in
+        (run["profile_minus_state"], run["profile_minus_result"]))
+    reconciled = reconciled and all(
+        not any((row["state_json_minus_usage_json"] or {}).values())
+        for row in reconciliation["calls"])
+    by_name = {row["call"]: row for row in profile["calls"]}
+    mismatches = {row["call"] for row in reconciliation["calls"] if not row["match"]}
+    uncertain, pause_stopped, provider_failed, retries = [], set(), set(), {}
+    for call in calls:
+        row = by_name[call["call"]]
+        reasons = []
+        # A CLI whose observer certified it (a pause may have stopped it, or Codex may have given
+        # up on a turn for a transient provider error: then every response up to the stop or the
+        # failure, and these are counted apart, pause_stopped_calls and provider_failed_turns).
+        certified = call.get("observed") and not call.get("observer_partial")
+        process = call.get("observer_call") or call["call"]  # its threads share its observer
+        retries[process] = call.get("retries") or 0
+        if certified and call.get("pause_stopped"):
+            pause_stopped.add(process)
+        if certified:
+            provider_failed.update(f"{process}: {failure.get('thread')}/{failure.get('turn')}"
+                                   for failure in call.get("provider_failures") or [])
+        if row["state"] in ("running", "started", "starting"):
+            reasons.append("call still running; usage is a snapshot")
+        if not (certified and (call.get("pause_stopped") or call.get("provider_failures"))) and (
+                read_json(call["folder"] / "error.json") or row["state"] in (
+                    "failed", "interrupted", "cancelled", "paused")):
+            reasons.append("failed or interrupted request may have unreported server usage")
+        if row["usage_json"]["partial"]:
+            reasons.append("usage record is marked partial")
+        if call.get("observer_partial"):
+            reasons.append("CLI observer could not certify complete request coverage")
+        # A certified CLI without a thread had nothing to cover: no source is needed.
+        if row["source"] != "rollout" and not (certified and row["source"] == "none"):
+            reasons.append("no request-level rollout coverage, including compaction")
+        if row["sub_agents"]:
+            reasons.append("sub-agent totals lack request-level rollout coverage")
+        if call["call"] in mismatches:
+            reasons.append("request totals differ from saved usage")
+        source = profile["sources"].get((call["thread"] or "")[:8], {})
+        if source.get("conflicting_usage_records"):
+            reasons.append("duplicate response IDs have conflicting usage records")
+        if reasons:
+            uncertain.append({"call": call["call"], "reasons": reasons})
+    running = profile.get("status") in ("running", "paused", "waiting")
+    return {
+        "reported_usage_reconciled": reconciled,
+        "usage_may_be_missing": bool(uncertain or running or not reconciled),
+        "uncertain_calls": uncertain,
+        # Not usage_may_be_missing: certified up to the stop (the failure), though a request in
+        # flight at the stop (the failed request) may be unrecorded (the digest says so).
+        "pause_stopped_calls": len(pause_stopped),
+        "pause_stopped": sorted(pause_stopped),
+        "provider_failed_turns": len(provider_failed),
+        "provider_failed": sorted(provider_failed),
+        "retries": sum(retries.values()),  # Codex's own retries: notes
+        "interruption_adjustment_estimated": bool(
+            profile["totals"].get("interruption_weighted")),
+        "measurement_basis": "provider-reported client telemetry; not a verified provider bill",
+    }
+
+
 def summary_of(profile):
     """What run_harness's output `profile` and result.json's "profile" hold (see the top)."""
     t, groups = profile["totals"], profile["groups"]
@@ -1922,11 +2089,19 @@ def summary_of(profile):
     shares = {key: round(groups[key]["weighted"] / total, 4) if total else 0.0
               for key in SHARE_KEYS}
     counted = Counter(row["source"] for row in profile["calls"])
-    complete = all(row["source"] == "rollout" for row in profile["calls"]
+    complete = all(row["source"] == "rollout" and not row.get("sub_agents")
+                   for row in profile["calls"]
                    if row["source"] != "none")
+    accounting = profile.get("accounting") or {}
     return {
         "ok": True,
         "complete": complete,
+        "reported_usage_reconciled": accounting.get("reported_usage_reconciled", False),
+        "usage_may_be_missing": accounting.get("usage_may_be_missing", True),
+        "pause_stopped_calls": accounting.get("pause_stopped_calls", 0),
+        "provider_failed_turns": accounting.get("provider_failed_turns", 0),
+        "retries": accounting.get("retries", 0),
+        "interruption_adjustment_estimated": bool(t.get("interruption_weighted")),
         "weighted_real": t.get("weighted_real", t.get("weighted_all", 0.0)),
         "interruption_weighted": t.get("interruption_weighted", 0.0),
         "interruptions": t.get("interruptions", 0),
@@ -2167,7 +2342,9 @@ def reconcile(state, result, call_rows, sources, counted_weighted):
                      "state_json_minus_usage_json": state_diff,
                      "compaction_requests_not_counted": row["compaction_requests_not_counted"]})
     summed = round(counted_weighted, 1)
-    usage_summed = round(sum(r["usage_json"]["weighted"] for r in call_rows), 1)
+    usage_summed = round(sum(r["usage_json"]["weighted"]
+                             + (r["sub_agents"] or {}).get("weighted", 0.0)
+                             for r in call_rows), 1)
     stated = state.get("tokens_weighted")
     resulted = (result.get("tokens") or {}).get("weighted") if isinstance(
         result.get("tokens"), dict) else None
@@ -2415,7 +2592,36 @@ def digest(profile, name):
         f"{rec['run']['profile_minus_state']}, {rec['run']['profile_minus_result']}).")
     if profile.get("notes"):
         lines += ["", "Notes: " + "; ".join(profile["notes"]) + "."]
-    lines += ["", "Exact: every request's token counts (Codex's own records). Estimated: the "
+    accounting = profile.get("accounting") or {}
+    if accounting:
+        lines += ["", "These are provider-reported client records, not a verified provider "
+                  "bill. `complete` describes rollout coverage. A disconnected request can "
+                  "consume tokens without returning a usage record."]
+        if accounting["usage_may_be_missing"]:
+            lines.append("Usage may be missing: " + ("; ".join(
+                row["call"] + ": " + ", ".join(row["reasons"])
+                for row in accounting["uncertain_calls"]) or
+                "the run is still open or its totals do not reconcile") + ".")
+        if accounting.get("pause_stopped_calls"):
+            lines.append(
+                f"Stopped by the run's pause: {', '.join(accounting['pause_stopped'])}. Each "
+                "accounts for every response recorded up to the stop, but a request in flight "
+                "at the stop may be unrecorded (pause_stopped_calls; not usage_may_be_missing).")
+        if accounting.get("provider_failed_turns"):
+            lines.append(
+                "Turns Codex gave up on for a transient provider error: "
+                f"{', '.join(accounting['provider_failed'])}. Each call accounts for every "
+                "response recorded up to the failure, but the failed request in flight may be "
+                "unrecorded (provider_failed_turns; not usage_may_be_missing).")
+        if accounting.get("retries"):
+            lines.append(
+                f"Codex retried a request by itself {accounting['retries']} time(s) (willRetry, "
+                "\"Reconnecting...\"; retries): notes, the session files still decide coverage, "
+                "though a request that disconnected may have used tokens it never reported.")
+        if accounting["interruption_adjustment_estimated"]:
+            lines.append("weighted_real subtracts an estimated cache re-warm cost. "
+                         "weighted_all keeps the observed cost, including that overhead.")
+    lines += ["", "Measured: token counts present in Codex's records. Estimated: the "
               "split of a request's new input among the items that came in together (by "
               "characters: web results 3.0, shell outputs 4.15, other text 3.7 per token), the "
               "split of its output among its visible items, and the carrying of cached input (in "
@@ -2493,7 +2699,12 @@ def aggregate(profiles):
         real = t.get("weighted_real", weighted) or 0.0
         total_real += real
         interrupted += t.get("interruption_weighted") or 0.0
+        accounted = found.get("accounting") or {}
         row = {
+            # Certified despite a pause stop or a transient provider failure, and Codex's own
+            # retries: visible, not invalid (accounting_of).
+            **{key: accounted.get(key) or 0
+               for key in ("pause_stopped_calls", "provider_failed_turns", "retries")},
             "run": label, "group": group, "status": found.get("status"),
             "weighted_real": round(real, 1),
             "interruption_weighted": t.get("interruption_weighted") or 0.0,
@@ -2594,12 +2805,15 @@ def aggregate_digest(found, title):
     lines += ["", "## Every run", "",
               "| run | ended | cost (weighted_real) | interruptions | weighted (all) | "
               "compaction requests | requests | calls | compactions | " + heads
-              + " | carried | web calls (long) | efforts | own options | routes |",
+              + " | carried | web calls (long) | efforts | own options | routes "
+              "| pause-stopped / provider-failed / retries |",
               "|---|---|---:|---:|---:|---:|---:|---:|---:|" + "---:|" * len(SHARE_KEYS)
-              + "---:|---:|---|---|---|"]
+              + "---:|---:|---|---|---|---|"]
     for row in found["runs"]:
         interrupted = (f"{row['interruptions']}: {k(row['interruption_weighted'])}"
                        if row["interruptions"] else "-")
+        noted = [row.get(key) or 0
+                 for key in ("pause_stopped_calls", "provider_failed_turns", "retries")]
         lines.append(
             f"| {row['run']} | {row['status']} | {k(row['weighted_real'])} | {interrupted} | "
             f"{k(row['weighted_all'])} | "
@@ -2608,7 +2822,8 @@ def aggregate_digest(found, title):
             + " | ".join(pct(row["shares"][key]) for key in SHARE_KEYS)
             + f" | {pct(row['carried_share'])} | {row['web_calls']} ({row['web_long']}) | "
             f"{', '.join(row['efforts'])} | {cell('; '.join(row['call_options']) or '-')} | "
-            f"{cell(', '.join(row['routes']) or '-')} |")
+            f"{cell(', '.join(row['routes']) or '-')} | "
+            f"{' / '.join(map(str, noted)) if any(noted) else '-'} |")
     lines += ["", "Each run's own token_profile.md (in its solver-NNN folder) has the requests, "
               "tool outputs and timeline behind its row, and token_profile.json every request."]
     return "\n".join(lines) + "\n"

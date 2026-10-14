@@ -13,13 +13,16 @@ outputs (a dict that the step's marker keeps) or raises:
 The kinds:
   copy         copy a folder into the step's records
   for_each     run a list of inner steps for every item of a list, `parallel` at a time
-  run_harness  run a harness on one input; its llm() reaches the named base models
+  run_harness  run a standalone CLI harness under fixed policy, or a legacy callback harness
   ask          one session of a model with a prompt from the YAML's texts
   compute      named values from formulas
   choose       pick one round by ordered figures, and copy one of its folders
   trash        move a folder's contents to the macOS Trash (trash.py)
 
-Nothing here knows a particular workflow: no word of proposer, judge, problem or category.
+The current codex-cli-v1 candidate owns its subprocesses, prompts, sessions and goals. This
+module selects the episode, freezes model policy and exposes results; CLI transport and usage
+accounting live in cli_episode/cli_policy/cli_observer. Historical solve(problem, llm) harnesses
+remain supported separately. Nothing here selects a particular workflow or problem category.
 """
 
 import ast
@@ -671,9 +674,14 @@ DRAFT_MAX_BYTES = 400_000
 
 
 def run_harness(step, context):
-    """Run a harness on one input with llm() reaching the step's base models within its limits
-    (SPEC_v2 2.6.3, 5.5.2): the episode of runtime.run_harness in a try folder <id>-NNN. A
-    finished try is reused; an unfinished one is resumed when its work folder is still there."""
+    """Run one input in a recorded episode within the step's limits (SPEC_v2 2.6.3, 5.5.2).
+
+    codex-cli-v1 requires its literal API marker and freezes one Codex model's policy. The
+    candidate receives CLI arguments and owns its subprocess/session/goal loop; the evaluator
+    provides transport, isolation and accounting. Historical callbacks retain their separate
+    compatibility path. A finished try is reused; unfinished work can be restarted from its
+    retained folder so the candidate can recover its own checkpoint.
+    """
     workflow = context.workflow
     scope = context.scope(step)
     harness = as_path(workflow, formula(step.get("harness"), scope), f"harness: {step.get('harness')}")
@@ -704,7 +712,14 @@ def run_harness(step, context):
                                    or Path(draft_name).is_absolute()
                                    or ".." in Path(draft_name).parts):
         raise Blocked(f"draft: {step.get('draft')} is not a file name in the working folder")
+    api = step.get("api", "auto")
+    from cli_episode import is_cli_harness
+    direct = is_cli_harness(harness / "harness.py")
+    if api == "codex-cli-v1" and not direct:
+        raise Blocked('The standalone harness must declare HARNESS_API = "codex-cli-v1"')
     check_harness(harness, context)
+    if direct:
+        freeze_model_policy(context.records, models)
     goal_texts = make_goal_texts(step, context, scope)
     call_texts = make_call_texts(step, scope)
     records = context.records
@@ -738,6 +753,7 @@ def run_harness(step, context):
             cancel_event=context.cancel_event,
             deny_read=base_model_hidden(context),
             resume=state == "resume",
+            api=api,
             **({"carry": carry} if carry else {}),
         )
     status = record.get("status")
@@ -867,6 +883,11 @@ def check_harness(harness, context):
                 "harness runs as it is now",
                 where=str(harness),
             )
+    from cli_episode import is_cli_harness
+    if is_cli_harness(harness / "harness.py"):
+        # Standalone programs can have helper modules, scripts, schemas and prompt files.
+        # Source copy/sandbox rules still reject symlinks and confine their execution.
+        return
     problems = []
     for name in file_hashes(harness):
         if name == "harness.py":
@@ -901,6 +922,42 @@ def check_harness(harness, context):
             f"the harness in {harness} breaks its contract ({'; '.join(problems)}); it runs anyway",
             where=str(harness),
         )
+
+
+def frozen_policy(value):
+    """A fixed-base-model.json's frozen part: an earlier run's file also lists sub_agents and
+    agent_threads, which are now the harness's defaults, not frozen (ignored, never blocking)."""
+    if not isinstance(value, dict):
+        return value
+    return {key: item for key, item in value.items() if key not in ("sub_agents", "agent_threads")}
+
+
+def freeze_model_policy(records, models):
+    """User-selected model settings are fixed for a run, outside proposer-writable folders:
+    the model, its reasoning effort and fast (the service tier)."""
+    from cli_policy import FixedPolicy
+    if len(models) != 1 or models[0].get("backend") != "codex":
+        raise Blocked("A standalone CLI harness requires exactly one Codex base model")
+    model = models[0]
+    policy = {**FixedPolicy(model).public_parameters(), "fast": bool(model.get("fast"))}
+    path = Path(records) / "fixed-base-model.json"
+    earlier = frozen_policy(read_json_file(path))
+    if earlier is not None and earlier != policy:
+        raise Blocked("The model, reasoning effort or service tier differ from this run's "
+                      "fixed-base-model.json. Use a new run folder for a new model policy.")
+    if earlier is None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Multiple evaluation workers all carry the same workflow policy. Exclusive creation
+        # prevents a later worker from replacing an already frozen policy.
+        try:
+            with path.open("x", encoding="utf-8") as f:
+                json.dump(policy, f, indent=2); f.write("\n")
+        except FileExistsError:
+            for _ in range(50):
+                if frozen_policy(read_json_file(path)) == policy:
+                    return
+                time.sleep(.01)
+            raise Blocked("Could not verify the run's frozen base-model policy")
 
 
 def base_model_hidden(context):
@@ -953,6 +1010,10 @@ class AskPlan:
     resume_session: bool
     move_aside: list
     saved: Optional[dict]  # session.json of a kept session that Continue resumes, or None
+    session_scope: str = "step"
+    prior_folders: tuple = ()  # earlier visits/rounds, ordered; used for lifetime usage baselines
+    cross_round: bool = False  # first call in a new visit gets its full new task, not continue text
+    saved_from: Optional[Path] = None
 
     @property
     def claude(self):
@@ -1032,7 +1093,43 @@ def ask_plan(step, context, name, folder, model_name, model):
         retry_template = formula(step["retry_prompt"], scope)
         previous_rules = formula(step.get("retry_previous") or {}, scope)
     resume_session = bool(step.get("resume_session", True))
+    session_scope = step.get("session_scope", "step")
+    if session_scope not in ("step", "run"):
+        raise Blocked(f"step {name}: session_scope must be step or run")
+    if session_scope == "run" and (context.item_folder is not None
+                                   or step.get("resume_session", True) is not True
+                                   or not step.get("workspace")):
+        raise Blocked(f"step {name}: session_scope run requires a node-level ask, "
+                      "resume_session: true, and an explicit stable workspace")
+    prior_folders = tuple(ask_history(context, name)) if session_scope == "run" else ()
     saved = read_json_file(folder / "session.json") if resume_session else None
+    cross_round = False
+    saved_from = folder
+    if session_scope == "run":
+        if (folder / "session.json").exists() and (not isinstance(saved, dict) or not saved.get("id")):
+            raise Blocked(f"step {name}: invalid saved session in {folder}; cannot preserve its thread")
+        if not saved and numbered(folder, "call"):
+            raise Blocked(f"step {name}: current calls have no saved session; "
+                          "refusing to resume an older thread or start a new one")
+        if not saved:
+            for previous in reversed(prior_folders):
+                saved = read_json_file(previous / "session.json")
+                if isinstance(saved, dict) and saved.get("id"):
+                    cross_round = True
+                    saved_from = previous
+                    break
+                if (previous / "session.json").exists() or numbered(previous, "call"):
+                    raise Blocked(f"step {name}: {previous} has proposal calls but no valid saved "
+                                  "session; refusing to start a different thread")
+        if saved:
+            expected = {"backend": model.get("backend"), "model": model.get("model"),
+                        "workspace": str(workspace.resolve()), "flow": context.flow, "step": name}
+            for key, value in expected.items():
+                # Older per-round records only stored backend/id/call. They can be adopted;
+                # new records carry the remaining identity for subsequent continuations.
+                if key in saved and saved[key] != value:
+                    raise Blocked(f"step {name}: saved session {key} differs from this run; "
+                                  "cannot resume it with different model/workspace settings")
     return AskPlan(
         name=name,
         model_name=model_name,
@@ -1064,7 +1161,45 @@ def ask_plan(step, context, name, folder, model_name, model):
         resume_session=resume_session,
         move_aside=list(step.get("move_aside") or []),
         saved=saved if isinstance(saved, dict) and saved.get("id") else None,
+        session_scope=session_scope,
+        prior_folders=prior_folders,
+        cross_round=cross_round,
+        saved_from=saved_from,
     )
+
+
+def ask_history(context, name):
+    """Earlier visits of this node-level step in this run/flow, never future replay records.
+
+    Session identity stays in each visit's session.json; no proposer-writable global pointer
+    is needed. Prior call folders also supply the baseline for cumulative CLI usage.
+    """
+    root = context.records / "private" if context.place.private else context.records
+    current_round, current_visit = context.place.round, context.place.visit
+    rounds = engine.round_folders(root) if current_round is not None else [None]
+    found = []
+    for number in rounds:
+        if number is not None and number > current_round:
+            continue
+        parent = root / "rounds" / engine.round_name(number) if number is not None else root
+        if not parent.is_dir():
+            continue
+        for path in parent.iterdir():
+            suffix = path.name.removeprefix(name + "-")
+            visit = 1 if path.name == name else int(suffix) if (
+                path.name.startswith(name + "-") and suffix.isdigit()) else None
+            if visit is None or not path.is_dir():
+                continue
+            if number == current_round and visit >= current_visit:
+                continue
+            marker = read_json_file(path.parent / (path.name + ".json"))
+            saved = read_json_file(path / "session.json")
+            owner = marker.get("flow") if isinstance(marker, dict) else (
+                saved.get("flow") if isinstance(saved, dict) else None)
+            if owner is not None and owner != context.flow:
+                continue
+            found.append(((number or 0, visit), path))
+    return [path for _, path in sorted(found)]
 
 
 def get_ready(plan, context):
@@ -1111,6 +1246,9 @@ def ask_until_answered(plan, context):
     session = plan.saved["id"] if resuming else None
     replacing = None  # the call whose session cannot be resumed, which a new session replaces
     if not resuming and plan.resume_session and session_calls(plan):
+        if plan.session_scope == "run":
+            raise Blocked(f"step {plan.name}: existing calls have no saved session; "
+                          "refusing to start a different proposer thread")
         replacing = session_calls(plan)[-1]
         context.warn(
             f"step {plan.name}: the session of {replacing} cannot be resumed: no session.json names "
@@ -1132,16 +1270,23 @@ def ask_until_answered(plan, context):
         if not first:
             sent = retry_text(plan, text)
         elif resuming:
-            sent = unfinished or plan.continuing
+            sent = with_environment(plan, plan.prompt) if plan.cross_round else (
+                unfinished or plan.continuing)
+            if plan.session_scope == "run" and not plan.cross_round:
+                sent += "\n\nCurrent task instructions:\n\n" + plan.prompt
         elif replacing is not None:
             sent = lost_text(plan)
         else:
             sent = plan.prompt
         try:
-            reply = ask_once(plan, context, call, sent, session if resuming and first else None,
-                             resume=resuming and first, replaces=replacing if first else None)
+            reuse = resuming and (first or plan.session_scope == "run")
+            reply = ask_once(plan, context, call, sent, session if reuse else None,
+                             resume=reuse, replaces=replacing if first else None)
         except runtime.SessionMissing as error:
             stop_if_cancelled(context)
+            if plan.session_scope == "run":
+                raise Blocked(f"step {plan.name}: the persistent proposer session {session} "
+                              f"cannot be resumed ({error}); no replacement thread was started") from error
             if lost:  # a second time in a row: an attempt that failed
                 text = ""
                 failures.append({"attempt": attempt, "error": str(error)})
@@ -1164,10 +1309,14 @@ def ask_until_answered(plan, context):
             stop_if_cancelled(context)
             text = ""
             failures.append({"attempt": attempt, "error": str(error)})
+            if plan.session_scope == "run" and plan.saved:
+                session, resuming = plan.saved["id"], True
             continue
         text = reply.get("text") or ""  # (the CLI's findings reach warnings.jsonl through runtime.WARN)
         if plan.resume_session and reply.get("session_id"):
             session = reply["session_id"]
+            if plan.session_scope == "run":
+                resuming = True
         answer = {"text": text, "fields": None, "attempt": attempt, "failures": failures, "call": call,
                   "session": session if plan.resume_session else None}
         if plan.schema is None:
@@ -1201,7 +1350,8 @@ def session_calls(plan):
     backend = plan.model.get("backend")
     return [
         call
-        for call in numbered(plan.folder, "call")
+        for folder in (*plan.prior_folders, plan.folder)
+        for call in numbered(folder, "call")
         if any(runtime.session_started(folder, backend) for folder in [*numbered(call, "failed"), call])
     ]
 
@@ -1270,10 +1420,14 @@ def ask_once(plan, context, call, text, session_id, resume, replaces=None):
         runtime.write_json(schema_file, plan.schema)
     resumed_from, earlier = None, ()
     if resume:
-        earlier = tuple(folder for folder in attempt_folders(plan.folder) if folder != call)
+        earlier = tuple(attempt for folder in (*plan.prior_folders, plan.folder)
+                        for attempt in attempt_folders(folder) if attempt != call)
         backend = plan.model.get("backend")
         ran = [folder for folder in earlier if runtime.session_started(folder, backend) == session_id]
-        newest = ran[-1] if ran else plan.folder / plan.saved["call"] if plan.saved.get("call") else None
+        newest = ran[-1] if ran else None
+        if newest is None and plan.saved.get("call"):
+            source = plan.saved_from or plan.folder
+            newest = source / plan.saved["call"]
         resumed_from = relative_to(newest, context.records) if newest is not None else None
     session = runtime.Session(
         kind="ask",
@@ -1310,12 +1464,21 @@ def ask_once(plan, context, call, text, session_id, resume, replaces=None):
     def remember(found):
         """session.json: the kept session's id, as soon as the CLI has it (Claude: before it
         starts), so that even a Force stop leaves it for Continue to resume."""
-        runtime.write_json(
-            plan.folder / "session.json",
-            {"backend": plan.model.get("backend"), "id": found, "created": engine.now(), "call": call.name},
-        )
+        if plan.session_scope == "run" and resume and found != session_id:
+            raise Blocked(f"step {plan.name}: the CLI reported a different persistent session ID")
+        record = {"backend": plan.model.get("backend"), "id": found,
+                  "created": engine.now(), "call": call.name}
+        if plan.session_scope == "run":
+            record.update(model=plan.model.get("model"), workspace=str(plan.workspace.resolve()),
+                          flow=context.flow, step=plan.name)
+        runtime.write_json(plan.folder / "session.json", record)
+        if plan.session_scope == "run":
+            plan.saved, plan.saved_from = record, plan.folder
 
-    return runtime.ask_call(
+    if resume and plan.session_scope == "run":
+        remember(session_id)  # Save the inherited ID before a pause/crash can interrupt launch.
+
+    reply = runtime.ask_call(
         plan.model,
         sent,
         call,
@@ -1324,9 +1487,16 @@ def ask_once(plan, context, call, text, session_id, resume, replaces=None):
         output_schema=schema_file if not plan.claude else None,
         cancel_event=context.cancel_event,
         on_retry=retry_hook,
-        on_session=remember if plan.resume_session and not resume else None,
-        resume_prompt=first_line(plan.continuing),
+        on_session=remember if plan.resume_session and (not resume or plan.session_scope == "run") else None,
+        resume_prompt=first_line(plan.continuing + ("\n\nCurrent task instructions:\n\n" + plan.prompt
+                                                   if plan.session_scope == "run" else "")),
     )
+    if plan.session_scope == "run":
+        found = reply.get("session_id")
+        if not found or (resume and found != session_id):
+            raise Blocked(f"step {plan.name}: the CLI did not preserve its persistent session ID")
+        remember(found)
+    return reply
 
 
 def with_environment(plan, text):

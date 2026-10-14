@@ -28,6 +28,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 import uuid
 from collections import deque
 from dataclasses import dataclass, field, replace
@@ -92,9 +93,9 @@ REAP_GRACE = 30  # seconds to wait for a killed process to be reaped (some get s
 # Pause, never kill. A call (a base model's or an ask session's, either backend) that fails for a
 # transient reason (the provider unavailable or overloaded, 5xx, 429, the network, a broken
 # stream, a startup stall, an unexplained exit) is tried again after RETRY_DELAYS[i] seconds (retry
-# i + 1; the last delay repeats), but only while all its waiting together stays within
-# TRANSIENT_WINDOW_SECONDS. A failure that lasts longer is an outage: the call raises
-# Interruption("outage"). That short window is the only automatic retrying there is: everything
+# i + 1; the last delay repeats). TRANSIENT_WINDOW_SECONDS=None retries indefinitely; otherwise
+# all its waiting must stay within that window. A failure that lasts longer is an outage: the
+# call raises Interruption("outage"). Everything
 # else that stops model work is an Interruption at once (a reached usage limit, a signed-out CLI,
 # the user's Stop), and an Interruption pauses the whole run with everything saved until a person
 # resumes it (see Interrupt, Episode and run.py).
@@ -121,7 +122,7 @@ PERMANENT_FAILURES = (
 # request): waiting does not change them. 401, 403, 408, 409, 425, 429 and 5xx may pass. 403 is
 # not a refusal here: Codex's websocket connection has answered "403 Forbidden" from the provider's
 # edge network for minutes at a time (10 times on 2026-10-05), so a 403 is waited out like any
-# outage: tried again within the transient window, then the whole run pauses.
+# outage: tried again according to runner.retries, indefinitely when its window is null.
 CLIENT_ERRORS = (400, 404, 422)
 # The CLIs' own words for a reached usage limit (case-insensitive), looked for only in the error
 # events of a failed call and in its stderr error lines (paths left out), never in what the model
@@ -697,12 +698,15 @@ WAITING_FILE = "waiting.json"  # <run_dir>/waiting.json: the calls waiting now (
 def retry_delay(failures, waited=0.0):
     """Seconds to wait before retry number `failures` (1 = the first) of a transient failure, or
     None when waiting that long would take the call's waiting (`waited`, so far) past
-    TRANSIENT_WINDOW_SECONDS: the window is over, and the failure is an outage. With no waits
+    TRANSIENT_WINDOW_SECONDS: the window is over, and the failure is an outage. A null window
+    retries indefinitely at the configured delays (the last delay repeats). With no waits
     configured (runner.retries.waits_seconds: []) nothing is tried again: the first failure is an
     outage."""
     if not RETRY_DELAYS:
         return None
     delay = RETRY_DELAYS[min(max(failures, 1) - 1, len(RETRY_DELAYS) - 1)]
+    if TRANSIENT_WINDOW_SECONDS is None:
+        return delay
     return delay if waited + delay <= TRANSIENT_WINDOW_SECONDS else None
 
 
@@ -754,11 +758,15 @@ class Waits:
                 f" Create {self.run_dir / RETRY_NOW} to try again at once." if self.run_dir else ""
             )
         # As much of the reason as waiting.json keeps: a goal session's ends with "(HTTP <status>)".
+        policy = (
+            "and retries continue until the call succeeds or is stopped"
+            if TRANSIENT_WINDOW_SECONDS is None else
+            f"and the whole run pauses after {TRANSIENT_WINDOW_SECONDS / 60:g} minutes of waiting"
+        )
         note(
             f"Waiting: the {who} call {directory} failed "
             f"({KIND_WORDS.get(kind, kind)}: {str(reason)[:500]}); it is tried again ({plan}), "
-            f"and the whole run pauses if this lasts more than "
-            f"{TRANSIENT_WINDOW_SECONDS / 60:g} minutes.{retry}"
+            f"{policy}.{retry}"
         )
         return key
 
@@ -1582,6 +1590,58 @@ def profile_entries(access, *, workspace=None, executable="codex"):
     if not access.temp:
         entries[":tmpdir"] = "deny"
     return entries
+
+
+def inherited_openai_base_url_arguments(command=(), overrides=None, environment=None):
+    """Inherit only the built-in OpenAI URL while ignoring other user settings."""
+    selected = {}
+    for index, argument in enumerate(command):
+        value = None
+        if argument in ("-c", "--config") and index + 1 < len(command):
+            value = command[index + 1]
+        elif argument.startswith("--config="):
+            value = argument.split("=", 1)[1]
+        elif argument.startswith("-c") and len(argument) > 2:
+            value = argument[2:]
+        if value is not None:
+            key, separator, literal = value.partition("=")
+            if separator:
+                try:
+                    parsed = (
+                        tomllib.loads("value=" + literal)["value"]
+                        if tomllib else literal.strip()
+                    )
+                except ValueError:
+                    parsed = literal.strip()
+                selected[key.strip()] = parsed
+    selected.update(overrides or {})
+    explicit_openai = any(
+        key == "model_providers.openai" or key.startswith("model_providers.openai.")
+        for key in selected
+    )
+    providers = selected.get("model_providers")
+    explicit_openai |= isinstance(providers, dict) and "openai" in providers
+    if (selected.get("model_provider", "openai") != "openai"
+            or "openai_base_url" in selected or explicit_openai):
+        return []
+    effective = {**os.environ, **(environment or {})}
+    if effective.get("OPENAI_BASE_URL", "").strip() or tomllib is None:
+        return []
+    user_home = Path(effective.get("HOME") or Path.home())
+    configured_home = effective.get("CODEX_HOME")
+    if configured_home == "~" or (configured_home or "").startswith("~/"):
+        home = user_home / configured_home[2:]
+    else:
+        home = Path(configured_home).expanduser() if configured_home else user_home / ".codex"
+    try:
+        with (home / "config.toml").open("rb") as stream:
+            value = tomllib.load(stream).get("openai_base_url")
+    except (OSError, ValueError):
+        return []
+    if not isinstance(value, str) or not value.strip():
+        return []
+    quoted = json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+    return ["-c", "openai_base_url=" + quoted]
 
 
 def toml_value(value):
@@ -3477,7 +3537,9 @@ class Spending:
     model: str | None  # its model and effort (its last turn_context)
     effort: str | None
     limit: str | None  # Codex's words when a turn of it ended at the usage limit during the call
-    total: dict | None = None  # counted=True: the thread's running total, as Codex keeps it
+    total: dict | None = None  # counted=True: Codex's last saved token_count (exec resume baseline)
+    recovered_total: dict | None = None  # that counter plus unique requests persisted after it
+    total_current: bool = False  # the snapshot was written during this call (may reflect a reset)
 
 
 SPENDING_MARKS = ('"token_usage_record"', '"SubAgentActivity"', '"turn_context"', '"task_complete"')
@@ -3490,10 +3552,12 @@ def session_spending(path, own, since, turns=None, counted=False):
     (`turns`; None: of the requests made from `since` on), the sub-agents its SubAgentActivity items
     name, its model and effort, and the words of a turn that ended at the usage limit. counted:
     as Codex counts (stopped_usage): its compaction requests (named by its compacted records) are
-    left out, as Codex's totals leave them out, and Spending.total is the thread's running total
-    that its last token_count holds (what Codex goes on from when the thread is resumed)."""
+    left out, as Codex's totals leave them out. Spending.total is the last token_count, while
+    recovered_total also includes unique requests persisted after that snapshot (whose usage
+    notification may have been lost)."""
     found = Spending({key: 0 for key in SUB_AGENT_KEYS}, [], None, None, None)
     requests, compactions = [], set()  # (response id, usage) of the call's own requests
+    seen_requests, after_total = set(), []
     try:
         stream = open(path, encoding="utf-8", errors="replace")
     except OSError:
@@ -3513,9 +3577,16 @@ def session_spending(path, own, since, turns=None, counted=False):
             recent = at is None or at >= since
             if event.get("type") == "token_usage_record" and payload.get("thread_id") == own:
                 usage = payload.get("usage")
+                response = payload.get("response_id")
+                if isinstance(response, str) and response:
+                    if response in seen_requests:
+                        continue
+                    seen_requests.add(response)
                 mine = payload.get("root_turn_id") in turns if turns is not None else recent
                 if mine and isinstance(usage, dict):
-                    requests.append((payload.get("response_id"), usage))
+                    requests.append((response, usage))
+                if counted and isinstance(usage, dict):
+                    after_total.append((response, usage))
             elif counted and event.get("type") == "compacted":
                 if isinstance(payload.get("compaction_response_id"), str):
                     compactions.add(payload["compaction_response_id"])
@@ -3524,6 +3595,8 @@ def session_spending(path, own, since, turns=None, counted=False):
                 total = info.get("total_token_usage")
                 if isinstance(total, dict):
                     found.total = {key: count(total.get(key)) for key in SUB_AGENT_KEYS}
+                    found.total_current = recent
+                    after_total.clear()
             elif event.get("type") == "turn_context":
                 found.model = text_or(payload.get("model"), found.model)
                 found.effort = text_or(payload.get("effort"), found.effort)
@@ -3541,6 +3614,13 @@ def session_spending(path, own, since, turns=None, counted=False):
             continue
         for key in SUB_AGENT_KEYS:
             found.spent[key] += count(usage.get(key))
+    if found.total is not None:
+        found.recovered_total = dict(found.total)
+        for response, usage in after_total:
+            if response is not None and response in compactions:
+                continue
+            for key in SUB_AGENT_KEYS:
+                found.recovered_total[key] += count(usage.get(key))
     return found
 
 
@@ -3843,6 +3923,7 @@ def codex_once(
         write_call_files(model, directory)
         overrides.update(own)
         overrides.update(PROTECTED_EXEC)
+    environment = {**text_values(model.get("env")), **text_values(session.env)}
     kept = session.kept()
     command = [
         *model["command"],
@@ -3855,6 +3936,7 @@ def codex_once(
         "--color",
         "never",
     ]
+    command += inherited_openai_base_url_arguments(command, overrides, environment)
     arguments = []
     if sandbox and os.name != "nt":
         name = session.profile
@@ -3902,7 +3984,6 @@ def codex_once(
     if session.resume:
         command += ["resume", str(session.session_id)]
     command.append("-")
-    environment = {**text_values(model.get("env")), **text_values(session.env)}
     # The call's temp folder of its own (Access.temp: granted in the profile above), its TMPDIR,
     # which Codex passes on to its commands. An ask session's is emptied now and removed when the
     # call ends; a base model's is its episode's, which the harness and the episode's other calls
@@ -4590,6 +4671,11 @@ def usage_of(directory):
         "reasoning": 0,
         "reported_cost_usd": None,
     }
+    if (directory / "error.json").is_file():
+        # A failed/interrupted request may have spent tokens the provider never reported.
+        # Keep every observed token, but do not label this attempt's usage as complete merely
+        # because shutdown successfully wrote a usage.json (goal sessions always do).
+        usage["partial"] = True
     try:
         records = read_json(directory / "usage.json")
     except (OSError, ValueError):
@@ -6540,10 +6626,16 @@ def run_harness(
     deny_read=(),
     resume=False,
     carry=None,
+    api="auto",
 ):
-    """Run solve(problem, llm) from the frozen source in a sandboxed child process.
+    """Run a frozen harness in a sandboxed child process, with trusted accounting.
 
-    The harness's llm is llm(prompt, model=None, goal=False, codex=None) -> str: a new session of
+    codex-cli-v1 runs a standalone script with immutable model parameters and a transparent
+    Codex CLI transport (cli_episode.py); the script owns its prompts and session loop. `auto`
+    selects it when HARNESS_API declares that contract. `legacy` retains the historical
+    callback behavior described below for old frozen harnesses.
+
+    In legacy mode, llm is llm(prompt, model=None, goal=False, codex=None) -> str: a new session of
     a base model that returns its final message. Every call runs with that model's settings
     (effort, tools, shell, web_search, ultracode, env ...), but for what its own Codex options set
     (codex: a dict of named options, CALL_OPTIONS, as far as the model offers them: llm.options;
@@ -6567,7 +6659,16 @@ def run_harness(
     When INTERRUPT is set the episode saves its state in directory/state.json and returns status
     "paused" (no result.json); resume=True continues such an episode (or one whose process was
     killed) in the same folder: see STATE_FILE."""
-    episode = Episode(
+    # Frozen historical bundles keep their old callback entry point. New workflows require
+    # the standalone process API explicitly, so a proposer cannot opt back into its overrides.
+    from cli_episode import CliEpisode, is_cli_harness
+    direct = is_cli_harness(source)
+    if api not in ("auto", "codex-cli-v1", "legacy"):
+        raise ValueError(f"Unknown harness API: {api}")
+    if api == "codex-cli-v1" and not direct:
+        raise ValueError('Standalone harness.py must declare HARNESS_API = "codex-cli-v1"')
+    episode_type = CliEpisode if direct and api != "legacy" else Episode
+    episode = episode_type(
         source,
         problem,
         models,

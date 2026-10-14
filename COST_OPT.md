@@ -1,19 +1,82 @@
 # Cost-opt: the same solves for fewer tokens
 
-Branch `cost-opt`, built on v3 (86c6af1, [META_HARNESS_V3.md](META_HARNESS_V3.md)). Run it with
-`workflows/workflow.costopt.yaml`.
-This file covers:
-- what you asked;
-- what was decided, and why;
-- how to run and watch it;
-- what a round costs (an estimate);
-- the open points.
+The current workflow is [workflows/workflow.costopt-top10.yaml](workflows/workflow.costopt-top10.yaml).
+The dataset review and selection are recorded in [COST_OPT_TOP10_REVIEW.md](COST_OPT_TOP10_REVIEW.md)
+and [COST_OPT_PROBLEM_RANKING.md](COST_OPT_PROBLEM_RANKING.md).
 
-The studies behind it are in `archive/costopt-understand/` of the v3 worktree (`~/meta-harness-v3`,
-not tracked): `codex_config/` (the Codex settings that change token use, and what must never reach a
-harness), `call_path/` (how a harness's options reach a call), `token_profile/` (the profiler,
-checked on 92 recorded runs), `dataset/` (the problems) and `research/` (the research step). Each
-has a REPORT.md.
+## Current standalone harness contract (2026-10-14)
+
+The current seed is [seeds/goal/harness.py](seeds/goal/harness.py), with usage and recovery details
+in its [README](seeds/goal/README.md). It is a standalone standard-library Python program, not
+`solve(problem, llm)`. Copy it out of this repository and run it against an installed,
+authenticated Codex CLI (implemented against 0.160.0):
+
+```sh
+python harness.py --problem /absolute/problem.md --output /absolute/ANSWER.md \
+  --model YOUR_FIXED_MODEL --reasoning-effort YOUR_FIXED_EFFORT \
+  --agent-threads 1 --sub-agents false
+```
+
+A current harness declares the literal `HARNESS_API = "codex-cli-v1"`; workflow steps using
+`api: codex-cli-v1` require that marker. The proposer owns the full loop: spawning Codex CLI,
+using `exec` or app-server JSON-RPC, constructing prompts and context, choosing continuations,
+retrying, and using helpers or permitted CLI options. The seed explicitly starts
+`codex app-server --stdio`, initializes it, starts/resumes a persistent thread, sets the goal,
+starts turns, and reads events. No repository import or hidden `run_goal` supplies that behavior.
+
+Model, reasoning effort, `sub_agents`, `agent_threads`, and `fast` are fixed experiment inputs,
+frozen per run in `fixed-base-model.json`. `agent_threads` means all concurrent agents including
+the root, defaults to 1, and must be 1 with subagents disabled. The seed receives the first four
+through its command line; the transport also enforces the fixed service setting. A different
+policy needs a new run folder. The historical variable-effort `call_options` table below does
+not apply to this interface. The proposer may change the orchestration, prompts, context,
+helpers and allowed CLI settings within that fixed policy and the evaluation security boundary.
+
+The transparent transport in [runner/cli_episode.py](runner/cli_episode.py) validates commands
+and RPC settings, enforces evaluation permissions and isolation, and forwards actual CLI
+stdout/stderr. It does not orchestrate the candidate's goals. The passive
+[observer](runner/cli_observer.py) reconciles real CLI events and saved session records across
+root/subagent work, compactions, interruptions and retries. Unresolved coverage remains partial;
+it cannot become an accepted cheap result. Usage records are measurements, not a provider bill.
+
+The seed saves its thread checkpoint next to `ANSWER.md`. Connection/provider failures and
+process crashes retry every 600 seconds indefinitely on the same thread. It publishes the final
+file only after a complete root goal, a successful completed root turn, and a nonempty final
+message. Error text and partial work never substitute for a solution; the separate judge still
+has to verify the proof. Offline tests cover copied standalone execution, fixed flags,
+continuation, reconnection and failure handling with a scripted CLI subprocess. No live paid
+validation is claimed.
+
+The [October 14 validation record](archive/costopt-top10-20261014/cli_contract_validation.json)
+records 302 passing regression tests and one skipped nested OS sandbox check. Native Codex
+configuration and thread creation also passed with zero endpoint requests. This execution
+environment denies nested sandbox creation and legacy writes to `~/.claude/projects`, so full
+OS isolation and those legacy auth-directory tests are not certified here. The next paid run
+has not been started.
+
+The proposer also keeps one conversation across the whole search: every shipped proposal step
+sets `resume_session: true` and `session_scope: run`. A new round resumes the same CLI thread
+with the full current round prompt and latest evaluation records. The previous `src/` and
+`rationale.md` are moved aside once at the start of that round, so each proposal must produce
+fresh artifacts. An interruption within a round resends its full current prompt plus the
+continuation instruction, and leaves those files in place. Calls and usage remain recorded
+separately by round; each `rounds/NN/proposal/session.json` names the shared thread.
+If the thread disappears or its context cannot continue, the run blocks instead of silently
+starting a new conversation. A new run folder starts a separate proposer thread; judges and
+researchers retain separate step-scoped sessions.
+
+## Historical October 12–13 design (superseded where noted)
+
+The remainder preserves the first-run design and its recorded observations. Its eight-problem
+selection, four held-out problems, budget, callback seed and variable-effort offer describe that
+older run, not the current top-ten CLI workflow. References to "today" in that historical text
+mean the original October 12–13 snapshot. The original workflow was
+`workflows/workflow.costopt.yaml`, built on v3 (86c6af1,
+[META_HARNESS_V3.md](META_HARNESS_V3.md)).
+
+The studies behind it are in `archive/costopt-understand/` of the v3 worktree
+(`~/meta-harness-v3`, not tracked): `codex_config/`, `call_path/`, `token_profile/`, `dataset/`
+and `research/`, each with a `REPORT.md`.
 
 ## 1. What you asked (2026-10-12)
 
@@ -192,7 +255,7 @@ start from it when its figures support that.
   incumbent's refresh run; its headline and pooled shares cover both), and each run's
   `solver-NNN/token_profile.md` says what stands out.
 
-### 2.6 The call options
+### 2.6 Historical callback call options
 
 `llm(prompt, codex={...})` sets named options for one call. The offer is
 `models.base_model.call_options` in the YAML; the controller checks every option first (a bad one is

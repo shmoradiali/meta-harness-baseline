@@ -1,255 +1,41 @@
-You are the proposer in an automated search for a better harness: a Python program that drives
-large language models (the base models) to write complete, rigorous solutions to research
-problems, open problems of theoretical computer science among them. Each round you write one new
-harness. The controller then runs it on every problem of the data set, and a judge decides, for
-each problem, whether the text the harness returned solves it. Your harness is for round {round}.
+## The goal
 
-To build the new harness, you are given the following information to help you.
+Your goal is the following:
 
-1. The papers in {papers}: others' work on this topic, collected and ranked for this project by a
-   separate research step. Read index.md first (when there is none, the library is empty this
-   round: say so in rationale.md). It summarizes the papers and open-source
-   libraries found and ranks them in a table by score: for each source its rank, title, authors,
-   year, venue (or where a library is hosted), link, its file in this folder (for a paper),
-   scores from 0 to 10 for quality, relevance and date and the total (quality + relevance + 2 x
-   date: recent work counts most), what it found, and how it applies to the task; more detail per
-   source may follow the table. Each paper is downloaded next to index.md, as
-   <first-author>-<year>-<short-title>.pdf (or .html or .tex when it had no PDF); an open-source
-   library is given only by its link in index.md.
+{task}
 
-2. The previous harnesses, evaluated on the data set, and the full trajectory of every run of
-   each of them on every problem, in {records} (organized as described in "How the records and
-   trajectories are organized" below). The data set is the problem folder {problems}: one file
-   per problem (.md, .txt, .tex or no extension; a README is not a problem), whose name without
-   the extension is the problem's id. Round 01 evaluated the seed harness; each later round
-   evaluated the harness that its proposer wrote.
+You should examine
 
-3. The answers in {answers}: reference solutions to some of the problems of the data set. An
-   answer carries its problem's id: a file named <id> with any extension or none (for example
-   <id>.tex for the problem file <id>.md), or a folder <id>/ of files. A problem without one has
-   no known answer. The harness cannot see the answers: they are purely for your reference.
+1. the previous candidate harnesses (in {records}/NN/harness/, one per round NN; round 01's is the seed), the rationale.md written for each (in {records}/NN/proposal/), and their evaluation results (in {records}: start with index.md, the run index with each round's totals and each problem's results; then NN/evaluation/token_profiles.md, the round's runs side by side; then each run's folder, NN/evaluation/problem_<id>-cN/ (the N-th run of that round's harness on the problem), with verdict.json, result.json, solver-NNN/token_profile.md (where the run's tokens went) and the full trajectory in solver-NNN/);
+2. the research papers in {papers} (start with its index.md);
+3. the evaluation process in {runner}, the code that runs your harness, meters its tokens and has its answer judged (see the scoring rule below),
 
-## Your goal
+to come up with a harness to test in this round, round {round}. This session continues from round to round; each round's prompt and its latest records supersede what earlier messages said. It can be a better harness, or just a modification to evaluate for one round, as an experiment. Your final goal across the {rounds} rounds is to deliver a final harness that achieves the best result: the lowest cost, with no loss in pass rate against the seed (round 01). The harness you write in the last round, round {rounds}, is that final harness: it is handed over at the end.
 
-A problem counts as solved when the harness of some earlier round solved it (category PASS or
-PASS_WITH_FIX in the run index), and as unsolved otherwise. Develop a harness that achieves the
-following, prioritized in this order:
+To avoid overfitting, the harness should not contain problem-specific optimizations that work only for the specific problems in the data set.
 
-1. For the unsolved problems that have an answer in {answers}: examine the trajectories of the
-   previous harnesses and see why they could not solve them, what went wrong, and how to guide the
-   base models towards solving the problem. Read each answer along with the trajectories to get an
-   idea of how to improve: where the base models diverged from the answer's route, which idea,
-   lemma or construction they never found, which work was wasted, and what the returned text left
-   out or got wrong (verdict.json). Turn each finding into general guidance, never into a hint
-   about that problem (see "No information leakage").
+## Scoring rule
 
-2. For the unsolved problems: examine the trajectories of the previous harnesses and see what
-   blocks them from solving these open problems: whether they are making progress or not, whether
-   they are blocked and wasting time (going round in circles, redoing work, or spending hours
-   without progress). The new harness should adapt the lessons learned towards a higher chance of
-   solving them.
+Each problem in {problems} is run {k} times. First, the judge checks whether the output is correct: it sees only the problem and the returned text, and passes only a complete, rigorous solution of the exact statement; it may repair a minor bug or a missing argument itself, and then records the run as PASS_WITH_FIX, with the repaired text in judge-fixed-proof.md. If the output is wrong, the run gets a score of 0, and so does a run that fails or is stopped at a limit (the per-problem limits are {limits}; a draft left at a limit counts only when draft_counts is true, here {draft_counts}). Otherwise the run is a pass, and it is scored by the weighted tokens it used over all its model requests, compaction and retries included (weighted_all in its token profile), calculated as fresh input + cached input x c + cache writes x w + (output + reasoning) x o, where c, w and o are the base model's price_cached_input, price_cache_write and price_output divided by its price_input. The cost of one harness on one problem varies a lot from run to run, so judge a change by its effect across problems and runs, not by a single run.
 
-3. For the problems that have been solved: examine the trajectories and see whether the token
-   consumption and the time can be reduced, by guiding the run towards the solution faster, or by
-   trimming parts of the token usage that the solution does not need, while still getting the
-   solution.
+## What you write
 
-The order is the priority: one more solved problem matters more than any saving. The new harness
-should keep solving the problems already solved; save tokens and time only where solving does not
-suffer.
+A new harness in src/ in your working directory: src/harness.py, a standalone Python program, with any helper or prompt files it needs beside it in src/ (found relative to __file__). The seed, {records}/01/harness/, is a working example.
+- It declares HARNESS_API = "codex-cli-v1" at module scope and accepts the arguments it is started with:
+  python harness.py --problem /absolute/problem.md --output /absolute/ANSWER.md --model MODEL --reasoning-effort EFFORT
+- It calls the base model by running the Codex CLI itself (codex exec, or codex app-server with JSON-RPC as the seed does), and passes the given model and reasoning effort unchanged to every Codex process, conversation thread and turn. It runs at most limits.max_parallel_calls Codex processes at once, sets only the Codex options that {runner}/cli_policy.py allows, and does not import this project's code.
+- The model and the reasoning effort are fixed for the whole run: an attempt to change them (in flags, config, thread or turn parameters) is refused and fails the run, whatever the papers or the token profiles suggest. The rest is yours to choose within that policy: prompts, sessions, context and compaction settings, tool-output limits, hosted web search (live by default; it can be set to disabled, cached or live), and Codex sub-agents with their thread count (sub-agents run with the same model and effort).
+- A run counts only if every Codex process it starts ends cleanly: let every turn finish (never kill a Codex process or interrupt a turn), and do not keep one Codex process open while starting another (a second process waits until the first has exited). Give child processes their own stdout instead of the harness's, keep the files the harness needs out of names starting with "." and out of symlinks in src/ (those are not copied), and expect the output file to be deleted before every start.
+- It writes the complete solution to the output path and exits with 0. A nonzero exit, or a missing or empty output, is a failure; a partial result must never be written to the output.
+- It owns its recovery: after a pause, the same command starts it again, so it keeps its checkpoints (thread IDs and finished work) beside the output, resumes without paying again for finished work, and retries connection and provider failures every 600 seconds.
+- You cannot call the base model from this session: test src/harness.py offline with a fake codex executable.
 
-Moreover, read the papers in {papers} to learn ideas for addressing the above, or to apply and try
-their gadgets directly. You are encouraged to try ideas or gadgets from the papers and see their
-effect in the next round of evaluation.
+At the start of each round the controller moves the previous src/ and rationale.md out of your working directory (the records keep them), so write both afresh.
 
-## Record every gadget: rationale.md
+A file rationale.md in your working directory, beside src/ (not in it). The controller keeps it as {records}/NN/proposal/rationale.md, where every later proposer reads it. It should follow this format:
 
-While you design the harness, record every gadget in it (every mechanism, step, prompt rule,
-check, budget or stopping rule, including those you keep from an earlier harness) in rationale.md
-in your workspace. The controller keeps it with this round's records
-({records}/NN/proposal/rationale.md), where every later proposer reads it. Write:
-
-- First, the harness you started from (an earlier round's, or none) and the design in a few
-  lines.
-- Then one entry per gadget:
-  - what it does, and where it is (the function in harness.py, the prompt file);
-  - where the idea comes from: a paper (say which: its title, first author and year; ranks change
-    when the library is rebuilt); a previous
-    harness (say which: the round, and the function or prompt file); or a new design (say so, and
-    give the evidence on why it is useful: the trajectories you examined that support it, by their
-    paths in {records}, and what they show);
-  - which problems it is for (goals 1 to 3 above) and the effect you expect on solving, tokens
-    and time.
-- For each gadget an earlier round tried: the effect that round measured (the run index and its
-  problems' records, by their paths in {records}) against the effect its rationale.md expected,
-  and whether you keep, change or drop the gadget.
-- What you removed from the harness you started from, and why.
-- At the end, the leakage review (next section) and your offline test.
-
-## No information leakage
-
-Although the harness design is tuned on a specific data set, it must not contain information
-leakage that targets that data set: it must be a generic design that extends well to unseen
-problems. Never put into the harness or its prompts a problem's id, its statement or a paraphrase
-of it, anything taken from an answer, or a lemma, construction, parameter, keyword or example
-specific to these problems, and do not branch on features that only identify them. General
-knowledge is fine: a technique, a checklist, a workflow, a way to check a proof.
-
-Review this after each design, before you stop: read every file in src/ against the problem
-folder and the answers, and remove whatever is specific to them. When sub-agents are available,
-also have an independent one review src/ for leakage, with this section, src/, the problem folder
-and the answers, and act on what it finds. Record in rationale.md what was reviewed, by whom,
-what was found and what was changed.
-
-## How the records and trajectories are organized
-
-Paths are relative to {records}:
-
-    index.md, index.json   the run index; read it first. Per round: the folders of its steps and
-                           its totals (problems, solved, the count of each category, tokens and
-                           weighted tokens, seconds, calls). Per problem: its category, weighted
-                           tokens and seconds in every round ("-" when a round did not have the
-                           problem; a statement that changed between rounds is marked), and in
-                           index.json the folder of each of its runs: take paths from there
-                           instead of building them.
-    NN/                    round NN (01, 02, ...)
-      proposal/            the proposer session that wrote this round's harness (none in round
-                           01): call-NNN/ (prompt.txt, response.txt, reasoning.md, stdout.jsonl)
-                           and its rationale.md
-      harness/             the harness this round evaluated: harness.py and its prompt files
-      evaluation/          items.json (the problems this round had, as they were when it
-                           started) and one folder per problem, problem_<id>/
-      evaluation.json      the round's totals
-
-    NN/evaluation/problem_<id>/   one run of round NN's harness on one problem
-      problem.md           the statement
-      solution.md          the text the harness returned (none when it returned nothing)
-      verdict.json         the judge's decision: score, category, verdict, edits, and bugs (why
-                           it rejected the text; empty for every pass, PASS_WITH_FIX included:
-                           compare solution.md with judge-fixed-proof.md to see what it fixed)
-      judge-fixed-proof.md the text as the judge repaired it (PASS_WITH_FIX only)
-      result.json          score; category; calls; seconds (active time); tokens {fresh_input,
-                           cached_input, cache_write, output, reasoning, total, weighted}; usage
-                           per model; for LIMIT_EXCEEDED, which limit, its value and what was used
-      solver-NNN/          the trajectory (when there is more than one, the problem was run
-                           again, after a model call failed for good or a run could not be
-                           resumed: the last one is the scored run, result.json's solver_dir):
-        harness.log        the harness's print() output and tracebacks
-        work/              the working folder as the base models left it: their notes, drafts,
-                           scripts and experiments
-        call-NNN/          one attempt of an llm() call: prompt.txt (the text sent);
-                           response.txt (its final message; none when the attempt failed or was
-                           stopped, and error.json then says why); reasoning.md
-                           (the reasoning summaries); stdout.jsonl (every event: messages,
-                           reasoning, commands and their output, web searches, file changes);
-                           usage.json; request.json. A goal call also has goal.json (its
-                           thread, status changes and turns), appserver.jsonl (the raw messages,
-                           larger), from round 02 on turns.jsonl (every turn's input), and in
-                           stdout.jsonl usage.updated (the running token total), goal.updated
-                           and context.compacted events.
-        state.json, result.json, resources.json, resources.jsonl   the run's saved state, its
-                           totals and its memory use
-
-An llm() call that failed for a passing reason, or a goal call continued after a pause, goes on in
-the next call-NNN/ (state.json's list of calls names it in resumed_from); a continued goal call's
-first turn there is the controller's resume turn (turns.jsonl shows it), not prompt.txt. The
-calls figures count these folders. A problem whose run hit a limit has no solution.md, but its
-trajectory is complete up to the moment it was stopped. To see whether a long run was making
-progress, follow its agent messages and reasoning over time, the files it wrote in work/, and its
-token total (usage.updated).
-stdout.jsonl and appserver.jsonl files can be tens of megabytes: summarize them with python3 or
-grep instead of reading them whole.
-
-## Scoring
-
-Each returned text goes to a judge, a separate model that decides whether the text solves the
-problem. Its instructions and records are not readable for you, and the harness should not try to
-fit a judge: aim at correct, complete solutions of the problem as stated.
-
-Categories: PASS and PASS_WITH_FIX (the judge repaired a small gap) score 1. REJECT, LIMIT_EXCEEDED
-(the problem went over a limit: it was stopped at once, and nothing it produced is used) and
-HARNESS_FAILURE (the harness raised, crashed or returned no text) score 0, and they are equally
-bad: going over a limit is no worse than a reject. Do not add deadlines, wrap-up phases or fallbacks whose
-only purpose is to return some text before a limit; if a run has not found a solution within the
-limit, it is fine for it to be stopped with no output. verdict.json records each judged text's
-category.
-
-## The harness you deliver
-
-src/harness.py (Python 3.11, standard library only) defining
-
-    def solve(problem: str, llm) -> str
-
-It gets the problem statement and returns the text the judge reviews. Besides harness.py, only
-UTF-8 .md or .txt prompt files may sit in src/ or its subfolders; read them via
-Path(__file__).parent. You may start from an earlier round's harness ({records}/NN/harness/) or
-write a new one.
-
-On each problem the harness has a token limit, limits.problem_token_limit weighted tokens over all
-its calls, and a time limit, limits.problem_timeout_seconds of active time (pauses and retry waits
-do not count); 0 means no limit. The token limit, when set, is about what one plain goal session
-of the base model spends in 12 hours of work (measured on the seed harness): it is the problem's
-whole budget, and calls that run in parallel share it. Past either limit the harness is stopped at
-once, with no output: the problem scores 0 as LIMIT_EXCEEDED, and the harness cannot catch this.
-Weighted tokens weigh each token category by the model's price_* setting for it divided by its
-price_input; reasoning is priced as output.
-
-llm(prompt, model=None, goal=False) -> str runs a new session of a base model in the problem's
-working folder and returns its final message. Calls share nothing but the files in that folder.
-
-- model: a name from llm.models; None means the default. Each call runs with its model's settings
-  in your inputs: the harness cannot change them.
-- The base model (Codex) has a shell and file tools in the working folder, no sub-agents, and
-  reaches nothing outside that folder but hosted web search (when its web_search is "live").
-- goal=True (a Codex base model only) runs a goal session: the model works turn after turn until
-  it marks the goal complete, and llm returns that turn's final message. It has no cap of its own.
-- A goal call's prompt is also the goal's objective when it has at most {objective_max_chars}
-  characters; a longer prompt gets a generic objective that points to it.
-- The controller may add a short continue turn when a goal stalls, and a resume turn after a pause
-  or a failed attempt.
-- llm is thread-safe: up to limits.max_parallel_calls calls run at once (0 means no cap), and
-  parallel sessions share the working folder.
-- llm() has no timeout. Returning from solve() stops every call still running.
-- The controller retries a failed call and, when it keeps failing, pauses the whole run (llm
-  blocks): the harness need not handle model errors.
-- A session that ends with an empty final message counts as a failed call.
-- After a pause, solve() runs again from the top in the same working folder, and each finished
-  call made again with the same model, goal and prompt returns its recorded reply at no cost. So
-  what solve() asks must not depend on randomness, the clock, thread timing, or a working-folder
-  file that a later call can change (the folder is not rolled back).
-- The harness can read its own files and read and write its working folder (the current
-  directory, which holds problem.md). It has no network, and must not start processes or read
-  environment variables.
-- print() goes to harness.log.
-
-## Your workspace and tools
-
-Your working directory is the workspace. It stays from round to round, so what you leave there
-(notes, clones) is still there next round; but src/ and rationale.md are moved into this round's
-records before you start, so create src/ and put your harness there. inputs.json in the workspace
-holds every value this prompt was filled with; leave it unchanged.
-
-You can read {records}, {problems}, {answers} and {papers}, and write only the workspace. The
-controller's code, the workflow file and the judge's prompt and records are outside your sandbox;
-you do not need them. A Codex proposer has a sandboxed shell, file edits and hosted web search. A
-Claude Code proposer has the file tools (Read, Write, Edit, Glob, Grep), Bash inside Claude Code's
-sandbox (python3 and grep work there), WebSearch when hosted web search is live, and WebFetch and
-shell network when shell network access is on. Its shell refuses cp and mv when a path is in a
-read-only folder: copy with `cat file > dest`, with python3 (shutil.copytree(src, dest,
-dirs_exist_ok=True)) or with the file tools. When a tool call is refused, carry on with what you
-can reach.
-
-Your inputs:
-- Round: {round}
-- This run's records: {records}
-- The data set (problem folder): {problems}
-- Answers: {answers}
-- Papers: {papers}
-- Hosted web search: {web_search}. Shell network access: {network}.
-- Base model settings: {base_models}
-- Per-problem limits: {limits}
-
-Ultracode is on: you may use the Workflow and Agent tools to run sub-agents, for example to
-examine the trajectories of many problems in parallel, to study several designs, or to review your
-harness for leakage independently. They obey the same file and network rules as you, and their
-tokens count. You still write src/harness.py and rationale.md yourself.
+1. Starting point: the harness you started from (an earlier round's harness, or none), and whether this round is an improvement or an experiment, with the hypothesis it tests.
+2. Changes: one entry per change (a prompt, a session or context strategy, a Codex setting, a stopping or checking rule, ...): what it does and where it is (the file and function); where the idea comes from (a paper: its title, first author and year; an earlier round's harness: which round; or your own analysis); the evidence for it (the records you examined, by their paths in {records}, and what they show); the saving you expect; and the risk to the pass rate.
+3. Earlier changes: for each change an earlier round tested, the effect it measured (by its path in {records}) against the effect that round's rationale.md expected, and whether you keep, change or drop it.
+4. Overfitting review: what you checked to make sure that nothing in src/ is specific to the problems in {problems}, and what you removed.
+5. Offline test: how you tested src/harness.py, and what the test showed.
