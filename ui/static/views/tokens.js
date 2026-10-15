@@ -71,26 +71,77 @@ function roundBars(totals) {
     columns: rounds.map(([number, item]) => ({ label: String(number), title: `Round ${number}`, values: item })) });
 }
 
+// "3 tries": the runs of one problem that repeat() makes (items <problem>-<tag><n>, each carrying its problem as base).
+export const tries = (count) => `${count} ${count === 1 ? 'try' : 'tries'}`;
+// How the row of a try names it under its problem: what its id adds to the problem's ("c2" of 02_steiner_lower-c2).
+export function tryLabel(problem, id) {
+  const rest = id.startsWith(problem) ? id.slice(problem.length).replace(/^[-_.:]+/, '') : '';
+  return rest || id;
+}
+
 // One row per problem of the part: its category (as the page that opened the view knows it), calls and tokens. A row
-// opens that problem's evaluation (options.openProblem) on its Tokens tab.
+// opens that problem's evaluation (options.openProblem) on its Tokens tab. The tries of one problem (options.problemInfo(id)
+// names the problem each is a try of) are one row that adds them up; ▸ shows them under it, and options.groups.open keeps
+// which problems are open from one drawing of a live view to the next.
 function problemTable(answer, options) {
   const problems = Object.entries((answer.totals || {}).problems || {}).sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
   if (!problems.length) return null;
   const folders = answer.folders || {};
+  const info = new Map(problems.map(([id]) => [id, (options.problemInfo && options.problemInfo(id)) || {}]));
+  const opened = (options.groups && options.groups.open) || new Set();
+  const byProblem = new Map();
+  for (const entry of problems) {
+    const problem = String(info.get(entry[0]).problem || entry[0]);
+    if (!byProblem.has(problem)) byProblem.set(problem, []);
+    byProblem.get(problem).push(entry);
+  }
+  const flying = (calls, total) => (calls ? `≥ ${fmt.compact(total)} (${calls})` : '-');
+  // One problem, or one try of a problem (under its row).
+  const row = ([id, item], problem) => {
+    const known = info.get(id);
+    const folder = folders[id] || known.folder;
+    const opens = Boolean(folder && options.openProblem);
+    const acts = opens ? { class: 'clickable', tabindex: '0', tip: `Open ${id}'s evaluation on its Tokens tab.`, ...activate(() => options.openProblem(id, folder)) } : null;
+    return h('tr', problem ? { ...(acts || {}), class: opens ? 'clickable try' : 'try', 'data-item': id } : acts,
+      problem ? h('td', { class: 'mono small try' }, tryLabel(problem, id)) : h('td', { class: 'mono small' }, id),
+      h('td', { class: 'small' }, known.category || '-'), h('td', { class: 'num' }, fmt.int(item.calls)),
+      h('td', { class: 'num' }, fmt.compact(item.total)), h('td', { class: 'num' }, h('strong', null, fmt.compact(item.weighted))),
+      h('td', { class: 'num muted' }, flying(item.in_flight && item.in_flight.calls, item.in_flight && item.in_flight.total)));
+  };
+  const body = h('tbody');
+  const toggle = (problem) => {
+    if (opened.has(problem)) opened.delete(problem);
+    else opened.add(problem);
+    fill();
+  };
+  // The row of a problem with tries: what its tries say (their categories, with how many of each), and their figures added up.
+  const groupRow = (problem, members) => {
+    const shown = opened.has(problem);
+    const words = new Map();
+    for (const [id] of members) {
+      const said = info.get(id).category || '-';
+      words.set(said, (words.get(said) || 0) + 1);
+    }
+    const total = (pick) => members.reduce((sum, [, item]) => sum + (Number(pick(item)) || 0), 0);
+    return h('tr', { class: 'clickable group', tabindex: '0', 'aria-expanded': String(shown), 'data-problem': problem, 'data-focus': `problem-${problem}`,
+      tip: `${shown ? 'Hide' : 'Show'} the ${tries(members.length)} of ${problem}: each opens its own evaluation.`, ...activate(() => toggle(problem)) },
+    h('td', { class: 'small' }, h('span', { class: 'group-toggle', 'aria-hidden': 'true' }), h('span', { class: 'mono' }, problem), ' ', h('span', { class: 'tiny muted' }, tries(members.length))),
+    h('td', { class: 'small' }, [...words].map(([said, count]) => (count > 1 ? `${said} ×${count}` : said)).join(' · ')),
+    h('td', { class: 'num' }, fmt.int(total((item) => item.calls))), h('td', { class: 'num' }, fmt.compact(total((item) => item.total))),
+    h('td', { class: 'num' }, h('strong', null, fmt.compact(total((item) => item.weighted)))),
+    h('td', { class: 'num muted' }, flying(total((item) => item.in_flight && item.in_flight.calls), total((item) => item.in_flight && item.in_flight.total))));
+  };
+  const fill = () => preserve(body, () => replace(body, [...byProblem].sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true })).map(([problem, members]) => {
+    if (members.length === 1 && members[0][0] === problem) return row(members[0]);
+    return [groupRow(problem, members), opened.has(problem) ? members.map((member) => row(member, problem)) : null];
+  })));
+  fill();
   return h('div', { class: 'stack' }, h('h3', null, 'By problem'),
     h('div', { class: 'table-wrap' }, h('table', { class: 'dense' },
       h('thead', null, h('tr', null, h('th', null, 'Problem'), h('th', null, 'Category'), h('th', { class: 'num' }, 'Calls'),
         h('th', { class: 'num' }, 'Tokens'), h('th', { class: 'num', tip: WEIGHTED }, 'Weighted'),
         h('th', { class: 'num', tip: 'Calls still running: a lower bound estimated from their event streams, not in the columns to the left.' }, 'In flight (estimate)'))),
-      h('tbody', null, problems.map(([id, item]) => {
-        const known = (options.problemInfo && options.problemInfo(id)) || {};
-        const folder = folders[id] || known.folder;
-        const opens = Boolean(folder && options.openProblem);
-        return h('tr', opens ? { class: 'clickable', tabindex: '0', tip: `Open ${id}'s evaluation on its Tokens tab.`, ...activate(() => options.openProblem(id, folder)) } : null,
-          h('td', { class: 'mono small' }, id), h('td', { class: 'small' }, known.category || '-'), h('td', { class: 'num' }, fmt.int(item.calls)),
-          h('td', { class: 'num' }, fmt.compact(item.total)), h('td', { class: 'num' }, h('strong', null, fmt.compact(item.weighted))),
-          h('td', { class: 'num muted' }, item.in_flight && item.in_flight.calls ? `≥ ${fmt.compact(item.in_flight.total)} (${item.in_flight.calls})` : '-'));
-      })))));
+      body)));
 }
 
 // What a call in the history says about its tokens besides the figures.
@@ -149,8 +200,9 @@ const HELP = [
 ];
 
 // The view of one answer of /api/tokens. options: byProblem (the table by problem; problemInfo(id) gives {category,
-// folder}, openProblem(id, folder) opens it), byRound (bars per round), empty (what to say when no call is recorded),
-// help ({open}: whether the notes on how the figures are made are open; the view keeps it up to date).
+// folder, problem: the problem it is a try of}, openProblem(id, folder) opens it), byRound (bars per round), empty (what
+// to say when no call is recorded), help ({open}: whether the notes on how the figures are made are open; the view keeps
+// it up to date), groups ({open: a Set}: the problems whose tries the table by problem shows; the table keeps it up to date).
 export function tokenView(answer, options = {}) {
   if (!answer) return spinner('Reading the tokens');
   const totals = answer.totals || {};
@@ -199,6 +251,7 @@ export function tokenPanel(scope = {}, options = {}) {
   const created = Date.now();
   const state = { answer: null, timer: null, stopped: false, request: 0, shown: false };
   const help = { open: false };  // whether "How these figures are made" is open, kept across redraws
+  const groups = { open: new Set() };  // the problems whose tries the table by problem shows, kept across redraws
   const params = () => {
     const found = { config: configPath() };
     for (const key of ['round', 'problem', 'dir', 'role']) {
@@ -223,7 +276,7 @@ export function tokenPanel(scope = {}, options = {}) {
     try {
       const found = await get('/api/tokens', params());
       if (state.stopped || mine !== state.request) return;
-      preserve(box, () => replace(box, tokenView(found, { ...options, help })));
+      preserve(box, () => replace(box, tokenView(found, { ...options, help, groups })));
       state.answer = found;
       if (box.isConnected === true) state.shown = true;
       if (options.onAnswer) options.onAnswer(found);

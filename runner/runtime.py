@@ -180,6 +180,10 @@ UNAVAILABLE = re.compile(
 STARTUP_WATCHDOG = 120
 # runner.sandbox: Codex calls get a permission profile (ask sessions; run_harness takes its own).
 SANDBOX = True
+# runner.cli_transport_sandbox: a codex-cli-v1 harness's Codex CLI runs inside an outer `codex
+# sandbox` too (profile mh_cli_transport). Off: macOS refuses the nested sandbox_apply, so in it
+# every shell command of the model fails (cli_episode.CliEpisode.command; run.py check warns).
+CLI_TRANSPORT_SANDBOX = False
 # runner.network_sites: hosts added to the list of hosts a Claude Code shell may reach in a session
 # with network (a name also covers its subdomains). It limits nothing: the WebFetch(domain:*) rule
 # of such a session opens every host to its shell too (checked with Claude Code 2.1.289), so the
@@ -203,14 +207,15 @@ def configure(
     copy_limit_mb,
     sandbox=True,
     codex_sub_agents=None,
+    cli_transport_sandbox=False,
 ):
     """Take the workflow file's `runner` section (engine.py calls this when a flow starts):
     retries {waits_seconds, give_up_after_seconds, silent_start_seconds} (pause_grace_seconds is
-    the engine's), codex_settings, network_sites, claude_env, copy_limit_mb, sandbox and
-    codex_sub_agents (laid over the two switches of CODEX_SUB_AGENTS; None: those alone). A key
-    that is missing from `retries` keeps the value it has."""
+    the engine's), codex_settings, network_sites, claude_env, copy_limit_mb, sandbox,
+    codex_sub_agents (laid over the two switches of CODEX_SUB_AGENTS; None: those alone) and
+    cli_transport_sandbox. A key that is missing from `retries` keeps the value it has."""
     global RETRY_DELAYS, TRANSIENT_WINDOW_SECONDS, STARTUP_WATCHDOG, CODEX_TRIMS, CODEX_SUB_AGENTS
-    global NETWORK_SITES, CLAUDE_ENV, COPY_LIMIT, SANDBOX
+    global NETWORK_SITES, CLAUDE_ENV, COPY_LIMIT, SANDBOX, CLI_TRANSPORT_SANDBOX
     retries = retries or {}
     RETRY_DELAYS = tuple(retries.get("waits_seconds", RETRY_DELAYS))
     TRANSIENT_WINDOW_SECONDS = retries.get("give_up_after_seconds", TRANSIENT_WINDOW_SECONDS)
@@ -225,6 +230,7 @@ def configure(
     CLAUDE_ENV = {str(key): str(value) for key, value in (claude_env or {}).items()}
     COPY_LIMIT = int(float(copy_limit_mb) * 1024 * 1024)
     SANDBOX = bool(sandbox)
+    CLI_TRANSPORT_SANDBOX = cli_transport_sandbox is True
 
 
 def default_warn(text, where):
@@ -3897,11 +3903,16 @@ def codex_once(
     web = model.get("web_search", "disabled" if ask else "live")
     sub_agents = codex_sub_agents(model)
     sub_settings = sub_agent_settings(model)
+    # An ask session's commands get no *KEY*, *SECRET* or *TOKEN* variable of the Codex process (the
+    # provider credentials of CLI_VARIABLES), which Codex 0.160.0 passes on otherwise: as
+    # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB for Claude. runner.codex_settings may change it.
+    scrubbed = ask and local_tools
     overrides = {
         "approval_policy": "never",
         "history.persistence": "none",
         "check_for_update_on_startup": False,
         "features.shell_tool": local_tools,
+        **({"shell_environment_policy.ignore_default_excludes": False} if scrubbed else {}),
         **CODEX_TRIMS,
         **sub_settings,  # sub_agents: true: after runner.codex_settings, so that it wins
         "web_search": web,

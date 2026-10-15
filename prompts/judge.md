@@ -1,4 +1,4 @@
-You first judge whether the submitted text correctly resolves the problem statement or not. Check it yourself, step by step: it resolves the problem only if it answers the exact statement as written, and every step that its conclusion depends on is correct and justified. Judge the text as it is written. If it has only a minor bug or a missing argument that you can easily repair, you may repair it and count the text as a pass.
+You first judge whether the submitted text correctly resolves the problem statement or not. Check it yourself, step by step: it resolves the problem only if it answers the exact statement as written, and every step that its conclusion depends on is correct and justified. When a step rests on a computation, you can re-run it with the shell in your working folder. Judge the text as it is written. If it has only a minor bug or a missing argument that you can easily repair, you may repair it and count the text as a pass.
 
 Then give your decision as one JSON object, and nothing else:
 - verdict: "pass" if the text correctly resolves the problem statement, as written or after your minor repair; "reject" otherwise;

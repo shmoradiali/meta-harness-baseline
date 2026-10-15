@@ -72,7 +72,28 @@ records, and measurement settings stay outside candidate control.
 [runner/cli_episode.py](runner/cli_episode.py) supplies a transparent CLI transport: it validates
 the candidate's command and RPC settings, applies evaluation isolation, and forwards the real
 CLI's stdout/stderr. It does not choose prompts, set goals, start turns, or continue a goal for
-the candidate. [runner/cli_policy.py](runner/cli_policy.py) defines the permitted options;
+the candidate. The harness runs in its `mh_harness` sandbox; the real CLI it asks for runs with
+the evaluator's own rights (its private Codex home, `cli-inputs/`, `cli-outputs/`), in no outer
+sandbox: macOS refuses a nested `sandbox_apply`, so inside one every shell command of the model
+failed with exit 71 (round 1 of `cost-opt-top10-20261014`). Codex confines the model's commands
+itself with the `mh_base_model` permission profile (the working folder and the episode's temp
+folder writable, no network), given as `-c` flags and as `permissions` in `thread/start`,
+`thread/resume` and `thread/fork`. `runner.cli_transport_sandbox: true` puts the outer profile
+(`mh_cli_transport`) back, with a warning: the model then has no working shell. Codex 0.160.0
+keeps the `-c` flags of one command level only, the last that has any (`codex -c a=1 exec -c b=2`
+drops `a`), so every `-c` flag goes after the subcommand (`exec`, `exec resume|fork`,
+`app-server`): the run's defaults first (`runner.codex_settings`, the base model's
+`reasoning_summary`, `web_search`, sub-agent defaults and `compact_tokens` as
+`model_auto_compact_token_limit`), the candidate's own next (those it gave before the subcommand
+too), the fixed ones last. Until 2026-10-15 the defaults stood before the subcommand and Codex
+dropped every one: round 1 of `cost-opt-top10-20261014` ran with reasoning summary `none` (empty
+`reasoning.md`), Codex's own personality text and compactions at 200-450k tokens
+(archive/costopt-fixes-20261015/review-fixes/ shows both layouts offline, for `exec` and
+`app-server`, against a local stand-in model). An app-server thread inherits its process's
+settings, but its own config replaces whole tables of them, so `thread/start`, `thread/resume` and
+`thread/fork` get a config that starts from the process's settings (a file setting excepted), then
+the candidate's thread config, the protected settings last (a protected table whole).
+[runner/cli_policy.py](runner/cli_policy.py) defines the permitted options;
 [runner/cli_observer.py](runner/cli_observer.py) passively observes the real event stream and
 reconciles saved session usage, including subagents, compaction and interrupted/retried work.
 Missing or inconsistent usage stays marked partial and prevents an unverified low cost from
@@ -192,7 +213,7 @@ value is hidden.
 | `flows` | the graphs: `search` and `research` |
 | `steps` | what the nodes do |
 | `texts` | every text a model is given |
-| `runner` | the runner's own mechanics: sandbox, retries, goal sessions, the Claude environment, Codex settings (and Codex's sub-agent settings), what no model may read |
+| `runner` | the runner's own mechanics: sandbox (and `cli_transport_sandbox`, off: see the current harness contract), retries, goal sessions, the Claude environment, Codex settings (and Codex's sub-agent settings), what no model may read |
 
 Any other top-level key is plain data that formulas can read.
 
@@ -836,7 +857,9 @@ environment of every Claude Code process. They are in the workflow file, and eac
 | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` | the runner, for a Claude session with tools | the session's shell does not see the CLI's environment |
 
 For Codex, `runner.codex_settings` switches off parts of Codex's own instructions and tools that
-no step uses (Codex's sub-agents too, except for a model with `sub_agents: true`).
+no step uses (Codex's sub-agents too, except for a model with `sub_agents: true`). The runner gives
+a Codex ask session with tools `shell_environment_policy.ignore_default_excludes = false` before
+them: its shell does not see the CLI's `*KEY*`, `*SECRET*` or `*TOKEN*` variables.
 
 A call that ends but had background tasks killed (`killed_tasks`), sub-agents or workflow agents
 that failed (`failed_tasks`), or web searches past the budget is a warning, and the call's
@@ -895,6 +918,17 @@ Continue judges the proof again; it does not solve again.
 
 The judge's records are in `private/`. The proposer sees only `verdict.json` and
 `judge-fixed-proof.md`.
+
+A judge step with `tools: true` (and `network: false`, the default) gets a shell: Codex runs its
+commands under the `mh_judge` profile, which writes its working folder
+(`private/.../judge-NNN/workspace/`, with `inputs.json`: the statement and the proof) and its own
+temp folder, reads only the system's and the tools' folders besides, and has no network
+(tests/test_sandbox.py). Hosted web search stays the model's `web_search`. Its commands get the
+Codex process's environment without its `*KEY*`, `*SECRET*` and `*TOKEN*` variables (the keys
+and tokens of `runtime.CLI_VARIABLES` that run.py has): the runner gives every Codex ask session
+with tools `shell_environment_policy.ignore_default_excludes = false`, before
+`runner.codex_settings`, which may change it (tests/test_sandbox.py runs `env` through Codex
+0.160.0's app-server `command/exec` with the judge's settings: without it they reach the command).
 
 ## The seed harness
 

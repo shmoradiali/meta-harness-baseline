@@ -2,13 +2,16 @@
 // cells of the round that runs). A cell shows the problem's category, weighted tokens and time in that round; a click
 // opens that evaluation (verdict, proof, judge-fixed proof, trajectory and calls). Compare puts two rounds of one
 // problem next to each other: the "same problem, different rounds" comparison the proposer is asked to make.
+// A problem that a round runs several times (repeat(): its tries, the items <problem>-<tag><n>) is one row: each of its
+// cells sums up its tries in that round (how many passed, their categories, the cost of the passes, the weighted tokens
+// and the time of all of them), and ▸ shows the tries as rows under it, each cell as a single run's.
 
 import { get } from '../api.js';
 import { h, button, badge, note, replace, fmt, emptyState, spinner, preserve, openDialog, kv, reportError } from '../ui.js';
 import { document_ } from '../text.js';
 import { store, configPath, isLive, navigate, folderName, handoverOf } from '../store.js';
-import { openEvaluation, verdict, glyph, legend } from './drawers.js';
-import { openTokens, openProposerTokens } from './tokens.js';
+import { openEvaluation, verdict, glyph, legend, CATEGORY } from './drawers.js';
+import { openTokens, openProposerTokens, tries, tryLabel } from './tokens.js';
 
 let root = null;
 let data = null;        // /api/rounds: index.json and the live cells of the running round
@@ -19,6 +22,8 @@ let picked = null;      // the first cell picked: { id, round, folder }
 let table = null;       // which for_each step's table is shown (the first one by default)
 let lastLoad = 0;
 let request = 0;
+const opened = new Set(); // the rows (their keys) whose tries are shown under them, kept while the page is drawn again
+let focused = null;       // the item the address asked for, once the tries of its problem were shown for it
 
 // How a cell that has no category yet reads: [class, glyph, words], by its state. The first row is what the live cells of
 // the running round say; the last two are what the run index says of a problem whose round ended without scoring it.
@@ -53,13 +58,133 @@ function itemIds(cells) {
   return [...ids].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }
 
-// The problem a row is a run of: the base its cells carry (repeat() runs one problem several times, as items
-// <problem>-<tag><n>: workflow.v3.yaml's k runs of each problem), else the row's id. One row per run; the problem folder's
-// statement and answers, the Problems page's "In the rounds" and the count of problems go by the problem.
+// The problem an item is a run of: the base its cells carry (repeat() runs one problem several times, as items
+// <problem>-<tag><n>: the k runs of each problem of workflow.v3.yaml and the cost-opt workflows), else the item's id.
+// Those runs are the problem's tries: one row for the problem, its tries under it. The problem folder's statement and
+// answers, the Problems page's "In the rounds" and the count of problems go by the problem.
 function problemOf(cells, id) {
   const live = data.live && data.live.items ? data.live.items[id] : null;
   const found = [...Object.values(cells[id] || {}), live].find((cell) => cell && cell.base);
   return found ? String(found.base) : id;
+}
+
+const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+
+// The repeat() tag of a try: the letters of what its id adds to its problem's ("c" of <problem>-c2); '' for any other item.
+function tagOf(problem, id) {
+  const found = id !== problem ? tryLabel(problem, id).match(/^([A-Za-z_]+)[0-9]+$/) : null;
+  return found ? found[1] : '';
+}
+
+// The tier a cell of the run index names for these items (workflow.v3.yaml's search, refresh), if any does.
+function tierOf(cells, ids) {
+  for (const id of ids) {
+    const found = Object.values(cells[id] || {}).find((cell) => cell && typeof cell.tier === 'string' && cell.tier);
+    if (found) return found.tier;
+  }
+  return '';
+}
+
+// The rows of the table, one per problem: { problem, part, key, ids, grouped }. A problem whose items are its tries (they
+// carry a base) is `grouped`: one row that sums them up, and the tries under it when it is open. Any other item is one row,
+// as it is. Tries that two repeat() calls made (workflow.v3.yaml's search tries <id>-c<n> of the candidate and refresh tries
+// <id>-i<n> of the incumbent) ran different harnesses: one row for each, its `part` named by its tier (else its tag).
+function groupsOf(cells, ids) {
+  const found = new Map();
+  for (const id of ids) {
+    const problem = problemOf(cells, id);
+    if (!found.has(problem)) found.set(problem, []);
+    found.get(problem).push(id);
+  }
+  const groups = [];
+  for (const [problem, members] of [...found].sort((a, b) => natural(a[0], b[0]))) {
+    const tags = new Map();
+    for (const id of members) {
+      const tag = tagOf(problem, id);
+      if (!tags.has(tag)) tags.set(tag, []);
+      tags.get(tag).push(id);
+    }
+    const split = [...tags.keys()].filter(Boolean).length > 1;
+    for (const [tag, list] of split ? tags : [['', members]]) {
+      groups.push({ problem, part: split ? tierOf(cells, list) || tag || 'single run' : '', key: split ? `${problem}#${tag}` : problem, ids: list,
+        grouped: split || list.length > 1 || list[0] !== problem });
+    }
+  }
+  return groups;
+}
+
+// Whether a try passed: the judge passed its proof (PASS, PASS_WITH_FIX). A pass of the ANSWER.md a limit stopped
+// (LIMIT_PASS...) counts only where its cell says it scored (a workflow whose draft_counts is true).
+const PASSES = new Set(['PASS', 'PASS_WITH_FIX']);
+function passed(cell) {
+  const category = String(cell.category || '');
+  return PASSES.has(category) || (category.startsWith('LIMIT_PASS') && Number(cell.score) > 0);
+}
+
+// The cost of a try, [column, value]: the figure the workflow scores with when the run index has it (effective_tokens,
+// else the measured weighted_all), else its weighted tokens (the only one the live cells of the round at work carry).
+const COSTS = ['effective_tokens', 'weighted_all', 'tokens_weighted'];
+const numeric = (value) => typeof value === 'number' && Number.isFinite(value);
+function costOf(cell) {
+  const column = COSTS.find((key) => numeric(cell[key]));
+  return column ? [column, cell[column]] : null;
+}
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+const sum = (cells, key) => {
+  const values = cells.map((cell) => cell[key]).filter(numeric);
+  return values.length ? values.reduce((a, b) => a + b, 0) : null;
+};
+
+// The tries of a problem in one round: [id, cell] of each try the round had, the finished ones (done), those still at
+// work or that ended without a category (live), and the passes.
+function triesIn(cells, group, round) {
+  const had = group.ids.map((id) => [id, cellOf(cells, id, round)]).filter(([, cell]) => cell.kind !== 'none');
+  const done = had.filter(([, cell]) => cell.kind === 'done').map(([, cell]) => cell);
+  const live = had.filter(([, cell]) => cell.kind === 'live').map(([, cell]) => cell);
+  return { had, done, live, passes: done.filter(passed) };
+}
+
+// Whether a problem is not the same in every round that had it: its category, or for a problem with tries, the categories
+// of its tries (which try is which does not matter: each round runs them anew).
+function differs(cells, group, rounds) {
+  const seen = new Set();
+  for (const round of rounds) {
+    const { done } = triesIn(cells, group, round);
+    if (done.length) seen.add(done.map((cell) => String(cell.category)).sort().join('|'));
+  }
+  return seen.size > 1;
+}
+
+// The look of a problem's cell, from its tries in that round: at work (the busiest state of a try that has not finished),
+// every try passed (✓, or ✎ when a judge fixed one), some did (◐), or none did (the category they share, else ✗).
+function groupView({ done, live, passes }) {
+  if (live.length) {
+    const first = live.find((cell) => ['starting', 'solving', 'judging'].includes(cell.state)) || live[0];
+    const [cls, mark] = LIVE[first.state] || ['wait', '·'];
+    return { cls, glyph: mark };
+  }
+  if (passes.length === done.length) {
+    return passes.some((cell) => verdict({ state: 'scored', category: cell.category }).cls === 'fix') ? { cls: 'fix', glyph: '✎' } : { cls: 'pass', glyph: '✓' };
+  }
+  if (passes.length) return { cls: 'mixed', glyph: '◐' };
+  const categories = new Set(done.map((cell) => cell.category));
+  return categories.size === 1 ? verdict({ state: 'scored', category: done[0].category }) : { cls: 'zero', glyph: '✗' };
+}
+
+// The tries that have not finished, in words: "1 solving", "2 queued".
+function liveWords(live) {
+  const counts = new Map();
+  for (const cell of live) {
+    const words = (LIVE[cell.state] || [null, null, cell.state || 'queued'])[2];
+    counts.set(words, (counts.get(words) || 0) + 1);
+  }
+  return [...counts].map(([words, count]) => `${count} ${words}`).join(' · ');
 }
 
 // The cell of one problem in one round: { kind: 'done' | 'live' | 'none', ... }. The run index holds the finished ones; a
@@ -108,22 +233,98 @@ function roundTokens(round, cells) {
       const cell = cellOf(now || cells, id, round);
       const words = cell.kind === 'done' ? (cell.category ? verdict({ state: 'scored', category: cell.category }).label : 'done')
         : cell.kind === 'live' ? (LIVE[cell.state] || [null, null, cell.state || ''])[2] : '';
-      return { category: words, folder: absolute(cell.folder) };
+      // The problem it is a try of: the table by problem puts the tries of one problem under one row.
+      return { category: words, folder: absolute(cell.folder), problem: problemOf(now || cells, id) };
     },
     openProblem: (id, folder) => openEvaluation(folder, { tab: 'tokens' }),
   });
 }
 
+// The cell of a problem (or a try) that a round did not have.
+function noneCell(id, round) {
+  // A round whose Propose is done but whose evaluation has not begun has no cells yet: that is not "not in the round".
+  const entry = (data.rounds || []).find((item) => item.round === round);
+  const waiting = Boolean(entry) && !(entry.steps && entry.steps[tableName()]);
+  return h('td', { class: 'muted center', tip: waiting ? `Round ${round}'s ${tableName()} has not run yet.` : `${id} was not in round ${round}.` }, waiting ? '·' : '-');
+}
+
+// Whether the statement of a cell is not the one of the first round that had its item (firstSha).
+const textChanged = (cell, firstSha) => Boolean(cell.text_changed || (cell.sha256 && firstSha && cell.sha256 !== firstSha));
+
+// The sha256 of an item's statement in the first round that had it.
+function firstShaOf(cells, id, rounds) {
+  const firstRound = rounds.find((round) => (cells[id] || {})[String(round)]);
+  return firstRound ? cells[id][String(firstRound)].sha256 : null;
+}
+
+// The cell of a problem with tries in one round: how many of its tries passed, their categories (one glyph per category,
+// with its count), the cost of the passes (the lowest, the median and the highest), and the weighted tokens and the time
+// of all its tries added up. A click shows or hides its tries.
+function groupCell(cells, group, round, firstShas) {
+  const found = triesIn(cells, group, round);
+  const { had, done, live, passes } = found;
+  const name = group.part ? `${group.problem} (${group.part})` : group.problem;
+  if (!had.length) return noneCell(name, round);
+  const view = groupView(found);
+  const warned = had.some(([, cell]) => Number(cell.warnings) > 0);
+  const changed = had.some(([id, cell]) => textChanged(cell, firstShas[id]));
+  const counts = new Map();
+  for (const cell of done) {
+    const key = cell.category ? String(cell.category) : '';
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  // In the legend's order (PASS, PASS_WITH_FIX, REJECT, ...), then any other category as the workflow file names it.
+  const order = (category) => (Object.hasOwn(CATEGORY, category) ? Object.keys(CATEGORY).indexOf(category) : Object.keys(CATEGORY).length);
+  const tally = [...counts].sort((a, b) => order(a[0]) - order(b[0]) || natural(a[0], b[0]))
+    .map(([category, count]) => [verdict({ state: 'scored', category: category || null }), count, category || 'no category']);
+  const costs = passes.map(costOf).filter(Boolean);
+  const values = costs.map(([, value]) => value);
+  const lowest = values.length ? Math.min(...values) : null;
+  const highest = values.length ? Math.max(...values) : null;
+  const columns = [...new Set(costs.map(([column]) => (column === 'tokens_weighted' ? 'weighted tokens' : column)))].join(', ');
+  // One pass: its cost; more: the lowest–the highest (one figure when they read the same), and the median of three or more.
+  const same = fmt.compact(lowest) === fmt.compact(highest);
+  const costLine = !values.length ? (done.length ? 'no pass' : '')
+    : same ? `pass ${fmt.compact(lowest)}`
+      : `pass ${fmt.compact(lowest)}–${fmt.compact(highest)}${values.length > 2 ? ` · median ${fmt.compact(median(values))}` : ''}`;
+  const weighted = sum(done, 'tokens_weighted');
+  const seconds = sum(done, 'seconds');
+  const totals = [weighted !== null ? fmt.compact(weighted) : '', seconds !== null ? fmt.seconds(seconds) : ''].filter(Boolean).join(' · ');
+  const shown = opened.has(group.key);
+  const tip = [
+    `${name} in round ${round}: ${tries(had.length)}, ${passes.length} passed${live.length ? `, ${liveWords(live)}` : ''}.`,
+    tally.length ? `Categories: ${tally.map(([, count, category]) => `${category} ×${count}`).join(', ')}.` : '',
+    values.length === 1 ? `Cost of its pass (${columns}): ${fmt.compact(lowest)}.` : '',
+    values.length > 1 ? `Cost of each pass (${columns}): lowest ${fmt.compact(lowest)}, median ${fmt.compact(median(values))}, highest ${fmt.compact(highest)}`
+      + `${lowest > 0 ? ` (the highest is ${(highest / lowest).toFixed(1)} times the lowest)` : ''}.` : '',
+    totals ? `All its finished tries added up: ${[weighted !== null ? `${fmt.compact(weighted)} weighted tokens` : '', seconds !== null ? fmt.seconds(seconds) : ''].filter(Boolean).join(', ')}.` : '',
+    shown ? 'Click to hide its tries.' : 'Click to show its tries as rows under it: each opens its evaluation.',
+  ].filter(Boolean).join(' ');
+  const top = done.length ? `${passes.length}/${had.length} passed` : liveWords(live);
+  const marks = tally.length ? h('span', { class: 'tally' }, tally.map(([shape, count]) => h('span', null, glyph(shape), String(count)))) : null;
+  const first = [marks, done.length && live.length ? h('span', null, liveWords(live)) : null].filter(Boolean);
+  return h('td', null, h('button', { type: 'button', class: `cell group s-${view.cls}`, 'aria-expanded': String(shown), 'data-focus': `group-${round}-${group.key}`,
+    'data-problem': group.problem, tip, onclick: () => toggle(group.key) },
+  h('span', { class: 'cell-top' }, glyph(view), h('span', null, top), warned ? h('span', { class: 'warn-mark', tip: 'The records of one of its tries hold warnings: the Overview\'s Warnings card lists them.' }, '⚠') : null),
+  first.length ? h('small', { class: 'tally-line' }, first.flatMap((part, index) => (index ? [' · ', part] : [part]))) : null,
+  costLine ? h('small', null, costLine) : null,
+  totals ? h('small', null, `Σ ${totals}`) : null,
+  !first.length && !costLine && !totals ? h('small', null, ' ') : null,
+  changed ? h('small', { class: 'changed', tip: 'The statement\'s file of one of its tries is not the same as in the first round that had it (its sha256 differs).' }, '(text changed)') : null));
+}
+
+// Show or hide the tries of a row (its key: the problem, or the problem and the tag of its tries).
+function toggle(key) {
+  if (opened.has(key)) opened.delete(key);
+  else opened.add(key);
+  draw();
+}
+
 function bodyCell(cells, id, round, firstSha) {
   const cell = cellOf(cells, id, round);
   const columns = ((data.tables || {})[tableName()] || {}).columns || ['category', 'tokens_weighted', 'seconds'];
-  if (cell.kind === 'none') {
-    // A round whose Propose is done but whose evaluation has not begun has no cells yet: that is not "not in the round".
-    const entry = (data.rounds || []).find((item) => item.round === round);
-    const waiting = Boolean(entry) && !(entry.steps && entry.steps[tableName()]);
-    return h('td', { class: 'muted center', tip: waiting ? `Round ${round}'s ${tableName()} has not run yet.` : `${id} was not in round ${round}.` }, waiting ? '·' : '-');
-  }
-  const changedText = cell.text_changed || (cell.sha256 && firstSha && cell.sha256 !== firstSha);
+  if (cell.kind === 'none') return noneCell(id, round);
+  const changedText = textChanged(cell, firstSha);
   const warned = Number(cell.warnings) > 0;
   const chosen = picked && picked.id === id && picked.round === round;
   let top;
@@ -198,17 +399,47 @@ async function compare(id, first, second) {
   return panel.closed;
 }
 
-// How many problems the rows are runs of, and how many runs when that is not as many: "6 problems (20 runs)".
+// How many problems the rows are, and how many tries when that is not as many: "10 problems (30 tries)".
 function problemCount(cells, ids) {
   const count = new Set(ids.map((id) => problemOf(cells, id))).size;
   const words = `${count} problem${count === 1 ? '' : 's'}`;
-  return count === ids.length ? words : `${words} (${ids.length} run${ids.length === 1 ? '' : 's'})`;
+  return count === ids.length ? words : `${words} (${tries(ids.length)})`;
 }
 
 // The problem folder's row of a problem (/api/problems): its statement and its reference answers.
 function problemInfo(problem) {
   const rows = (problems && problems.problems) || [];
   return rows.find((row) => row.id === problem) || null;
+}
+
+// The rows of one problem: one row as before for a problem without tries; for a problem with tries, the row that sums them
+// up in each round and, when it is open, one row per try (each cell as a single run's: it opens that try's evaluation).
+// The problem asked for is selected with its tries; a try asked for is selected alone.
+function problemRows(cells, group, rounds, focusItem) {
+  const info = problemInfo(group.problem);
+  const statement = info ? fmt.short(info.statement || info.first_line || '', 400) : null;
+  const answered = info && (info.answers || []).length
+    ? [' ', h('span', { class: 'badge info', tip: `A reference answer exists: answers/${info.answers.join(', answers/')} (only the proposer reads it).` }, 'ans')] : null;
+  const firstShas = Object.fromEntries(group.ids.map((id) => [id, firstShaOf(cells, id, rounds)]));
+  const chosen = (id) => Boolean(focusItem) && (id === focusItem || group.problem === focusItem);
+  if (!group.grouped) {
+    const [id] = group.ids;
+    return h('tr', { class: chosen(id) ? 'selected' : '', 'data-item': id },
+      h('th', { scope: 'row', class: 'item', tip: statement }, h('span', { class: 'mono small' }, id), answered),
+      rounds.map((round) => bodyCell(cells, id, round, firstShas[id])));
+  }
+  const shown = opened.has(group.key);
+  const name = group.part ? `${group.problem} (${group.part})` : group.problem;
+  const head = h('tr', { class: 'group' + (focusItem && group.problem === focusItem ? ' selected' : ''), 'data-problem': group.problem, 'data-group': group.key },
+    h('th', { scope: 'row', class: 'item', tip: statement },
+      h('button', { type: 'button', class: 'group-toggle', 'aria-expanded': String(shown), 'data-focus': `toggle-${group.key}`,
+        'aria-label': `${shown ? 'Hide' : 'Show'} the ${tries(group.ids.length)} of ${name}`, onclick: () => toggle(group.key) }),
+      h('span', { class: 'mono small' }, group.problem), ' ', h('span', { class: 'tiny muted' }, `${group.part ? `${group.part} · ` : ''}${tries(group.ids.length)}`), answered),
+    rounds.map((round) => groupCell(cells, group, round, firstShas)));
+  if (!shown) return head;
+  return [head, group.ids.map((id) => h('tr', { class: 'try' + (chosen(id) ? ' selected' : ''), 'data-item': id },
+    h('th', { scope: 'row', class: 'item try', tip: `${id}: a try of ${group.problem}${statement ? `. ${statement}` : ''}` }, h('span', { class: 'mono small' }, tryLabel(group.problem, id))),
+    rounds.map((round) => bodyCell(cells, id, round, firstShas[id]))))];
 }
 
 function draw() {
@@ -221,46 +452,49 @@ function draw() {
   const name = tableName();
   const cells = (((data.tables || {})[name] || {}).items) || {};
   const rounds = roundNumbers();
-  let ids = itemIds(cells);
-  if (onlyDiffer) {
-    ids = ids.filter((id) => {
-      const seen = new Set(rounds.map((round) => cellOf(cells, id, round)).filter((cell) => cell.kind === 'done').map((cell) => cell.category));
-      return seen.size > 1;
-    });
-  }
-  // The item asked for (a warning's), or every run of the problem asked for (the Problems page's "In the rounds").
+  const every = groupsOf(cells, itemIds(cells));
+  const groups = onlyDiffer ? every.filter((group) => differs(cells, group, rounds)) : every;
+  const ids = groups.flatMap((group) => group.ids);
+  const withTries = every.filter((group) => group.grouped);
+  // The item asked for (a warning's: one try), or the problem asked for (the Problems page's "In the rounds"): the tries of its
+  // problem are shown, once for each address (they can be hidden again).
   const focusItem = store.route.params.item || '';
-  const rows = ids.map((id) => {
-    const problem = problemOf(cells, id);
-    const info = problemInfo(problem);
-    const firstRound = rounds.find((round) => (cells[id] || {})[String(round)]);
-    const firstSha = firstRound ? cells[id][String(firstRound)].sha256 : null;
-    return h('tr', { class: focusItem && (id === focusItem || problem === focusItem) ? 'selected' : '' },
-      h('th', { scope: 'row', class: 'item', tip: info ? fmt.short(info.statement || info.first_line || '', 400) : null },
-        h('span', { class: 'mono small' }, id),
-        info && (info.answers || []).length ? [' ', h('span', { class: 'badge info', tip: `A reference answer exists: answers/${info.answers.join(', answers/')} (only the proposer reads it).` }, 'ans')] : null),
-      rounds.map((round) => bodyCell(cells, id, round, firstSha)));
-  });
+  if (focusItem !== focused) {
+    focused = focusItem;
+    for (const group of withTries) if (group.problem === focusItem || group.ids.includes(focusItem)) opened.add(group.key);
+  }
+  const rows = groups.map((group) => problemRows(cells, group, rounds, focusItem));
   const tables = Object.keys(data.tables || {});
+  const allOpen = withTries.length > 0 && withTries.every((group) => opened.has(group.key));
   preserve(root.body, () => replace(root.body,
     h('div', { class: 'spread' },
       h('div', { class: 'row' },
         tables.length > 1 ? h('select', { 'aria-label': 'Which table', onchange: (event) => { table = event.target.value; draw(); } },
           tables.map((item) => h('option', { value: item, selected: item === name }, item))) : null,
-        h('label', { class: 'switch', tip: 'Show only the problems whose category is not the same in every round that had them.' },
+        h('label', { class: 'switch', tip: 'Show only the problems whose category is not the same in every round that had them (of a problem with tries: the categories of its tries).' },
           h('input', { type: 'checkbox', checked: onlyDiffer, onchange: (event) => { onlyDiffer = event.target.checked; draw(); } }), h('span', null, 'only problems that differ')),
+        withTries.length ? h('label', { class: 'switch', tip: 'Show the tries of every problem as rows under it; off, each problem that has tries is one row (▸ shows them).' },
+          h('input', { type: 'checkbox', checked: allOpen, id: 'everyTry', onchange: (event) => {
+            for (const group of withTries) { if (event.target.checked) opened.add(group.key); else opened.delete(group.key); }
+            draw();
+          } }), h('span', null, 'show every try')) : null,
         h('label', { class: 'switch', tip: 'Pick two rounds of one problem to see their evaluations side by side.' },
           h('input', { type: 'checkbox', checked: comparing, id: 'compareRounds', onchange: (event) => { comparing = event.target.checked; picked = null; draw(); } }), h('span', null, 'compare two rounds')),
         button({ label: 'Proposer tokens', icon: 'ledger', small: true, tip: 'The proposer\'s tokens in every round: one bar per round, by kind of token, over time, and every call.',
           onClick: () => openProposerTokens() })),
       h('span', { class: 'small muted' }, `${problemCount(cells, ids)} · ${rounds.length} round${rounds.length === 1 ? '' : 's'} · ${name ? `step ${name}` : ''}`)),
-    comparing ? note('info', picked ? `Round ${picked.round} of ${picked.id} is picked: pick another round of the same problem.` : 'Pick a cell, then another round of the same problem.') : null,
+    comparing ? note('info', picked ? `Round ${picked.round} of ${picked.id} is picked: pick another round of the same problem.`
+      : `Pick a cell, then another round of the same problem.${withTries.length ? ' Of a problem with tries, pick its tries (▸ shows them).' : ''}`) : null,
     h('div', { class: 'table-wrap rounds-table', 'data-keep': 'rounds-table' }, h('table', { class: 'dense' },
       h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'problem'), rounds.map((round) => headCell(round, cells)))),
       h('tbody', null, rows.length ? rows : h('tr', null, h('td', { colspan: String(rounds.length + 1), class: 'muted' }, onlyDiffer ? 'Every problem has the same category in every round.' : 'No problem yet.'))))),
     h('details', null, h('summary', { class: 'small' }, 'Legend'),
-      legend(['run', '…', 'running (solving or judging)'], ['wait', '·', 'queued'], ['fail', '!', 'could not finish (Continue runs it again)'], ['pause', '‖', 'paused mid-way']),
-      h('p', { class: 'small muted' }, '- the round did not have the problem; · the round\'s evaluation has not run yet; ⚠ its records hold warnings; (text changed) its statement file differs from the first round\'s; ans a reference answer exists.')),
+      legend(['run', '…', 'running (solving or judging)'], ['wait', '·', 'queued'], ['fail', '!', 'could not finish (Continue runs it again)'], ['pause', '‖', 'paused mid-way'],
+        ...(withTries.length ? [['mixed', '◐', 'some of a problem\'s tries passed']] : [])),
+      h('p', { class: 'small muted' }, '- the round did not have the problem; · the round\'s evaluation has not run yet; ⚠ its records hold warnings; (text changed) its statement file differs from the first round\'s; ans a reference answer exists.'),
+      withTries.length ? h('p', { class: 'small muted' }, 'A problem that each round runs several times is one row, its tries under it (▸). Its cell in a round: how many of its tries passed '
+        + '(PASS or PASS_WITH_FIX), one glyph per category with its count, the cost of the passes (the lowest–the highest, and the median of three or more: the run '
+        + 'index\'s effective_tokens, or the weighted tokens of the round at work), and Σ: the weighted tokens and the time of all its finished tries added up.') : null),
     h('p', { class: 'tiny muted' }, `Read from ${data.rounds_folder ? `${folderName(data.records)}/rounds/index.json` : 'the run index'}${data.written ? `, written ${fmt.time(fmt.epoch(data.written))}` : ''}${data.live ? ', and the live cells of the round that runs' : ''}.`)));
 }
 
@@ -286,11 +520,13 @@ export async function render(container) {
   data = null;
   problems = null;
   picked = null;
+  focused = null;  // A new address: the tries of the problem it names are shown again.
   lastLoad = 0;
   root = { body: h('div', { class: 'stack' }) };
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Rounds'),
-      h('p', null, 'Every problem in every round: its category, weighted tokens and time. Problems change between runs, so what counts is the same problem across this run\'s rounds. A click opens that evaluation; "compare two rounds" puts two of them side by side.'))),
+      h('p', null, 'Every problem in every round: its category, weighted tokens and time. Problems change between runs, so what counts is the same problem across this run\'s rounds. A click opens that evaluation; "compare two rounds" puts two of them side by side. '
+        + 'A problem that each round runs several times is one row that sums up its tries; ▸ shows the tries under it.'))),
     root.body);
   replace(root.body, spinner('Reading the run index'));
   await load(true);

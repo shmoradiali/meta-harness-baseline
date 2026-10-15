@@ -9,9 +9,11 @@ prove nothing.
 
 import json
 import os
+import shlex
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -263,9 +265,209 @@ class SandboxTests(unittest.TestCase):
                 if role == "judge":
                     self.assertIn("`sandbox_mode` is `read-only`", permissions)
 
-    def built_command(self, name, session, work):
-        """The command runtime.codex_once builds for a real gpt-6-astra call; nothing is
-        executed."""
+    def test_the_cli_transports_profile_gives_the_base_model_a_shell(self):
+        """cli_episode.CliEpisode.command(), for exec and app-server: the CLI itself in no outer
+        sandbox (macOS refuses a nested sandbox_apply), and its inner profile applied by `codex
+        sandbox` from this unsandboxed process, as Codex applies it to each command of the model:
+        Python runs, the working and temp folders are written and nothing else, nothing outside
+        is read, and there is no network."""
+        import cli_episode
+
+        native = native_codex()
+        if native is None:
+            self.skipTest("no native Codex executable")
+        source = self.folder("bundle") / "harness.py"
+        source.write_text('HARNESS_API = "codex-cli-v1"\n')
+        model = {**codex_student(), "command": [native]}
+        episode = cli_episode.CliEpisode(source, "P", [model], {}, self.root / "solver-001",
+                                         sandbox_root=self.folder("sandbox"), sandbox=False)
+        # Only what command() reads (no prepare(): no authentication file is copied).
+        episode.work = self.folder("sandbox", "solver-001-x", "work")
+        episode.temp = self.folder("sandbox", "solver-001-x", "tmp")
+        found = {}
+        for transport, argv in (("exec", ["exec", "-"]),
+                                ("app-server", ["app-server", "--stdio"])):
+            command, settings = episode.command(argv, episode.work, self.folder("call"),
+                                                transport=transport)
+            self.assertEqual(command[0], native)
+            self.assertNotIn("sandbox", command)
+            self.assertNotIn("mh_cli_transport", " ".join(command))
+            found[transport] = profile_flags(command, runtime.BASE_PROFILE)
+        self.assertEqual(found["exec"], found["app-server"])
+        self.assertIn('default_permissions="mh_base_model"', found["exec"])
+        shell = settings["shell_environment_policy"]["set"]  # the model's commands' environment
+        secret = self.root / "secret.txt"
+        secret.write_text("not for the model")
+        writes = {"work": episode.work / "ok.txt", "temp": episode.temp / "t.txt",
+                  "outside": self.root / "escaped.txt"}
+        result = self.sandboxed(native, runtime.BASE_PROFILE, episode.work, found["exec"], shell,
+                                writes=writes, reads={"outside": secret})
+        self.assertEqual(result, {"python": "42", "write_work": "allowed",
+                                  "write_temp": "allowed", "write_outside": "denied",
+                                  "read_outside": "denied", "network": "denied"})
+        self.assertEqual((episode.work / "ok.txt").read_text(), "x\n")
+        self.assertFalse((self.root / "escaped.txt").exists())
+
+    def test_a_codex_judge_with_tools_has_a_shell_without_network_or_the_runs_records(self):
+        """The cost-opt judge as the user chose it from round 2 (an inner, private ask step of a
+        Codex model, tools: true, network: false, no reads or writes): steps.ask's Session, the
+        profile runtime.codex_once builds for it, applied by `codex sandbox`. Its shell runs
+        Python and writes its working folder and its temp folder; it reads none of the run's
+        records (the proofs, the solvers' folders, the other judges' records), the answers, the
+        problems or the workflow file, and it has no network. No model is called."""
+        import engine
+        import steps
+        import workflow
+
+        native = native_codex()
+        if native is None:
+            self.skipTest("no native Codex executable")
+        run, answers, jobs = (self.folder(name) for name in ("runs/costopt", "answers", "jobs"))
+        (answers / "a.md").write_text("the reference answer")
+        (jobs / "a.md").write_text("Prove it.")
+        item = self.folder("runs/costopt/rounds/01/evaluation/problem_a-c1")
+        (item / "solution.md").write_text("the proof")
+        other = self.folder("runs/costopt/private/rounds/01/evaluation/problem_b-c1/judge-001",
+                            "call-001")
+        (other / "prompt.txt").write_text("another judge's prompt")
+        notes = self.folder("runs/costopt/sandbox/solver-001-x/work") / "notes.md"
+        notes.write_text("a solver's notes")
+        path = self.folder("workflows") / "judge.yaml"
+        path.write_text(JUDGE_WORKFLOW.replace("CODEX", json.dumps(native)))
+        loaded, _ = workflow.load(path)
+        step = loaded.steps["evaluation"]["do"][0]
+        place = engine.Place(folder=steps.private_path(run, item),
+                             marker=item.parent / f"{item.name}.json", private=True, round=1,
+                             visit=1)
+        context = steps.Context(workflow=loaded, flow="search", records=run, place=place,
+                                names={}, outputs={}, item={"id": "a-c1"}, item_name="problem",
+                                item_folder=item, item_id="a-c1")
+        captured = {}
+
+        def ask_call(model, prompt, call, workspace, session, **options):
+            captured.update(model=model, workspace=Path(workspace), session=session)
+            return {"text": "fine", "session_id": None, "warnings": {}, "usage": []}
+
+        with patch.object(runtime, "ask_call", side_effect=ask_call):
+            steps.ask(step, context)
+        session, workspace = captured["session"], captured["workspace"]
+        self.assertEqual(workspace, steps.private_path(run, item) / "judge-001" / "workspace")
+        self.assertEqual((session.tools, session.profile), (True, "mh_judge"))
+        access = session.access
+        self.assertEqual((access.read, access.write, access.network), ((), (), False))
+        temp = Path(access.temp)
+        self.assertEqual(temp.parent, Path(os.path.realpath("/tmp")))  # the session's own
+        command = self.built_command("judge", session, workspace, model=captured["model"])
+        settings = overrides(command)
+        self.assertIs(settings["features.shell_tool"], True)
+        self.assertIs(settings["shell_environment_policy.ignore_default_excludes"], False)
+        self.assertEqual(settings["web_search"], "live")  # the model's hosted search, no shell's
+        self.assertFalse([key for key in settings if key.startswith("permissions.mh_judge.net")])
+        table = settings["permissions.mh_judge.filesystem"]
+        self.assertEqual(table[":workspace_roots"], {".": "write"})
+        flags = profile_flags(command, "mh_judge")
+        temp.mkdir(exist_ok=True)  # codex_once makes it before a call and removes it after
+        self.addCleanup(shutil.rmtree, temp, ignore_errors=True)
+        environment = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "en_US.UTF-8",
+                       "HOME": str(Path.home()), "TMPDIR": str(temp)}
+        writes = {"workspace": workspace / "check.py", "temp": temp / "t.txt",
+                  "records": run / "escaped.txt"}
+        reads = {"proof": item / "solution.md", "other_judge": other / "prompt.txt",
+                 "solver_work": notes, "answers": answers / "a.md", "problems": jobs / "a.md",
+                 "workflow": path, "inputs": workspace / "inputs.json"}
+        result = self.sandboxed(native, "mh_judge", workspace, flags, environment, writes=writes,
+                                reads=reads)
+        self.assertEqual(result, {"python": "42", "write_workspace": "allowed",
+                                  "write_temp": "allowed", "write_records": "denied",
+                                  "read_proof": "denied", "read_other_judge": "denied",
+                                  "read_solver_work": "denied", "read_answers": "denied",
+                                  "read_problems": "denied", "read_workflow": "denied",
+                                  "read_inputs": "allowed", "network": "denied"})
+        self.assertFalse((run / "escaped.txt").exists())
+
+    def test_a_codex_ask_sessions_commands_get_no_credential_of_the_codex_process(self):
+        """Which variables of the Codex process reach a command of an ask session with a shell
+        (a judge with tools: true): Codex 0.160.0's app-server runs `env` through command/exec
+        (its own sandbox, as for a model's command) with the -c settings runtime.codex_once
+        builds, from an empty Codex home, with stand-in credentials and no way out of this machine
+        (a closed proxy). With runtime's default (shell_environment_policy.ignore_default_excludes
+        = false) no *KEY*, *SECRET* or *TOKEN* variable does; without it every one does. No
+        model is called."""
+        from appserver import AppServer
+
+        native = native_codex()
+        if native is None:
+            self.skipTest("no native Codex executable")
+        workspace, temp = self.folder("judge", "workspace"), self.folder("judge", "tmp")
+        session = ask_session("judge", tools=True, access=runtime.Access(temp=str(temp)))
+        model = {**codex_student(), "command": [native], "model": "gpt-6-astra"}
+        command = self.built_command("judge", session, workspace, model=model)
+        values = [command[i + 1] for i, argument in enumerate(command[:-1]) if argument == "-c"]
+        default = "shell_environment_policy.ignore_default_excludes=false"
+        self.assertIn(default, values)
+        temp.mkdir(exist_ok=True)  # codex_once makes it before a call and removes it after
+        closed = "http://127.0.0.1:9"
+        environment = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "en_US.UTF-8",
+                       "HOME": str(Path.home()), "TMPDIR": str(temp),
+                       "CODEX_HOME": str(self.folder("codex-home")),
+                       "HTTPS_PROXY": closed, "HTTP_PROXY": closed, "ALL_PROXY": closed,
+                       "NO_PROXY": "127.0.0.1,localhost", "OPENAI_API_KEY": "sk-test-not-a-key",
+                       "MH_TEST_TOKEN": "1", "MH_TEST_SECRET": "1", "MH_TEST_PLAIN": "1"}
+        seen = {}
+        for name, flags in (("default", values), ("without", [v for v in values if v != default])):
+            server = AppServer([native, *[part for v in flags for part in ("-c", v)], "app-server",
+                                "--stdio"], cwd=workspace, env=environment)
+            try:
+                server.request("initialize", {"clientInfo": {"name": "mh-test", "version": "1"},
+                                              "capabilities": {"experimentalApi": True}},
+                               timeout=60)
+                server.notify("initialized")
+                result = server.request("command/exec", {
+                    "command": ["/bin/sh", "-c", "env | cut -d= -f1"], "cwd": str(workspace),
+                    "timeoutMs": 30000}, timeout=90)
+            finally:
+                server.close()
+            self.assertEqual(result.get("exitCode"), 0, result)
+            seen[name] = set((result.get("stdout") or "").split())
+        secrets = {"OPENAI_API_KEY", "MH_TEST_TOKEN", "MH_TEST_SECRET"}
+        self.assertEqual((secrets & seen["default"], "MH_TEST_PLAIN" in seen["default"]),
+                         (set(), True))
+        self.assertEqual(secrets & seen["without"], secrets)  # what Codex passes on otherwise
+
+    def sandboxed(self, native, profile, cwd, flags, environment, writes=(), reads=()):
+        """A /bin/sh under `codex sandbox -P profile` with these -c flags (from this unsandboxed
+        process): Python's answer, then allowed or denied for each write and read, and for a
+        connection to a local listener (offline: no host outside this machine is tried)."""
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        self.addCleanup(server.close)
+        python = shlex.quote(os.path.realpath(getattr(sys, "_base_executable", None)
+                                              or sys.executable))
+        lines = [f'v=$({python} -c "print(6*7)" 2>&1); echo "python=$v"']
+        for name, path in dict(writes).items():
+            lines.append(f"echo x > {shlex.quote(str(path))} 2>/dev/null"
+                         f" && echo write_{name}=allowed || echo write_{name}=denied")
+        for name, path in dict(reads).items():
+            lines.append(f"cat {shlex.quote(str(path))} >/dev/null 2>&1"
+                         f" && echo read_{name}=allowed || echo read_{name}=denied")
+        port = server.getsockname()[1]
+        connect = f"import socket; socket.create_connection(('127.0.0.1', {port}), 5)"
+        lines.append(f"{python} -c {shlex.quote(connect)} 2>/dev/null"
+                     " && echo network=allowed || echo network=denied")
+        home = self.folder("codex-home")  # empty: `codex sandbox` reads no user configuration
+        result = subprocess.run(
+            [native, "sandbox", "-P", profile, "-C", str(cwd), *flags, "--", "/bin/sh", "-c",
+             "\n".join(lines)],
+            cwd=cwd, env={**environment, "CODEX_HOME": str(home)}, capture_output=True,
+            text=True, timeout=120, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+
+    def built_command(self, name, session, work, model=None):
+        """The command runtime.codex_once builds for a real gpt-6-astra call (or `model`'s);
+        nothing is executed."""
         captured = {}
 
         def execute(command, directory, **kwargs):
@@ -273,13 +475,76 @@ class SandboxTests(unittest.TestCase):
             (directory / "stdout.jsonl").write_text("")
             raise runtime.InfrastructureError("not run")
 
-        model = {**codex_student(), "command": ["codex"], "model": "gpt-6-astra"}
+        model = model or {**codex_student(), "command": ["codex"], "model": "gpt-6-astra"}
         with (
             patch.object(runtime, "execute", side_effect=execute),
             self.assertRaises(runtime.InfrastructureError),
         ):
             runtime.codex_once(model, "Task", self.root / "calls" / name, work, session)
         return captured["command"]
+
+
+def native_codex():
+    """The native Codex executable, as cli_environment accepts it: `codex` on PATH, the standalone
+    install's current version, or the target of a recognized routing wrapper; None without one."""
+    import cli_environment
+
+    standalone = Path.home() / ".codex" / "packages" / "standalone" / "current" / "bin" / "codex"
+    for path in (shutil.which("codex"), standalone):
+        if path and cli_environment._native(os.path.realpath(path)):
+            return os.path.realpath(path)
+    try:
+        return cli_environment.resolve({"command": ["codex"]}).command[0]
+    except ValueError:
+        return None
+
+
+def profile_flags(command, profile):
+    """The -c flags of a command that define permission profile `profile` and select it."""
+    values = [command[i + 1] for i, argument in enumerate(command[:-1]) if argument == "-c"]
+    return [part for value in values
+            if value.startswith((f"permissions.{profile}.", "default_permissions="))
+            for part in ("-c", value)]
+
+
+# The cost-opt top-ten judge (workflows/workflow.costopt-top10.yaml) with the user's round-2
+# choice, a shell without network: an inner, private ask step of a Codex model in a for_each.
+JUDGE_WORKFLOW = """\
+version: 2
+folders:
+  run: ../runs/costopt
+  problems: ../jobs
+  answers: ../answers
+models:
+  judge:
+    backend: codex
+    command: [CODEX]
+    model: gpt-6-astra
+    effort: max
+    reasoning_summary: auto
+    timeout_seconds: 3600
+    web_search: live
+flows:
+  search:
+    records: folders.run
+    start: evaluate
+    nodes:
+      evaluate: {title: Evaluate, steps: [evaluation], next: end}
+steps:
+  evaluation:
+    kind: for_each
+    items: problems_in(folders.problems)
+    as: problem
+    do:
+    - id: judge
+      kind: ask
+      private: true
+      model: judge
+      tools: true
+      network: false
+      prompt: '"Judge the proof."'
+      resume_session: true
+"""
 
 
 if __name__ == "__main__":

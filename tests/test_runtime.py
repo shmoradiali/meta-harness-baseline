@@ -297,6 +297,9 @@ class CodexCallTests(Folder):
                 self.assertEqual(values["model_auto_compact_token_limit"], 150000)
                 self.assertEqual(values["web_search"], "live")
                 self.assertEqual(values["features.shell_tool"], name != "judge")
+                # An ask session with a shell: no *KEY*, *SECRET* or *TOKEN* variable reaches it.
+                self.assertEqual(values.get("shell_environment_policy.ignore_default_excludes"),
+                                 False if name == "proposer" else None)
                 self.assertEqual(values["default_permissions"], profile)
                 table = values[f"permissions.{profile}.filesystem"]
                 self.assertEqual(table[":minimal"], "read")
@@ -406,6 +409,21 @@ class CodexCallTests(Folder):
                 self.assertEqual(request["access"]["sandbox"], mode)
         proposer = overrides(self.command("proposer"))
         self.assertEqual(proposer["sandbox_workspace_write.writable_roots"], [str(papers)])
+
+    def test_runner_codex_settings_may_change_an_ask_shells_environment_policy(self):
+        key = "shell_environment_policy.ignore_default_excludes"
+        own = {**runtime.CODEX_TRIMS, key: True}
+        with patch.object(runtime, "CODEX_TRIMS", own):
+            self.call(codex_student(), "own", ask_session("researcher", tools=True))
+        self.assertIs(overrides(self.command("own"))[key], True)
+        # A whole table comes after the runner's default, so Codex takes the table.
+        table = {**runtime.CODEX_TRIMS, "shell_environment_policy": {"inherit": "core"}}
+        with patch.object(runtime, "CODEX_TRIMS", table):
+            self.call(codex_student(), "table", ask_session("researcher", tools=True))
+        command = self.command("table")
+        values = [command[i + 1] for i, arg in enumerate(command[:-1]) if arg == "-c"]
+        self.assertLess(values.index(f"{key}=false"),
+                        values.index('shell_environment_policy={"inherit"="core"}'))
 
     def test_an_ask_session_follows_runner_sandbox(self):
         # runtime.SANDBOX is runner.sandbox (configure): an ask session's call without its own
@@ -2289,6 +2307,7 @@ SETTING_NAMES = (
     "CLAUDE_ENV",
     "COPY_LIMIT",
     "SANDBOX",
+    "CLI_TRANSPORT_SANDBOX",
 )
 
 
@@ -2312,6 +2331,7 @@ class RunnerSettingsTests(unittest.TestCase):
             0.5,
             sandbox=False,
             codex_sub_agents={"features.multi_agent_v2.max_concurrent_threads_per_session": 7},
+            cli_transport_sandbox=True,
         )
         self.assertEqual(runtime.RETRY_DELAYS, (1, 2))
         self.assertEqual(runtime.TRANSIENT_WINDOW_SECONDS, 5)
@@ -2325,11 +2345,13 @@ class RunnerSettingsTests(unittest.TestCase):
         self.assertEqual(runtime.CLAUDE_ENV, {"X_VARIABLE": "1"})
         self.assertEqual(runtime.COPY_LIMIT, 512 * 1024)
         self.assertFalse(runtime.SANDBOX)
+        self.assertIs(runtime.CLI_TRANSPORT_SANDBOX, True)
         runtime.configure({}, {}, [], {}, 20)  # a missing retries key keeps its value
         self.assertEqual((runtime.RETRY_DELAYS, runtime.STARTUP_WATCHDOG), ((1, 2), 7))
         self.assertEqual((runtime.CODEX_TRIMS, runtime.CLAUDE_ENV), ({}, {}))
         self.assertEqual(runtime.CODEX_SUB_AGENTS, SWITCHES)  # no section
         self.assertTrue(runtime.SANDBOX)
+        self.assertIs(runtime.CLI_TRANSPORT_SANDBOX, False)  # off unless the file says true
         # The waits: the last repeats while the window allows it; with none, nothing is tried again
         # (the first failure is an outage), instead of tries without any wait that never end.
         runtime.configure({"waits_seconds": [1, 2], "give_up_after_seconds": 5}, {}, [], {}, 20)
@@ -2337,6 +2359,20 @@ class RunnerSettingsTests(unittest.TestCase):
         self.assertIsNone(runtime.retry_delay(3, waited=4))
         runtime.configure({"waits_seconds": []}, {}, [], {}, 20)
         self.assertIsNone(runtime.retry_delay(1))
+
+    def test_the_engine_gives_the_outer_cli_sandbox_switch_only_when_true(self):
+        keep_runner_settings(self)
+        import engine
+        import workflow
+
+        with tempfile.TemporaryDirectory(prefix="mh-runner-") as folder:
+            path = Path(folder) / "workflow.yaml"
+            for section, expected in (("", False),
+                                      ("runner:\n  cli_transport_sandbox: true\n", True),
+                                      ("runner:\n  cli_transport_sandbox: maybe\n", False)):
+                path.write_text("version: 2\n" + section, encoding="utf-8")
+                engine.configure_runtime(workflow.load(path)[0])
+                self.assertIs(runtime.CLI_TRANSPORT_SANDBOX, expected, section)
 
     def test_the_defaults_are_the_shipped_runner_section(self):
         """What a call gets when configure() was never called (a test, a script): the values of
@@ -2348,6 +2384,7 @@ class RunnerSettingsTests(unittest.TestCase):
         self.assertIn("\nSTARTUP_WATCHDOG = 120\n", text)
         self.assertIn("\nCOPY_LIMIT = 20 * 1024 * 1024\n", text)
         self.assertIn("\nSANDBOX = True\n", text)
+        self.assertIn("\nCLI_TRANSPORT_SANDBOX = False\n", text)
         defaults = {}
         names = ("CODEX_TRIMS", "CODEX_SUB_AGENTS", "NETWORK_SITES", "CLAUDE_ENV")
         for node in ast.parse(text).body:
@@ -2515,6 +2552,18 @@ def sessions_kept(golden):
     return found
 
 
+def golden_command(name):
+    """v1's golden command `name` as this build makes it: sessions kept (sessions_kept), and the
+    Codex ask session with a shell (the Codex proposer) with
+    shell_environment_policy.ignore_default_excludes = false right after features.shell_tool
+    (runtime.codex_once, 2026-10-15: its commands get no *KEY*, *SECRET* or *TOKEN* variable)."""
+    golden = sessions_kept(GOLDEN[name]["command"])
+    if name == "proposer-codex":
+        at = golden.index("features.shell_tool") + 2  # after its value
+        golden[at:at] = ["-c", "shell_environment_policy.ignore_default_excludes", False]
+    return golden
+
+
 def new_session(command):
     """A canonical command with the id after --session-id as SESSION."""
     command = list(command)
@@ -2631,10 +2680,11 @@ class GoldenArgvTests(unittest.TestCase):
         return canonical(command, self.root, drop=drop)
 
     def check(self, name, captured, workspace=None):
-        """The command against v1's, but for the kept session (sessions_kept) and, for Claude
-        Code, what this build adds (without_this_build; `workspace`: the session's)."""
+        """The command against v1's, but for the kept session and the Codex proposer's shell
+        environment (golden_command) and, for Claude Code, what this build adds
+        (without_this_build; `workspace`: the session's)."""
         command = self.canonical(captured["command"])
-        golden = sessions_kept(GOLDEN[name]["command"])
+        golden = golden_command(name)
         if "--settings" in command:
             command = without_this_build(command, golden, self.saved(captured, workspace),
                                          self.place(workspace))
@@ -2909,7 +2959,7 @@ class GoldenArgvTests(unittest.TestCase):
         (multi_agent_v2 on, spawn_agent without model and effort, Codex's delegation text); and no
         --ephemeral (an exec call: a sub-agent forks the call's saved thread). `effort` as the
         model's."""
-        golden = sessions_kept(GOLDEN[name]["command"])
+        golden = golden_command(name)
         golden[golden.index("agents.enabled") + 1] = True
         golden[golden.index("model_reasoning_effort") + 1] = effort
         at = golden.index("tools.update_plan.enabled") + 2  # after the last of codex_settings
@@ -2953,7 +3003,7 @@ class GoldenArgvTests(unittest.TestCase):
                             **SHIPPED_SUB_AGENTS,
                         })
                     else:
-                        golden = sessions_kept(GOLDEN[name]["command"])
+                        golden = golden_command(name)
                         golden[golden.index("model_reasoning_effort") + 1] = effort
                         self.assertEqual(command, golden)
                         self.assertIsNone(request["sub_agent_settings"])

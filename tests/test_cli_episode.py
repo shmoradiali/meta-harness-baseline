@@ -531,6 +531,16 @@ pathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('Invented answer
         self.assertEqual(start['permissions'],runtime.BASE_PROFILE)
         self.assertEqual(start['config']['model_reasoning_effort'],'max')
         self.assertFalse(start['config']['features']['multi_agent'])
+        # The seed sets no compaction: its thread gets the model's compact_tokens, as forwarded.
+        self.assertEqual(start['config']['model_auto_compact_token_limit'],150000)
+        # Nor the run's other -c defaults: in the thread's config, and after `app-server` on the
+        # command line, where Codex keeps them (before it, it dropped them).
+        self.assertEqual((start['config']['model_reasoning_summary'],start['config']['web_search'],
+                          start['config']['personality'],start['config']['tools']['update_plan']['enabled']),
+                         ('auto','live','none',False))
+        launch=json.loads(self.solver('call-001','launch.json').read_text())['command']
+        self.assertLess(launch.index('app-server'),launch.index('-c'))
+        self.assertIn('model_reasoning_summary="auto"',launch)
         self.assertEqual(json.loads(self.solver('call-001','process.json').read_text())['returncode'],0)
 
     def seed_fake(self, meter=RESUMED_METER):
@@ -611,6 +621,8 @@ pathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('Invented answer
         self.assertEqual(opened['params']['threadId'],'root-thread')
         self.assertEqual(opened['params']['model'],'fake-codex')
         self.assertEqual(opened['params']['config']['model_reasoning_effort'],'max')
+        self.assertEqual(opened['params']['config']['model_auto_compact_token_limit'],150000)
+        self.assertEqual(opened['params']['config']['model_reasoning_summary'],'auto')
         self.assertEqual(Path(state['work']),saved['work'])
         ids=[]
         for call in ('call-001','call-002'):
@@ -919,7 +931,10 @@ pathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('Invented answer
                 self.assertTrue(observer['partial'])
                 self.assertIn(error,observer['errors'])
 
-    def test_real_outer_and_harness_sandbox_can_launch_the_fake_cli(self):
+    def test_real_harness_sandbox_launches_the_fake_cli_in_no_outer_sandbox(self):
+        # The harness in mh_harness; the CLI it asks for outside any outer profile (macOS refuses
+        # a nested sandbox_apply), still with the instruction snapshot (cli-inputs) and -o
+        # (cli-outputs) of its call, its private home, and the inner profile for its commands.
         if not runtime.sandbox_available():self.skipTest('Codex sandbox unavailable')
         native=cli_episode.cli_environment.resolve({'command':['codex']})
         preflight=subprocess.run([*native.command,'sandbox','--','/usr/bin/true'],
@@ -933,13 +948,21 @@ pathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('Invented answer
         own=Path(tempfile.mkdtemp(prefix='test-cli-episode-',dir=runs)).resolve()
         self.addCleanup(shutil.rmtree,own,True)
         self.root=own
-        result=self.harness(self.candidate(),[self.fake()],sandbox=True)
+        setup='pathlib.Path("inner").mkdir(); pathlib.Path("inner/instructions.md").write_text("Rigor")'
+        command=repr(['codex','exec','-C','inner','-cmodel_instructions_file="instructions.md"','-o','answer.txt','-'])
+        finish='pathlib.Path(a.output).write_text(pathlib.Path("inner/answer.txt").read_text())'
+        result=self.harness(self.candidate(command,setup,finish),[self.fake()],sandbox=True)
         if result['status']!='ok':
             self.fail(str(result)+'\n'+self.solver('harness.log').read_text())
-        self.assertEqual(result['status'],'ok',result)
         self.assertEqual(result['sandbox'],'codex')
-        launch=json.loads(self.solver('call-001','launch.json').read_text())
-        self.assertIn('mh_cli_transport',launch['command'])
+        self.assertEqual(self.solver('proof.md').read_text(),'CLI file answer')
+        self.assertEqual(len(list(self.solver('call-001','cli-inputs').iterdir())),1)
+        harness=json.loads(self.solver('launch.json').read_text())['command']
+        at=harness.index('sandbox');self.assertEqual(harness[at:at+3],['sandbox','-P','mh_harness'])
+        launch=json.loads(self.solver('call-001','launch.json').read_text())['command']
+        self.assertEqual(launch[0],str(self.root/'fake-bin'/'fake-codex'))
+        self.assertNotIn('sandbox',launch);self.assertNotIn('mh_cli_transport',' '.join(launch))
+        self.assertIn('default_permissions="mh_base_model"',launch)
 
 
 class BoundaryTests(CliFolder):
@@ -970,6 +993,122 @@ class BoundaryTests(CliFolder):
         self.assertIn('--ignore-rules',command[:boundary])
         self.assertNotIn('--ignore-user-config',command)
         self.assertIn('default_permissions="mh_base_model"',command[:boundary])
+
+    def test_both_transports_carry_the_inner_profile_in_no_outer_sandbox(self):
+        import tomllib
+        episode=self.episode()
+        episode.sandbox,episode.sandbox_command=True,['/opt/codex/bin/codex']  # as with an OS sandbox
+        directory=self.root/'call';directory.mkdir()
+        for transport,argv in (('exec',['exec','--json','-']),('app-server',['app-server','--stdio'])):
+            with self.subTest(transport=transport):
+                command,settings=episode.command(argv,episode.work,directory,transport=transport)
+                native=episode.cli_environment.command
+                # The CLI itself, unwrapped, its subcommand before every -c flag.
+                self.assertEqual(command[:len(native)+2],[*native,argv[0],'-c'])
+                self.assertNotIn('sandbox -P mh_cli_transport',' '.join(command))
+                self.assertNotIn('mh_cli_transport',' '.join(command))
+                self.assertNotIn('sandbox',command)
+                values=[command[i+1] for i,arg in enumerate(command) if arg=='-c']
+                self.assertEqual(values[-1],'default_permissions="mh_base_model"')
+                self.assertFalse([v for v in values if v.startswith('permissions.mh_base_model.network')])
+                table=next(v for v in values if v.startswith('permissions.mh_base_model.filesystem='))
+                table=tomllib.loads('table='+table.split('=',1)[1])['table']
+                self.assertEqual((table[str(episode.work.resolve())],table[str(episode.temp.resolve())]),
+                                 ('write','write'))
+                self.assertEqual((table[':minimal'],table[':slash_tmp']),('read','deny'))
+                self.assertFalse([path for path,mode in table.items()
+                                  if mode=='write' and path not in (str(episode.work.resolve()),
+                                                                    str(episode.temp.resolve()))])
+                # The compaction default stays on the command line too (exec reads only that).
+                self.assertIn('model_auto_compact_token_limit=150000',values)
+                self.assertEqual(settings['model_auto_compact_token_limit'],150000)
+        # runner.cli_transport_sandbox: true (run.py check warns) wraps the CLI again.
+        with patch.object(runtime,'CLI_TRANSPORT_SANDBOX',True):
+            command,_=episode.command(['exec','-'],episode.work,directory,transport='exec')
+        self.assertEqual(command[:4],['/opt/codex/bin/codex','sandbox','-P','mh_cli_transport'])
+        self.assertIn('default_permissions="mh_base_model"',command)
+
+    def test_thread_operations_get_the_compaction_default_before_their_own_config(self):
+        episode=self.episode()
+        for method in ('thread/start','thread/resume','thread/fork'):
+            params={} if method=='thread/start' else {'threadId':'root-thread'}
+            with self.subTest(method=method):
+                config=episode.rpc_isolation({'id':1,'method':method,'params':params})['params']['config']
+                self.assertEqual(config['model_auto_compact_token_limit'],150000)
+                own={**params,'config':{'model_auto_compact_token_limit':90000}}
+                config=episode.rpc_isolation({'id':2,'method':method,'params':own})['params']['config']
+                self.assertEqual(config['model_auto_compact_token_limit'],90000)  # the candidate's wins
+        self.assertNotIn('config',episode.rpc_isolation({'id':3,'method':'turn/start',
+            'params':{'threadId':'root-thread'}})['params'])
+        # The process's own -c value is its threads' default, as its agent choices are.
+        policy=FixedPolicy(episode.model)
+        policy.validate_argv(['app-server','--stdio','-c','model_auto_compact_token_limit=120000'],
+                             episode.work,episode.work)
+        message=policy.validate_rpc({'id':4,'method':'thread/start','params':{}})
+        config=episode.rpc_isolation(message,policy=policy)['params']['config']
+        self.assertEqual(config['model_auto_compact_token_limit'],120000)
+        for value in (-1,'150000',1.5):  # cli_policy validates the candidate's own value
+            with self.subTest(value=value),self.assertRaises(ValueError):
+                policy.validate_rpc({'id':5,'method':'thread/start','params':{
+                    'config':{'model_auto_compact_token_limit':value}}})
+        # A model without compact_tokens: no default anywhere.
+        del episode.model['compact_tokens']
+        config=episode.rpc_isolation({'id':6,'method':'thread/start','params':{}})['params']['config']
+        self.assertNotIn('model_auto_compact_token_limit',config)
+        _,settings=episode.command(['exec','-'],episode.work,self.root,transport='exec')
+        self.assertNotIn('model_auto_compact_token_limit',settings)
+
+    def test_every_config_flag_follows_the_subcommand(self):
+        # Codex 0.160.0 keeps the -c flags of the last command level that has any, so all go
+        # after the subcommand: the run's defaults, the candidate's (also those before it), the
+        # fixed and isolation ones.
+        episode=self.episode()
+        directory=self.root/'call';directory.mkdir()
+        for argv,last in ((['-c','personality="pragmatic"','exec','-c','model_verbosity="low"','-'],'exec'),
+                          (['exec','-c','personality="pragmatic"','resume','root-thread','-'],'resume'),
+                          (['-c','personality="pragmatic"','app-server','--stdio'],'app-server')):
+            with self.subTest(argv=argv):
+                command,_=episode.command(argv,episode.work,directory)
+                self.assertNotIn('-c',command[:command.index(last)])
+                values=[command[i+1] for i,arg in enumerate(command) if arg=='-c']
+                self.assertLess(values.index('personality="none"'),values.index('personality="pragmatic"'))
+                self.assertLess(values.index('personality="pragmatic"'),
+                                values.index('default_permissions="mh_base_model"'))
+                self.assertEqual([t for t in command if t in argv and t!='-c' and '=' not in t],
+                                 [t for t in argv if t!='-c' and '=' not in t])  # in their order
+
+    def test_threads_start_from_the_process_settings_then_their_own_config(self):
+        episode=self.episode()
+        for method in ('thread/start','thread/resume','thread/fork'):
+            params={} if method=='thread/start' else {'threadId':'root-thread'}
+            with self.subTest(method=method):
+                config=episode.rpc_isolation({'id':1,'method':method,'params':params})['params']['config']
+                # The run's -c defaults (a thread's own config replaces whole tables of them).
+                self.assertEqual((config['model_reasoning_summary'],config['web_search'],
+                                  config['personality'],config['tools']['update_plan']['enabled']),
+                                 ('auto','live','none',False))
+                self.assertFalse(config['features']['hooks'])
+        # The process's -c choices come next (a table given whole replaces the keys under it), a
+        # file setting excepted; the thread's own config after them.
+        policy=FixedPolicy(episode.model)
+        policy.validate_argv(['app-server','--stdio','-c','model_reasoning_summary="none"',
+            '-c','web_search="disabled"','-c','personality="pragmatic"','-c','model_verbosity="low"',
+            '-c','tools={web_search={context_size="low"}}','-c','model_instructions_file="rules.md"'],
+            episode.work,episode.work)
+        message=policy.validate_rpc({'id':2,'method':'thread/start','params':{'config':{'web_search':'cached'}}})
+        config=episode.rpc_isolation(message,policy=policy)['params']['config']
+        self.assertEqual((config['model_reasoning_summary'],config['web_search'],config['personality'],
+                          config['model_verbosity']),('none','cached','pragmatic','low'))
+        self.assertEqual(config['tools'],{'web_search':{'context_size':'low'}})
+        self.assertNotIn('model_instructions_file',config)
+        # A protected table stays the transport's whole, whatever runner.codex_settings sets in it.
+        trims={**runtime.CODEX_TRIMS,'shell_environment_policy.ignore_default_excludes':False,
+               'mcp_servers.extra.command':'extra-server'}
+        with patch.object(runtime,'CODEX_TRIMS',trims):
+            config=episode.rpc_isolation({'id':3,'method':'thread/start','params':{}})['params']['config']
+        self.assertEqual(config['shell_environment_policy'],episode.security_settings()['shell_environment_policy'])
+        self.assertEqual(config['mcp_servers'],{})
+        self.assertEqual(config['personality'],'none')
 
     def test_resume_parser_identifies_only_the_session_positional(self):
         policy=FixedPolicy({'model':'fake-codex'})
@@ -1153,6 +1292,10 @@ class BoundaryTests(CliFolder):
             self.assertEqual(config['agents']['default_subagent_reasoning_effort'],'max')
             self.assertEqual(config['shell_environment_policy']['inherit'],'none')
             self.assertEqual(config['default_permissions'],runtime.BASE_PROFILE)
+            # The run's defaults reach the process too; before the subcommand Codex dropped them.
+            self.assertEqual((config['personality'],config['model_reasoning_summary'],
+                              config['model_auto_compact_token_limit'],config['history']['persistence'],
+                              config['check_for_update_on_startup']),('none','auto',150000,'none',False))
         finally: server.close()
 
     def test_resolved_server_model_mismatch_is_rejected(self):

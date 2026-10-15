@@ -437,6 +437,8 @@ dialog.drawer {
 .cell.s-limit { border-left: 4px solid var(--serious); }
 /* A category the page does not know (another workflow file's): a neutral mark, still a cell that opens. */
 .cell.s-other { border-left: 4px solid var(--line-2); }
+/* A problem with tries: some of them passed. */
+.cell.s-mixed { border-left: 4px solid var(--warn); }
 .glyph { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 0.7rem; font-weight: 800; flex: none; }
 .glyph.pass { background: var(--good-soft); color: var(--good-ink); }
 .glyph.fix { background: var(--warn-soft); color: var(--warn-ink); }
@@ -447,6 +449,7 @@ dialog.drawer {
 .glyph.pause { background: var(--warn-soft); color: var(--warn-ink); }
 .glyph.limit { background: var(--serious-soft); color: var(--serious-ink); }
 .glyph.other { background: var(--surface-3); color: var(--ink-2); }
+.glyph.mixed { background: var(--warn-soft); color: var(--warn-ink); }
 .legend-row { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.8rem; color: var(--ink-2); }
 .legend-row span { display: inline-flex; align-items: center; gap: 6px; }
 
@@ -519,6 +522,19 @@ button.round-row:hover { background: var(--surface-2); border-color: var(--line-
 .cell.picked { box-shadow: 0 0 0 2px var(--accent); }
 .cell .warn-mark { color: var(--warn-ink); margin-left: auto; }
 .cell .changed { color: var(--serious-ink); font-style: italic; }
+/* A problem with tries (repeat() runs it several times): one row that sums them up, ▸ shows them under it (↳). The rounds
+   view and the table by problem of a round's tokens. */
+.group-toggle { display: inline-block; width: 1.3em; margin-right: 2px; color: var(--ink-2); text-align: center; }
+button.group-toggle { padding: 0; border: 0; border-radius: 4px; background: none; font: inherit; cursor: pointer; }
+button.group-toggle:hover { color: var(--accent-ink); background: var(--surface-2); }
+button.group-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.group-toggle::before { content: "▸"; }
+.group-toggle[aria-expanded="true"]::before, tr[aria-expanded="true"] .group-toggle::before { content: "▾"; }
+tr.try > th.item, tr.try > td.try { padding-left: 26px; font-weight: 500; }
+tr.try > th.item::before, tr.try > td.try::before { content: "↳"; color: var(--muted); margin-right: 5px; }
+.cell .tally { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.cell .tally > span { display: inline-flex; align-items: center; gap: 3px; }
+.cell .tally .glyph { width: 15px; height: 15px; font-size: 0.6rem; }
 .warn-chip { color: var(--warn-ink) !important; background: var(--warn-soft) !important; }
 dialog.wide { max-width: min(1400px, 96vw); }
 .compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 18px; }

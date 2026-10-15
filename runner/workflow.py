@@ -188,6 +188,8 @@ ENVIRONMENT_FILLED = ("temp",)
 LIMIT_KEYS = {"problem_timeout_seconds": 0, "problem_token_limit": 0, "max_parallel_calls": 2}
 RUNNER_KEYS = {
     "sandbox": True,
+    # true: a codex-cli-v1 harness's Codex CLI in an outer `codex sandbox` too (no model shell)
+    "cli_transport_sandbox": False,
     "retries": {"waits_seconds": [30, 60, 120, 300], "give_up_after_seconds": 900,
                 "silent_start_seconds": 120, "pause_grace_seconds": 90},
     "goal_sessions": {"objective_max_chars": 3900, "idle_restart_seconds": 120},
@@ -1000,6 +1002,16 @@ def check_runner(workflow, warn):
         warn("runner.sandbox needs the codex command on PATH (it gives `codex sandbox` and the "
              "permission profiles): harness runs pause until it is installed, or set sandbox: "
              "false", "runner.sandbox")
+    outer = runner.get("cli_transport_sandbox", False)
+    if not isinstance(outer, bool):
+        warn("runner.cli_transport_sandbox must be true or false: taken as false",
+             "runner.cli_transport_sandbox")
+    elif outer and sandbox is not False:
+        warn("runner.cli_transport_sandbox is true: the Codex CLI of a codex-cli-v1 harness runs "
+             "in an outer `codex sandbox` (mh_cli_transport), where macOS refuses Codex's own "
+             "sandbox for each command (sandbox_apply: Operation not permitted, exit 71): every "
+             "shell command of the base model fails. Leave it out to give the model its shell",
+             "runner.cli_transport_sandbox")
     if "copy_limit_mb" in runner and not (is_number(runner["copy_limit_mb"])
                                           and runner["copy_limit_mb"] >= 0):
         warn("runner.copy_limit_mb must be a number of MB >= 0", "runner.copy_limit_mb")

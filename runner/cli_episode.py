@@ -21,7 +21,7 @@ from pathlib import Path
 import runtime
 import goal
 import cli_environment
-from cli_policy import FixedPolicy, DISABLE_ONLY_FEATURES
+from cli_policy import FixedPolicy, DISABLE_ONLY_FEATURES, FILE_SETTINGS, VALUE_FLAGS, _leaves
 from cli_observer import Observer
 
 CLI_FINISH_SECONDS = 300  # shutdown: how long stopped CLI calls may take to write their records
@@ -164,6 +164,27 @@ def error_words(directory, code):
 
 def connection_failure(directory, code):
     return bool(runtime.UNAVAILABLE.search('\n'.join(error_words(directory,code))))
+
+
+def split_at_subcommand(tokens):
+    """A validated argv (cli_policy.FixedPolicy.validate_argv) before its -- as: its tokens up to
+    its last subcommand (exec, exec resume|fork or app-server) without their -c flags; those -c
+    flags; the tokens after it."""
+    positional,i=[],0
+    while i<len(tokens):
+        if tokens[i]=='-' or not tokens[i].startswith('-'): positional.append(i)
+        elif tokens[i] in VALUE_FLAGS: i+=1  # its value is the next token
+        i+=1
+    end=positional[0]+1 if positional else len(tokens)
+    if positional[1:] and tokens[positional[0]]=='exec' and tokens[positional[1]] in ('resume','fork'):
+        end=positional[1]+1
+    head,moved,i=[],[],0
+    while i<end:
+        size=2 if tokens[i] in VALUE_FLAGS else 1
+        flag=tokens[i] in ('-c','--config') or tokens[i].startswith(('-c','--config='))
+        (moved if flag else head).extend(tokens[i:i+size])
+        i+=size
+    return head,moved,tokens[end:]
 
 
 class RootSession:
@@ -564,12 +585,25 @@ class CliEpisode(runtime.Episode):
             for flag in ('--ignore-rules','--skip-git-repo-check','--json'):
                 # Even a same-spelled prompt after -- does not count as a CLI flag.
                 extras.append(flag)
-        # Put trusted flags before a candidate's -- delimiter, never in prompt data.
+        # Put trusted flags before a candidate's -- delimiter, never in prompt data. Codex 0.160.0
+        # keeps the -c flags of one command level only, the last that has any (clap's global -c):
+        # those before `exec`/`app-server` (or `resume`) are dropped once one follows it, and the
+        # fixed ones always do. Until 2026-10-15 the defaults stood before it, so neither transport
+        # got any of them (round 1 of cost-opt-top10-20261014: reasoning summary none, Codex's
+        # personality, compaction near 450k; archive/costopt-fixes-20261015/review-fixes/). So
+        # every -c flag goes after the subcommand, in the order above, the candidate's own too
+        # (also those it gave before the subcommand).
         boundary=argv.index('--') if '--' in argv else len(argv)
-        command=[*self.cli_environment.command,*defaults,*argv[:boundary],*fixed,*isolation,*extras,*argv[boundary:]]
-        # This outer process sandbox confines privileged CLI file IO too; inner tool
-        # permissions never grant the private authentication home or telemetry directories.
-        if self.sandbox:
+        head,moved,tail=split_at_subcommand(argv[:boundary])
+        command=[*self.cli_environment.command,*head,*defaults,*moved,*tail,*fixed,*isolation,*extras,
+                 *argv[boundary:]]
+        # No outer `codex sandbox` around the CLI: macOS refuses a nested sandbox_apply, so inside
+        # one every shell command of the model fails (exit 71, round 1 of cost-opt-top10-20261014).
+        # The model's commands get Codex's own sandbox, the inner profile (isolation; `permissions`
+        # in thread/start|resume|fork): work and temp writable, no network. The CLI process keeps
+        # the evaluator's rights (its private home, cli-inputs, cli-outputs), as goal.py's had.
+        # runner.cli_transport_sandbox: true brings the outer profile back, and the broken shell.
+        if self.sandbox and runtime.CLI_TRANSPORT_SANDBOX:
             outer=runtime.Access(read=(directory/'cli-inputs',),
                 write=(self.work,self.home,directory/'cli-outputs'),temp=self.temp,network=True)
             outer_args=runtime.profile_arguments('mh_cli_transport',
@@ -680,7 +714,7 @@ class CliEpisode(runtime.Episode):
 
     def rpc_isolation(self,message,*,cwd=None,policy=None):
         # The CLI permission profile applies to all threads. RPC fields may otherwise replace it.
-        # policy: this process's (its -c agent choices are a new thread's defaults).
+        # policy: this process's (its -c choices are a new thread's defaults, thread_defaults).
         method=message.get('method')
         if method in ('thread/start','thread/resume','thread/fork','turn/start',
                       'thread/settings/update','turn/settings/update'):
@@ -694,9 +728,9 @@ class CliEpisode(runtime.Episode):
                 params['permissions']=runtime.BASE_PROFILE
                 params['modelProvider']=self.policy.provider
                 config=dict(params.get('config') or {})
-                # Codex replaces whole tables on thread operations. Merge the process's agent
-                # settings (defaults and its -c choices) first, candidate context settings
-                # next, and pin protected settings last.
+                # Codex replaces whole tables on thread operations. Merge the process's settings
+                # (thread_defaults) first, candidate context settings next, and pin protected
+                # settings last; a protected table replaces the whole table, as its -c does.
                 protected={**self.security_settings(),
                     'model_reasoning_effort':self.model['effort'],
                     'agents.default_subagent_reasoning_effort':self.model['effort'],
@@ -705,10 +739,12 @@ class CliEpisode(runtime.Episode):
                     'features.multi_agent_v2.expose_spawn_agent_model_overrides':False,
                     'notify':[], 'include_apps_instructions':False}
                 normalized={}
-                for key,value in (policy or self.policy).agent_settings().items():
+                for key,value in self.thread_defaults(policy or self.policy).items():
                     goal.put(normalized,key,value)
                 for key,value in config.items(): goal.put(normalized,key,value)
-                for key,value in protected.items(): goal.put(normalized,key,value)
+                for key,value in protected.items():
+                    if isinstance(value,dict): normalized.pop(key,None)
+                    goal.put(normalized,key,value)
                 normalized.update(cli_environment.untrusted_project(cwd or self.work))
                 params['config']=normalized
             else:
@@ -716,6 +752,26 @@ class CliEpisode(runtime.Episode):
                 if method=='turn/settings/update': params.pop('approvalPolicy',None)
             message['params']=params
         return message
+
+    def thread_defaults(self,policy):
+        """The settings a thread of this CLI process starts from: the process's own, i.e. the run's
+        defaults as command() passes them (runner.codex_settings, the model's reasoning summary,
+        web search, sub-agent defaults and compact_tokens), then this process's validated -c
+        choices in order, a table given whole replacing the earlier keys under it, as Codex does;
+        a file setting is left out (only the launch's snapshot of it is read; a thread's own
+        config may name one). A thread inherits them from its app-server, but its own config
+        replaces whole tables of them (Codex 0.160.0; archive/costopt-fixes-20261015/review-fixes/
+        raw_thread_probe.py), so its config starts from them and its own is merged in, as was
+        done for the agent settings alone before 2026-10-15."""
+        found={**runtime.CODEX_TRIMS,
+            'model_reasoning_summary':self.model.get('reasoning_summary','auto'),
+            'web_search':self.model.get('web_search','disabled'),
+            **self.policy.agent_settings()}
+        if self.model.get('compact_tokens'): found['model_auto_compact_token_limit']=self.model['compact_tokens']
+        for key,value in policy._configs:
+            for name in [name for name in found if name==key or name.startswith(key+'.')]: del found[name]
+            found.update((name,item) for name,item in _leaves({key:value}) if name not in FILE_SETTINGS)
+        return found
 
     @staticmethod
     def check_reply(sent,message,policy):

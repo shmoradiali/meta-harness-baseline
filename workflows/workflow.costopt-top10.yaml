@@ -1,18 +1,20 @@
 # CURRENT HARNESS API: codex-cli-v1. The standalone candidate owns Codex subprocesses,
 # prompts, sessions, goals and recovery. The evaluator validates fixed model/effort/agent/fast
 # policy, isolates the process and meters real CLI usage; it does not run a hidden goal loop.
-# Cost-optimization run on the audited top ten (prepared 2026-10-14, set up for launch that day).
-# All ten are search problems; there is no held-out test. Round one runs the seed on every job.
+# Cost-optimization run on the audited top ten minus 07 and 25 (the user's decisions, 2026-10-15;
+# the first run, runs/cost-opt-top10-20261014, was cancelled after round 1 and is kept as a record).
+# 8 search problems, no held-out test; round one runs the seed on every job, k = 5 copies each,
+# at most 20 runs at once, a 10M counted weighted-token cap per run.
 # No incumbent and no gate (the user's choice, 2026-10-14): every round evaluates the proposer's
 # harness k times per problem and records the results; the last round's harness is handed over.
-# The judge may repair a minor bug or missing argument (PASS_WITH_FIX; the user's choice).
+# The judge may repair a minor bug or missing argument (PASS_WITH_FIX) and has a shell without
+# network to re-run computations (the user's choices).
 # The base model's hosted web search is live by default and a harness may change it, as it may
-# choose sub-agents and agent threads (the user's choices). The proposer has no web lookup.
-# Historical and Download solutions are never granted.
-# 20M counted weighted-token cap gives headroom above the historical 12.68M all-cost maximum.
+# choose sub-agents and agent threads; its shell works and compaction defaults to 150k tokens.
+# The proposer has no web lookup. Historical and Download solutions are never granted.
 version: 2
 folders:
-  run: ../runs/cost-opt-top10-20261014
+  run: ../runs/cost-opt-top8-20261015
   problems: ../jobs
   test: ../datasets/costopt-top10-20261014/test
   answers: ../datasets/costopt-top10-20261014/answers
@@ -75,7 +77,7 @@ models:
     web_search: live
 limits:
   problem_timeout_seconds: 86400
-  problem_token_limit: 20000000
+  problem_token_limit: 10000000
   max_parallel_calls: 1
 flows:
   search:
@@ -85,7 +87,7 @@ flows:
       round: 0
       seed_harness: ../seeds/goal
       harness_to_evaluate: null
-      k: 3
+      k: 5
       draft_counts: false
     start: propose
     nodes:
@@ -185,7 +187,7 @@ steps:
     kind: for_each
     items: assign(repeat(problems_in(folders.problems), k, "c"), "tier", "search", "harness", harness.folder)
     as: problem
-    parallel: 0
+    parallel: 20
     do:
     - id: solver
       title: Run the harness
@@ -215,7 +217,8 @@ steps:
       if: solver.status == "ok" or (solver.status == "limit" and strip(solver.draft) != "")
       private: true
       model: judge
-      tools: false
+      tools: true      # a shell to re-run computations (the user's choice, 2026-10-15)
+      network: false   # its commands have no network (hosted web search stays the model's own)
       prompt: texts.judge_prompt
       continue_prompt: texts.judge_continue
       values:
@@ -592,6 +595,9 @@ runner:
     personality: none
     skills.include_instructions: false
     tools.update_plan.enabled: false
+    # Strip secret-named variables (API keys, tokens) from the environment of the commands a
+    # tool-using session runs (the judge's shell): Codex passes its whole environment otherwise.
+    shell_environment_policy.ignore_default_excludes: false
   codex_sub_agents:
     agents.enabled: true
     features.multi_agent_v2.enabled: true

@@ -41,6 +41,11 @@ AGENT_SETTINGS = {"agents.enabled": bool, "agents.max_threads": int,
                   "features.multi_agent_v2.enabled": bool,
                   "features.multi_agent_v2.max_concurrent_threads_per_session": int}
 MAX_AGENT_THREADS = 16
+# The CLI options that take a value (the next token, unless it is attached); the launcher splits
+# a validated argv by them too (cli_episode.split_at_subcommand).
+VALUE_FLAGS = frozenset({"-c", "--config", "-m", "--model", "-C", "--cd", "-o",
+                         "--output-last-message", "--output-schema", "-i", "--image",
+                         "--color", "--enable", "--disable", "--listen", "--thread-source"})
 
 THREAD_CONFIG_FIELDS = {
     "model", "modelProvider", "serviceTier", "cwd", "config", "baseInstructions",
@@ -310,12 +315,9 @@ class FixedPolicy:
                 name, value, equals = token[:2], token[2:].removeprefix("="), "="
             else:
                 name, equals, value = token.partition("=")
-            value_flags = {"-c", "--config", "-m", "--model", "-C", "--cd", "-o",
-                           "--output-last-message", "--output-schema", "-i", "--image",
-                           "--color", "--enable", "--disable", "--listen", "--thread-source"}
             boolean_flags = {"--json", "--skip-git-repo-check",
                              "--ignore-rules", "--strict-config", "--stdio"}
-            if name in value_flags:
+            if name in VALUE_FLAGS:
                 if not equals:
                     i += 1
                     # Clap's rule: a separate value may not be "--" or another option

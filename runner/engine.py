@@ -1056,6 +1056,7 @@ def configure_runtime(workflow):
         float(runner_value(workflow, "copy_limit_mb")),
         sandbox=bool(runner_value(workflow, "sandbox")),
         codex_sub_agents=runner_value(workflow, "codex_sub_agents"),
+        cli_transport_sandbox=runner_value(workflow, "cli_transport_sandbox"),
     )
 
 
