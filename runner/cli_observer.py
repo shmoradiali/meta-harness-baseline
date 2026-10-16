@@ -146,10 +146,12 @@ class Observer:
         rule (goal.classify) says whether trying again can fix it. Returns the turn's key."""
         if not thread or not turn:
             return None
-        kind, _, text = goal.classify(turn_error(error))
+        kind, name, text = goal.classify(turn_error(error))
         found = self.failed.setdefault((thread, turn), {"kinds": set(), "ended": None,
-                                                        "message": words(text)})
+                                                        "message": words(text), "codes": set()})
         found["kinds"].add(kind)
+        if isinstance(name, str) and name:
+            found["codes"].add(name)
         if ended and found["ended"] is None:
             found["ended"] = at
         return thread, turn
@@ -185,16 +187,16 @@ class Observer:
         # Codex reconnects and sends again by itself: a note; the rollout still decides coverage.
         self.retries.append(f"{where}: {words(error)}")
 
-    def _thread(self, thread, *, new=False, parent=None):
+    def _thread(self, thread, *, new=False, parent=None, fork=False):
         if not isinstance(thread, str) or not runtime.PLAIN_THREAD.fullmatch(thread):
             self._error("CLI did not identify a valid thread")
             return None
         if thread not in self.threads:
             meter = goal.Meter()
-            if new:
+            if new and not fork:
                 meter.earlier = zero()
             self.threads[thread] = {
-                "id": thread, "meter": meter, "new": new, "resume": False,
+                "id": thread, "meter": meter, "new": new, "resume": False, "fork": fork,
                 "before": set(), "turns": set(), "active": set(), "ended": set(),
                 "parent": parent, "answer": None, "response_ids": [],
                 "usage": zero(), "snapshot_seen": False, "path": None,
@@ -203,9 +205,11 @@ class Observer:
         state = self.threads[thread]
         if parent:
             state["parent"] = parent
+        if fork:
+            state["fork"] = True
         if new:
             state["new"] = True
-            if state["meter"].earlier is None and state["meter"].seen is None:
+            if state["meter"].earlier is None and state["meter"].seen is None and not state["fork"]:
                 state["meter"].earlier = zero()
         return state
 
@@ -395,7 +399,10 @@ class Observer:
                 if method in ("thread/start", "thread/resume", "thread/fork") and isinstance(result, dict):
                     about = result.get("thread") or {}
                     thread = about.get("id") if isinstance(about, dict) else None
-                    state = self._thread(thread, new=method != "thread/resume")
+                    # A fork's first usage report replays its parent's lifetime total on the
+                    # parent's turn: a starting point, not spending (ran_here below).
+                    state = self._thread(thread, new=method != "thread/resume",
+                                         fork=method == "thread/fork")
                     if state:
                         self.current = thread
                         self._emit("thread.started", thread_id=thread)
@@ -454,7 +461,7 @@ class Observer:
             raw_last = self._raw({name: last.get(key, 0) for key, name in goal.USAGE_KEYS},
                                  "app-server last")
             state["meter"].update(camel(raw_total), camel(raw_last),
-                                  state["new"] or turn in state["turns"])
+                                  (state["new"] and not state["fork"]) or turn in state["turns"])
             state["snapshot_seen"] = True
             self._publish()
         elif method == "turn/completed":
@@ -536,10 +543,11 @@ class Observer:
         state["path"] = path
         if path is None:
             if not (state["turns"] or state["rollout_turns"] or state["snapshot_seen"]
-                    or state["response_ids"] or self.work or self.transport == "exec"):
+                    or state["response_ids"] or self.transport == "exec"):
                 # Codex writes a thread's session file before its first model request (a new
-                # thread's at its first goal/set): a thread without one and with no activity in
-                # a process that asked for no model work spent nothing, a certain zero.
+                # thread's at its first goal/set): a thread without one and with no activity of
+                # its own (no turn, report or response, whatever its process's other threads
+                # did) spent nothing, a certain zero.
                 state["usage"] = zero()
                 return
             self._error(f"{thread}: no request-level rollout coverage")
@@ -626,6 +634,15 @@ class Observer:
             # persisted requests, its compaction requests included, cover that total exactly
             # (2026-10-16: every compacting run of the fresh top-eight run was otherwise uncertain).
             total = reported
+        elif (any(state["meter"].spent[key] > total[key] for key in KEYS) and any(compacted.values())
+              and all(total[key] <= state["meter"].spent[key] <= reported[key] for key in KEYS)):
+            # Between the requests without and with the compaction ones: the API route's Codex
+            # counts them all, and a stop can lose the last request's live report. Its persisted
+            # requests are the count; only a pause's stop explains the gap (_settle: a stop
+            # effect), anything else stays uncertain.
+            self._cut(f"{thread}: live total between its requests without and with compaction",
+                      None, (thread, None))
+            total = reported
         elif any(state["meter"].spent[key] > total[key] for key in KEYS):
             self._error(f"{thread}: live usage exceeds persisted request coverage")
             # Never erase reported spending merely because a rollout is incomplete.
@@ -672,6 +689,7 @@ class Observer:
             found = self.failed[(thread, turn)]
             self.provider.append({
                 "thread": thread, "turn": turn, "message": found["message"],
+                "codes": sorted(found.get("codes") or ()),
                 "at": datetime.fromtimestamp(found["ended"], UTC).isoformat(timespec="milliseconds")})
 
     @synchronized

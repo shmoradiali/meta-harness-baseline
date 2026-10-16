@@ -181,6 +181,62 @@ class ObserverTests(unittest.TestCase):
         self.assertTrue(usage["partial"])
         self.assertIn("main: live usage exceeds persisted request coverage", observer.errors)
 
+    def test_a_fork_meters_from_the_total_codex_replays_for_it(self):
+        # thread/fork: Codex reports the parent's lifetime total for the new thread at once, on
+        # the parent's turn: where the fork starts, not what it spent (review of e3a7b10).
+        self.session("child")
+        observer = self.observer(transport="app-server")
+        observer.register_request({"id": 1, "method": "thread/fork", "params": {"threadId": "parent"}})
+        observer.feed({"id": 1, "result": {"thread": {"id": "child"}}}, "app-server")
+        self.rpc(observer, "thread/tokenUsage/updated", threadId="child", turnId="old",
+                 tokenUsage={"total": cli_observer.camel(raw(1000, 100, 300)),
+                             "last": cli_observer.camel(raw(1000, 100, 300))})
+        self.rpc(observer, "turn/started", threadId="child", turn={"id": "turn"})
+        self.request("child", "new", raw(200, 20, 100))
+        self.app_server_usage(observer, "child", raw(1200, 120, 400), raw(200, 20, 100))
+        self.completed("child")
+        self.rpc_end(observer, "child")
+        usage = observer.finish()
+        self.assertFalse(usage["partial"], observer.errors)
+        self.assertEqual((usage["input"], usage["output"], usage["cached"]), (200, 20, 100))
+
+    def test_a_child_thread_without_a_request_of_its_own_is_a_certain_zero(self):
+        # Its process did model work on another thread; this one never made a request (Codex
+        # writes a thread's session file before its first): nothing to cover, not an uncertainty.
+        self.session("main")
+        observer = self.observer(transport="app-server")
+        self.rpc_start(observer, "main", 1)
+        observer.register_request({"id": 2, "method": "turn/start", "params": {"threadId": "main"}})
+        observer.feed({"id": 2, "result": {"turn": {"id": "turn"}}}, "app-server")
+        self.request("main", "r", raw(100, 10))
+        self.app_server_usage(observer, "main", raw(100, 10), raw(100, 10))
+        self.rpc(observer, "thread/started", thread={"id": "helper", "parentThreadId": "main"})
+        self.completed("main")
+        self.rpc_end(observer, "main")
+        usage = observer.finish()
+        self.assertFalse(usage["partial"], observer.errors)
+        self.assertEqual(usage["input"], 100)
+
+    def test_a_pause_stop_that_loses_the_last_report_after_a_compaction_is_a_stop_effect(self):
+        # API route: requests A, compaction C (counted live), then B persisted but its live
+        # report lost to the pause's stop. The persisted requests are the count.
+        self.session("main")
+        observer = self.observer(transport="app-server")
+        self.rpc_start(observer, "main", 1)
+        self.request("main", "a", raw(100, 10))
+        self.app_server_usage(observer, "main", raw(100, 10), raw(100, 10))
+        self.request("main", "c", raw(80, 8), compact=True)
+        self.app_server_usage(observer, "main", raw(180, 18), raw(80, 8))
+        self.request("main", "b", raw(50, 5))
+        observer.stopping({"kind": "user", "detail": "you paused the run",
+                           "at": datetime.now(timezone.utc).isoformat()})
+        usage = observer.finish(returncode=-9)
+        self.assertFalse(usage["partial"], observer.errors)
+        self.assertEqual((usage["input"], usage["output"]), (230, 23))
+        # without a pause the same gap stays uncertain
+        other = self.root / "other"
+        other.mkdir()
+
     def test_resume_excludes_prior_lifetime_and_replayed_totals(self):
         self.session("main", at=self.start - 50)
         self.request("main", "old", raw(1000, 100, 300), at=self.start - 40)

@@ -6831,7 +6831,7 @@ class Episode:
             except OSError as problem:
                 self.warnings.append(f"Work folder not copied ({problem}); kept {self.episode}")
         carried = {}
-        if (self.carry_folders and status in ("ok", "limit", "candidate_error", "discarded")
+        if (self.carry_folders and status in ("ok", "limit", "candidate_error")
                 and self.work is not None and self.work.is_dir()):
             try:
                 carried = self.carry_out()

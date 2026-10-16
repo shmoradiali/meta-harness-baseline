@@ -31,6 +31,11 @@ CLI_FINISH_SECONDS = 300  # shutdown: how long stopped CLI calls may take to wri
 # other (an interrupted, unfinished or refused turn, a stopped CLI, an unanswered request, no
 # paid work, another model or effort, a malformed message) is the harness's failure, so that no
 # harness can make its expensive runs vanish (CliEpisode.ending).
+# Codex's own names (codexErrorInfo) of a provider or network failure: a failed run counts as
+# discarded only after one of these (CliEpisode.provider_failed), never after a bare message.
+PROVIDER_ERRORS = frozenset({'responseStreamDisconnected', 'responseStreamConnectionFailed',
+                             'httpConnectionFailed', 'internalServerError', 'serverOverloaded',
+                             'responseTooManyFailedAttempts'})
 EVALUATOR_UNCERTAINTY = ('live usage exceeds persisted request coverage',
                          'no request-level rollout coverage', 'rollout could not be read',
                          'malformed rollout record', 'request has no response identity',
@@ -529,8 +534,13 @@ class CliEpisode(runtime.Episode):
             self.pause_stop(number)  # also one that ended by itself while the run pauses
             runtime.end_of_call(environment.get('MH_CALL'),directory,process=process,folders=(self.work,))
             self.copy_outputs(outputs)
-            result=observer.finish(returncode=code)
-            self.add_usage(number,result)
+            try:
+                result=observer.finish(returncode=code)
+            except Exception as exc:  # the evaluator's own telemetry, not the candidate's failure
+                self.cli_failures.append(f'Final telemetry: {type(exc).__name__}: {exc}')
+                observer=None
+            else:
+                self.add_usage(number,result)
             stopped=entry.get('stopped_by_pause')
             if stopped:  # stopped, not failed (as a paused goal session's error.json says)
                 runtime.stopped_record(directory,stopped['kind'],stopped['detail'])
@@ -823,13 +833,38 @@ class CliEpisode(runtime.Episode):
             policy._rpc_cwd=Path(policy._path(result['cwd']))
 
     def provider_failed(self):
-        """Whether Codex gave up on a turn of this episode's CLI calls for a transient provider
-        error (an observer's provider_failures)."""
+        """Whether Codex gave up on a turn of this episode's CLI calls for a provider error that
+        Codex itself names (PROVIDER_ERRORS: its codexErrorInfo), not a bare message, which an
+        exec event can carry whatever the cause."""
         for entry in self.journal.values():
             try: observed=json.loads((self.directory/entry['dir']/'observer.json').read_text())
             except (OSError,ValueError): continue
-            if isinstance(observed,dict) and observed.get('provider_failures'): return True
+            for failure in (observed.get('provider_failures') or []) if isinstance(observed,dict) else []:
+                if isinstance(failure,dict) and set(failure.get('codes') or ())&PROVIDER_ERRORS: return True
         return False
+
+    def uncertainty(self):
+        """What leaves a call of this episode uncertain: "harness" when one call's uncertainty is
+        not all the evaluator's own (EVALUATOR_UNCERTAINTY; no observer.json), "evaluator" when
+        it is, "pause" when a pause this episode did not record stopped a call that is otherwise
+        certified (nothing in its records says so: the profile would count it), else None."""
+        paused=[(p.get('kind'),p.get('detail'),p.get('at')) for p in self.resumed]
+        found=None
+        for entry in self.journal.values():
+            try: observed=json.loads((self.directory/entry['dir']/'observer.json').read_text())
+            except (OSError,ValueError): observed={}
+            if not isinstance(observed,dict): observed={}
+            stop=observed.get('stopped_by_pause')
+            if observed.get('partial') is not False or (stop is not None and (
+                    not isinstance(stop,dict)
+                    or (stop.get('kind'),stop.get('detail'),stop.get('at')) not in paused)):
+                errors=[str(e) for e in observed.get('errors') or []]
+                if not observed or not all(any(mark in e for mark in EVALUATOR_UNCERTAINTY)
+                                           for e in errors):
+                    return 'harness'
+                if observed.get('partial') is not False or found is None:
+                    found='evaluator' if observed.get('partial') is not False else 'pause'
+        return found
 
     def pause_stop(self, number):
         """The run's pause stops CLI call `number`, or found it ended: its journal entry (then
@@ -887,33 +922,25 @@ class CliEpisode(runtime.Episode):
         # returns no answer stays a candidate_error.
         if self.cli_failures: return 'discarded','evaluator: '+'; '.join(self.cli_failures)
         status,error=super().ending()
-        if status=='candidate_error' and self.provider_failed():
-            return 'discarded',f'provider: Codex gave up on a turn for a provider error, then the harness failed ({error})'
+        uncertain=self.uncertainty()
+        if status=='candidate_error':
+            if uncertain!='harness' and self.provider_failed():
+                return 'discarded',f'provider: Codex gave up on a turn for a provider error, then the harness failed ({error})'
+            return status,error
         if status=='ok' and not self.journal:
             return 'candidate_error','No independently observed Codex CLI call; unmetered answers are not accepted'
         if status=='ok':
             # Every CLI's observer must certify its coverage. One that a pause cut short counts
-            # only after a pause this episode recorded and went on from (restore: resumed).
-            # The run is discarded only when every call's uncertainty is the evaluator's own
-            # (EVALUATOR_UNCERTAINTY, or a pause this episode did not record): else it is the
-            # harness's failure, so that no harness can make its expensive runs vanish.
-            paused=[(p.get('kind'),p.get('detail'),p.get('at')) for p in self.resumed]
-            uncertain=False
-            for entry in self.journal.values():
-                try: observed=json.loads((self.directory/entry['dir']/'observer.json').read_text())
-                except (OSError,ValueError): observed={}
-                if not isinstance(observed,dict): observed={}
-                stop=observed.get('stopped_by_pause')
-                if observed.get('partial') is not False or (stop is not None and (
-                        not isinstance(stop,dict)
-                        or (stop.get('kind'),stop.get('detail'),stop.get('at')) not in paused)):
-                    errors=[str(e) for e in observed.get('errors') or []]
-                    if not observed or not all(any(mark in e for mark in EVALUATOR_UNCERTAINTY)
-                                               for e in errors):
-                        return 'candidate_error','Codex CLI usage coverage is incomplete; all observed usage is retained'
-                    uncertain=True
-            if uncertain:
-                return 'discarded','measurement: Codex CLI usage coverage is incomplete; all observed usage is retained'
+            # only after a pause this episode recorded and went on from (restore: resumed). An
+            # uncertainty that is not all the evaluator's own is the harness's failure, so that no
+            # harness can make its expensive runs vanish. One that is (uncertainty "evaluator")
+            # leaves the run answered: the judge sees its answer, its token profile says the
+            # measurement is uncertain, and the evaluation discards it if it passes (a wrong
+            # answer still scores 0 at the cap).
+            if uncertain=='harness':
+                return 'candidate_error','Codex CLI usage coverage is incomplete; all observed usage is retained'
+            if uncertain=='pause':
+                return 'discarded','measurement: a pause this episode did not record stopped a CLI call'
             if not any(runtime.count((entry.get('usage') or {}).get(key))
                        for entry in self.journal.values() for key in runtime.TOKEN_KEYS):
                 return 'candidate_error',('No independently observed paid Codex CLI call; '

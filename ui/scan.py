@@ -51,6 +51,7 @@ FIGURES = (
     "pass_with_fix",
     "reject",
     "harness_failures",
+    "discarded",
     "limit_exceeded",
     "tokens_weighted",
     "seconds",

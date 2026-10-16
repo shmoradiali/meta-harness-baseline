@@ -604,6 +604,12 @@ def item_names(context, folder, entry, as_name, step):
     names.update(marker.get("outputs") or {})
     names.update(hidden.get("outputs") or {})
     for inner in step.get("do") or []:
+        if inner.get("kind") == "compute" and "discarded" in (inner.get("outputs") or []):
+            output = names.get(inner.get("id"))
+            if isinstance(output, dict) and "discarded" not in output:
+                # A marker from before a run could be discarded (2026-10-16) discarded none: an
+                # in-memory view for the newer summaries, as for the profile below.
+                names[inner["id"]] = {**output, "discarded": False}
         if inner.get("kind") != "run_harness":
             continue
         output = names.get(inner.get("id"))

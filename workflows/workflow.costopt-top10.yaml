@@ -304,11 +304,13 @@ steps:
         measurement_valid: solver.profile.ok and solver.profile.complete and solver.profile.reported_usage_reconciled
           and not solver.profile.usage_may_be_missing
         # A run that fails for a reason that is not the harness's is discarded (the user's rule,
-        # 2026-10-16): the evaluator cannot certify its measurement, or its own telemetry or the
-        # provider failed (solver.status "discarded"). It is left out of every average below and
-        # counted apart; the k - 1 other runs of its problem give the average. A harness that
-        # crashes, breaks the policy or returns no answer is a HARNESS_FAILURE: score 0, the cap.
-        discarded: solver.status == "discarded" or (solver.status == "ok" and not measurement_valid)
+        # 2026-10-16): its own telemetry or the provider failed (solver.status "discarded"), or it
+        # passed but the evaluator cannot certify its measurement (a wrong answer still scores 0
+        # at the cap). It is left out of every average below and counted apart; the other runs of
+        # its problem give the average. A harness that crashes, breaks the policy or returns no
+        # answer is a HARNESS_FAILURE: score 0, the cap.
+        discarded: solver.status == "discarded" or (solver.status == "ok" and not measurement_valid
+          and verdict.score == 1)
         category: '"DISCARDED" if discarded else verdict.category if solver.status == "ok" else "LIMIT_"
           + verdict.category if judged else "LIMIT_EXCEEDED" if solver.status == "limit" else "HARNESS_FAILURE"'
         score: 0 if discarded else verdict.score if solver.status == "ok" else verdict.score if judged

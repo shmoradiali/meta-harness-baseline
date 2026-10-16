@@ -477,10 +477,10 @@ class CliEpisodeTests(CliFolder):
     def test_uncertain_usage_cannot_be_reported_as_success(self):
         fake=FAKE_EXEC.replace('usage=meter()',"usage={'input_tokens':100,'output_tokens':30}")
         result=self.harness(self.candidate(),[self.fake(fake)],sandbox=False)
-        # A measurement the evaluator cannot certify is not the harness's failure: the run is
-        # discarded (the user's rule, 2026-10-16), its usage kept.
-        self.assertEqual(result['status'],'discarded',result)
-        self.assertIn('measurement: Codex CLI usage coverage is incomplete',result['error'])
+        # An uncertainty that is the evaluator's own is not the harness's failure: the answer is
+        # judged, its usage kept, and its profile says the measurement is uncertain, so the
+        # evaluation never counts it as a success (a pass is discarded, a wrong answer scores 0).
+        self.assertEqual(result['status'],'ok',result)
         self.assertEqual(result['usage']['fake-codex']['input'],100)
         self.assertTrue(result['profile']['usage_may_be_missing'])
 
@@ -758,10 +758,13 @@ pathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('Invented answer
                 name=f'solver-{number:03d}'
                 result=self.harness(source,[self.fake(REAL_SERVER,**environment)],sandbox=False,name=name)
                 # A turn the provider refused for good may be the harness's request: its failure.
-                # A stream failure with no session file is not the harness's: discarded.
-                expected='candidate_error' if environment['FAKE_SCENARIO']=='permanent_failure' else 'discarded'
-                self.assertEqual(result['status'],expected,result)
-                self.assertIn('usage coverage is incomplete',result['error'])
+                # A stream failure with no session file is not the harness's: the answer is judged
+                # and only its measurement is uncertain (the evaluation discards it if it passes).
+                if environment['FAKE_SCENARIO']=='permanent_failure':
+                    self.assertEqual(result['status'],'candidate_error',result)
+                    self.assertIn('usage coverage is incomplete',result['error'])
+                else:
+                    self.assertEqual(result['status'],'ok',result)
                 self.assertEqual(result['calls'],2)  # the harness recovered all the same
                 self.assertGreaterEqual(result['usage']['fake-codex']['input'],200)  # all usage kept
                 self.assertTrue(result['profile']['usage_may_be_missing'])
@@ -1410,6 +1413,26 @@ class BoundaryTests(CliFolder):
         episode.journal[1]['usage']={}
         self.assertEqual(episode.ending(),('candidate_error','No independently observed paid Codex '
                                            'CLI call; unmetered answers are not accepted'))
+
+    def test_only_a_provider_failure_codex_names_discards_a_failed_run(self):
+        # An exec turn failure carries a bare message, whatever caused it: a harness that provokes
+        # one and then fails stays a candidate_error (review of e3a7b10). Codex's own provider
+        # code (responseStreamDisconnected) discards it.
+        import types
+        episode=self.episode()
+        episode.ready=True;episode.process=types.SimpleNamespace(returncode=0)
+        episode.outcome={'status':'error','error':'The harness raised'}
+        call=episode.directory/'call-001';call.mkdir()
+        episode.journal={1:{'number':1,'dir':'call-001','model':'fake-codex','state':'done','usage':{'fresh_input':10}}}
+        for codes,status in (([],'candidate_error'),(['responseStreamDisconnected'],'discarded')):
+            with self.subTest(codes=codes):
+                runtime.write_json(call/'observer.json',{'version':1,'partial':False,'errors':[],'threads':[],
+                    'provider_failures':[{'thread':'t','turn':'exec','message':'stream error','codes':codes}]})
+                self.assertEqual(episode.ending()[0],status)
+        # an uncertainty that is not the evaluator's own keeps the failure the harness's
+        runtime.write_json(call/'observer.json',{'version':1,'partial':True,'errors':['t: the harness interrupted a turn'],
+            'threads':[],'provider_failures':[{'thread':'t','turn':'x','message':'m','codes':['responseStreamDisconnected']}]})
+        self.assertEqual(episode.ending()[0],'candidate_error')
 
     def test_a_call_that_ends_after_the_pause_was_recorded_keeps_it_recorded(self):
         episode=self.episode()

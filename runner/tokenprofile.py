@@ -150,7 +150,7 @@ IN_RESUME = "turn input: resume/continue"
 IN_GOAL = "turn input: goal continuation (auto turn)"
 IN_NOTICE = "turn input: environment and notices"
 SYSTEM = "system prefix (instructions, tools)"
-COMPACT_REQ = "compaction: summary request (not counted by Codex)"
+COMPACT_REQ = "compaction: summary request"  # counted by Codex on an API route, not on the login
 COMPACT_READ = "compaction: summary re-read"
 MISS = "cache miss (earlier context re-read fresh)"
 UNKNOWN_INPUT = "input without a session file (not attributed)"
@@ -198,8 +198,8 @@ LEVERS = {
                      "base_instructions (replaces Codex's own instructions), features.shell_tool "
                      "and web_search (fewer tools)",
     "compaction": "model_auto_compact_token_limit: a lower limit makes every request cheaper but "
-                  "compacts more often (each compaction about 40-50k weighted, not reported by "
-                  "Codex)",
+                  "compacts more often (each compaction is a request over the whole context: "
+                  "see its cost in the compaction row)",
     "cache_misses": "a smaller context (model_auto_compact_token_limit) and fewer requests; the "
                     "misses are the provider's",
     "other": "nothing known: calls without a session file are counted, not attributed",
@@ -1892,6 +1892,7 @@ def build(solver, codex_home=None, source="auto", top=10):
         weigh(r["sub_agents"], next(c["weights"] for c in calls if c["call"] == r["call"]))
         for r in call_rows if r["sub_agents"])
     compaction_weighted = sum(r["compaction_exact"] for r in call_rows)
+    reported_compaction_total = sum(r.get("compaction_reported_weighted") or 0.0 for r in call_rows)
     weighted_all = counted_weighted + compaction_weighted
     attributed = sum(books.values())
     categories = {}
@@ -1907,7 +1908,7 @@ def build(solver, codex_home=None, source="auto", top=10):
             "tokens_entered": round(cat_tokens.get(category, 0)),
             "items": cat_count.get(category, 0),
             "chars": cat_chars.get(category, 0),
-            "counted_by_codex": category != COMPACT_REQ,
+            "counted_by_codex": category != COMPACT_REQ or reported_compaction_total > 0,
         }
     groups = {}
     for name, key, members in GROUPS:
@@ -1927,6 +1928,8 @@ def build(solver, codex_home=None, source="auto", top=10):
         "weighted_all": round(weighted_all, 1),
         "weighted": round(counted_weighted, 1),  # = weighted_counted
         "compaction_requests_not_counted_weighted": round(compaction_weighted, 1),
+        # the compaction requests Codex reported (an API route), counted in "weighted" already
+        "compaction_reported_weighted": round(reported_compaction_total, 1),
         "attributed_weighted": round(attributed, 1),
         "requests": sum(r["requests"] for r in call_rows),
         "compactions": sum(r["compactions"] for r in call_rows),
@@ -2253,11 +2256,21 @@ def highlights(profile):
             f". Levers: {LEVERS['cache_misses']}.")
     if t.get("compactions"):
         hidden = t.get("compaction_requests_not_counted_weighted") or 0
+        reported = t.get("compaction_reported_weighted") or 0
+        cost = weight(COMPACT_REQ) or hidden + reported
+        if reported and not hidden:
+            counted = ("which Codex reports with the other requests (an API route: the token limit "
+                       "counts them, as weighted_all does)")
+        elif hidden and not reported:
+            counted = ("which Codex does not report (the token limit does not count them; "
+                       "weighted_all does)")
+        else:
+            counted = (f"{k(reported)} of them reported by Codex (counted by the token limit), "
+                       f"{k(hidden)} not (weighted_all counts them all)")
         found.append(
             f"Compaction: {t['compactions']} compaction(s); reading the summaries back cost "
             f"{k(weight(COMPACT_READ))} ({pct(share(COMPACT_READ))}). The compaction requests "
-            f"themselves cost {k(hidden)} ({pct(hidden / total)}), which Codex does not report "
-            f"(the token limit does not count them; weighted_all does). Levers: "
+            f"themselves cost {k(cost)} ({pct(cost / total)}), {counted}. Levers: "
             f"{LEVERS['compaction']}.")
     starts = [r["system_prefix"] for r in profile.get("requests", []) if r.get("system_prefix")]
     sessions = len(starts)
@@ -2448,7 +2461,10 @@ def digest(profile, name):
     lines.append(
         f"**{k(t['weighted_all'])} weighted tokens in all** (weighted_all: every request once, "
         f"Codex's compaction requests included) = {k(t['weighted'])} that Codex reports (the "
-        f"unit of the token limit) + {k(hidden)} of compaction requests that it does not. "
+        f"unit of the token limit" + (f"; {k(t['compaction_reported_weighted'])} of them its "
+                                      f"compaction requests, which it reports on an API route"
+                                      if t.get("compaction_reported_weighted") else "") +
+        f") + {k(hidden)} of compaction requests that it does not. "
         f"{t['calls']} call(s), {t['requests']} model requests, {t['compactions']} "
         f"compaction(s), {clock(t.get('active_seconds'))} active; the run ended "
         f"{profile.get('status') or 'unknown'}.")

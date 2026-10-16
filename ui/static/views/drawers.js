@@ -22,6 +22,7 @@ export const CATEGORY = {
   PASS_WITH_FIX: ['fix', '✎', 'Pass with fix'],
   REJECT: ['zero', '✗', 'Rejected'],
   HARNESS_FAILURE: ['fail', '!', 'Harness failed'],
+  DISCARDED: ['other', '○', 'Discarded (not the harness\'s failure: left out of every average)'],
   LIMIT_EXCEEDED: ['limit', '■', 'Stopped at the limit (no output)'],
   LIMIT_PASS: ['pass', '✓', 'Pass (ANSWER.md at the limit)'],
   LIMIT_PASS_WITH_FIX: ['fix', '✎', 'Pass with fix (ANSWER.md at the limit)'],
@@ -144,7 +145,7 @@ function solverView(solver, dir) {
       '. Everything is saved: Continue resumes this very harness run in its working folder. A call that had finished is not paid for again, '
       + 'and a call that was running resumes its session (a goal session its thread) in a new call. Only a session that is gone is replaced by a new one, with a warning.') : null,
     solver.interrupted && !paused && !solver.stopped_at ? note('warn', 'This harness run was stopped or cancelled before it returned. It is not a failure: a resumed search runs the harness on this problem again.') : null,
-    !solver.interrupted && result.error && !solver.stopped_at ? note('bad', h('strong', null, result.status === 'infrastructure_error' ? 'Infrastructure failure (unscored): ' : 'The harness failed: '), result.error) : null,
+    !solver.interrupted && result.error && !solver.stopped_at ? note('bad', h('strong', null, result.status === 'infrastructure_error' ? 'Infrastructure failure (unscored): ' : result.status === 'discarded' ? 'Discarded (not counted, not the harness\'s failure): ' : 'The harness failed: '), result.error) : null,
     solver.warnings.length ? note('warn', h('strong', null, solver.warnings.length === 1 ? 'Warning:' : `Warnings (${solver.warnings.length}):`),
       h('ul', { class: 'small', style: { margin: '4px 0 0', paddingLeft: '1.2em' } }, solver.warnings.map((text) => h('li', null, text)))) : null,
     resumedLine(solver),
@@ -306,6 +307,7 @@ export async function openEvaluation(dir, options = {}) {
         detail.judge_hidden ? note('info', `The judge's records are in ${detail.judge_hidden}, in a run folder this workflow file does not name, so they are not shown.`) : null,
         detail.judges.length ? detail.judges.map((review) => reviewView(review, detail.judge_dir))
           : result && result.category === 'HARNESS_FAILURE' ? note('info', 'A harness that returns no proof is not judged.')
+            : result && result.category === 'DISCARDED' ? note('info', 'A discarded run that returned no answer is not judged.')
             : result && result.category === 'LIMIT_EXCEEDED' ? note('info', 'A problem stopped at a limit with no text to judge is not judged.')
             : detail.judge_hidden ? null : note('info', 'The proof has not been judged yet.'),
         detail.judge_dir ? h('p', { class: 'tiny muted mono' }, 'Judge records: ', detail.judge_dir) : null));
