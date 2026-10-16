@@ -106,7 +106,7 @@ plugins=true
         (source / "models_cache.json").write_text('{"models": [{"slug": "m"}]}')
         key = self.root / "api-key"
         key.write_text("cp-test-api-secret\n")
-        model = {"command": [str(self.native)], "name": "base_model", "api_key": f"file:{key}",
+        model = {"command": [str(self.native)], "name": "base_model", "model": "m", "api_key": f"file:{key}",
                  "api_url": "https://proxy.example/", "api_header": "mbk-test-source"}
         resolved = env.resolve(model, self.base)
         self.assertEqual(resolved.provider, "mh_api")
@@ -114,8 +114,9 @@ plugins=true
         self.assertEqual(resolved.environment["MH_CODEX_API_KEY"], "cp-test-api-secret")
         self.assertNotIn("secret", repr(resolved))
         self.assertNotIn("secret", json.dumps(resolved.command))
-        self.assertEqual(resolved.route(), {"provider": "mh_api", "from": "api_key",
-                                            "openai_base_url": "https://proxy.example/v1"})
+        route = resolved.route()
+        self.assertEqual({key: route[key] for key in ("provider", "from", "openai_base_url")},
+                         {"provider": "mh_api", "from": "api_key", "openai_base_url": "https://proxy.example/v1"})
         target, work = self.root / "private", self.root / "work"
         resolved.install_home(target, work)
         config = tomllib.loads((target / "config.toml").read_text())
@@ -126,8 +127,11 @@ plugins=true
             "supports_standalone_web_search": True,
             "http_headers": {"X-CLIProxy-Source": "mbk-test-source"}}})
         self.assertFalse((target / "auth.json").exists())  # no login: the account stays out
-        # outside a flow the catalog is the trusted home's own file (in a flow: the run's copy)
-        self.assertEqual(config["model_catalog_json"], str(source / "models_cache.json"))
+        # outside a flow the catalog is the trusted home's own file (in a flow: the run's copy),
+        # copied into the private home, from which Codex reads it
+        self.assertEqual(config["model_catalog_json"], str((target / "codex-models.json").resolve()))
+        self.assertEqual((target / "codex-models.json").read_text(), (source / "models_cache.json").read_text())
+        self.assertEqual(resolved.route()["catalog"], str(source / "models_cache.json"))
         self.assertTrue((target / "models_cache.json").is_file())
         for path in target.rglob("*"):
             if path.is_file():
@@ -174,33 +178,73 @@ plugins=true
         self.assertEqual(engine.shown("file:~/key", "models.judge.api_key"), "file:~/key")
         # A legacy goal session (llm(goal=True)): the same provider, the scrub last, no key.
         model = {"effort": "max", "api_key": "k-secret", "api_url": "https://proxy.example",
-                 "shell_env": {"CPLUS_INCLUDE_PATH": "/sdk"}}
+                 "shell_env": {"CPLUS_INCLUDE_PATH": "/sdk"}, "env": {"CODEX_HOME": str(self.root / "none")}}
         overrides = goal.config_overrides(model)
         self.assertEqual(overrides["model_provider"], "mh_api")
         self.assertEqual(overrides["model_providers.mh_api"]["base_url"], "https://proxy.example/v1")
         self.assertEqual(list(overrides)[-1], "shell_environment_policy.ignore_default_excludes")
         self.assertNotIn("k-secret", repr(overrides))
 
-    def test_a_runs_model_catalog_is_frozen_at_its_first_call(self):
+    def test_a_runs_model_catalog_is_frozen_checked_and_repaired(self):
         import runtime
         home = self.source_home("")
-        (home / "models_cache.json").write_text('{"models": [{"slug": "first"}]}')
+        source = home / "models_cache.json"
+        source.write_text('{"models": [{"slug": "m", "v": "one"}]}')
         records = self.root / "records"
         environment = {"CODEX_HOME": str(home)}
-        with patch.object(runtime, "RUN_TAG", str(records)):
-            frozen = runtime.api_catalog({}, environment)
-            self.assertEqual(frozen, records / "private" / "codex-models.json")
-            self.assertIn("first", frozen.read_text())
-            (home / "models_cache.json").write_text('{"models": [{"slug": "refreshed"}]}')
-            self.assertEqual(runtime.api_catalog({}, environment), frozen)  # a later call: the copy
-            self.assertIn("first", frozen.read_text())
-            route = runtime.api_route({"api_key": "k", "env": environment})
+        warnings = []
+        frozen = records / "private" / "codex-models.json"
+        with patch.object(runtime, "RUN_TAG", str(records)), patch.object(runtime, "CATALOG_WAIT", 0), \
+                patch.object(runtime, "WARN", lambda text, where: warnings.append(text)):
+            # the source is being rewritten at the first call (empty), then whole: the copy is taken again
+            real, calls = runtime.shutil.copyfile, []
+            def torn(src, dst):
+                calls.append(src)
+                if len(calls) == 1:
+                    Path(dst).write_text("")
+                    return dst
+                return real(src, dst)
+            with patch.object(runtime.shutil, "copyfile", torn):
+                self.assertEqual(runtime.api_catalog({"model": "m", "command": [str(self.native)]}, environment), frozen)
+            self.assertEqual(len(calls), 2)
+            source.write_text('{"models": [{"slug": "m", "v": "two"}]}')  # refreshed later: not taken
+            self.assertEqual(runtime.api_catalog({"model": "m", "command": [str(self.native)]}, environment), frozen)
+            self.assertIn('"one"', frozen.read_text())
+            route = runtime.api_route({"api_key": "k", "model": "m", "env": environment})
             self.assertEqual(route.settings(), {"model_catalog_json": str(frozen)})
-        (home / "models_cache.json").write_text('{"not": "a catalog"}')
-        with patch.object(runtime, "RUN_TAG", str(self.root / "other-run")):
-            self.assertIsNone(runtime.api_catalog({}, environment))  # no catalog: Codex's own
-            self.assertEqual(runtime.api_route({"api_key": "k", "env": environment}).settings(), {})
-        self.assertFalse(list((self.root / "records" / "private").glob(".codex-models.json.*")))
+            self.assertEqual(route.route()["catalog"], str(frozen))
+            self.assertEqual(route.route()["catalog_sha256"], runtime.digest(frozen))
+            # a model the frozen catalog lacks: Codex's built-in catalog, and a warning
+            self.assertIsNone(runtime.api_catalog({"model": "other", "command": [str(self.native)]}, environment))
+            self.assertEqual(runtime.api_route({"api_key": "k", "model": "other", "env": environment}).route()["catalog"],
+                             "built-in")
+            # a frozen file that is not a catalog is replaced by a checked copy
+            frozen.write_text("{cut")
+            self.assertEqual(runtime.api_catalog({"model": "m", "command": [str(self.native)]}, environment), frozen)
+            self.assertIn('"two"', frozen.read_text())
+            # no usable source at all: no catalog, one warning
+            source.write_text('{"not": "a catalog"}')
+            with patch.object(runtime, "RUN_TAG", str(self.root / "other-run")):
+                self.assertIsNone(runtime.api_catalog({"model": "m", "command": [str(self.native)]}, environment))
+                self.assertIsNone(runtime.api_catalog({"model": "m", "command": [str(self.native)]}, environment))
+        self.assertEqual(sum("has no other" in text for text in warnings), 1)
+        self.assertEqual(sum("no usable model catalog" in text for text in warnings), 1)
+        self.assertFalse(list((records / "private").glob(".codex-models.json.*")))
+
+    @unittest.skipUnless(Path("/Users/yonggangjiang/.codex/packages/standalone/releases/0.160.0-aarch64-apple-darwin/bin/codex").is_file(),
+                         "needs the native Codex 0.160.0")
+    def test_codex_refuses_a_catalog_with_a_value_it_does_not_know(self):
+        import runtime
+        codex = "/Users/yonggangjiang/.codex/packages/standalone/releases/0.160.0-aarch64-apple-darwin/bin/codex"
+        good = self.root / "good.json"
+        good.write_text(json.dumps({"models": [{
+            "slug": "m", "display_name": "m", "description": "d", "default_reasoning_level": "medium",
+            "supported_reasoning_levels": [], "shell_type": "shell_command", "visibility": "list",
+            "supported_in_api": True, "priority": 1}]}))
+        bad = self.root / "bad.json"
+        bad.write_text(good.read_text().replace('"shell_command"', '"future_shell"'))
+        self.assertFalse(runtime.codex_parses_catalog(codex, bad))
+        self.assertTrue(runtime.codex_parses_catalog(sys.executable, bad))  # not Codex: not checked
 
     def test_a_login_route_is_recorded_as_built_in_or_its_base_url(self):
         resolved = env.resolve({"command": [str(self.native)]}, self.base)

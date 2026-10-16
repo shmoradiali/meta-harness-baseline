@@ -2129,8 +2129,11 @@ class ApiRoute:
         return {"model_catalog_json": str(self.catalog)} if self.catalog else {}
 
     def route(self):
-        """launch.json's "route" (goal.provider_route's shape), as the token profile lists it."""
-        return {"provider": API_PROVIDER, "openai_base_url": self.base_url, "from": "api_key"}
+        """launch.json's "route" (goal.provider_route's shape), as the token profile lists it, with
+        the model catalog the call got (its file and sha256, or "built-in")."""
+        catalog = {"catalog": str(self.catalog), "catalog_sha256": digest(self.catalog)} \
+            if self.catalog else {"catalog": "built-in"}
+        return {"provider": API_PROVIDER, "openai_base_url": self.base_url, "from": "api_key", **catalog}
 
 
 def api_route(model, environment=None):
@@ -2192,40 +2195,120 @@ def api_route(model, environment=None):
 
 
 def api_catalog(model, environment=None):
-    """The model catalog file of an API route's calls (API_CATALOG), or None (Codex's built-in one):
-    in a flow, the run's frozen copy in <records>/private/, made by its first call from the trusted
-    Codex home's models_cache.json (CODEX_HOME, else ~/.codex); outside a flow (check, tests), that
-    file itself. A source that is not a catalog ({"models": [...]}) gives None. Never raises."""
+    """The model catalog file of an API route's calls (API_CATALOG), or None (Codex's built-in one).
+    In a flow: the run's frozen copy in <records>/private/, made once from the trusted Codex home's
+    models_cache.json (codex_home(environment)) and accepted only when it is a whole catalog that
+    lists the call's model and that this run's own Codex parses (codex_parses_catalog: `codex debug
+    models`, offline). The source is rewritten in place by any Codex of the account, every few
+    minutes (a read may find it empty or cut), so a bad copy is taken again, up to CATALOG_TRIES
+    times, and a frozen file that is not a catalog is replaced. Outside a flow (check, tests): the
+    source itself. A call that gets no catalog, or a frozen one without its model, uses Codex's
+    built-in catalog, with a warning. Never raises."""
+    slug = model.get("model")
     try:
-        source = codex_home({**os.environ, **(environment or {})}) / "models_cache.json"
+        if environment is None:
+            environment = {**cli_environment(), **text_values(model.get("env"))}
+        source = codex_home(environment) / "models_cache.json"
         if not RUN_TAG:
-            return source if catalog_file(source) else None
+            return source if slug in catalog_models(source) else None
         frozen = Path(RUN_TAG) / "private" / API_CATALOG
-        if catalog_file(frozen):
-            return frozen
-        if not catalog_file(source):
-            return None
-        frozen.parent.mkdir(parents=True, exist_ok=True)
-        temporary = frozen.with_name(f".{API_CATALOG}.{uuid.uuid4().hex}")
-        shutil.copyfile(source, temporary)
-        try:  # the first of simultaneous calls wins; the others use its copy
-            os.link(temporary, frozen)
-        except FileExistsError:
-            pass
-        finally:
-            temporary.unlink(missing_ok=True)
-        return frozen if catalog_file(frozen) else None
-    except Exception:  # noqa: BLE001 -- no catalog is Codex's built-in one, never a failed call
-        return None
+        with CATALOG_LOCK:  # the episodes and judges of one run.py start in its threads
+            found = catalog_models(frozen)
+            if found:
+                if slug in found:
+                    return frozen
+                catalog_warning(f"the run's model catalog {frozen} has no {slug}: its calls use "
+                                "Codex's built-in catalog", frozen)
+                return None
+            command = (model.get("command") or ["codex"])[0]
+            frozen.parent.mkdir(parents=True, exist_ok=True)
+            for attempt in range(CATALOG_TRIES):
+                temporary = frozen.with_name(f".{API_CATALOG}.{uuid.uuid4().hex}")
+                try:
+                    shutil.copyfile(source, temporary)
+                    if slug in catalog_models(temporary) and codex_parses_catalog(command, temporary):
+                        os.replace(temporary, frozen)
+                        return frozen
+                finally:
+                    temporary.unlink(missing_ok=True)
+                time.sleep(CATALOG_WAIT * (attempt + 1))
+        catalog_warning(f"no usable model catalog in {source} (not a whole catalog, without {slug}, "
+                        "or not one this Codex parses): the calls use Codex's built-in catalog "
+                        "(for gpt-6.1-sol a 258.4k window instead of the account's 475k)", frozen)
+    except Exception as error:  # noqa: BLE001 -- no catalog is Codex's built-in one, never a failed call
+        catalog_warning(f"the model catalog could not be prepared ({type(error).__name__}: {error}): "
+                        "the calls use Codex's built-in catalog", RUN_TAG or "")
+    return None
 
 
-def catalog_file(path):
-    """Whether `path` holds a model catalog: a JSON object with a nonempty "models" list."""
+CATALOG_LOCK = threading.Lock()
+CATALOG_TRIES = 6
+CATALOG_WAIT = 0.5  # seconds, times the attempt
+CATALOG_WARNED = set()  # (records folder, text): each warning once per run
+
+
+def catalog_models(path):
+    """The model slugs a catalog file lists ({"models": [{"slug": ...}, ...]}), or an empty set when
+    it is not one (missing, empty, cut, not JSON)."""
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        return set()
+    models = data.get("models") if isinstance(data, dict) else None
+    if not isinstance(models, list):
+        return set()
+    return {entry["slug"] for entry in models if isinstance(entry, dict) and isinstance(entry.get("slug"), str)}
+
+
+def catalog_file(path):
+    """Whether `path` holds a model catalog that lists at least one model."""
+    return bool(catalog_models(path))
+
+
+def codex_parses_catalog(command, path):
+    """Whether this Codex parses the catalog file: `codex debug models` with it renders the catalog
+    (Codex 0.160.0 refuses a catalog with a value it does not know, as a newer Codex may write, and
+    then every call would fail at its start). Offline: a throwaway home, a provider at a closed local
+    port, a dummy key. A command that is not a native `codex` executable (a test's fake CLI, run by
+    Python) is not checked."""
+    command = shutil.which(command) or command  # a bare name, as the CLI is found on PATH
+    if not Path(command).name.startswith("codex"):
+        return True
+    try:
+        with Path(command).open("rb") as stream:
+            native = stream.read(4).startswith((b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
+                                                b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"MZ"))
+    except OSError:
         return False
-    return isinstance(data, dict) and isinstance(data.get("models"), list) and bool(data["models"])
+    if not native:
+        return True
+    provider = {"name": "catalog check", "base_url": "http://127.0.0.1:9/v1", "env_key": API_KEY_VARIABLE,
+                "wire_api": "responses"}
+    with tempfile.TemporaryDirectory(prefix="mh-catalog-check-") as home:
+        try:
+            done = subprocess.run(
+                [command, "debug", "models", "-c", f"model_provider={toml_value(API_PROVIDER)}",
+                 "-c", f"model_providers.{API_PROVIDER}={toml_value(provider)}",
+                 "-c", f"model_catalog_json={toml_value(str(path))}"],
+                env={"HOME": os.environ.get("HOME", home), "PATH": "/usr/bin:/bin", "CODEX_HOME": home,
+                     API_KEY_VARIABLE: "catalog-check"},
+                capture_output=True, timeout=60, check=False)
+        except (OSError, subprocess.SubprocessError):
+            return False
+    try:
+        rendered = json.loads(done.stdout.decode("utf-8", "replace"))
+    except ValueError:
+        return False
+    return done.returncode == 0 and isinstance(rendered, dict) and bool(rendered.get("models"))
+
+
+def catalog_warning(text, where):
+    """A warning about an API route's model catalog, once per run (warn: the run's warnings)."""
+    key = (str(RUN_TAG), text)
+    if key in CATALOG_WARNED:
+        return
+    CATALOG_WARNED.add(key)
+    warn(f"API route: {text}", {"source": "api_catalog", "where": str(where)})
 
 
 # What a call's own settings may never change, set again after them: codex_once's and

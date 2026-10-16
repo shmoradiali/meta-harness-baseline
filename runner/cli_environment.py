@@ -191,8 +191,16 @@ class Environment:
                         shutil.copyfileobj(incoming, outgoing)
             if destination.exists():
                 destination.chmod(0o600)
+        config = copy.deepcopy(self._config)
+        if self.api is not None and self.api.catalog:
+            # the run's frozen model catalog, copied into this home: Codex reads it from here, also
+            # inside runner.cli_transport_sandbox's outer profile, which cannot read <records>/private
+            catalog = target / runtime.API_CATALOG
+            shutil.copyfile(self.api.catalog, catalog)
+            catalog.chmod(0o600)
+            config["model_catalog_json"] = str(catalog.resolve())
         with self._lock:
-            self._homes[str(target.resolve())] = copy.deepcopy(self._config)
+            self._homes[str(target.resolve())] = config
             self.ensure_untrusted(target, work)
 
     def ensure_untrusted(self, home, cwd):

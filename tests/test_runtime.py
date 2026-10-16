@@ -417,7 +417,8 @@ class CodexCallTests(Folder):
         key = self.file("api-key", "cp-test-api-secret\n")
         model = {**codex_student("ok", "--fake-env"), "api_key": f"file:{key}",
                  "api_url": "https://proxy.example", "api_header": "mbk-test-source",
-                 "shell_env": {"CPLUS_INCLUDE_PATH": "/sdk/c++/v1"}}
+                 "shell_env": {"CPLUS_INCLUDE_PATH": "/sdk/c++/v1"},
+                 "env": {"CODEX_HOME": str(self.root / "no-codex-home")}}  # no catalog: hermetic
         temp = self.root / "judge-temp"
         own = {**runtime.CODEX_TRIMS, "shell_environment_policy.ignore_default_excludes": True}
         with patch.object(runtime, "CODEX_TRIMS", own):

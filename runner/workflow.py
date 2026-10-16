@@ -936,6 +936,11 @@ def check_api(warn, where, entry, resolved):
              "has it (the run's records keep one, and git if the file is tracked); file:PATH "
              "keeps it in a file of its own", f"{where}.api_key")
     url = entry.get("api_url")
+    if url in (None, "") and entry.get("web_search", "live") != "disabled":
+        warn(f"{where}.api_url is not set, so the calls go to {API_DEFAULT_URL}, which has no Codex "
+             "standalone web search (<api_url>/v1/alpha/search, as CLIProxyAPI serves it): every web "
+             "search of this model would fail; set its web_search: disabled or an api_url that serves "
+             "it", f"{where}.api_key")
     if url not in (None, "") and not (isinstance(url, str)
                                       and re.fullmatch(r"https?://[^\s/?#]+(/[^\s?#]*)?", url.strip())):
         warn(f"{where}.api_url must be an http(s) URL, e.g. {API_DEFAULT_URL}: a call of this "
