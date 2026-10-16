@@ -477,8 +477,10 @@ class CliEpisodeTests(CliFolder):
     def test_uncertain_usage_cannot_be_reported_as_success(self):
         fake=FAKE_EXEC.replace('usage=meter()',"usage={'input_tokens':100,'output_tokens':30}")
         result=self.harness(self.candidate(),[self.fake(fake)],sandbox=False)
-        self.assertEqual(result['status'],'candidate_error',result)
-        self.assertIn('usage coverage is incomplete',result['error'])
+        # A measurement the evaluator cannot certify is not the harness's failure: the run is
+        # discarded (the user's rule, 2026-10-16), its usage kept.
+        self.assertEqual(result['status'],'discarded',result)
+        self.assertIn('measurement: Codex CLI usage coverage is incomplete',result['error'])
         self.assertEqual(result['usage']['fake-codex']['input'],100)
         self.assertTrue(result['profile']['usage_may_be_missing'])
 
@@ -755,7 +757,10 @@ pathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('Invented answer
             with self.subTest(environment=environment):
                 name=f'solver-{number:03d}'
                 result=self.harness(source,[self.fake(REAL_SERVER,**environment)],sandbox=False,name=name)
-                self.assertEqual(result['status'],'candidate_error',result)
+                # A turn the provider refused for good may be the harness's request: its failure.
+                # A stream failure with no session file is not the harness's: discarded.
+                expected='candidate_error' if environment['FAKE_SCENARIO']=='permanent_failure' else 'discarded'
+                self.assertEqual(result['status'],expected,result)
                 self.assertIn('usage coverage is incomplete',result['error'])
                 self.assertEqual(result['calls'],2)  # the harness recovered all the same
                 self.assertGreaterEqual(result['usage']['fake-codex']['input'],200)  # all usage kept
@@ -1395,8 +1400,10 @@ class BoundaryTests(CliFolder):
             'stopped_by_pause':{**pause,'stopped_at':1.0},'stop_effects':['CLI exited with code -9']})
         episode.journal={1:{'number':1,'dir':'call-001','model':'fake-codex','state':'paused',
                             'usage':{'fresh_input':10},'stopped_by_pause':pause}}
-        for resumed,status in (([],'candidate_error'),([{**pause,'at':'2026-10-14T18:00:01+00:00'}],
-                               'candidate_error'),([pause],'ok')):
+        # A call a pause stopped that this episode did not record: its measurement cannot be
+        # certified, and nothing in it is the harness's doing, so the run is discarded.
+        for resumed,status in (([],'discarded'),([{**pause,'at':'2026-10-14T18:00:01+00:00'}],
+                               'discarded'),([pause],'ok')):
             with self.subTest(resumed=resumed):
                 episode.resumed=resumed  # restore() fills it from state.json's recorded pauses
                 self.assertEqual(episode.ending()[0],status)

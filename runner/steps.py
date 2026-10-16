@@ -760,7 +760,7 @@ def run_harness(step, context):
     if status == "paused":
         pause = record.get("pause") or {}
         raise runtime.Interruption(pause.get("kind", "stopped"), pause.get("detail", ""))
-    if status not in ("ok", "limit", "candidate_error"):
+    if status not in ("ok", "limit", "candidate_error", "discarded"):
         raise Blocked(
             f"the harness run in {folder} ended with {status}: {record.get('error')}; Continue "
             "starts a new try"
@@ -817,7 +817,8 @@ def harness_try(parent, name, sandbox_root, context):
     if tries:
         latest = tries[-1]
         result = read_json_file(latest / "result.json")
-        if isinstance(result, dict) and result.get("status") in ("ok", "limit", "candidate_error"):
+        if isinstance(result, dict) and result.get("status") in ("ok", "limit", "candidate_error",
+                                                                  "discarded"):
             return latest, "finished"
         state = read_json_file(latest / runtime.STATE_FILE)
         if result is None and isinstance(state, dict) and state.get("status") in ("running", "paused"):

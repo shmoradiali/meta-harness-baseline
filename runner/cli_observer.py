@@ -547,7 +547,7 @@ class Observer:
             return
         compact = {row["payload"].get("compaction_response_id") for row in rows
                    if row.get("type") == "compacted" and isinstance(row.get("payload"), dict)}
-        seen, selected, total = {}, [], zero()
+        seen, selected, total, compacted = {}, [], zero(), zero()
         rollout_active, rollout_ended, rollout_failed = set(), set(), set()
         for row in rows:
             payload = row.get("payload") or {}
@@ -614,8 +614,19 @@ class Observer:
             if response not in compact:
                 for key in KEYS:
                     total[key] += raw[key]
+            else:
+                for key in KEYS:
+                    compacted[key] += raw[key]
         state["response_ids"] = selected
-        if any(state["meter"].spent[key] > total[key] for key in KEYS):
+        reported = {key: total[key] + compacted[key] for key in KEYS}
+        if (any(state["meter"].spent[key] > total[key] for key in KEYS) and any(compacted.values())
+                and all(state["meter"].spent[key] == reported[key] for key in KEYS)):
+            # Codex of a provider of its own (an API route) compacts with an ordinary request and
+            # counts it in the thread's running total, which the login's Codex leaves out: the
+            # persisted requests, its compaction requests included, cover that total exactly
+            # (2026-10-16: every compacting run of the fresh top-eight run was otherwise uncertain).
+            total = reported
+        elif any(state["meter"].spent[key] > total[key] for key in KEYS):
             self._error(f"{thread}: live usage exceeds persisted request coverage")
             # Never erase reported spending merely because a rollout is incomplete.
             total = {key: max(total[key], state["meter"].spent[key]) for key in KEYS}

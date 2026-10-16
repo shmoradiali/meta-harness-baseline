@@ -5581,7 +5581,10 @@ class Episode:
     It ends in one of five ways (run() returns the record): the harness returns ("ok" or
     "candidate_error"), a call fails for good ("infrastructure_error"), the problem's time or token
     limit is reached ("limit": stopped, no output), or the run is interrupted (INTERRUPT):
-    "paused", with everything saved in state.json for a later Episode with resume=True."""
+    "paused", with everything saved in state.json for a later Episode with resume=True. A
+    codex-cli-v1 episode (cli_episode.CliEpisode) may also end "discarded": it failed for a reason
+    that is not the harness's (its measurement cannot be certified, the evaluator's telemetry or
+    the provider failed), and the evaluation leaves it out of every average."""
 
     def __init__(self, source, problem, models, limits, directory, **options):
         self.source = Path(source).resolve()
@@ -6828,7 +6831,7 @@ class Episode:
             except OSError as problem:
                 self.warnings.append(f"Work folder not copied ({problem}); kept {self.episode}")
         carried = {}
-        if (self.carry_folders and status in ("ok", "limit", "candidate_error")
+        if (self.carry_folders and status in ("ok", "limit", "candidate_error", "discarded")
                 and self.work is not None and self.work.is_dir()):
             try:
                 carried = self.carry_out()

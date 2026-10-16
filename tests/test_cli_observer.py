@@ -142,6 +142,45 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(profile["summary"]["weighted_all"], 142)
         self.assertEqual((observer.directory / "response.txt").read_text(), "Complete proof.")
 
+    def app_server_usage(self, observer, thread, total, last):
+        self.rpc(observer, "thread/tokenUsage/updated", threadId=thread, turnId="turn",
+                 tokenUsage={"total": cli_observer.camel(total), "last": cli_observer.camel(last)})
+
+    def test_a_compaction_codex_counts_live_is_certified_and_counted(self):
+        # Codex of a provider of its own (an API route, 2026-10-16) compacts with an ordinary
+        # request and counts it in the thread's live total, which the login's Codex leaves out:
+        # the persisted requests, the compaction one included, cover that total exactly.
+        self.session("main")
+        observer = self.observer(transport="app-server")
+        self.rpc_start(observer, "main", 1)
+        self.request("main", "ordinary", raw(100, 10, 40, 4))
+        self.app_server_usage(observer, "main", raw(100, 10, 40, 4), raw(100, 10, 40, 4))
+        self.request("main", "summary", raw(20, 2), compact=True)
+        self.app_server_usage(observer, "main", raw(120, 12, 40, 4), raw(20, 2))
+        self.completed("main")
+        self.rpc_end(observer, "main")
+        usage = observer.finish()
+        self.assertFalse(usage["partial"])
+        self.assertEqual((usage["input"], usage["output"]), (120, 12))
+        profile = self.profile([usage])
+        self.assertFalse(profile["summary"]["usage_may_be_missing"])
+        self.assertTrue(profile["summary"]["reported_usage_reconciled"])
+        self.assertEqual(profile["summary"]["weighted_counted"], 142)  # the compaction counted
+        self.assertEqual(profile["summary"]["weighted_all"], 142)  # and not twice
+
+    def test_a_live_total_above_its_requests_and_compactions_stays_uncertain(self):
+        self.session("main")
+        observer = self.observer(transport="app-server")
+        self.rpc_start(observer, "main", 1)
+        self.request("main", "ordinary", raw(100, 10, 40, 4))
+        self.request("main", "summary", raw(20, 2), compact=True)
+        self.app_server_usage(observer, "main", raw(130, 12, 40, 4), raw(130, 12, 40, 4))
+        self.completed("main")
+        self.rpc_end(observer, "main")
+        usage = observer.finish()
+        self.assertTrue(usage["partial"])
+        self.assertIn("main: live usage exceeds persisted request coverage", observer.errors)
+
     def test_resume_excludes_prior_lifetime_and_replayed_totals(self):
         self.session("main", at=self.start - 50)
         self.request("main", "old", raw(1000, 100, 300), at=self.start - 40)

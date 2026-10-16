@@ -301,13 +301,19 @@ steps:
       kind: compute
       compute:
         judged: solver.status == "ok" or (solver.status == "limit" and strip(solver.draft) != "")
-        category: verdict.category if solver.status == "ok" else "LIMIT_" + verdict.category if judged
-          else "LIMIT_EXCEEDED" if solver.status == "limit" else "HARNESS_FAILURE"
-        score: verdict.score if solver.status == "ok" else verdict.score if judged and draft_counts else
-          0
-        cap: limits.problem_token_limit
         measurement_valid: solver.profile.ok and solver.profile.complete and solver.profile.reported_usage_reconciled
           and not solver.profile.usage_may_be_missing
+        # A run that fails for a reason that is not the harness's is discarded (the user's rule,
+        # 2026-10-16): the evaluator cannot certify its measurement, or its own telemetry or the
+        # provider failed (solver.status "discarded"). It is left out of every average below and
+        # counted apart; the k - 1 other runs of its problem give the average. A harness that
+        # crashes, breaks the policy or returns no answer is a HARNESS_FAILURE: score 0, the cap.
+        discarded: solver.status == "discarded" or (solver.status == "ok" and not measurement_valid)
+        category: '"DISCARDED" if discarded else verdict.category if solver.status == "ok" else "LIMIT_"
+          + verdict.category if judged else "LIMIT_EXCEEDED" if solver.status == "limit" else "HARNESS_FAILURE"'
+        score: 0 if discarded else verdict.score if solver.status == "ok" else verdict.score if judged
+          and draft_counts else 0
+        cap: limits.problem_token_limit
         spent: solver.profile.weighted_all if measurement_valid else cap
         effective_tokens: spent if score == 1 and solver.status == "ok" and spent <= cap else cap
       outputs:
@@ -316,6 +322,7 @@ steps:
       - spent
       - effective_tokens
       - measurement_valid
+      - discarded
       save:
         result.json:
           id: problem.id
@@ -342,34 +349,35 @@ steps:
           solver_dir: solver.folder
           judge_dir: judge.folder if judged else None
           measurement_valid: measurement_valid
+          discarded: discarded
     summary:
       problems:
         distinct: problem.base
       solved:
         distinct: problem.base
-        where: result.score == 1 and problem.tier == "search"
+        where: result.score == 1 and problem.tier == "search" and not result.discarded
       runs:
         count: true
       cand_runs:
-        count: problem.tier == "search"
+        count: problem.tier == "search" and not result.discarded
       cand_pass:
         sum: result.score
-        where: problem.tier == "search"
+        where: problem.tier == "search" and not result.discarded
       cand_cost:
         sum: result.effective_tokens
-        where: problem.tier == "search"
+        where: problem.tier == "search" and not result.discarded
       cand_pass_rate:
         mean: result.score
-        where: problem.tier == "search"
+        where: problem.tier == "search" and not result.discarded
       cand_cost_mean:
         mean: result.effective_tokens
-        where: problem.tier == "search"
+        where: problem.tier == "search" and not result.discarded
       cand_solved_problems:
         distinct: problem.base
-        where: problem.tier == "search" and result.score == 1
+        where: problem.tier == "search" and result.score == 1 and not result.discarded
       pass_weighted_mean:
         mean: result.spent
-        where: problem.tier == "search" and result.score == 1 and result.measurement_valid
+        where: problem.tier == "search" and result.score == 1 and result.measurement_valid and not result.discarded
       pass:
         count: result.category == "PASS"
       pass_with_fix:
@@ -384,13 +392,15 @@ steps:
         count: result.category == "LIMIT_EXCEEDED"
       harness_failures:
         count: result.category == "HARNESS_FAILURE"
+      discarded:   # failed for a reason that is not the harness's: in no average above
+        count: result.discarded
       tokens_total:
         sum: solver.tokens.total
       tokens_weighted:
         sum: solver.tokens.weighted
       tokens_weighted_solved:
         sum: solver.tokens.weighted
-        where: result.score == 1 and problem.tier == "search"
+        where: result.score == 1 and problem.tier == "search" and not result.discarded
       seconds:
         sum: solver.seconds
       memory_peak_mb_max:
@@ -399,70 +409,70 @@ steps:
         sum: solver.calls
       profiled:
         count: solver.profile.complete
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       weighted_real_mean:
         mean: solver.profile.weighted_real
-        where: problem.tier == "search" and result.measurement_valid
+        where: problem.tier == "search" and result.measurement_valid and not result.discarded
       weighted_all_mean:
         mean: solver.profile.weighted_all
-        where: problem.tier == "search" and result.measurement_valid
+        where: problem.tier == "search" and result.measurement_valid and not result.discarded
       interrupted:
         count: solver.profile.interruptions > 0
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       interruption_weighted:
         sum: solver.profile.interruption_weighted
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       compaction_weighted:
         sum: solver.profile.compaction_weighted
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       requests:
         sum: solver.profile.requests
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       share_reasoning:
         mean: solver.profile.shares.reasoning
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       share_output:
         mean: solver.profile.shares.output
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       share_web:
         mean: solver.profile.shares.web
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       share_shell:
         mean: solver.profile.shares.shell
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       share_tool_outputs:
         mean: solver.profile.shares.tool_outputs
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       share_turn_inputs:
         mean: solver.profile.shares.turn_inputs
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       share_system_prefix:
         mean: solver.profile.shares.system_prefix
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       share_compaction:
         mean: solver.profile.shares.compaction
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       share_cache_misses:
         mean: solver.profile.shares.cache_misses
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       share_other:
         mean: solver.profile.shares.other
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       measurement_valid:
         count: result.measurement_valid
-        where: problem.tier == "search"
+        where: problem.tier == "search" and not result.discarded
       measurement_uncertain:
         count: not result.measurement_valid
-        where: problem.tier == "search"
+        where: problem.tier == "search" and not result.discarded
       pause_stopped_calls:
         sum: solver.profile.pause_stopped_calls
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       provider_failed_turns:
         sum: solver.profile.provider_failed_turns
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
       codex_retries:
         sum: solver.profile.retries
-        where: problem.tier == "search" and solver.profile.ok
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
     index:
       tier: problem.tier
       category: result.category

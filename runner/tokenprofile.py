@@ -1807,6 +1807,18 @@ def build(solver, codex_home=None, source="auto", top=10):
         hidden_tokens = {k: sum(r[k] for r in compaction) for k in TOKEN_KEYS}
         usage_json, sub, partial = own_usage(call["folder"])
         expected = categories_of(usage_json)
+        # Codex of a provider of its own (an API route) compacts with an ordinary request and
+        # reports it with the others (the login's Codex leaves its compaction requests out): when
+        # what it reported is exactly these requests, its compaction requests included, they are
+        # counted (weighted_counted, the token limit), not hidden; weighted_all is the same.
+        reported = bool(any(hidden_tokens.values()) and all(
+            expected.get(k, 0) == total[k] + hidden_tokens[k] for k in TOKEN_KEYS))
+        if reported:
+            total = {k: total[k] + hidden_tokens[k] for k in TOKEN_KEYS}
+            reported_compaction = weigh(hidden_tokens, weights)
+            hidden_tokens = {k: 0 for k in TOKEN_KEYS}
+        else:
+            reported_compaction = 0.0
         thread_info = sources.get(call["thread"], {}) if call["thread"] else {}
         source_name = thread_info.get("source", "usage") if call["thread"] else "none"
         if not own and source_name not in ("usage", "none") and any(expected.values()):
@@ -1854,6 +1866,7 @@ def build(solver, codex_home=None, source="auto", top=10):
                                                 "weighted": round(weigh(hidden_tokens,
                                                                         weights), 1)},
             "compaction_exact": weigh(hidden_tokens, weights),
+            "compaction_reported_weighted": round(reported_compaction, 1),
             "usage_json": {**expected, "weighted": round(weigh(expected, weights), 1),
                            "partial": partial},
             "sub_agents": categories_of(sub) if any(sub.values()) else None,
