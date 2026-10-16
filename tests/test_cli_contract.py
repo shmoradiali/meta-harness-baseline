@@ -184,3 +184,51 @@ class CodexCheckTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DiscardFormulaTests(unittest.TestCase):
+    """The top-eight workflow's result formulas and summary (the user's discard rule, 2026-10-16):
+    a discarded run is left out of every candidate figure, a wrong answer is never discarded."""
+
+    def test_categories_scores_and_the_summary_leave_discarded_runs_out(self):
+        import steps
+        import workflow
+        root = Path(__file__).resolve().parents[1]
+        wf, _ = workflow.load(str(root / "workflows" / "workflow.costopt-top10.yaml"))
+        evaluation = wf.steps["evaluation"]
+        compute = [s for s in evaluation["do"] if s.get("id") == "result"][0]["compute"]
+        shares = {key: 0.0 for key in ("reasoning", "output", "web", "shell", "tool_outputs",
+                                       "turn_inputs", "system_prefix", "compaction", "cache_misses",
+                                       "other")}
+        rest = {"weighted_real": 1.0, "interruptions": 0, "interruption_weighted": 0.0,
+                "compaction_weighted": 0.0, "requests": 1, "shares": shares,
+                "pause_stopped_calls": 0, "provider_failed_turns": 0, "retries": 0}
+        bad = {**rest, "ok": False, "complete": True, "reported_usage_reconciled": True,
+               "usage_may_be_missing": True, "weighted_all": 1.0}
+        good = {**rest, "ok": True, "complete": True, "reported_usage_reconciled": True,
+                "usage_may_be_missing": False, "weighted_all": 123.0}
+        cases = {
+            "transport discarded": ({"status": "discarded", "profile": bad}, None, ("DISCARDED", 0, True)),
+            "uncertain pass": ({"status": "ok", "profile": bad}, {"category": "PASS", "score": 1}, ("DISCARDED", 0, True)),
+            "uncertain reject": ({"status": "ok", "profile": bad}, {"category": "REJECT", "score": 0}, ("REJECT", 0, False)),
+            "certified pass": ({"status": "ok", "profile": good}, {"category": "PASS", "score": 1}, ("PASS", 1, False)),
+            "harness failure": ({"status": "candidate_error", "profile": bad}, None, ("HARNESS_FAILURE", 0, False)),
+        }
+        items = []
+        for name, (solver, verdict, expected) in cases.items():
+            names = {"solver": {"draft": "", **solver}, "verdict": verdict,
+                     "limits": {"problem_token_limit": 10000000}, "draft_counts": False}
+            result = {}
+            for key in ("judged", "measurement_valid", "discarded", "category", "score", "cap",
+                        "spent", "effective_tokens"):
+                result[key] = workflow.formula(compute[key], {**names, **result})
+            with self.subTest(case=name):
+                self.assertEqual((result["category"], result["score"], result["discarded"]), expected)
+            items.append({"problem": {"id": name, "base": name, "tier": "search"},
+                          "solver": {"draft": "", "tokens": {"total": 1, "weighted": 1.0}, "seconds": 1,
+                                     "calls": 1, "memory_peak_mb": 1, **solver},
+                          "result": result})
+        summary = steps.aggregate(evaluation["summary"], items)
+        self.assertEqual(summary["discarded"], 2)
+        self.assertEqual(summary["cand_runs"], 3)  # the reject, the pass, the harness failure
+        self.assertEqual(summary["cand_pass"], 1)

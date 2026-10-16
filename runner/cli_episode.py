@@ -36,6 +36,8 @@ CLI_FINISH_SECONDS = 300  # shutdown: how long stopped CLI calls may take to wri
 PROVIDER_ERRORS = frozenset({'responseStreamDisconnected', 'responseStreamConnectionFailed',
                              'httpConnectionFailed', 'internalServerError', 'serverOverloaded',
                              'responseTooManyFailedAttempts'})
+# The marks of a gap in the request records (the live total above them, no session file).
+COVERAGE_GAPS = ('live usage exceeds persisted request coverage', 'no request-level rollout coverage')
 EVALUATOR_UNCERTAINTY = ('live usage exceeds persisted request coverage',
                          'no request-level rollout coverage', 'rollout could not be read',
                          'malformed rollout record', 'request has no response identity',
@@ -862,6 +864,16 @@ class CliEpisode(runtime.Episode):
                 if not observed or not all(any(mark in e for mark in EVALUATOR_UNCERTAINTY)
                                            for e in errors):
                     return 'harness'
+                # A gap in the request records that comes with a turn Codex gave up on for a
+                # failure it does not name as the provider's (a bare message, "other") may be the
+                # harness's doing (a throwaway call that fails): its failure, never a discard.
+                if any(mark in e for e in errors for mark in COVERAGE_GAPS) and any(
+                        not set(failure.get('codes') or ())&PROVIDER_ERRORS
+                        for failure in observed.get('provider_failures') or []
+                        if isinstance(failure,dict)):
+                    return 'harness'
+                # "evaluator" (a measurement to flag) wins over "pause" (an unrecorded stop): a
+                # run with both is judged and, if it passes, discarded either way.
                 if observed.get('partial') is not False or found is None:
                     found='evaluator' if observed.get('partial') is not False else 'pause'
         return found

@@ -758,13 +758,12 @@ pathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('Invented answer
                 name=f'solver-{number:03d}'
                 result=self.harness(source,[self.fake(REAL_SERVER,**environment)],sandbox=False,name=name)
                 # A turn the provider refused for good may be the harness's request: its failure.
-                # A stream failure with no session file is not the harness's: the answer is judged
-                # and only its measurement is uncertain (the evaluation discards it if it passes).
-                if environment['FAKE_SCENARIO']=='permanent_failure':
-                    self.assertEqual(result['status'],'candidate_error',result)
-                    self.assertIn('usage coverage is incomplete',result['error'])
-                else:
-                    self.assertEqual(result['status'],'ok',result)
+                # So is a gap in the records with a failed turn Codex names only "other" (this
+                # fake's stream failure; the real Codex names one responseStreamDisconnected, a
+                # provider code, and then the answer is judged: see
+                # test_a_record_gap_with_a_transient_codex_does_not_name_stays_the_harnesss).
+                self.assertEqual(result['status'],'candidate_error',result)
+                self.assertIn('usage coverage is incomplete',result['error'])
                 self.assertEqual(result['calls'],2)  # the harness recovered all the same
                 self.assertGreaterEqual(result['usage']['fake-codex']['input'],200)  # all usage kept
                 self.assertTrue(result['profile']['usage_may_be_missing'])
@@ -1433,6 +1432,28 @@ class BoundaryTests(CliFolder):
         runtime.write_json(call/'observer.json',{'version':1,'partial':True,'errors':['t: the harness interrupted a turn'],
             'threads':[],'provider_failures':[{'thread':'t','turn':'x','message':'m','codes':['responseStreamDisconnected']}]})
         self.assertEqual(episode.ending()[0],'candidate_error')
+
+    def test_a_record_gap_with_a_transient_codex_does_not_name_stays_the_harnesss(self):
+        # A gap in the request records ("live usage exceeds persisted request coverage") that
+        # comes with a failed turn Codex does not name as the provider's ("other", a bare
+        # message) may be a throwaway call the harness made fail: the run is its failure, not a
+        # discard (review of 18aaf99). With a provider code, or no failed turn, the gap is the
+        # evaluator's: the answered run is judged, its measurement flagged.
+        import types
+        episode=self.episode()
+        episode.ready=True;episode.process=types.SimpleNamespace(returncode=0)
+        episode.outcome={'status':'ok','proof':'Proof.'}
+        call=episode.directory/'call-001';call.mkdir()
+        episode.journal={1:{'number':1,'dir':'call-001','model':'fake-codex','state':'done','usage':{'fresh_input':10}}}
+        gap='t: live usage exceeds persisted request coverage'
+        for failures,status in (([{'thread':'t','turn':'u','message':'m','codes':['other']}],'candidate_error'),
+                                ([{'thread':'t','turn':'u','message':'m','codes':[]}],'candidate_error'),
+                                ([{'thread':'t','turn':'u','message':'m','codes':['responseStreamDisconnected']}],'ok'),
+                                ([],'ok')):
+            with self.subTest(failures=failures):
+                runtime.write_json(call/'observer.json',{'version':1,'partial':True,'errors':[gap],'threads':[],
+                                                         'provider_failures':failures})
+                self.assertEqual(episode.ending()[0],status)
 
     def test_a_call_that_ends_after_the_pause_was_recorded_keeps_it_recorded(self):
         episode=self.episode()
