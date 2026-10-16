@@ -1484,7 +1484,8 @@ def load_calls(solver):
                         pause_stopped=isinstance(observed.get("stopped_by_pause"), dict),
                         provider_failures=[f for f in failures if isinstance(f, dict)]
                         if isinstance(failures, list) else [],
-                        retries=len(retries) if isinstance(retries, list) else 0)
+                        retries=len(retries) if isinstance(retries, list) else 0,
+                        model_work=observed.get("model_work"))
         if observed.get("version") == 1 and isinstance(observed_threads, list) and observed_threads:
             # A real CLI process can serve several roots and their descendants. Its usage.json
             # is the process aggregate; the observer's private per-thread records replace it
@@ -1506,7 +1507,7 @@ def load_calls(solver):
                     "request": thread_request, "goal": thread_goal, "turns": [],
                     "start": about.get("started", start), "end": about.get("ended", end),
                     "observed_response_ids": about.get("response_ids") or [],
-                    "observer_call": name})
+                    "observer_call": name, "launch_folder": folder})
             calls.extend(expanded or [call])
         else:
             calls.append(call)
@@ -1578,7 +1579,8 @@ def route_of(call):
     Prefer launch.json's recorded route. Older exec calls ignore user config and use their
     command or recorded environment. None when unknown: no launch record, or a goal call
     launched before routes were recorded (its server read config.toml, which may have changed)."""
-    launch = read_json(call["folder"] / "launch.json", None)
+    # a thread of a real CLI process (cli_calls): its process's launch.json, in the call's folder
+    launch = read_json((call.get("launch_folder") or call["folder"]) / "launch.json", None)
     if not isinstance(launch, dict):
         return None
     if isinstance(launch.get("route"), dict):
@@ -1818,6 +1820,16 @@ def build(solver, codex_home=None, source="auto", top=10):
                 journal_tokens(call["entry"]) or zero_tokens())
             total = dict(fallback)
             usage_only.append((call, total))
+            if (source_name == "usage" and call.get("observed") and not call.get("observer_partial")
+                    and call.get("model_work") is False
+                    and "observed_response_ids" in call and not call["observed_response_ids"]
+                    and not any(total.values())):
+                # Its CLI observer certified the process, which asked for no model work, and saw
+                # no response on this thread: the thread was opened but stopped (a pause) before
+                # its first request, so Codex had not written its session file yet (0.160.0
+                # writes it at the first goal/set). A certain zero with nothing to cover, as when
+                # that file exists but holds no request. With model work it stays uncertain.
+                source_name = "none"
         contexts = [r["context"] for r in counted]
         row = {
             "call": call["call"],

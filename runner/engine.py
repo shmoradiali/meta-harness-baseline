@@ -21,6 +21,7 @@ It contains no workflow: no loop, order or decision that is not written in the Y
 
 import json
 import os
+import shutil
 import signal
 import threading
 import time
@@ -34,6 +35,7 @@ from typing import Optional
 
 import yaml
 
+import cli_environment
 import leftovers
 import limits
 import resources
@@ -470,8 +472,12 @@ def changes_since(workflow, copy):
     return lines
 
 
-def shown(value):
-    """A value in a change note: short ones as they are, long texts by their size."""
+def shown(value, path=""):
+    """A value in a change note: short ones as they are, long texts by their size; a model's
+    api_key never, but a file:PATH that holds it."""
+    if path.split(".")[-1] == "api_key" and not (isinstance(value, str)
+                                                  and value.strip().startswith("file:")):
+        return runtime.PRIVATE
     if isinstance(value, str):
         if len(value) <= 60 and "\n" not in value:
             return value
@@ -487,14 +493,14 @@ def compare(old, new, prefix, lines):
             if key not in new:
                 lines.append(f"{path}: removed")
             elif key not in old:
-                lines.append(f"{path}: added ({shown(new[key])})")
+                lines.append(f"{path}: added ({shown(new[key], path)})")
             else:
                 compare(old[key], new[key], path, lines)
     elif old != new or type(old) is not type(new):
         if isinstance(old, str) and isinstance(new, str) and (len(old) > 60 or len(new) > 60):
             lines.append(f"{prefix}: changed ({len(old.encode('utf-8')):,} -> {len(new.encode('utf-8')):,} bytes)")
         else:
-            lines.append(f"{prefix}: {shown(old)} -> {shown(new)}")
+            lines.append(f"{prefix}: {shown(old, prefix)} -> {shown(new, prefix)}")
 
 
 def take_snapshot(workflow, records):
@@ -1690,13 +1696,54 @@ def flow_entry(workflow, flow, warnings):
     return entry
 
 
+def codex_notes(workflow):
+    """check's warnings about the Codex of codex-cli-v1 harness runs: each base model of a
+    run_harness step with api codex-cli-v1, resolved as cli_episode.CliEpisode resolves it when a
+    run starts, its Codex (cli_environment.resolve) and, with the OS sandbox, the harness's
+    `codex sandbox` launcher (cli_environment.sandbox_command). What fails would stop every run of
+    the step as it starts: a warning, never a refusal. Nothing is started, no model is called.
+    (2026-10-16: a Continue from a web UI whose PATH named a Codex shell wrapper failed every run
+    of round 2, after a check without a warning.)"""
+    places = {}
+    for where, step in workflow_file.every_step(workflow):
+        names = step.get("models")
+        if (step.get("kind") == "run_harness" and step.get("api") == "codex-cli-v1"
+                and isinstance(names, list) and len(names) == 1 and isinstance(names[0], str)):
+            places.setdefault(names[0], []).append(where)
+    sandbox = bool(runner_value(workflow, "sandbox")) and runtime.sandbox_available()
+    found = []
+    for name, steps_using in places.items():
+        model = (workflow.models or {}).get(name)
+        command = model.get("command") if isinstance(model, dict) else None
+        if (not isinstance(model, dict) or model.get("backend") != "codex"
+                or not workflow_file.is_text_list(command) or not command
+                or shutil.which(command[0]) is None):
+            continue  # workflow.check warns about these (check_run_harness, check_model)
+        what = "its Codex"
+        try:
+            resolved = cli_environment.resolve({**model, "name": name})
+            if sandbox:
+                what = "the harness's `codex sandbox` launcher"
+                cli_environment.sandbox_command(resolved)
+        except Exception as error:  # noqa: BLE001 -- a warning, never a failure of the check
+            where = f"models.{name}.command"
+            found.append(workflow_file.Note(
+                f"{where}: a codex-cli-v1 harness run cannot resolve {what} "
+                f"({type(error).__name__}: {error}): every run of {', '.join(steps_using)} "
+                "fails as it starts and the step blocks; give the native Codex executable's path",
+                where, workflow.near_line(where)))
+    return found
+
+
 def check(workflow, notes):
     """What `run.py check --json` prints (the web UI's /api/plan): the warnings, what changed
     since the last start, every flow's dry walk, its records folder's state and what Continue
     does next, the items of today and the calls of a round. Writes nothing, calls no model. Each
     warning names the flows it concerns: a note about the file, those whose start records it
     (workflow.flow_notes: every flow for a file-wide one); a warning about a flow's walk, folder or
-    items, that flow."""
+    items, that flow. The notes include codex_notes: Codex as a codex-cli-v1 harness run resolves
+    it."""
+    notes = [*notes, *codex_notes(workflow)]
     kept = {
         flow: {
             (note.text, getattr(note, "where", ""), getattr(note, "line", None))

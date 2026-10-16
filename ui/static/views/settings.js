@@ -201,8 +201,10 @@ function control(item, locked) {
     return h('div', null, h('div', { class: 'field-control' }, input, browse(item, input, (next) => setValue(item, next))), hint);
   }
   if (kind === 'formula' || kind === 'text') {
-    return h('input', { type: 'text', id, 'data-focus': id, value: String(value ?? ''), spellcheck: 'false', class: kind === 'formula' ? 'mono' : null,
-      oninput: (event) => setValue(item, event.target.value) });
+    // A model's api_key written as the key itself (not file:PATH) is not shown on screen.
+    const secret = item.key === 'api_key' && !String(value ?? '').trim().startsWith('file:');
+    return h('input', { type: secret ? 'password' : 'text', id, 'data-focus': id, value: String(value ?? ''), spellcheck: 'false', class: kind === 'formula' ? 'mono' : null,
+      autocomplete: secret ? 'off' : null, oninput: (event) => setValue(item, event.target.value) });
   }
   return h('div', null, h('pre', { class: 'code wrap value' }, JSON.stringify(value, null, 2)),
     h('div', { class: 'tiny muted' }, `Edited in the YAML tab (line ${item.line}), or with Edit as YAML on its card.`));

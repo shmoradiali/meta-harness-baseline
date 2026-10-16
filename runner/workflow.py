@@ -87,6 +87,14 @@ MODEL_KEYS = {
     "shell": False,  # base models only, claude only
     "windows_sandbox": "unelevated",  # codex only
     "compact_tokens": 0,  # codex only
+    # codex only: reach the model with an API key instead of the Codex login (runtime.api_route):
+    # the key itself or file:PATH, the endpoint, and one more request header
+    "api_key": None,
+    "api_url": None,
+    "api_header": None,
+    # codex only: variables the model's commands get (a base model's have only PATH, HOME,
+    # TMPDIR, TMPPREFIX and LANG besides): on the CLI's command line and in the records
+    "shell_env": {},
     "ultracode": False,  # base models only, claude only: the sub-agent tools in its sessions
     # base models only, codex only: what a harness may set per call (llm(..., codex={...})):
     # {option: a list of values, {min, max} (a whole number) or text}; a missing option is not
@@ -98,7 +106,10 @@ MODEL_KEYS = {
     "price_output": None,
 }
 ONLY_FOR = {"shell": "claude", "windows_sandbox": "codex", "compact_tokens": "codex",
-            "ultracode": "claude", "sub_agents": "codex", "agent_threads": "codex", "call_options": "codex"}
+            "ultracode": "claude", "sub_agents": "codex", "agent_threads": "codex", "call_options": "codex",
+            "api_key": "codex", "api_url": "codex", "api_header": "codex", "shell_env": "codex"}
+API_KEY_FILE = "file:"  # api_key: file:PATH (runtime.API_KEY_FILE)
+API_DEFAULT_URL = "https://api.openai.com"  # runtime.API_DEFAULT_URL
 BASE_MODEL_KEYS = ("tools", "shell", "compact_tokens", "ultracode", "call_options") + PRICES
 # The named options of llm(..., codex={...}) (README.md, "What llm() does"): the Codex setting
 # each one sets, its kind and what it may be (a choice's values, a whole number's bounds, a
@@ -171,6 +182,9 @@ WORKED_OUT = {
     "retry_prompt": "none",
     "retry_previous": "none",
     "schema": "none",
+    "api_key": "none (the Codex login)",
+    "api_url": f"{API_DEFAULT_URL} (with an api_key)",
+    "api_header": "none",
 }
 GOAL_SESSION_KEYS = ("long_prompt_objective", "resume", "resume_long_prompt", "continue")
 RETRY_PREVIOUS_KEYS = ("when_empty", "max_chars", "cut")
@@ -422,6 +436,13 @@ def model_entry(base, entry):
         first = os.path.expanduser(command[0])
         if ("/" in first or "\\" in first) and not os.path.isabs(first):
             entry["command"] = [os.path.normpath(str(base / first))] + list(command[1:])
+    key = entry.get("api_key")
+    if isinstance(key, str) and key.strip().startswith(API_KEY_FILE):
+        # api_key: file:PATH, relative to the file's folder like a folder (the key is read when a
+        # call starts, never here)
+        written = os.path.expanduser(key.strip()[len(API_KEY_FILE):].strip())
+        if written:
+            entry["api_key"] = API_KEY_FILE + os.path.normpath(str(base / written))
     return entry
 
 
@@ -845,6 +866,17 @@ def check_model(workflow, warn, name, entry, used, priced):
     if not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str)
                                             for k, v in env.items()):
         warn(f"{where}.env must map names to texts (quote numbers: \"0\")", f"{where}.env")
+    shell_env = entry.get("shell_env", {})
+    if not isinstance(shell_env, dict) or not all(isinstance(k, str) and isinstance(v, str)
+                                                  for k, v in shell_env.items()):
+        warn(f"{where}.shell_env must map names to texts (quote numbers: \"0\")",
+             f"{where}.shell_env")
+    else:
+        for variable in shell_env:
+            if re.search(r"KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL", variable, re.IGNORECASE):
+                warn(f"{where}.shell_env.{variable} looks like a secret: the model's commands get "
+                     "it, and the records keep it (the CLI's command line)",
+                     f"{where}.shell_env.{variable}")
     for key in ("tools", "shell", "ultracode"):
         if key in entry and not isinstance(entry[key], bool):
             warn(f"{where}.{key} must be true or false", f"{where}.{key}")
@@ -854,11 +886,74 @@ def check_model(workflow, warn, name, entry, used, priced):
                                           and not isinstance(entry["compact_tokens"], bool)
                                           and entry["compact_tokens"] >= 0):
         warn(f"{where}.compact_tokens must be a whole number >= 0", f"{where}.compact_tokens")
+    if backend == "codex":
+        check_api(warn, where, entry, workflow.models.get(name, entry))
     for key in PRICES:
         if key in entry and not (is_number(entry[key]) and entry[key] > 0):
             warn(f"{where}.{key} must be a number > 0", f"{where}.{key}")
         elif key not in entry and priced:
             warn(f"{where}.{key} is missing: the tokens it weighs count 1 each", where)
+
+
+def check_api(warn, where, entry, resolved):
+    """A Codex model's API route (MODEL_KEYS api_key, api_url, api_header; runtime.api_route makes
+    it when a call starts, and a value it cannot use blocks the call's step): what looks wrong, as
+    warnings. A key written in the file itself is in every copy of the file, the run's records
+    included (engine.take_snapshot): file:PATH keeps it out."""
+    key = entry.get("api_key")
+    given = [name for name in ("api_url", "api_header") if entry.get(name) not in (None, "")]
+    if key in (None, ""):
+        for name in given:
+            warn(f"{where}.{name} applies only with an api_key: ignored (the Codex login is used)",
+                 f"{where}.{name}")
+        return
+    if not isinstance(key, str):
+        warn(f"{where}.api_key must be the key, or file:PATH (a file that holds it)",
+             f"{where}.api_key")
+        return
+    written = resolved.get("api_key") if isinstance(resolved.get("api_key"), str) else key
+    if written.strip().startswith(API_KEY_FILE):
+        path = written.strip()[len(API_KEY_FILE):].strip()
+        if not path:
+            warn(f"{where}.api_key: file: names no file", f"{where}.api_key")
+        elif not os.path.isfile(os.path.expanduser(path)):
+            warn(f"{where}.api_key: the key file {path} is not found: a call of this model "
+                 "blocks its step", f"{where}.api_key")
+        else:
+            try:
+                with open(os.path.expanduser(path), encoding="utf-8") as stream:
+                    content = stream.read().strip()
+            except (OSError, UnicodeError):
+                content = None
+            if not content:
+                warn(f"{where}.api_key: the key file {path} cannot be read or is empty: a call "
+                     "of this model blocks its step", f"{where}.api_key")
+            elif any(ch.isspace() for ch in content):
+                warn(f"{where}.api_key: the key file {path} holds more than one word: a call of "
+                     "this model blocks its step", f"{where}.api_key")
+    else:
+        warn(f"{where}.api_key is the key itself, written in this file: every copy of the file "
+             "has it (the run's records keep one, and git if the file is tracked); file:PATH "
+             "keeps it in a file of its own", f"{where}.api_key")
+    url = entry.get("api_url")
+    if url not in (None, "") and not (isinstance(url, str)
+                                      and re.fullmatch(r"https?://[^\s/?#]+(/[^\s?#]*)?", url.strip())):
+        warn(f"{where}.api_url must be an http(s) URL, e.g. {API_DEFAULT_URL}: a call of this "
+             "model blocks its step", f"{where}.api_url")
+    header = entry.get("api_header")
+    if header not in (None, ""):
+        # as runtime.api_route: `Name: value` (a space after the colon), else a value of
+        # X-CLIProxy-Source without ": "; no control character
+        text = header.strip() if isinstance(header, str) else ""
+        line = re.fullmatch(r"([A-Za-z0-9-]+):\s+(\S.*)", text)
+        if (not text or any(ord(ch) < 32 or ord(ch) == 127 for ch in header)
+                or (not line and (": " in header or text.endswith(":")))):
+            warn(f"{where}.api_header must be `Name: value`, or a value of X-CLIProxy-Source: a "
+                 "call of this model blocks its step", f"{where}.api_header")
+        elif line and re.search(r"AUTH|KEY|TOKEN|SECRET|COOKIE|PASSWORD", line[1], re.IGNORECASE):
+            warn(f"{where}.api_header {line[1]} looks like a credential: the records and the "
+                 "judge's command line show the header; put the key in api_key",
+                 f"{where}.api_header")
 
 
 def check_sub_agents(workflow, warn, where, entry):

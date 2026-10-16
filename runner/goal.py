@@ -408,6 +408,10 @@ def config_overrides(model, directory=None):
         "model_reasoning_summary": model.get("reasoning_summary", "auto"),
         "hide_agent_reasoning": False,
     }
+    api = runtime.api_route(model)  # as for exec: an api_key instead of the Codex login
+    if api is not None:
+        overrides["model_provider"] = runtime.API_PROVIDER
+        overrides[f"model_providers.{runtime.API_PROVIDER}"] = api.definition()
     if runtime.fast_mode(model):  # as for exec: the model's fast is the service tier Fast
         overrides["service_tier"] = runtime.CODEX_FAST_TIER
     if (model.get("compact_tokens") or 0) > 0:
@@ -416,6 +420,9 @@ def config_overrides(model, directory=None):
     if own:
         overrides.update(own)
         overrides.update(copy.deepcopy(runtime.PROTECTED_GOAL))
+    if api is not None:  # as for exec: no *KEY* variable reaches the commands, set last
+        overrides.pop(runtime.API_SCRUB, None)
+        overrides[runtime.API_SCRUB] = False
     return overrides
 
 
@@ -944,11 +951,13 @@ class GoalSession:
         """What is added to the server's environment (runtime.cli_environment, the part of
         run.py's own a CLI gets): quiet logs, no bytecode files, the model's env (a workflow
         file's models.<name>.env), the caller's (Options.env: the episode's tag and temp folder)
-        and the tags (runtime.process_tags, with MH_CALL of this session)."""
+        and the tags (runtime.process_tags, with MH_CALL of this session). The model's shell_env
+        too: its commands inherit the server's environment. Never an api_key (launch adds it)."""
         return {
             "RUST_LOG": "error",
             "PYTHONDONTWRITEBYTECODE": "1",
             **runtime.text_values(self.model.get("env")),
+            **runtime.text_values(self.model.get("shell_env")),
             **runtime.text_values(self.options.env),
             **runtime.process_tags(call=self.tag),
         }
@@ -1009,6 +1018,9 @@ class GoalSession:
     def launch(self):
         self.check_project_folder()
         environment = {**runtime.cli_environment(), **self.environment()}
+        api = runtime.api_route(self.model)
+        if api is not None:  # the key only here: request.json keeps environment() without it
+            environment[runtime.API_KEY_VARIABLE] = api.key
         try:
             self.server = appserver.AppServer(
                 self.setup.command,

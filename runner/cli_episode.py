@@ -243,7 +243,9 @@ class CliEpisode(runtime.Episode):
         self.model = next(iter(self.models.values()))
         self.cli_environment=cli_environment.resolve(self.model)
         self.model['model_provider']=self.cli_environment.provider
-        self.sandbox_command=(cli_environment.resolve({'command':['codex']}).command
+        # `codex sandbox` of the harness: the base model's own native Codex (models.*.command), so
+        # a `codex` that PATH names (a shell wrapper the resolver refuses) never matters.
+        self.sandbox_command=(cli_environment.sandbox_command(self.cli_environment)
                               if self.sandbox else None)
         self.policy = FixedPolicy(self.model, self.parallel or 1)
         self.cli_lock = threading.RLock()
@@ -409,7 +411,9 @@ class CliEpisode(runtime.Episode):
                 'backend':'codex','transport':transport,'candidate_argv':argv,'applied_settings':settings,
                 'interface':'codex-cli-v1','fixed_parameters':policy.public_parameters(),
                 'agent_settings':policy.agent_settings()})
-            runtime.write_json(directory/'launch.json',{'command':command,'cwd':str(cwd),'tag':environment.get('MH_CALL')})
+            route=self.cli_environment.route()  # the provider and base URL, never a key
+            runtime.write_json(directory/'launch.json',{'command':command,'cwd':str(cwd),'tag':environment.get('MH_CALL'),
+                'route':route})
             observer=Observer(directory,self.model,self.home,time.time(),
                               on_usage=lambda u:self.add_usage(number,u),transport=transport)
             with self.cli_lock: self.cli_observers[number]=observer
@@ -421,7 +425,7 @@ class CliEpisode(runtime.Episode):
             self.model_started(process,[])
             self.observed_calls+=1
             runtime.write_json(directory/'launch.json',{'command':command,'cwd':str(cwd),'pid':process.pid,
-                'started':runtime.process_start(process.pid),'tag':environment.get('MH_CALL')})
+                'started':runtime.process_start(process.pid),'tag':environment.get('MH_CALL'),'route':route})
             errors=[]
             pending={};rpc_lock=threading.RLock();root_session=RootSession()
             def feed():
@@ -582,9 +586,12 @@ class CliEpisode(runtime.Episode):
             parsed.validate_argv(argv,cwd,self.work)
             transport=parsed.command
         if transport=='exec':
+            given=argv[:argv.index('--')] if '--' in argv else argv
             for flag in ('--ignore-rules','--skip-git-repo-check','--json'):
-                # Even a same-spelled prompt after -- does not count as a CLI flag.
-                extras.append(flag)
+                # Even a same-spelled prompt after -- does not count as a CLI flag. One the
+                # candidate gives itself is not given again: Codex 0.160.0 refuses a repeated
+                # --json ("cannot be used multiple times"; the offline API check, 2026-10-16).
+                if flag not in given: extras.append(flag)
         # Put trusted flags before a candidate's -- delimiter, never in prompt data. Codex 0.160.0
         # keeps the -c flags of one command level only, the last that has any (clap's global -c):
         # those before `exec`/`app-server` (or `resume`) are dropped once one follows it, and the
@@ -705,12 +712,18 @@ class CliEpisode(runtime.Episode):
     def security_settings(self):
         # Provider credentials belong to the native client only. Tool subprocesses
         # receive an explicit environment, including for nonstandard provider keys.
+        # Besides PATH, HOME, TMPDIR and LANG: zsh's TMPPREFIX in the temp folder (a
+        # here-document's file; /tmp/zsh is denied, so `cat <<EOF` failed), and the model's
+        # shell_env (this machine's CPLUS_INCLUDE_PATH), never its env (the CLI's credentials).
+        shell={'PATH':runtime.child_environment().get('PATH','/usr/bin:/bin'),
+               'HOME':str(self.work),'TMPDIR':str(self.temp),'TMPPREFIX':str(Path(self.temp)/'zsh'),
+               'LANG':'en_US.UTF-8'}
+        for name,value in runtime.text_values(self.model.get('shell_env')).items():
+            shell.setdefault(name,value)
         return {**{'features.'+key:False for key in DISABLE_ONLY_FEATURES},
             'skills.include_instructions':False,'notify':[],'mcp_servers':{},
             'include_apps_instructions':False,
-            'shell_environment_policy':{'inherit':'none','set':{
-                'PATH':runtime.child_environment().get('PATH','/usr/bin:/bin'),
-                'HOME':str(self.work),'TMPDIR':str(self.temp),'LANG':'en_US.UTF-8'}}}
+            'shell_environment_policy':{'inherit':'none','set':shell}}
 
     def rpc_isolation(self,message,*,cwd=None,policy=None):
         # The CLI permission profile applies to all threads. RPC fields may otherwise replace it.

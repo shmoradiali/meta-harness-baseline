@@ -511,6 +511,43 @@ class ObserverTests(unittest.TestCase):
         self.assertTrue(summary["usage_may_be_missing"])
         self.assertEqual(summary["pause_stopped_calls"], 0)
 
+    def test_pause_before_codex_writes_a_new_threads_session_file_is_a_certain_zero(self):
+        # Codex 0.160.0 writes a new thread's session file at its first goal/set. A pause after
+        # thread/start and before it (round 2 of cost-opt-top8-20261015: 02_steiner_lower-c1,
+        # 15-c2, 17-c3) leaves a thread without one: the observer certifies its zero (no model
+        # work, no response), and the profile must too, or the run is charged the cap.
+        observer = self.observer(transport="app-server")
+        observer.register_request({"id": 1, "method": "thread/start", "params": {}})
+        observer.feed({"id": 1, "result": {"thread": {"id": "fresh"}}}, "app-server")
+        observer.register_request({"id": 2, "method": "thread/goal/get",
+                                   "params": {"threadId": "fresh"}})
+        observer.feed({"id": 2, "result": {"goal": None}}, "app-server")
+        observer.stopping(self.pause())
+        usage = observer.finish(returncode=-9)
+        path = observer.directory / "observer.json"
+        report = json.loads(path.read_text())
+        self.assertEqual((usage["input"], report["partial"], report["model_work"], report["errors"],
+                          report["threads"][0]["response_ids"]), (0, False, False, [], []))
+        found = self.profile([usage])
+        (row,) = found["calls"]
+        self.assertEqual((row["call"], row["source"]), ("call-001/fresh", "none"))
+        self.assertEqual(found["accounting"]["uncertain_calls"], [])
+        summary = found["summary"]
+        self.assertTrue(summary["complete"] and summary["reported_usage_reconciled"], summary)
+        self.assertFalse(summary["usage_may_be_missing"], summary)
+        self.assertEqual(summary["pause_stopped_calls"], 1)
+        # Model work without a session file stays uncertain, though the observer certified the
+        # process; so does an observer.json that does not say (model_work None: no key).
+        for model_work in (True, None):
+            with self.subTest(model_work=model_work):
+                changed = {**report, "model_work": model_work}
+                path.write_text(json.dumps({k: v for k, v in changed.items() if v is not None}))
+                found = self.profile([usage])
+                self.assertEqual(found["calls"][0]["source"], "usage")
+                self.assertTrue(found["summary"]["usage_may_be_missing"])
+                self.assertIn("no request-level rollout coverage, including compaction",
+                              found["accounting"]["uncertain_calls"][0]["reasons"])
+
     def test_pause_does_not_excuse_what_came_before_it_or_what_the_harness_did(self):
         cases = {
             "failure before the pause": "main: turn did not complete successfully",
@@ -809,3 +846,18 @@ class ObserverTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RouteTests(unittest.TestCase):
+    def test_a_thread_row_reads_its_processs_launch_route(self):
+        # A real CLI process's threads are rows of their own (call-NNN/threads/<id>), whose route
+        # is the process's: call-NNN/launch.json (2026-10-16: they read "not recorded" before).
+        with tempfile.TemporaryDirectory() as temporary:
+            call = Path(temporary) / "call-001"
+            thread = call / "threads" / "t1"
+            thread.mkdir(parents=True)
+            runtime.write_json(call / "launch.json", {"command": ["codex"], "route": {
+                "provider": "mh_api", "openai_base_url": "https://proxy.example/v1", "from": "api_key"}})
+            row = {"folder": thread, "launch_folder": call, "is_goal": False}
+            self.assertEqual(tokenprofile.route_of(row), "https://proxy.example/v1")
+            self.assertIsNone(tokenprofile.route_of({"folder": thread, "is_goal": False}))

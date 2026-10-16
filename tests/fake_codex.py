@@ -112,7 +112,8 @@ import fake_sessions
 # The variables --fake-env writes (fake-env.json): the tags, the temp folders, the basics, and names
 # that must never reach a CLI.
 VISIBLE = ("MH_RUN", "MH_EPISODE", "MH_CALL", "TMPDIR", "CLAUDE_CODE_TMPDIR", "HOME", "PATH",
-           "SSH_AUTH_SOCK", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDECODE", "PYTHONPATH")
+           "SSH_AUTH_SOCK", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDECODE", "PYTHONPATH",
+           "MH_CODEX_API_KEY", "TMPPREFIX", "CPLUS_INCLUDE_PATH")
 
 # Inclusive counts, as Codex reports them: input includes cached and cache-write tokens, output
 # includes reasoning. At 10 / 1 / 12.5 / 50 USD per million: 0.003 + 0.0008 + 0.00125 + 0.015.

@@ -410,6 +410,59 @@ class CodexCallTests(Folder):
         proposer = overrides(self.command("proposer"))
         self.assertEqual(proposer["sandbox_workspace_write.writable_roots"], [str(papers)])
 
+    def test_an_api_key_model_gets_its_provider_and_the_key_only_at_launch(self):
+        # models.<name>.api_key (2026-10-16): the provider on the command line, the key in the
+        # CLI's environment only (never request.json, launch.json or the command), the shell's
+        # *KEY* variables left out whatever runner.codex_settings says; shell_env and TMPPREFIX.
+        key = self.file("api-key", "cp-test-api-secret\n")
+        model = {**codex_student("ok", "--fake-env"), "api_key": f"file:{key}",
+                 "api_url": "https://proxy.example", "api_header": "mbk-test-source",
+                 "shell_env": {"CPLUS_INCLUDE_PATH": "/sdk/c++/v1"}}
+        temp = self.root / "judge-temp"
+        own = {**runtime.CODEX_TRIMS, "shell_environment_policy.ignore_default_excludes": True}
+        with patch.object(runtime, "CODEX_TRIMS", own):
+            self.call(model, "judge", ask_session("judge", tools=True,
+                                                  access=runtime.Access(temp=temp)))
+        values = overrides(self.command("judge"))
+        self.assertEqual(values["model_provider"], "mh_api")
+        self.assertEqual(values["model_providers.mh_api"], {
+            "name": "API key", "base_url": "https://proxy.example/v1",
+            "env_key": "MH_CODEX_API_KEY", "wire_api": "responses",
+            "http_headers": {"X-CLIProxy-Source": "mbk-test-source"}})
+        self.assertIs(values["shell_environment_policy.ignore_default_excludes"], False)
+        seen = json.loads((self.work / "fake-env.json").read_text())
+        self.assertEqual(seen["MH_CODEX_API_KEY"], "cp-test-api-secret")
+        self.assertEqual(seen["CPLUS_INCLUDE_PATH"], "/sdk/c++/v1")
+        self.assertTrue(seen["TMPPREFIX"].endswith("/zsh"))
+        self.assertEqual(Path(seen["TMPPREFIX"]).parent, Path(seen["TMPDIR"]))
+        launch = runtime.read_json(self.root / "judge" / "launch.json")
+        self.assertEqual(launch["route"]["provider"], "mh_api")
+        self.assertEqual(launch["route"]["openai_base_url"], "https://proxy.example/v1")
+        for path in (self.root / "judge").rglob("*"):
+            if path.is_file():
+                self.assertNotIn("cp-test-api-secret", path.read_text(errors="replace"), path)
+        request = runtime.read_json(self.root / "judge" / "request.json")
+        self.assertEqual(request["model"]["api_key"], "<private>")
+
+    def test_an_api_key_models_scrub_comes_after_a_table_of_runner_codex_settings(self):
+        # runner.codex_settings may write the whole table (shell_environment_policy = {...}); a
+        # later table replaces earlier dotted keys, so the API route's scrub is set after it.
+        key = self.file("api-key", "cp-test-api-secret\n")
+        model = {**codex_student(), "api_key": f"file:{key}"}
+        table = {**runtime.CODEX_TRIMS, "shell_environment_policy": {"inherit": "all"}}
+        with patch.object(runtime, "CODEX_TRIMS", table):
+            self.call(model, "judge", ask_session("judge", tools=True))
+        command = self.command("judge")
+        values = [command[i + 1] for i, arg in enumerate(command[:-1]) if arg == "-c"]
+        self.assertLess(values.index('shell_environment_policy={"inherit"="all"}'),
+                        values.index("shell_environment_policy.ignore_default_excludes=false"))
+
+    def test_a_bad_api_key_blocks_the_call_before_the_cli_starts(self):
+        model = {**codex_student(), "api_key": f"file:{self.root / 'no-such-key'}"}
+        with self.assertRaisesRegex(runtime.PermanentError, "key file .* cannot be read"):
+            self.call(model, "blocked", ask_session("judge"))
+        self.assertFalse((self.root / "blocked" / "launch.json").exists())
+
     def test_runner_codex_settings_may_change_an_ask_shells_environment_policy(self):
         key = "shell_environment_policy.ignore_default_excludes"
         own = {**runtime.CODEX_TRIMS, key: True}
@@ -1028,6 +1081,37 @@ class UsageTests(Folder):
         runtime.write_json(call / "usage.json", records)
         usage = runtime.usage_of(call)
         self.assertEqual([usage["input"], usage["output"], usage["cached"]], [0, 0, 0])
+
+
+class ReasoningReportTests(Folder):
+    def test_app_server_reasoning_items_give_their_summary_parts(self):
+        # A codex-cli-v1 call's stdout.jsonl holds the app-server's own items (cli_observer): a
+        # reasoning item has no text but its summary parts (texts, or {text}). Until 2026-10-16
+        # every such call's reasoning.md said that no summary was emitted.
+        events = [
+            {"type": "thread.started", "thread_id": "t"},
+            {"type": "item.completed", "thread_id": "t",
+             "item": {"type": "reasoning", "id": "rs_1", "summary": [], "content": []}},
+            {"type": "item.completed", "thread_id": "t",
+             "item": {"type": "reasoning", "id": "rs_2", "content": [],
+                      "summary": ["**Exploring**\n\nThe first part.", "The second part."]}},
+            {"type": "item.completed", "thread_id": "t",
+             "item": {"type": "reasoning", "id": "rs_3", "content": [],
+                      "summary": [{"type": "summary_text", "text": "As objects."}, " ", 7]}},
+            {"type": "item.completed",  # `codex exec --json` and goal sessions: its text
+             "item": {"id": "item_4", "type": "reasoning", "text": "An exec item."}},
+        ]
+        path = self.file("call/stdout.jsonl", "".join(json.dumps(e) + "\n" for e in events))
+        runtime.record_reasoning(path.parent)
+        report = runtime.read_json(path.parent / "reasoning.json")
+        self.assertEqual([(r["item_id"], r["text"]) for r in report["summaries"]], [
+            ("rs_2", "**Exploring**\n\nThe first part.\n\nThe second part."),
+            ("rs_3", "As objects."),
+            ("item_4", "An exec item."),
+        ])
+        text = (path.parent / "reasoning.md").read_text(encoding="utf-8")
+        self.assertNotIn("No reasoning summaries were emitted", text)
+        self.assertIn("## Summary 3 (completed item; stdout.jsonl:5)\n\nAn exec item.", text)
 
 
 class EpisodeTests(Folder):

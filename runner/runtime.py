@@ -1378,6 +1378,14 @@ def record_reasoning(directory, *, backend="codex", enabled=True):
                     continue
                 text = item.get("text")
                 if not isinstance(text, str) or not text.strip():
+                    # An app-server item (a codex-cli-v1 call's stdout.jsonl) has no text, but
+                    # its summary parts: texts, or {text} (goal.exec_item joins them the same way).
+                    parts = item.get("summary") if isinstance(item.get("summary"), list) else []
+                    parts = [part.get("text") if isinstance(part, dict) else part for part in parts]
+                    text = "\n\n".join(
+                        part for part in parts if isinstance(part, str) and part.strip()
+                    )
+                if not text.strip():
                     continue
                 identifier = item.get("id")
                 identifier = identifier if isinstance(identifier, str) else None
@@ -2059,10 +2067,106 @@ def write_call_files(model, directory):
 
 def recorded_model(model):
     """A call's settings as request.json keeps them ("model"): its CALL_SETTINGS are recorded
-    apart (applied_settings), so that a long text is not kept twice."""
-    if CALL_SETTINGS not in model:
+    apart (applied_settings), so that a long text is not kept twice. An api_key is never kept,
+    neither the key nor the file that holds it (PRIVATE)."""
+    if CALL_SETTINGS not in model and not model.get("api_key"):
         return model
-    return {key: value for key, value in model.items() if key != CALL_SETTINGS}
+    kept = {key: value for key, value in model.items() if key != CALL_SETTINGS}
+    if kept.get("api_key"):
+        kept["api_key"] = PRIVATE
+    return kept
+
+
+# A Codex model reached with an API key instead of the Codex login (models.<name>.api_key, api_url
+# and api_header; the user's option, 2026-10-16): Codex's provider API_PROVIDER, an OpenAI-style
+# Responses endpoint, the header on every request. The key is read as a call starts and goes into
+# the CLI process's environment only (API_KEY_VARIABLE): never into a record or a command line, nor
+# to the model's commands (a base model's get an explicit environment, cli_episode's
+# security_settings; an ask session's leave out every *KEY* variable, codex_once).
+API_PROVIDER = "mh_api"
+API_KEY_VARIABLE = "MH_CODEX_API_KEY"
+API_DEFAULT_URL = "https://api.openai.com"
+API_SOURCE_HEADER = "X-CLIProxy-Source"  # a bare api_header is its value (CLIProxyAPI's caller)
+API_KEY_FILE = "file:"  # api_key: file:PATH, a file that holds the key
+API_SCRUB = "shell_environment_policy.ignore_default_excludes"  # false: no *KEY* variable
+API_HEADER_LINE = re.compile(r"([A-Za-z0-9-]+):\s+(\S.*)")  # `Name: value`, a space after :
+PRIVATE = "<private>"
+
+
+class ApiRoute:
+    """A model's API route (api_route): its key (never in a repr), Codex's base URL, its headers."""
+
+    def __init__(self, key, base_url, headers):
+        self.key, self.base_url, self.headers = key, base_url, dict(headers)
+
+    def __repr__(self):
+        return f"ApiRoute(base_url={self.base_url!r}, headers={self.headers!r}, key={PRIVATE})"
+
+    def definition(self):
+        """Its entry of Codex's model_providers: the key is read from API_KEY_VARIABLE."""
+        found = {"name": "API key", "base_url": self.base_url, "env_key": API_KEY_VARIABLE,
+                 "wire_api": "responses"}
+        if self.headers:
+            found["http_headers"] = dict(self.headers)
+        return found
+
+    def route(self):
+        """launch.json's "route" (goal.provider_route's shape), as the token profile lists it."""
+        return {"provider": API_PROVIDER, "openai_base_url": self.base_url, "from": "api_key"}
+
+
+def api_route(model):
+    """The API route of a Codex model whose api_key is set, else None. api_key is the key itself
+    or file:PATH (a file that holds it; workflow.load makes PATH absolute, else ~ is expanded);
+    api_url the endpoint (API_DEFAULT_URL when not set), to which Codex's base URL adds /v1 unless
+    it ends in /v1 (Codex posts to <base URL>/responses; a URL ending in /responses is cut there);
+    api_header one more request header (not a secret: records and the judge's command line show
+    it), `Name: value` with a space after the colon, else a value of API_SOURCE_HEADER (which may
+    hold a colon, not ": ": team:alpha). PermanentError when a value cannot be
+    used (the key file unreadable, the key empty, the URL or the header malformed): no retry
+    fixes it, and Continue goes on once the workflow file or the key file has it right."""
+    written = model.get("api_key")
+    if written is None or written == "":
+        return None
+    name = model.get("name") or "<name>"
+    where = f"models.{name}"
+    if not isinstance(written, str):
+        raise PermanentError(f"{where}.api_key must be the key, or file:PATH (a file that holds it)")
+    key = written.strip()
+    if key.startswith(API_KEY_FILE):
+        path = Path(os.path.expanduser(key[len(API_KEY_FILE):].strip()))
+        try:
+            key = path.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError) as error:
+            reason = error.strerror if isinstance(error, OSError) and error.strerror else "not UTF-8"
+            raise PermanentError(f"{where}.api_key: the key file {path} cannot be read "
+                                 f"({reason})") from None
+    if not key or len(key) > 4096 or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127
+                                         for ch in key):
+        raise PermanentError(f"{where}.api_key: the key is empty or not one word")
+    url = model.get("api_url") or API_DEFAULT_URL
+    if not isinstance(url, str) or not re.fullmatch(r"https?://[^\s/?#]+(/[^\s?#]*)?", url.strip()):
+        raise PermanentError(f"{where}.api_url must be an http(s) URL, e.g. {API_DEFAULT_URL}")
+    base_url = url.strip().rstrip("/")
+    if base_url.endswith("/responses"):
+        base_url = base_url[:-len("/responses")]
+    if not base_url.endswith("/v1"):
+        base_url += "/v1"
+    headers = {}
+    header = model.get("api_header")
+    if header is not None and header != "":
+        if not isinstance(header, str) or any(ord(ch) < 32 or ord(ch) == 127 for ch in header):
+            raise PermanentError(f"{where}.api_header must be one line: `Name: value`, or a value "
+                                 f"of {API_SOURCE_HEADER}")
+        line = API_HEADER_LINE.fullmatch(header.strip())
+        label, value = (line[1], line[2].strip()) if line else (API_SOURCE_HEADER, header.strip())
+        if not line and (": " in header or header.strip().endswith(":")):
+            value = ""  # meant as a header line, but not one: Bad Name: v, X-A:
+        if not value:
+            raise PermanentError(f"{where}.api_header must be `Name: value` (a name of letters, "
+                                 f"digits and -), or a value of {API_SOURCE_HEADER}")
+        headers[label] = value
+    return ApiRoute(key, base_url, headers)
 
 
 # What a call's own settings may never change, set again after them: codex_once's and
@@ -3183,7 +3287,7 @@ def claude_once(
     hidden = [str(path) for path in plan["hidden"]]
     writes = [str(workspace)] if file_tools and (session.tools or not ask) else []
     request = {
-        "model": model,
+        "model": recorded_model(model),
         "kind": session.kind,
         "step": session.step,
         "model_name": session.model_name,
@@ -3920,6 +4024,12 @@ def codex_once(
         "model_reasoning_summary": model.get("reasoning_summary", "auto"),
         "hide_agent_reasoning": False,
     }
+    # A model with an api_key reaches its endpoint with that key (api_route): the provider is
+    # defined on the command line, its key goes into the CLI's environment at launch only.
+    api = api_route({"name": session.model_name, **model})
+    if api is not None:
+        overrides["model_provider"] = API_PROVIDER
+        overrides[f"model_providers.{API_PROVIDER}"] = api.definition()
     fast = fast_mode(model)
     if fast:
         overrides["service_tier"] = CODEX_FAST_TIER
@@ -3934,7 +4044,15 @@ def codex_once(
         write_call_files(model, directory)
         overrides.update(own)
         overrides.update(PROTECTED_EXEC)
+    if api is not None:
+        # The model's commands never get the key (*KEY* names are left out): last of all, so
+        # that no table of runner.codex_settings (shell_environment_policy = {...}) undoes it.
+        overrides.pop(API_SCRUB, None)
+        overrides[API_SCRUB] = False
     environment = {**text_values(model.get("env")), **text_values(session.env)}
+    # the variables its commands need (shell_env: this machine's CPLUS_INCLUDE_PATH), which they
+    # inherit from the CLI here
+    environment.update(text_values(model.get("shell_env")))
     kept = session.kept()
     command = [
         *model["command"],
@@ -4005,6 +4123,9 @@ def codex_once(
     if temp is not None:
         temp.mkdir(parents=True, exist_ok=True)
         environment["TMPDIR"] = str(temp)
+        # zsh (the shell Codex runs commands in) writes a here-document's file at $TMPPREFIX*,
+        # /tmp/zsh unless set, which the sandbox denies (`cat <<EOF` fails): the call's temp.
+        environment["TMPPREFIX"] = str(temp / "zsh")
     restored = None
     if session.resume:
         stop_leftovers(session.earlier, directory)
@@ -4066,7 +4187,9 @@ def codex_once(
             cancel_event=cancel_event,
             on_start=on_start,
             startup_timeout=STARTUP_WATCHDOG,
-            env=environment or None,
+            # the API key only here: request.json keeps `environment` without it
+            env={**environment, API_KEY_VARIABLE: api.key} if api is not None
+            else environment or None,
             watch=watch,
             route=provider_route(command, {**cli_environment(), **environment}),
             # (as claude_once: an ask session's own folders, not the ones it writes; a base

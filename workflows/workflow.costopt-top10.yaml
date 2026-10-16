@@ -12,6 +12,8 @@
 # The base model's hosted web search is live by default and a harness may change it, as it may
 # choose sub-agents and agent threads; its shell works and compaction defaults to 150k tokens.
 # The proposer has no web lookup. Historical and Download solutions are never granted.
+# The base model and the judge reach Codex's models with an API key (CLIProxyAPI at pebblefield.uk,
+# 2026-10-16), round 1 measured again that way; the researcher keeps the Codex login.
 version: 2
 folders:
   run: ../runs/cost-opt-top8-20261015
@@ -37,8 +39,8 @@ models:
       CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0'
   researcher:
     backend: codex
-    command:
-    - codex
+    command:   # the native Codex 0.160.0, so a run works whatever PATH says (2026-10-16)
+    - /Users/yonggangjiang/.codex/packages/standalone/releases/0.160.0-aarch64-apple-darwin/bin/codex
     model: gpt-6.1-sol
     effort: max
     reasoning_summary: auto
@@ -52,8 +54,8 @@ models:
     sub_agents: false
     agent_threads: 1
     backend: codex
-    command:
-    - codex
+    command:   # the native Codex 0.160.0, so a run works whatever PATH says (2026-10-16)
+    - /Users/yonggangjiang/.codex/packages/standalone/releases/0.160.0-aarch64-apple-darwin/bin/codex
     model: gpt-6.1-sol
     effort: max
     reasoning_summary: auto
@@ -66,15 +68,41 @@ models:
     price_cached_input: 0.1
     price_cache_write: 2.5
     price_output: 10
+    # Reach the model with an API key instead of the Codex login (the user's option, 2026-10-16;
+    # the login is at its usage limit): the key, or file:PATH (a file that holds it, kept out of git
+    # and the records); the endpoint (Codex posts to <api_url>/v1/responses); the X-CLIProxy-Source
+    # header's value (or a whole `Name: value` line). Leave api_key out to use the Codex login.
+    api_key: file:~/.config/meta-harness/codex-api-key
+    api_url: https://pebblefield.uk
+    api_header: mbk-meta-harness-cost-opt
+    # The model's commands: this machine's libc++ headers for clang++ (the Command Line Tools' own
+    # usr/include/c++/v1 is stale: <iostream> not found) and the SDK for a clang++ called by its
+    # full path (without xcrun). xcrun's "couldn't create cache file" in the sandbox is harmless.
+    shell_env:
+      CPLUS_INCLUDE_PATH: /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1
+      SDKROOT: /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
   judge:
     backend: codex
-    command:
-    - codex
+    command:   # the native Codex 0.160.0, so a run works whatever PATH says (2026-10-16)
+    - /Users/yonggangjiang/.codex/packages/standalone/releases/0.160.0-aarch64-apple-darwin/bin/codex
     model: gpt-6-astra
     effort: max
     reasoning_summary: auto
     timeout_seconds: 3600
     web_search: live
+    # Reach the model with an API key instead of the Codex login (the user's option, 2026-10-16;
+    # the login is at its usage limit): the key, or file:PATH (a file that holds it, kept out of git
+    # and the records); the endpoint (Codex posts to <api_url>/v1/responses); the X-CLIProxy-Source
+    # header's value (or a whole `Name: value` line). Leave api_key out to use the Codex login.
+    api_key: file:~/.config/meta-harness/codex-api-key
+    api_url: https://pebblefield.uk
+    api_header: mbk-meta-harness-cost-opt
+    # The model's commands: this machine's libc++ headers for clang++ (the Command Line Tools' own
+    # usr/include/c++/v1 is stale: <iostream> not found) and the SDK for a clang++ called by its
+    # full path (without xcrun). xcrun's "couldn't create cache file" in the sandbox is harmless.
+    shell_env:
+      CPLUS_INCLUDE_PATH: /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1
+      SDKROOT: /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
 limits:
   problem_timeout_seconds: 86400
   problem_token_limit: 10000000
@@ -614,6 +642,7 @@ runner:
   repository_readable:
   - .venv
   never_readable:
+  - ~/.config/meta-harness   # the models' API key (models.*.api_key)
   - ~/.ssh
   - ~/.aws
   - ~/.gnupg

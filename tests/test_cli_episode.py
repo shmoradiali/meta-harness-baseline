@@ -462,6 +462,10 @@ class CliEpisodeTests(CliFolder):
         self.assertEqual(self.solver('proof.md').read_text(),'Complete proof.')
         for filename in ('launch.json','call-001/launch.json','call-001/request.json'):
             self.assertNotIn('private-test-value',self.solver(filename).read_text())
+        # The candidate's own --json is not given again: Codex 0.160.0 refuses a repeated one.
+        launch=json.loads(self.solver('call-001','launch.json').read_text())
+        self.assertEqual(launch['command'].count('--json'),1)
+        self.assertEqual(launch['route'],{'provider':'openai','openai_base_url':None,'from':'built-in'})
 
     def test_candidate_model_override_is_rejected_before_native_cli_launch(self):
         result=self.harness(self.candidate('["codex","exec","--model","other","-"]'),
@@ -834,6 +838,33 @@ pathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('Invented answer
                          ['thread/start'])
         self.assertTrue(self.measurement_valid(second['profile']),second['profile'])
 
+    def test_pause_before_codex_writes_a_new_threads_session_file_then_a_new_thread_counts(self):
+        # As the real Codex does, the next start's thread/start gives a new id (round 2 of
+        # cost-opt-top8-20261015: 02_steiner_lower-c1, 15-c2, 17-c3): no session file ever covers
+        # the stopped thread, whose certified observer saw no model work and no response. It is a
+        # certain zero, so the run's measurement stays valid (not the 10M cap).
+        server=_replaced(LAZY_SERVER,"THREAD='00000000-0000-7000-8000-0000000fa11d'\n",
+            "THREAD='00000000-0000-7000-8000-0000000fa11d' if first else "
+            "'00000000-0000-7000-8000-0000000fa11e'\n")
+        model=self.fake(server,FAKE_SCENARIO='lazy_pause')
+        def before_file(work,home):
+            requests=home/'requests.jsonl'
+            return (requests.exists() and 'thread/goal/set' in requests.read_text()
+                    and not list(home.glob('sessions/*/*/*/*.jsonl')))
+        _,_,second=self.paused_then_resumed(model,before_file,FAKE_SCENARIO='success')
+        self.assertEqual(second['status'],'ok',second)
+        stopped=self.observed('call-001')
+        self.assertEqual((stopped['partial'],stopped['model_work'],
+                          stopped['threads'][0]['response_ids']),(False,False,[]),stopped)
+        self.assertNotIn('fa11d',''.join(path.name for path in self.root.rglob('rollout*.jsonl')))
+        profile=json.loads(self.solver('token_profile.json').read_text())
+        rows={row['call']:row for row in profile['calls']}
+        stopped_row=rows['call-001/00000000-0000-7000-8000-0000000fa11d']
+        self.assertEqual((stopped_row['source'],stopped_row['tokens']['weighted']),('none',0.0))
+        self.assertEqual(rows['call-002/00000000-0000-7000-8000-0000000fa11e']['source'],'rollout')
+        self.assertTrue(self.measurement_valid(second['profile']),second['profile'])
+        self.assertEqual(second['profile']['pause_stopped_calls'],1)
+
     def test_exec_pause_before_the_first_response_then_continue_counts(self):
         # Each exec has a thread of its own: the paused one's session file holds no request.
         model=self.fake(EXEC_STARTS,FAKE_SCENARIO='wait_first')
@@ -963,6 +994,27 @@ pathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('Invented answer
         self.assertEqual(launch[0],str(self.root/'fake-bin'/'fake-codex'))
         self.assertNotIn('sandbox',launch);self.assertNotIn('mh_cli_transport',' '.join(launch))
         self.assertIn('default_permissions="mh_base_model"',launch)
+
+
+class SandboxLauncherTests(Folder):
+    def test_a_pinned_native_codex_launches_the_harness_sandbox_whatever_path_names(self):
+        # models.base_model.command names the native Codex (the live YAML, 2026-10-16), and a web
+        # UI started from a plain shell has a zsh wrapper first on PATH, which the resolver refuses.
+        # Until then the launcher was PATH's codex: every round-2 item failed at cli_episode.py:246.
+        native=self.file('release/bin/codex','')
+        native.write_bytes(b'\xcf\xfa\xed\xfe'+b'stand-in, never run');native.chmod(0o755)
+        wrapper=self.file('local-bin/codex','#!/bin/zsh\nset -eu\nexport CODEX_HOME=/nowhere\n'
+                          f'exec {native} --no-daemon "$@"\n')
+        wrapper.chmod(0o755)
+        source=self.file('bundle/harness.py','HARNESS_API="codex-cli-v1"\n')
+        model={**codex_student(),'command':[str(native)],'env':{'CODEX_HOME':str(self.root/'auth')}}
+        with patch.dict(os.environ,{'PATH':f'{wrapper.parent}{os.pathsep}/usr/bin:/bin'}):
+            self.assertTrue(runtime.sandbox_available())  # PATH has a codex: the wrapper
+            episode=cli_episode.CliEpisode(source,'Problem',[model],{},self.root/'solver-001',
+                                          sandbox_root=self.root/'sandbox',sandbox=True)
+        self.assertTrue(episode.sandbox)
+        self.assertEqual(episode.cli_environment.command,[str(native),'--no-daemon'])
+        self.assertEqual(episode.sandbox_command,[str(native),'--no-daemon'])
 
 
 class BoundaryTests(CliFolder):

@@ -105,9 +105,10 @@ class Observer:
     def __init__(self, directory, model, home, started, on_usage=None, transport=None):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
-        # Provider authentication may be supplied explicitly in model.env. It is
-        # irrelevant to accounting and must never enter per-thread request logs.
-        self.model = {key: value for key, value in model.items() if key != "env"}
+        # Provider authentication may be supplied explicitly in model.env, or as an api_key. It
+        # is irrelevant to accounting and must never enter per-thread request logs.
+        self.model = runtime.recorded_model({key: value for key, value in model.items()
+                                             if key != "env"})
         self.home, self.started = Path(home), float(started)
         self.on_usage = on_usage
         self._lock = threading.RLock()

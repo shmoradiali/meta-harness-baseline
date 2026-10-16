@@ -2,11 +2,14 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
+import engine
 import steps
 import workflow
 
@@ -93,6 +96,90 @@ class ContractTests(unittest.TestCase):
         for agents in ({"agent_threads": 2}, {"agent_threads": 2, "sub_agents": True}):
             with self.subTest(agents=agents):
                 self.assertEqual(self.warnings({"base": {**self.model, **agents}}, ["base"]), [])
+
+
+CODEX_CHECK = """\
+version: 2
+folders: {run: runs/main}
+models:
+  base_model:
+    backend: codex
+    command: COMMAND
+    model: gpt-test
+    effort: max
+    web_search: disabled
+    env: {CODEX_HOME: AUTH}
+limits: {problem_timeout_seconds: 60}
+flows:
+  main:
+    records: folders.run
+    start: evaluate
+    nodes:
+      evaluate: {title: Evaluate, steps: [solver], next: end}
+steps:
+  solver:
+    kind: run_harness
+    api: codex-cli-v1
+    harness: '"harness"'
+    problem: '"Prove it."'
+    models: [base_model]
+    limits: limits
+runner: {sandbox: SANDBOX}
+"""
+
+
+class CodexCheckTests(unittest.TestCase):
+    """run.py check resolves the Codex of each codex-cli-v1 base model as a harness run does (no
+    model call, nothing started): what would stop every run as it starts is a warning, never a
+    refusal (2026-10-16: a web UI started from a plain shell had a zsh wrapper first on PATH)."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="mh-codex-check-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.native = self.root / "release" / "bin" / "codex"
+        self.native.parent.mkdir(parents=True)
+        self.native.write_bytes(b"\xcf\xfa\xed\xfe" + b"stand-in, never run")
+        self.native.chmod(0o755)
+        shell = self.root / "local-bin" / "codex"  # the shape of ~/.local/bin/codex then
+        shell.parent.mkdir()
+        shell.write_text("#!/bin/zsh\nset -eu\nexport CODEX_HOME=/nowhere\n"
+                         f'exec {self.native} --no-daemon "$@"\n')
+        shell.chmod(0o755)
+        path = patch.dict(os.environ, {"PATH": f"{shell.parent}{os.pathsep}/usr/bin:/bin"})
+        path.start()
+        self.addCleanup(path.stop)
+
+    def check(self, command, sandbox=True):
+        config = self.root / "workflows" / "workflow.yaml"
+        config.parent.mkdir(exist_ok=True)
+        config.write_text(CODEX_CHECK.replace("COMMAND", json.dumps(command))
+                          .replace("AUTH", str(self.root / "auth"))
+                          .replace("SANDBOX", json.dumps(sandbox)), encoding="utf-8")
+        loaded, notes = workflow.load(config)
+        result = engine.check(loaded, list(notes) + list(workflow.check(loaded)))
+        self.assertTrue(result["ok"])
+        return [warning for warning in result["warnings"]
+                if "codex-cli-v1 harness run" in warning["text"]]
+
+    def test_a_codex_the_runs_cannot_resolve_is_a_warning(self):
+        (found,) = self.check(["codex"])  # the file before 2026-10-16: PATH's codex, the wrapper
+        self.assertEqual((found["where"], found["flows"]), ("models.base_model.command", ["main"]))
+        self.assertIsNotNone(found["line"])
+        self.assertIn("cannot resolve its Codex (ValueError: Unsupported Codex shell wrapper; "
+                      "configure the native executable explicitly): every run of steps.solver "
+                      "fails as it starts", found["text"])
+
+    def test_a_pinned_native_codex_is_no_warning_whatever_path_names(self):
+        self.assertEqual(self.check([str(self.native)]), [])
+
+    def test_the_harness_sandbox_launcher_is_resolved_too(self):
+        with patch.object(engine.cli_environment, "sandbox_command",
+                          side_effect=ValueError("no launcher")):
+            (found,) = self.check([str(self.native)])
+            self.assertIn("cannot resolve the harness's `codex sandbox` launcher (ValueError: no "
+                          "launcher)", found["text"])
+            self.assertEqual(self.check([str(self.native)], sandbox=False), [])  # none is needed
 
 
 if __name__ == "__main__":

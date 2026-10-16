@@ -2,7 +2,9 @@
 
 Only the native executable (or the explicitly recognized local routing wrapper) is
 accepted in production. Credentials and provider definitions stay in memory and the
-private Codex home; neither should be included in launch/request telemetry.
+private Codex home; neither should be included in launch/request telemetry (launch.json
+keeps only the route: the provider's name and base URL). A model with an api_key
+(runtime.api_route) reaches its endpoint with that key instead of the Codex login.
 """
 from __future__ import annotations
 
@@ -120,6 +122,18 @@ def _native(path):
         return False
 
 
+def sandbox_command(resolved):
+    """The `codex sandbox` launcher of a codex-cli-v1 harness (cli_episode.CliEpisode): the base
+    model's own native Codex as resolve() made it from models.<base>.command, [native,
+    --no-daemon], so the `codex` that PATH names (a shell wrapper resolve() refuses: a UI started
+    from a plain shell, 2026-10-16) never matters. Only an isolated test's fake CLI
+    (allow_test_script: a script, or an interpreter with its arguments) falls back to the Codex on
+    PATH, which has the `sandbox` subcommand the fake lacks."""
+    if resolved.command[1:] == ["--no-daemon"] and _native(resolved.command[0]):
+        return list(resolved.command)
+    return resolve({"command": ["codex"]}).command
+
+
 def untrusted_project(cwd):
     """A thread-config override, applied after candidate configuration."""
     return {"projects": {str(Path(cwd).resolve()): {"trust_level": "untrusted"}}}
@@ -132,6 +146,7 @@ class Environment:
     auth_home: Path
     provider: str
     _config: dict = field(repr=False)
+    api: object = field(default=None, repr=False)  # runtime.ApiRoute: an api_key, not the login
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
     _homes: dict = field(default_factory=dict, repr=False)
 
@@ -141,8 +156,23 @@ class Environment:
     def for_home(self, home):
         return {**self.environment, "CODEX_HOME": str(Path(home).resolve())}
 
+    def route(self):
+        """Where its calls send their model requests, as launch.json keeps it ("route":
+        goal.provider_route's shape, which the token profile lists): an API route's base URL, a
+        custom provider's, the openai_base_url, else Codex's own endpoint (None)."""
+        if self.api is not None:
+            return self.api.route()
+        if self.provider != "openai":
+            base = ((self._config.get("model_providers") or {}).get(self.provider) or {}).get("base_url")
+        else:
+            base = self._config.get("openai_base_url")
+        if isinstance(base, str) and base.strip():
+            return {"provider": self.provider, "openai_base_url": base.strip(), "from": "config.toml"}
+        return {"provider": self.provider, "openai_base_url": None, "from": "built-in"}
+
     def install_home(self, target, work):
-        """Import authentication and selected HTTP provider only; no user plugins/rules/trust."""
+        """Import authentication and selected HTTP provider only; no user plugins/rules/trust. An
+        API route (api_key) needs no login: the account's auth.json stays out."""
         target = Path(target)
         if target.is_symlink():
             raise ValueError("The private Codex home must not be a symlink")
@@ -150,7 +180,7 @@ class Environment:
         target.chmod(0o700)
         if target.resolve() == self.auth_home.resolve():
             raise ValueError("The private Codex home must differ from the source authentication home")
-        for name in ("auth.json", "models_cache.json"):
+        for name in ("models_cache.json",) if self.api is not None else ("auth.json", "models_cache.json"):
             source, destination = self.auth_home / name, target / name
             if destination.is_symlink():
                 raise ValueError("A private Codex authentication file must not be a symlink")
@@ -213,6 +243,15 @@ def resolve(model, base_environment=None, *, allow_test_script=False):
     if not allow_test_script and "--no-daemon" not in command:
         command.append("--no-daemon")
     auth_home = runtime.codex_home(environment).resolve()
+    # models.<name>.api_key (runtime.api_route): the provider is the API route, whatever the
+    # trusted home configures; its key is in the CLI's environment only, never in the home.
+    api = runtime.api_route(model)
+    if api is not None:
+        provider = runtime.API_PROVIDER
+        config = {"model_provider": provider, "cli_auth_credentials_store": "file",
+                  "model_providers": {provider: api.definition()}}
+        environment[runtime.API_KEY_VARIABLE] = api.key
+        return Environment(command, environment, auth_home, provider, config, api)
     try:
         source = tomllib.loads((auth_home / "config.toml").read_text(encoding="utf-8"))
     except FileNotFoundError:
