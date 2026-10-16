@@ -412,6 +412,7 @@ def config_overrides(model, directory=None):
     if api is not None:
         overrides["model_provider"] = runtime.API_PROVIDER
         overrides[f"model_providers.{runtime.API_PROVIDER}"] = api.definition()
+        overrides.update(api.settings())
     if runtime.fast_mode(model):  # as for exec: the model's fast is the service tier Fast
         overrides["service_tier"] = runtime.CODEX_FAST_TIER
     if (model.get("compact_tokens") or 0) > 0:

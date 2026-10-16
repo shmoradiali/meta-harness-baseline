@@ -103,7 +103,7 @@ plugins=true
         source = self.source_home('model_provider="other"\n[model_providers.other]\nname="x"\n'
                                   'base_url="http://127.0.0.1:1/v1"\nwire_api="responses"\n')
         (source / "auth.json").write_text('{"token":"login-secret"}')
-        (source / "models_cache.json").write_text('{"models": []}')
+        (source / "models_cache.json").write_text('{"models": [{"slug": "m"}]}')
         key = self.root / "api-key"
         key.write_text("cp-test-api-secret\n")
         model = {"command": [str(self.native)], "name": "base_model", "api_key": f"file:{key}",
@@ -123,8 +123,11 @@ plugins=true
         self.assertEqual(config["model_providers"], {"mh_api": {
             "name": "API key", "base_url": "https://proxy.example/v1",
             "env_key": "MH_CODEX_API_KEY", "wire_api": "responses",
+            "supports_standalone_web_search": True,
             "http_headers": {"X-CLIProxy-Source": "mbk-test-source"}}})
         self.assertFalse((target / "auth.json").exists())  # no login: the account stays out
+        # outside a flow the catalog is the trusted home's own file (in a flow: the run's copy)
+        self.assertEqual(config["model_catalog_json"], str(source / "models_cache.json"))
         self.assertTrue((target / "models_cache.json").is_file())
         for path in target.rglob("*"):
             if path.is_file():
@@ -177,6 +180,27 @@ plugins=true
         self.assertEqual(overrides["model_providers.mh_api"]["base_url"], "https://proxy.example/v1")
         self.assertEqual(list(overrides)[-1], "shell_environment_policy.ignore_default_excludes")
         self.assertNotIn("k-secret", repr(overrides))
+
+    def test_a_runs_model_catalog_is_frozen_at_its_first_call(self):
+        import runtime
+        home = self.source_home("")
+        (home / "models_cache.json").write_text('{"models": [{"slug": "first"}]}')
+        records = self.root / "records"
+        environment = {"CODEX_HOME": str(home)}
+        with patch.object(runtime, "RUN_TAG", str(records)):
+            frozen = runtime.api_catalog({}, environment)
+            self.assertEqual(frozen, records / "private" / "codex-models.json")
+            self.assertIn("first", frozen.read_text())
+            (home / "models_cache.json").write_text('{"models": [{"slug": "refreshed"}]}')
+            self.assertEqual(runtime.api_catalog({}, environment), frozen)  # a later call: the copy
+            self.assertIn("first", frozen.read_text())
+            route = runtime.api_route({"api_key": "k", "env": environment})
+            self.assertEqual(route.settings(), {"model_catalog_json": str(frozen)})
+        (home / "models_cache.json").write_text('{"not": "a catalog"}')
+        with patch.object(runtime, "RUN_TAG", str(self.root / "other-run")):
+            self.assertIsNone(runtime.api_catalog({}, environment))  # no catalog: Codex's own
+            self.assertEqual(runtime.api_route({"api_key": "k", "env": environment}).settings(), {})
+        self.assertFalse(list((self.root / "records" / "private").glob(".codex-models.json.*")))
 
     def test_a_login_route_is_recorded_as_built_in_or_its_base_url(self):
         resolved = env.resolve({"command": [str(self.native)]}, self.base)

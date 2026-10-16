@@ -428,6 +428,7 @@ class CodexCallTests(Folder):
         self.assertEqual(values["model_providers.mh_api"], {
             "name": "API key", "base_url": "https://proxy.example/v1",
             "env_key": "MH_CODEX_API_KEY", "wire_api": "responses",
+            "supports_standalone_web_search": True,
             "http_headers": {"X-CLIProxy-Source": "mbk-test-source"}})
         self.assertIs(values["shell_environment_policy.ignore_default_excludes"], False)
         seen = json.loads((self.work / "fake-env.json").read_text())

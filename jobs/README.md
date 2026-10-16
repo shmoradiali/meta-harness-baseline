@@ -1,8 +1,8 @@
 # Problem set
 
-The current folder contains the ten reviewed jobs prepared on 2026-10-14. Use
-`workflows/workflow.costopt-top10.yaml` for their next run. It calibrates every exact statement
-three times before evolution, supplies no reference answers, and has not been launched.
+The current folder contains the eight search problems of `workflows/workflow.costopt-top10.yaml`
+(the reviewed jobs of 2026-10-14 without 07 and 25). Every round runs each of them k = 5 times;
+there is no calibration and there are no reference answers.
 
 Put the problems here, one file per problem. Every evaluation takes all the problems in this
 folder as they are when it starts (the workflow file's `folders.problems`).

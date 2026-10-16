@@ -2091,31 +2091,49 @@ API_KEY_FILE = "file:"  # api_key: file:PATH, a file that holds the key
 API_SCRUB = "shell_environment_policy.ignore_default_excludes"  # false: no *KEY* variable
 API_HEADER_LINE = re.compile(r"([A-Za-z0-9-]+):\s+(\S.*)")  # `Name: value`, a space after :
 PRIVATE = "<private>"
+# The account's model catalog for an API route (Codex 0.160.0's model_catalog_json): without it Codex
+# uses the catalog built into the binary, whose gpt-6.1-sol has a 272k context window (258.4k
+# effective) where the account's has 500k (475k), as the login route gets it; Codex refuses the
+# account's models_cache.json for another provider ("provider or auth identity mismatch"). A run's
+# first call copies the trusted Codex home's models_cache.json into <records>/private/API_CATALOG, and
+# every later call of the run, a Continue's too, uses that copy: a catalog refreshed meanwhile (base
+# instructions, windows) never makes two rounds differ.
+API_CATALOG = "codex-models.json"
 
 
 class ApiRoute:
-    """A model's API route (api_route): its key (never in a repr), Codex's base URL, its headers."""
+    """A model's API route (api_route): its key (never in a repr), Codex's base URL, its headers,
+    and the model catalog its calls get (api_catalog; None: Codex's built-in one)."""
 
-    def __init__(self, key, base_url, headers):
+    def __init__(self, key, base_url, headers, catalog=None):
         self.key, self.base_url, self.headers = key, base_url, dict(headers)
+        self.catalog = catalog
 
     def __repr__(self):
         return f"ApiRoute(base_url={self.base_url!r}, headers={self.headers!r}, key={PRIVATE})"
 
     def definition(self):
-        """Its entry of Codex's model_providers: the key is read from API_KEY_VARIABLE."""
+        """Its entry of Codex's model_providers: the key is read from API_KEY_VARIABLE. Its web search
+        is Codex's standalone one (<base URL>/alpha/search, which CLIProxyAPI serves), as the login's:
+        without supports_standalone_web_search Codex declares no web tool at all for a provider of its
+        own, whatever web_search says (the pre-launch audit, 2026-10-16: 0 searches on the API route,
+        1,967 on the login in the first round 1)."""
         found = {"name": "API key", "base_url": self.base_url, "env_key": API_KEY_VARIABLE,
-                 "wire_api": "responses"}
+                 "wire_api": "responses", "supports_standalone_web_search": True}
         if self.headers:
             found["http_headers"] = dict(self.headers)
         return found
+
+    def settings(self):
+        """The settings its calls get besides the provider: the run's model catalog."""
+        return {"model_catalog_json": str(self.catalog)} if self.catalog else {}
 
     def route(self):
         """launch.json's "route" (goal.provider_route's shape), as the token profile lists it."""
         return {"provider": API_PROVIDER, "openai_base_url": self.base_url, "from": "api_key"}
 
 
-def api_route(model):
+def api_route(model, environment=None):
     """The API route of a Codex model whose api_key is set, else None. api_key is the key itself
     or file:PATH (a file that holds it; workflow.load makes PATH absolute, else ~ is expanded);
     api_url the endpoint (API_DEFAULT_URL when not set), to which Codex's base URL adds /v1 unless
@@ -2166,7 +2184,48 @@ def api_route(model):
             raise PermanentError(f"{where}.api_header must be `Name: value` (a name of letters, "
                                  f"digits and -), or a value of {API_SOURCE_HEADER}")
         headers[label] = value
-    return ApiRoute(key, base_url, headers)
+    # the catalog of the Codex home the CLI gets: `environment` (cli_environment.resolve's), else
+    # run.py's CLI variables and the model's env, as execute gives them
+    if environment is None:
+        environment = {**cli_environment(), **text_values(model.get("env"))}
+    return ApiRoute(key, base_url, headers, api_catalog(model, environment))
+
+
+def api_catalog(model, environment=None):
+    """The model catalog file of an API route's calls (API_CATALOG), or None (Codex's built-in one):
+    in a flow, the run's frozen copy in <records>/private/, made by its first call from the trusted
+    Codex home's models_cache.json (CODEX_HOME, else ~/.codex); outside a flow (check, tests), that
+    file itself. A source that is not a catalog ({"models": [...]}) gives None. Never raises."""
+    try:
+        source = codex_home({**os.environ, **(environment or {})}) / "models_cache.json"
+        if not RUN_TAG:
+            return source if catalog_file(source) else None
+        frozen = Path(RUN_TAG) / "private" / API_CATALOG
+        if catalog_file(frozen):
+            return frozen
+        if not catalog_file(source):
+            return None
+        frozen.parent.mkdir(parents=True, exist_ok=True)
+        temporary = frozen.with_name(f".{API_CATALOG}.{uuid.uuid4().hex}")
+        shutil.copyfile(source, temporary)
+        try:  # the first of simultaneous calls wins; the others use its copy
+            os.link(temporary, frozen)
+        except FileExistsError:
+            pass
+        finally:
+            temporary.unlink(missing_ok=True)
+        return frozen if catalog_file(frozen) else None
+    except Exception:  # noqa: BLE001 -- no catalog is Codex's built-in one, never a failed call
+        return None
+
+
+def catalog_file(path):
+    """Whether `path` holds a model catalog: a JSON object with a nonempty "models" list."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and isinstance(data.get("models"), list) and bool(data["models"])
 
 
 # What a call's own settings may never change, set again after them: codex_once's and
@@ -4030,6 +4089,7 @@ def codex_once(
     if api is not None:
         overrides["model_provider"] = API_PROVIDER
         overrides[f"model_providers.{API_PROVIDER}"] = api.definition()
+        overrides.update(api.settings())
     fast = fast_mode(model)
     if fast:
         overrides["service_tier"] = CODEX_FAST_TIER

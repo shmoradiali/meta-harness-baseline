@@ -2,7 +2,8 @@
 # prompts, sessions, goals and recovery. The evaluator validates fixed model/effort/agent/fast
 # policy, isolates the process and meters real CLI usage; it does not run a hidden goal loop.
 # Cost-optimization run on the audited top ten minus 07 and 25 (the user's decisions, 2026-10-15;
-# the first run, runs/cost-opt-top10-20261014, was cancelled after round 1 and is kept as a record).
+# the first run, runs/cost-opt-top10-20261014, was cancelled after round 1 and is kept as a record;
+# the second, runs/cost-opt-top8-20261015, was archived 2026-10-16 in archive/deleted-runs/).
 # 8 search problems, no held-out test; round one runs the seed on every job, k = 5 copies each,
 # at most 20 runs at once, a 10M counted weighted-token cap per run.
 # No incumbent and no gate (the user's choice, 2026-10-14): every round evaluates the proposer's
@@ -13,10 +14,11 @@
 # choose sub-agents and agent threads; its shell works and compaction defaults to 150k tokens.
 # The proposer has no web lookup. Historical and Download solutions are never granted.
 # The base model and the judge reach Codex's models with an API key (CLIProxyAPI at pebblefield.uk,
-# 2026-10-16), round 1 measured again that way; the researcher keeps the Codex login.
+# 2026-10-16); the whole experiment runs again that way (the user's request, 2026-10-16), from
+# round 1. The researcher keeps the Codex login.
 version: 2
 folders:
-  run: ../runs/cost-opt-top8-20261015
+  run: ../runs/cost-opt-top8-20261016
   problems: ../jobs
   test: ../datasets/costopt-top10-20261014/test
   answers: ../datasets/costopt-top10-20261014/answers
@@ -70,8 +72,10 @@ models:
     price_output: 10
     # Reach the model with an API key instead of the Codex login (the user's option, 2026-10-16;
     # the login is at its usage limit): the key, or file:PATH (a file that holds it, kept out of git
-    # and the records); the endpoint (Codex posts to <api_url>/v1/responses); the X-CLIProxy-Source
-    # header's value (or a whole `Name: value` line). Leave api_key out to use the Codex login.
+    # and the records); the endpoint (Codex posts to <api_url>/v1/responses, and its web search to
+    # <api_url>/v1/alpha/search); the X-CLIProxy-Source header's value (or a whole `Name: value`
+    # line). The calls get the account's model catalog, frozen at the run's first call (the 475k
+    # window, as on the login). Leave api_key out to use the Codex login.
     api_key: file:~/.config/meta-harness/codex-api-key
     api_url: https://pebblefield.uk
     api_header: mbk-meta-harness-cost-opt
@@ -92,8 +96,10 @@ models:
     web_search: live
     # Reach the model with an API key instead of the Codex login (the user's option, 2026-10-16;
     # the login is at its usage limit): the key, or file:PATH (a file that holds it, kept out of git
-    # and the records); the endpoint (Codex posts to <api_url>/v1/responses); the X-CLIProxy-Source
-    # header's value (or a whole `Name: value` line). Leave api_key out to use the Codex login.
+    # and the records); the endpoint (Codex posts to <api_url>/v1/responses, and its web search to
+    # <api_url>/v1/alpha/search); the X-CLIProxy-Source header's value (or a whole `Name: value`
+    # line). The calls get the account's model catalog, frozen at the run's first call (the 475k
+    # window, as on the login). Leave api_key out to use the Codex login.
     api_key: file:~/.config/meta-harness/codex-api-key
     api_url: https://pebblefield.uk
     api_header: mbk-meta-harness-cost-opt

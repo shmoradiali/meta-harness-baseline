@@ -245,11 +245,11 @@ def resolve(model, base_environment=None, *, allow_test_script=False):
     auth_home = runtime.codex_home(environment).resolve()
     # models.<name>.api_key (runtime.api_route): the provider is the API route, whatever the
     # trusted home configures; its key is in the CLI's environment only, never in the home.
-    api = runtime.api_route(model)
+    api = runtime.api_route(model, environment)
     if api is not None:
         provider = runtime.API_PROVIDER
         config = {"model_provider": provider, "cli_auth_credentials_store": "file",
-                  "model_providers": {provider: api.definition()}}
+                  "model_providers": {provider: api.definition()}, **api.settings()}
         environment[runtime.API_KEY_VARIABLE] = api.key
         return Environment(command, environment, auth_home, provider, config, api)
     try:
