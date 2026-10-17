@@ -1578,18 +1578,27 @@ def granted(paths):
 # folder under /private/tmp stays writable (all checked with `codex sandbox`, 2026-10-09). A path
 # that this machine does not have (/private/var/tmp off macOS) is left out.
 TMP_DENIED = {":slash_tmp": "deny", "/private/var/tmp": "deny"}
+# The resolver's files: a profile with network reads where they lead. On Ubuntu /etc/resolv.conf
+# is a link to /run/systemd/resolve/stub-resolv.conf, which :minimal leaves out, so with network
+# no host name resolved (curl: "Could not resolve host"; checked with `codex sandbox`, 2026-10-17).
+RESOLVER_FILES = ("/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf")
 
 
 def profile_entries(access, *, workspace=None, executable="codex"):
     """The filesystem table of a Codex permission profile; paths are real and must exist (a
     folder to write, or the temp folder, is made). Every profile denies the machine's temp folders
-    (TMP_DENIED); its own temp folder, a deeper entry, stays writable."""
+    (TMP_DENIED); its own temp folder, a deeper entry, stays writable. A profile with network also
+    reads the resolver's files (RESOLVER_FILES), wherever their links lead."""
     entries = {":minimal": "read"}
     for path in base_roots(executable):
         entries[str(path)] = "read"
     for path in granted(access.read):
         if path.exists():
             entries[str(real(path))] = "read"
+    if access.network:
+        for path in RESOLVER_FILES:
+            if Path(path).exists():
+                entries[str(real(path))] = "read"
     writes = granted(access.write)
     for path in writes:
         path.mkdir(parents=True, exist_ok=True)
@@ -2362,7 +2371,12 @@ def claude_warnings(model, shell):
 #     result), ToolSearch, WebSearch, WebFetch, Bash.
 #   ultracode: including the keyword "ultracode" in a prompt opts that turn into the Workflow
 #     tool (the keyword trigger is on by default). The `ultracode` settings key would instead
-#     switch the session to xhigh effort, below the max we want, so it is not used.
+#     switch the session to xhigh effort, below the max we want, so it is not used. Claude Code
+#     2.1.301 differs (checked 2026-10-17 on the requests it sends): in --print the keyword alone
+#     adds nothing (the Workflow tool is there, the system prompt says nothing of ultracode), and
+#     the settings key adds "Ultracode is on: ... Use the Workflow tool on every substantive
+#     task" while the request keeps output_config.effort max. So a session with ultracode gets
+#     both the key and the keyword.
 #   fastMode (2.1.289): a non-interactive session is in fast mode only when the flag settings
 #     (--settings) have "fastMode": true, the model has it (Opus) and the account allows it;
 #     otherwise the CLI keeps it off (its result says fast_mode_state) and the call goes on.
@@ -3375,6 +3389,7 @@ def claude_once(
         settings["bashOutputMaxChars"] = BASH_OUTPUT_MAX
     if ultracode:
         settings["enableWorkflows"] = True
+        settings["ultracode"] = True  # the mode itself; the keyword alone does not open it (2.1.301)
     fast = fast_mode(model)
     if fast:
         settings["fastMode"] = True
@@ -6907,6 +6922,7 @@ def run_harness(
     resume=False,
     carry=None,
     api="auto",
+    network=False,
 ):
     """Run a frozen harness in a sandboxed child process, with trusted accounting.
 
@@ -6934,7 +6950,9 @@ def run_harness(
     base model's shell must not read (ROOT and sandbox_root are always added). Only this process
     writes result.json, so a harness cannot forge its result. llm.budget() tells the harness
     what it has spent and what is left (Episode.budget). carry: {name: folder}: folders carried
-    from run to run of a problem (Episode.carry_folders).
+    from run to run of a problem (Episode.carry_folders). network (the step's `network`): a
+    codex-cli-v1 harness process and its base model's commands reach the network; a legacy
+    episode ignores it.
 
     When INTERRUPT is set the episode saves its state in directory/state.json and returns status
     "paused" (no result.json); resume=True continues such an episode (or one whose process was
@@ -6962,5 +6980,6 @@ def run_harness(
         deny_read=deny_read,
         resume=resume,
         carry=carry,
+        network=network,
     )
     return episode.run()

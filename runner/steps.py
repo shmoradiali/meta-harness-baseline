@@ -760,6 +760,7 @@ def run_harness(step, context):
             deny_read=base_model_hidden(context),
             resume=state == "resume",
             api=api,
+            network=step.get("network") is True,
             **({"carry": carry} if carry else {}),
         )
     status = record.get("status")

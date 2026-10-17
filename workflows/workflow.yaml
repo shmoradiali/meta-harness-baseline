@@ -12,14 +12,19 @@
 # the first run, runs/cost-opt-top10-20261014, was cancelled after round 1 and is kept as a record;
 # the second, runs/cost-opt-top8-20261015, was archived 2026-10-16 in archive/deleted-runs/).
 # 8 search problems, no held-out test; round one runs the seed on every job, k = 5 copies each,
-# at most 20 runs at once, a 10M counted weighted-token cap per run.
+# at most 20 runs at once, a 10M counted weighted-token cap per run. The base model's temperature
+# cannot be set: gpt-6.1-sol is a reasoning model, and Codex 0.160.0 has no temperature (or seed)
+# setting; the k runs per problem measure the spread (so k stays 5, the user's choice 2026-10-17).
 # No incumbent and no gate (the user's choice, 2026-10-14): every round evaluates the proposer's
 # harness k times per problem and records the results; the last round's harness is handed over.
-# The judge may repair a minor bug or missing argument (PASS_WITH_FIX) and has a shell without
-# network to re-run computations (the user's choices).
+# The judge may repair a minor bug or missing argument (PASS_WITH_FIX) and has a shell to re-run
+# computations (the user's choices), with network (2026-10-17).
 # The base model's hosted web search is live by default and a harness may change it, as it may
 # choose sub-agents and agent threads; its shell works and compaction defaults to 150k tokens.
-# The proposer has no web lookup. Historical and Download solutions are never granted.
+# Network everywhere (the user's choice, 2026-10-17: solving open problems needs related work): the
+# proposer has web search and a shell with network; the judge's and the researcher's shells, the
+# harness process and the base model's commands (the solver's network) have network. Historical
+# and Download solutions are never granted.
 # Every Codex model uses the Codex CLI's own login (the user's choice, 2026-10-17). Through an API
 # key (CLIProxyAPI) Codex 0.160.0 compacts locally, with a summary the model writes, where the
 # login's server compacts; the seed then hit the 10M cap far more often (13 of 30 runs against 6
@@ -47,7 +52,7 @@ models:
     effort: max
     reasoning_summary: auto
     timeout_seconds: 0
-    web_search: disabled
+    web_search: live
     env:
       CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0'
       # Claude through the API: the endpoint (a CLIProxyAPI) and its request label, X-CLIProxy-Source:
@@ -60,8 +65,12 @@ models:
     backend: codex
     command:   # the native Codex 0.160.0 on PATH (a shell wrapper is refused: give the binary's path)
     - codex
-    model: gpt-6.1-sol
-    effort: max
+    # Astra at Ultra (the user's choice, 2026-10-17): Codex's multi-agent effort, every agent at
+    # xhigh, with sub-agents to delegate to (sub_agents) and 6 agents at once, the root included.
+    model: gpt-6-astra
+    effort: ultra
+    sub_agents: true
+    agent_threads: 6
     reasoning_summary: auto
     timeout_seconds: 0
     web_search: live
@@ -176,7 +185,7 @@ steps:
     model: proposer
     tools: true
     ultracode: true
-    network: false
+    network: true      # WebFetch and a shell with network (the user's choice, 2026-10-17)
     workspace: folders.run + "/workspace"
     reads:
     - folders.run + "/rounds"
@@ -226,6 +235,9 @@ steps:
       title: Run the harness
       kind: run_harness
       api: codex-cli-v1
+      # The harness process and the base model's commands reach the network (the user's choice,
+      # 2026-10-17: related work); outside services they could use are not metered.
+      network: true
       harness: problem.harness
       problem: problem.text
       models:
@@ -251,7 +263,7 @@ steps:
       private: true
       model: judge
       tools: true      # a shell to re-run computations (the user's choice, 2026-10-15)
-      network: false   # its commands have no network (hosted web search stays the model's own)
+      network: true    # its commands reach the network (the user's choice, 2026-10-17)
       prompt: texts.judge_prompt
       continue_prompt: texts.judge_continue
       values:
@@ -676,3 +688,12 @@ runner:
   - /Users/yonggangjiang/meta-harness-v3
   - /Users/yonggangjiang/meta-harness-costopt-dev
   - ~/Downloads/sol-first-run-top20-trajectories
+  # stiefel (2026-10-17): the automounter mounts the home folder's NFS export a second time under
+  # /net/home.inf.ethz.ch/export/home, and /net5*, /local hold other mounts and a local home. Claude
+  # Code's shell sandbox hides paths, not files: without these the proposer read the key file,
+  # ~/.ssh and ~/.codex through /net. (Codex's sandboxes show only what they grant.)
+  - /net
+  - /net5
+  - /net5i
+  - /net5p
+  - /local

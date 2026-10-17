@@ -155,7 +155,7 @@ KIND_KEYS = {
     "for_each": {"items": REQUIRED, "as": "item", "parallel": 1, "do": REQUIRED, "summary": {},
                  "index": {}},
     "run_harness": {"harness": REQUIRED, "problem": REQUIRED, "models": REQUIRED,
-                    "api": "auto",
+                    "api": "auto", "network": False,
                     "limits": REQUIRED, "goal_session": None, "continue_prompt": None,
                     "lost_prompt": None, "draft": None, "carry": {}},
     "ask": {"model": REQUIRED, "prompt": REQUIRED, "values": {}, "tools": False, "ultracode": False,
@@ -1464,6 +1464,13 @@ def check_run_harness(workflow, warn, where, step):
                 or workflow.models[selected[0]].get("backend") != "codex"):
             warn(f"{where}: codex-cli-v1 needs exactly one fixed Codex model", f"{where}.models")
         # Its sub_agents and agent_threads are only defaults: the harness may change both.
+    # network: the harness process and its base model's commands reach the network (codex-cli-v1
+    # only; a legacy harness and its calls stay offline).
+    if "network" in step and not isinstance(step["network"], bool):
+        warn(f"{where}.network must be true or false", f"{where}.network")
+    elif step.get("network") is True and api == "legacy":
+        warn(f"{where}.network applies only to codex-cli-v1 harnesses: a legacy harness and its "
+             "calls stay offline", f"{where}.network")
     names = step.get("models")
     if "models" in step and not is_text_list(names):
         warn(f"{where}.models must be a list of model names", f"{where}.models")

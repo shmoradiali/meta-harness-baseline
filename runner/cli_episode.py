@@ -259,6 +259,9 @@ class CliEpisode(runtime.Episode):
         if len(self.models) != 1 or next(iter(self.models.values())).get('backend') != 'codex':
             raise ValueError('A standalone Codex harness requires exactly one fixed Codex base model')
         self.model = next(iter(self.models.values()))
+        # The step's `network`: the harness process (mh_harness) and the model's commands (the
+        # base profile) reach the network; off, both have none.
+        self.network = kwargs.get('network') is True
         self.cli_environment=cli_environment.resolve(self.model)
         self.model['model_provider']=self.cli_environment.provider
         # `codex sandbox` of the harness: the base model's own native Codex (models.*.command), so
@@ -322,8 +325,9 @@ class CliEpisode(runtime.Episode):
         if self.sandbox:
             executable = self.sandbox_command[0]
             access = runtime.Access(read=(source.parent, boot, self.episode/'cli-bin', self.response_root),
-                                    write=(self.work,), temp=self.temp)
-            profile = runtime.profile_arguments('mh_harness',runtime.profile_entries(access,executable=executable))
+                                    write=(self.work,), temp=self.temp, network=self.network)
+            profile = runtime.profile_arguments('mh_harness',runtime.profile_entries(access,executable=executable),
+                                                self.network)
             command = [*self.sandbox_command,'sandbox','-P','mh_harness','-C',str(self.work),*profile,'--',*command]
         self.harness_tag = runtime.new_tag()
         runtime.write_json(self.directory/'launch.json',{'command':command,'cwd':str(self.work),
@@ -578,7 +582,7 @@ class CliEpisode(runtime.Episode):
             runtime.write_json(response/'result.json',{'returncode':code,'error':error})
 
     def command(self, argv, cwd, directory, *, transport=None):
-        access=runtime.Access(write=(self.work,),temp=self.temp,network=False)
+        access=runtime.Access(write=(self.work,),temp=self.temp,network=self.network)
         settings={**runtime.CODEX_TRIMS,
             'model':self.model['model'],'model_reasoning_effort':self.model['effort'],
             'model_reasoning_summary':self.model.get('reasoning_summary','auto'),
@@ -604,7 +608,7 @@ class CliEpisode(runtime.Episode):
         fixed=[]
         for k in fixed_keys: fixed+=['-c',f'{k}={runtime.toml_value(settings[k])}']
         entries=runtime.profile_entries(access,executable=self.cli_environment.command[0])
-        isolation=runtime.profile_arguments(runtime.BASE_PROFILE,entries,False)
+        isolation=runtime.profile_arguments(runtime.BASE_PROFILE,entries,self.network)
         extras=[]
         if transport is None:
             parsed=FixedPolicy(self.model,self.parallel or 1)
@@ -632,7 +636,8 @@ class CliEpisode(runtime.Episode):
         # No outer `codex sandbox` around the CLI: macOS refuses a nested sandbox_apply, so inside
         # one every shell command of the model fails (exit 71, round 1 of cost-opt-top10-20261014).
         # The model's commands get Codex's own sandbox, the inner profile (isolation; `permissions`
-        # in thread/start|resume|fork): work and temp writable, no network. The CLI process keeps
+        # in thread/start|resume|fork): work and temp writable, network only with the step's
+        # `network` (self.network). The CLI process keeps
         # the evaluator's rights (its private home, cli-inputs, cli-outputs), as goal.py's had.
         # runner.cli_transport_sandbox: true brings the outer profile back, and the broken shell.
         if self.sandbox and runtime.CLI_TRANSPORT_SANDBOX:

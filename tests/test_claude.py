@@ -162,6 +162,7 @@ class ClaudeTests(Folder):
                 self.assertEqual("Agent" in settings["permissions"]["deny"], not with_ultracode)
                 self.assertEqual("--forward-subagent-text" in command, with_ultracode)
                 self.assertEqual(settings.get("enableWorkflows"), True if with_ultracode else None)
+                self.assertEqual(settings.get("ultracode"), True if with_ultracode else None)
                 # Confined as before: its working folder only, no shell, no network.
                 self.assertIn("--restricted", command)
                 self.assertNotIn("--add-dir", command)

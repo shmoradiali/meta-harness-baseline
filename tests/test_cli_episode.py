@@ -1087,6 +1087,36 @@ class BoundaryTests(CliFolder):
         self.assertEqual(command[:4],['/opt/codex/bin/codex','sandbox','-P','mh_cli_transport'])
         self.assertIn('default_permissions="mh_base_model"',command)
 
+    def test_the_steps_network_opens_the_models_commands_and_the_harness(self):
+        # The solver step's `network` (the user's choice, 2026-10-17): the base profile and the
+        # harness's mh_harness both get network; without it (the default), neither does.
+        for network in (True,False):
+            with self.subTest(network=network):
+                source=self.file(f'bundle-{network}/harness.py','HARNESS_API="codex-cli-v1"\n')
+                episode=cli_episode.CliEpisode(source,'Problem',[codex_student()],{},
+                    self.root/f'solver-{network}',sandbox_root=self.root/'sandbox',sandbox=False,
+                    network=network)
+                episode.directory.mkdir();episode.prepare()
+                directory=self.root/f'call-{network}';directory.mkdir()
+                command,_=episode.command(['exec','-'],episode.work,directory,transport='exec')
+                values=[command[i+1] for i,arg in enumerate(command) if arg=='-c']
+                self.assertEqual('permissions.mh_base_model.network={enabled=true}' in values,network)
+                self.assertEqual(values[-1],'default_permissions="mh_base_model"')
+                # With network, the resolver's file where its link leads (Ubuntu: /run/systemd/...).
+                import tomllib
+                table=next(v for v in values if v.startswith('permissions.mh_base_model.filesystem='))
+                table=tomllib.loads('table='+table.split('=',1)[1])['table']
+                if Path('/etc/resolv.conf').exists():
+                    self.assertEqual(os.path.realpath('/etc/resolv.conf') in table,network)
+                # The harness's own `codex sandbox` (a stand-in launcher: nothing is started).
+                episode.sandbox,episode.sandbox_command=True,['/opt/codex/bin/codex']
+                with patch.object(subprocess,'Popen',side_effect=OSError('not started')):
+                    with self.assertRaises(OSError):
+                        episode.launch()
+                launch=json.loads((episode.directory/'launch.json').read_text())['command']
+                self.assertEqual(launch[:4],['/opt/codex/bin/codex','sandbox','-P','mh_harness'])
+                self.assertEqual('permissions.mh_harness.network={enabled=true}' in launch,network)
+
     def test_thread_operations_get_the_compaction_default_before_their_own_config(self):
         episode=self.episode()
         for method in ('thread/start','thread/resume','thread/fork'):

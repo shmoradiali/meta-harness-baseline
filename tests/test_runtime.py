@@ -3984,6 +3984,7 @@ def without_this_build(command, golden, saved, workspace):
         settings["permissions"]["deny"], before["permissions"]["deny"], reach)
     settings["permissions"]["defaultMode"] = before["permissions"]["defaultMode"]
     settings.pop("bashOutputMaxChars", None)
+    settings.pop("ultracode", None)  # the mode's own key, with enableWorkflows (2026-10-17)
     if "filesystem" in before["sandbox"]:
         settings["sandbox"]["filesystem"] = before["sandbox"]["filesystem"]
     else:
