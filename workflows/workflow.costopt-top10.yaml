@@ -13,12 +13,14 @@
 # The base model's hosted web search is live by default and a harness may change it, as it may
 # choose sub-agents and agent threads; its shell works and compaction defaults to 150k tokens.
 # The proposer has no web lookup. Historical and Download solutions are never granted.
-# The base model and the judge reach Codex's models with an API key (CLIProxyAPI at pebblefield.uk,
-# 2026-10-16); the whole experiment runs again that way (the user's request, 2026-10-16), from
-# round 1. The researcher keeps the Codex login.
+# Every Codex model uses the Codex CLI's own login (the user's choice, 2026-10-17). Through an API
+# key (CLIProxyAPI) Codex 0.160.0 compacts locally, with a summary the model writes, where the
+# login's server compacts; the seed then hit the 10M cap far more often (13 of 30 runs against 6
+# of 40 on the login), and runs/cost-opt-top8-20261016 was cancelled after round 1. The API-key
+# option stays available (models.<name>.api_key, api_url, api_header; README).
 version: 2
 folders:
-  run: ../runs/cost-opt-top8-20261016
+  run: ../runs/cost-opt-top8-20261017
   problems: ../jobs
   test: ../datasets/costopt-top10-20261014/test
   answers: ../datasets/costopt-top10-20261014/answers
@@ -41,8 +43,8 @@ models:
       CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0'
   researcher:
     backend: codex
-    command:   # the native Codex 0.160.0, so a run works whatever PATH says (2026-10-16)
-    - /Users/yonggangjiang/.codex/packages/standalone/releases/0.160.0-aarch64-apple-darwin/bin/codex
+    command:   # the native Codex 0.160.0 on PATH (a shell wrapper is refused: give the binary's path)
+    - codex
     model: gpt-6.1-sol
     effort: max
     reasoning_summary: auto
@@ -56,8 +58,8 @@ models:
     sub_agents: false
     agent_threads: 1
     backend: codex
-    command:   # the native Codex 0.160.0, so a run works whatever PATH says (2026-10-16)
-    - /Users/yonggangjiang/.codex/packages/standalone/releases/0.160.0-aarch64-apple-darwin/bin/codex
+    command:   # the native Codex 0.160.0 on PATH (a shell wrapper is refused: give the binary's path)
+    - codex
     model: gpt-6.1-sol
     effort: max
     reasoning_summary: auto
@@ -70,42 +72,24 @@ models:
     price_cached_input: 0.1
     price_cache_write: 2.5
     price_output: 10
-    # Reach the model with an API key instead of the Codex login (the user's option, 2026-10-16;
-    # the login is at its usage limit): the key, or file:PATH (a file that holds it, kept out of git
-    # and the records); the endpoint (Codex posts to <api_url>/v1/responses, and its web search to
-    # <api_url>/v1/alpha/search); the X-CLIProxy-Source header's value (or a whole `Name: value`
-    # line). The calls get the account's model catalog, frozen at the run's first call (the 475k
-    # window, as on the login). Leave api_key out to use the Codex login.
-    api_key: file:~/.config/meta-harness/codex-api-key
-    api_url: https://pebblefield.uk
-    api_header: mbk-meta-harness-cost-opt
-    # The model's commands: this machine's libc++ headers for clang++ (the Command Line Tools' own
-    # usr/include/c++/v1 is stale: <iostream> not found) and the SDK for a clang++ called by its
-    # full path (without xcrun). xcrun's "couldn't create cache file" in the sandbox is harmless.
+    # The model's commands: the macOS SDK's libc++ headers for clang++ (where the Command Line
+    # Tools' own usr/include/c++/v1 is stale, <iostream> is not found; harmless where it is not,
+    # and on Linux) and the SDK for a clang++ called by its full path (without xcrun).
     shell_env:
       CPLUS_INCLUDE_PATH: /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1
       SDKROOT: /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
   judge:
     backend: codex
-    command:   # the native Codex 0.160.0, so a run works whatever PATH says (2026-10-16)
-    - /Users/yonggangjiang/.codex/packages/standalone/releases/0.160.0-aarch64-apple-darwin/bin/codex
+    command:   # the native Codex 0.160.0 on PATH (a shell wrapper is refused: give the binary's path)
+    - codex
     model: gpt-6-astra
     effort: max
     reasoning_summary: auto
     timeout_seconds: 3600
     web_search: live
-    # Reach the model with an API key instead of the Codex login (the user's option, 2026-10-16;
-    # the login is at its usage limit): the key, or file:PATH (a file that holds it, kept out of git
-    # and the records); the endpoint (Codex posts to <api_url>/v1/responses, and its web search to
-    # <api_url>/v1/alpha/search); the X-CLIProxy-Source header's value (or a whole `Name: value`
-    # line). The calls get the account's model catalog, frozen at the run's first call (the 475k
-    # window, as on the login). Leave api_key out to use the Codex login.
-    api_key: file:~/.config/meta-harness/codex-api-key
-    api_url: https://pebblefield.uk
-    api_header: mbk-meta-harness-cost-opt
-    # The model's commands: this machine's libc++ headers for clang++ (the Command Line Tools' own
-    # usr/include/c++/v1 is stale: <iostream> not found) and the SDK for a clang++ called by its
-    # full path (without xcrun). xcrun's "couldn't create cache file" in the sandbox is harmless.
+    # The model's commands: the macOS SDK's libc++ headers for clang++ (where the Command Line
+    # Tools' own usr/include/c++/v1 is stale, <iostream> is not found; harmless where it is not,
+    # and on Linux) and the SDK for a clang++ called by its full path (without xcrun).
     shell_env:
       CPLUS_INCLUDE_PATH: /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1
       SDKROOT: /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
