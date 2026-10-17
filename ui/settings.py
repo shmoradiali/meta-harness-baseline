@@ -33,7 +33,7 @@ WORKFLOWS = ROOT / "workflows"
 # Where the offline demo makes its folders (a test or a launcher may point it elsewhere).
 DEMO_PARENT = ROOT / "runs" / "ui-demo"
 RUNNER = ROOT / "runner"
-TEMPLATES = ("workflow.yaml", "workflow.smoke.yaml")
+TEMPLATES = ("workflow.yaml",)
 
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 # The efforts the pages offer for each program: low to max for both. Codex also takes ultra, which

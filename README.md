@@ -15,7 +15,7 @@ One YAML file, the workflow file, selects the models, outer workflow, limits and
 prompts. The candidate Python program owns the base model's prompts and orchestration.
 `runner/run.py` reads the workflow and evaluates that candidate.
 
-**Version 3** (`workflows/workflow.v3.yaml`, explained in [META_HARNESS_V3.md](META_HARNESS_V3.md))
+**Version 3** (`workflows/workflow.v3.yaml`, in git history since 2026-10-17, explained in [META_HARNESS_V3.md](META_HARNESS_V3.md))
 is a search that measures what it changes. It has three tiers of problems: search problems scored
 by repeated runs, campaign problems graded against their answers with a dossier carried from round
 to round, and held-out test problems. A run stopped at its limit has its `ANSWER.md` judged. An
@@ -143,7 +143,7 @@ The root holds six files and these folders:
 | `runner/` | the runner. `run.py` is the command line. `workflow.py` reads the YAML, `yamledit.py` edits it without losing comments, `engine.py` walks a flow, `steps.py` has the step kinds, `trash.py` archives a folder's contents (or moves them to the macOS Trash). `cli_episode.py`, `cli_policy.py` and `cli_observer.py` provide the current CLI transport and accounting. `runtime.py`, `goal.py` and `appserver.py` also support managed ask sessions and legacy callbacks. `tokenprofile.py` writes the token profiles of harness runs. `resources.py`, `limits.py` measure memory and the weekly limit. `import_v1_run.py` imports a run of the old format |
 | `ui/` | the web UI (`python ui/web_ui.py`) |
 | `prompts/` | the long texts the YAML refers to: `proposer.md`, `research.md`, `research_task.md`, `judge.md`, `judge_retry.md`, `judge_schema.json`; for v3 also `proposer_v3.md`, `grader.md`, `grader_retry.md`, `grader_schema.json`; for cost-opt also `proposer_costopt.md`, `judge_costopt.md`, `research_costopt.md`, `research_task_costopt.md` |
-| `workflows/` | workflow files. `workflow.yaml`, `workflow.smoke.yaml`, `workflow.v3.yaml` and `workflow.costopt.yaml` are shipped. `workflow.local.yaml` is yours (git-ignored) |
+| `workflows/` | the workflow file. `workflow.yaml` is the only one shipped: the cost-opt top-eight run (it was `workflow.costopt-top10.yaml`; the other workflow files were removed on 2026-10-17 and are in git history, e.g. `git show e038b8b:workflows/workflow.v3.yaml`). `workflow.local.yaml` is yours (git-ignored) |
 | `datasets/`, `papers-evolution/` | v3's data set (`datasets/v3/`: search, campaign, test, answers), the cost-opt data set (`datasets/costopt/`: problems, test, answers, `MANIFEST.json`) and the harness-evolution library (git-ignored, like `jobs/`) |
 | `seeds/` | the standalone starting harness: `seeds/goal/` (also used by v3; see The seed harness) |
 | `jobs/` | your problems, one file each (see [jobs/README.md](jobs/README.md)) |
@@ -187,8 +187,7 @@ python ui/web_ui.py
   it. `search --pause-after N` pauses once round N is over. `research` continues the newest
   session that has not finished. `research --new` starts a new one.
 - `render` prints a text of the file with its `{placeholders}` filled from `--values`.
-- Without `--config`, the command reads `workflows/workflow.yaml`. `workflows/workflow.smoke.yaml`
-  is a cheap test of the wiring: low effort, two rounds, records in `runs/smoke/`.
+- Without `--config`, the command reads `workflows/workflow.yaml`.
 - Exit code 0 means the flow finished, paused or is blocked. The console says which, and how to
   go on. Exit code 1 means the YAML file cannot be read, another `run.py` works in the same
   records folder, or there is a bug. Exit code 2 is a wrong command line. Exit code 130 is a
@@ -199,9 +198,11 @@ python ui/web_ui.py
 
 ## The workflow file
 
-`workflows/workflow.yaml` is the reference: every key is written and the comment above it
-says what it does. This section is the summary. `run.py check` lists every default it used, so no
-value is hidden.
+This section is the summary of every key. The commented reference file that was
+`workflows/workflow.yaml` until 2026-10-17 is in git history (`git show e038b8b:workflows/workflow.yaml`),
+as are `workflow.smoke.yaml` and `workflow.v3.yaml`; where this README describes what those files
+do, it means the versions in that commit. `run.py check` lists every default it used, so no value
+is hidden.
 
 **Sections.** `version: 2`, then:
 

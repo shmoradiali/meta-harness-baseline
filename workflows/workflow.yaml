@@ -1,338 +1,167 @@
 # CURRENT HARNESS API: codex-cli-v1. The standalone candidate owns Codex subprocesses,
 # prompts, sessions, goals and recovery. The evaluator validates fixed model/effort/agent/fast
 # policy, isolates the process and meters real CLI usage; it does not run a hidden goal loop.
-# ==================================================================================================
-# THE META-HARNESS WORKFLOW (shipped)                                       workflows/workflow.yaml
-# ==================================================================================================
-# The shipped, tracked workflow. Copy it to workflow.local.yaml (git-ignored) for your own run and
-# pass --config; Settings in the web UI asks before it saves into this file. Native Windows cannot
-# sandbox Claude Code's shell: run the proposer and researcher with backend: codex there (Codex
-# models, and ultracode: false in their steps), or with command: [wsl, claude].
-#
-# This file selects model roles, folders, the outer workflow and managed ask-session prompts.
-# The standalone harness owns base-model prompts, subprocesses and session orchestration.
-# run.py follows the workflow, enforces evaluation policy and records the resulting work.
-#
-# Commands (from the repository folder; the web UI runs the same ones):
-#   .venv/bin/python -B runner/run.py check    --config workflows/workflow.yaml   no model call
-#   .venv/bin/python -B runner/run.py search   --config workflows/workflow.yaml   start or continue
-#   .venv/bin/python -B runner/run.py research --config workflows/workflow.yaml   start or continue
-#   search takes --pause-after N (pause once round N is over); research takes --new.
-#
-# HOW TO READ THIS FILE (README.md, "The workflow file", is the full reference)
-#   FOLDERS, MODELS, LIMITS  where things are, how each model is called, the limits of a harness run.
-#   FLOWS     small graphs of nodes: a node runs its steps in order, then follows its arrows.
-#   STEPS     what the nodes do, one kind of work per step:
-#               ask          one session of a model with a prompt (a single call, or an agent with
-#                            tools and folders); its answer may be held to a JSON schema
-#               run_harness  run a standalone CLI harness with the fixed base-model policy
-#               compute      work out named values with formulas
-#               copy         copy a folder into the step's records
-#               choose       pick one round by ordered figures, and copy one of its folders
-#               trash        move a folder's contents to the macOS Trash, or with `to:` into an archive folder
-#               for_each     do a list of steps for every item of a list, several at once
-#             The comment above each step says how run.py runs it, what it records, what it outputs.
-#   FORMULAS  if:, items:, values:, set:, compute:, save:, summary:, ... hold formulas: names
-#             (folders.run, round, solver.status, ...), numbers, "texts", true, false, none,
-#             == != < <= > >= in, and or not, + - * /, A if CONDITION else B, [lists], and the
-#             functions len, strip, same_text, first, problems_in and today (README.md). A name is
-#             a section of this file (folders, models, limits, texts, runner), a flow variable, the
-#             current item (problem), `step` (the step's own fields) or an earlier step of the same
-#             round or problem (its outputs, as <step>.<output>); in set:, save: and must_exist:, the
-#             step's own outputs too. Reading the outputs of a step that did not run is an error. A
-#             YAML number, true/false, list or mapping in a formula's place is taken as it is (the
-#             items of a list or mapping are formulas). Line breaks in a formula are read as spaces.
-#             When a step uses a value as a path, a relative path is relative to this file's folder.
-#   TEXTS     managed ask-session and legacy callback texts; long ones live in ../prompts/
-#             (`file:`), short ones are written here. {name} is replaced by the value the step gives that name, once,
-#             left to right: an inserted value is never searched again, and every other brace
-#             (LaTeX, JSON) stays as written. A value that is not a text goes in as JSON.
-#   RUNNER    the settings of run.py's own mechanics (sandbox, retries, Codex settings, what no
-#             model may read).
-#
-# Recoverable diagnostics appear in the log, warnings.jsonl and the web UI. A step that cannot
-# run pauses with its reason: fix it and Continue. Missing API markers, changed fixed model policy
-# and security violations are not accepted as ordinary harness results. Managed ask sessions and
-# legacy callback goals also retain their isolation checks.
-# Only two things stop a command at once: this file cannot be read as YAML; another run.py already
-# works in the same records folder (its .lock). Editing this file is not a warning: each start
-# keeps a copy of the file it read, and the Continue dialog lists what changed.
-#
-# PAUSE AND CONTINUE. Pause saves the episode and Continue reuses its working folder.
-# A standalone candidate is restarted with the same fixed arguments and owns checkpoint
-# recovery, including saved thread IDs. The seed retries transient failures every 600s
-# indefinitely. Managed ask sessions and legacy callbacks use runner.retries and the
-# continuation/lost-session texts retained below.
-# ==================================================================================================
+# THE WORKFLOW of this branch: the only file in workflows/ (the user's choice, 2026-10-17), so
+# run.py and the web UI read it without --config. It was workflows/workflow.costopt-top10.yaml; the
+# other workflow files (workflow.yaml, smoke, v3, costopt, costopt-hard, costopt-qualification)
+# were removed and stay in git history. Commands, from the repository folder:
+#   . ~/.config/meta-harness/cost-opt.env   # PATH with the codex and claude CLIs, ANTHROPIC_API_KEY
+#   .venv/bin/python -B runner/run.py check    # no model call
+#   .venv/bin/python -B runner/run.py search   # starts the run, or continues it
+# Cost-optimization run on the audited top ten minus 07 and 25 (the user's decisions, 2026-10-15;
+# the first run, runs/cost-opt-top10-20261014, was cancelled after round 1 and is kept as a record;
+# the second, runs/cost-opt-top8-20261015, was archived 2026-10-16 in archive/deleted-runs/).
+# 8 search problems, no held-out test; round one runs the seed on every job, k = 5 copies each,
+# at most 20 runs at once, a 10M counted weighted-token cap per run.
+# No incumbent and no gate (the user's choice, 2026-10-14): every round evaluates the proposer's
+# harness k times per problem and records the results; the last round's harness is handed over.
+# The judge may repair a minor bug or missing argument (PASS_WITH_FIX) and has a shell without
+# network to re-run computations (the user's choices).
+# The base model's hosted web search is live by default and a harness may change it, as it may
+# choose sub-agents and agent threads; its shell works and compaction defaults to 150k tokens.
+# The proposer has no web lookup. Historical and Download solutions are never granted.
+# Every Codex model uses the Codex CLI's own login (the user's choice, 2026-10-17). Through an API
+# key (CLIProxyAPI) Codex 0.160.0 compacts locally, with a summary the model writes, where the
+# login's server compacts; the seed then hit the 10M cap far more often (13 of 30 runs against 6
+# of 40 on the login), and runs/cost-opt-top8-20261016 was cancelled after round 1. The API-key
+# option stays available (models.<name>.api_key, api_url, api_header; README).
+# The proposer (Claude Code) reaches Claude through an API key (the user's choice, 2026-10-17):
+# models.proposer.env names the endpoint and its request label; the key itself is never in this file.
 version: 2
-
-# ==================================================================================================
-# FOLDERS
-# Paths are relative to the folder of this file, or absolute. run.py resolves them when it reads
-# this file, so formulas see absolute paths (folders.run, folders.problems, ...).
-# ==================================================================================================
 folders:
-  # This search's own folder. Every record of the run goes here: rounds/ (every round's harness,
-  # proposal and evaluation, and the run index rounds/index.md), workspace/ (the proposer's working
-  # folder), private/ (the judge's records, which no model can read). The same folder continues
-  # the run; a new run needs a new folder.
-  run: ../runs/search
-  # The problems: one file per problem (.md, .txt, .tex or no extension; the file name without its
-  # extension is the problem's id). Every evaluation takes the folder as it is when it starts.
+  run: ../runs/cost-opt-top8-20261017
   problems: ../jobs
-  # Reference answers (<problem id>.md, ...). Only the proposer reads them.
-  answers: ../answers
-  # The research library: index.md and the papers it keeps. The research flow rebuilds it; the
-  # proposer only reads it.
+  test: ../datasets/costopt-top10-20261014/test
+  answers: ../datasets/costopt-top10-20261014/answers
   papers: ../papers
-  # Where Start research puts the old library first: one dated folder per archiving. The web
-  # UI's Library page lists them and brings one back into papers/.
+  papers_evolution: ../papers-evolution
   papers_archive: ../archive/papers
-  # The research flow's records: one dated folder per research session.
   research: ../runs/research
-  # The runner's code (run.py and its modules): the proposer may read it (step proposal, reads),
-  # never change it. No other session reads it.
   runner: ../runner
-
-# ==================================================================================================
-# MODELS: how each model is called. A step names the entry it uses (model: proposer).
-#   backend            codex (the Codex CLI) or claude (Claude Code)
-#   command            the program and its first arguments; run.py adds the rest (README, "What the
-#                      runner does by itself"), and every call's launch.json holds the full command
-#   model, effort      the model; effort is low, medium, high, xhigh or max; codex also ultra (the
-#                      models that offer it): Codex sends it as xhigh per agent for gpt-6.1-sol and
-#                      gpt-6-astra (max for the others), handing work to sub-agents only with
-#                      sub_agents: true; without them it is one xhigh agent, below max
-#   reasoning_summary  codex: auto, concise, detailed or none; claude: auto or none
-#   timeout_seconds    one call; 0 = no limit
-#   web_search         live or disabled: the provider's hosted web search
-#   env                environment variables given to the CLI's process (optional)
-#   fast               true: fast mode (default false). codex: the service tier Fast, about 1.5-2x
-#                      speed for more usage; claude: Claude Code's fast mode (Opus models only;
-#                      it draws on the account's usage credits, i.e. extra usage; off where the
-#                      account has them off or the model does not have it)
-#   sub_agents         codex only: true gives each call Codex's sub-agents (default false): the
-#                      model can hand parts of its task to other agents at its own effort (with
-#                      max, every agent runs at max), with runner.codex_sub_agents. It uses more;
-#                      every sub-agent's tokens count for the call. Claude Code's are ultracode
-# A base model (the fixed Codex model available to a CLI harness) also has:
-#   tools              file tools in the episode's working folder (codex: a shell too)
-#   shell              claude only: a Bash tool as well
-#   ultracode          claude only: sub-agents (Claude Code's Agent and Workflow tools); every
-#                      call is sent with the line `ultracode` first, the keyword that opens them
-# A CLI harness cannot change the fixed model, effort, sub-agent availability, total agent
-# count or fast setting. It owns other permitted orchestration and CLI options within isolation.
-#   windows_sandbox    codex on native Windows only
-#   compact_tokens     codex only: a long session is compacted above about this many tokens
-#   price_input, price_cached_input, price_cache_write, price_output
-#                      the token weights; only their ratios to price_input matter. Weighted tokens =
-#                      fresh input + cached input x price_cached_input / price_input + cache writes
-#                      x price_cache_write / price_input + (output + reasoning) x price_output /
-#                      price_input, worked out with the prices of the model that made each call
-#                      when each harness run ends (later price changes do not change them).
-# ==================================================================================================
 models:
-
-  # Writes each new harness (step proposal).
   proposer:
     backend: claude
-    command: [claude]
+    command:
+    - claude
     model: claude-opus-5-5
     effort: max
     reasoning_summary: auto
     timeout_seconds: 0
-    web_search: live
+    web_search: disabled
     env:
-      # Claude Code in --print mode ends a session's background sub-agents 600 s after the main
-      # turn has ended ("Background tasks still running after 600s; terminating"); 0 makes it wait
-      # for them. The research session of 2026-10-06 20:11 lost its whole search this way.
-      CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0"
-
-  # Rebuilds the research library (step find_papers). By default the proposer's settings.
+      CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0'
+      # Claude through the API: the endpoint (a CLIProxyAPI) and its request label, X-CLIProxy-Source:
+      # this machine, then the repository and branch. The key is ANTHROPIC_API_KEY of run.py's own
+      # environment, which run.py passes to the CLI (runtime.CLI_VARIABLES), set by
+      # ~/.config/meta-harness/cost-opt.env, a folder no session may read (runner.never_readable).
+      ANTHROPIC_BASE_URL: https://pebblefield.uk
+      ANTHROPIC_CUSTOM_HEADERS: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-baseline/cost-opt'
   researcher:
-    backend: claude
-    command: [claude]
-    model: claude-opus-5-5
+    backend: codex
+    command:   # the native Codex 0.160.0 on PATH (a shell wrapper is refused: give the binary's path)
+    - codex
+    model: gpt-6.1-sol
     effort: max
     reasoning_summary: auto
     timeout_seconds: 0
     web_search: live
     env:
-      CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0"   # as for the proposer
-
-  # The fixed Codex base model for the standalone harness (step solver).
-  # The candidate chooses exec or app-server and owns any goal/session loop.
+      CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0'
+    fast: true
   base_model:
     fast: false
     sub_agents: false
     agent_threads: 1
     backend: codex
-    command: [codex]
+    command:   # the native Codex 0.160.0 on PATH (a shell wrapper is refused: give the binary's path)
+    - codex
     model: gpt-6.1-sol
     effort: max
     reasoning_summary: auto
-    timeout_seconds: 0             # managed-call timeout; CLI episodes use the problem limits
+    timeout_seconds: 0
     windows_sandbox: unelevated
-    tools: true                    # shell and file tools in the episode's working folder
+    tools: true
     web_search: live
     compact_tokens: 150000
-    # OpenAI's list rates per million tokens for gpt-6.1-sol (only the ratios matter): a cached
-    # input token weighs a twentieth of a fresh one, a cache write 1.25, an output or reasoning
-    # token 5.
-    price_input: 2.0
-    price_cached_input: 0.10
-    price_cache_write: 2.50
-    price_output: 10.0
-
-  # Reviews every returned proof (step judge): one Codex call, no shell, no files.
+    price_input: 2
+    price_cached_input: 0.1
+    price_cache_write: 2.5
+    price_output: 10
+    # The model's commands: the macOS SDK's libc++ headers for clang++ (where the Command Line
+    # Tools' own usr/include/c++/v1 is stale, <iostream> is not found; harmless where it is not,
+    # and on Linux) and the SDK for a clang++ called by its full path (without xcrun).
+    shell_env:
+      CPLUS_INCLUDE_PATH: /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1
+      SDKROOT: /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
   judge:
     backend: codex
-    command: [codex]
-    model: gpt-6.1-sol
+    command:   # the native Codex 0.160.0 on PATH (a shell wrapper is refused: give the binary's path)
+    - codex
+    model: gpt-6-astra
     effort: max
     reasoning_summary: auto
-    timeout_seconds: 3600          # per attempt; 0 = no limit
+    timeout_seconds: 3600
     web_search: live
-
-# ==================================================================================================
-# LIMITS of one harness run on one problem (step solver); the proposer is told them too. 0 = no
-# limit. A problem that goes over the time or the token limit is stopped at once: nothing it made is
-# used, it scores 0 (LIMIT_EXCEEDED) and the judge never sees it. A pause is not a limit.
-# ==================================================================================================
+    # The model's commands: the macOS SDK's libc++ headers for clang++ (where the Command Line
+    # Tools' own usr/include/c++/v1 is stale, <iostream> is not found; harmless where it is not,
+    # and on Linux) and the SDK for a clang++ called by its full path (without xcrun).
+    shell_env:
+      CPLUS_INCLUDE_PATH: /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1
+      SDKROOT: /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
 limits:
-  problem_timeout_seconds: 0       # ACTIVE time: time paused, or waiting to retry a call, does
-                                   #   not count
-  problem_token_limit: 0           # weighted usage of all observed CLI processes
-                                   #   (root, sub-agents, retries and compaction)
-  max_parallel_calls: 2            # CLI processes in flight at once (0 = no cap); separate
-                                   #   from the fixed total agent_threads policy
-
-# ==================================================================================================
-# FLOWS
-# A flow is a small graph. It starts at its `start` node. A node runs its `steps` in order (each
-# step is defined under STEPS below, and one definition may serve several nodes), then follows
-# `next`: a node, `end`, or a list of choices of which the first whose `if` holds is taken (`label`
-# only names the arrow in the web UI's diagram). `variables` are the flow's values: formulas read
-# them, and a step's `set:` changes them. A node with `new_round: <variable>` begins a new round:
-# first a planned "Pause after round N" may pause the flow there, then that variable goes up by one.
-# Records: a step keeps its records in <records>/rounds/NN/<step>/ (NN = the round), and as soon as
-# its work is done, <records>/rounds/NN/<step>.json says so and holds its outputs. Continue (or the
-# same run.py command again) walks the flow from its start: a step whose work is done is never run
-# again (its outputs and what it set are read back), and the first unfinished step goes on from its
-# own records. The file is read at every start and Continue: an edit applies from the next step
-# that runs, and each start keeps a copy of the file it read in <records>/private/workflow/.
-# ==================================================================================================
+  problem_timeout_seconds: 86400
+  problem_token_limit: 10000000
+  max_parallel_calls: 1
 flows:
-
-  # ------------------------------------------------------------------------------------------------
-  # THE SEARCH                         run.py search  /  Start search, Continue, Pause (web UI)
-  #
-  #         +-----------+              +------------+   last round   +------------------+
-  #   ----> |  Propose  | -----------> |  Evaluate  | -------------> |  Final evaluate  | --> end
-  #         +-----------+ <----------- +------------+                +------------------+
-  #                         next round
-  #
-  # THE ORDER, in the user's words (typos fixed): "It starts with a proposer phase (if there is a
-  # seed harness, then the proposer phase does nothing but copy the seed harness; otherwise it
-  # reads the papers and the job description and proposes an initial harness), then the
-  # evaluation phase, and loops this. After X (maximum) rounds, after the final evaluation phase,
-  # it goes to a final evaluation (which we have not designed yet, but that's fine) and does the
-  # handover."
-  #
-  # A ROUND is one Propose and one Evaluate. Propose is the step use_seed in round 1 when the
-  # variable seed_harness names a seed harness (it only copies it), and the step proposal in every
-  # other case: one session of the proposer, which writes the next harness (round 1 too, when
-  # seed_harness is blank). Evaluate freezes that harness (step harness) and runs it on every
-  # problem of the problem folder (step evaluation). With rounds: 4 the walk is
-  # Propose and Evaluate for rounds 1-3, then Propose, Evaluate and Final evaluate for round 4:
-  # 4 harnesses evaluated, the seed and 3 proposals.
-  # Final evaluate is PROVISIONAL, to be designed later: for now it runs no new evaluation, it
-  # only chooses the harness to hand over among the rounds' own evaluations (step handover).
-  # "Pause after round N" pauses once round N's evaluation is over, before round N+1's Propose.
-  # ------------------------------------------------------------------------------------------------
   search:
     records: folders.run
     variables:
-      rounds: 4                           # rounds in this run; it may be raised while the
-                                          #   run is paused
-      round: 0                            # the round being worked on: Propose makes it 1 first
-                                          #   (new_round adds 1)
-      seed_harness: ../seeds/goal         # round 1's harness (step use_seed); blank or null = no
-                                          #   seed: round 1's Propose is then the proposer's session
-      harness_to_evaluate: null           # set by Propose (step use_seed or proposal); the step
-                                          #   harness freezes it
+      rounds: 10
+      round: 0
+      seed_harness: ../seeds/goal
+      harness_to_evaluate: null
+      k: 5
+      draft_counts: false
     start: propose
     nodes:
-
       propose:
         title: Propose
-        new_round: round               # a new round begins here: the variable round goes up by one
-        steps: [use_seed, proposal]    # one of them runs: use_seed in round 1 with a seed (see
-                                       #   their ifs), else proposal
+        new_round: round
+        steps:
+        - use_seed
+        - proposal
         next: evaluate
-
       evaluate:
         title: Evaluate
-        steps: [harness, evaluation]
+        steps:
+        - harness
+        - evaluation
         next:
-          - if: round < rounds
-            go: propose
-            label: next round
-          - go: final_evaluate
-            label: last round
-
+        - if: round < rounds
+          go: propose
+          label: next round
+        - go: final_evaluate
+          label: last round
       final_evaluate:
         title: Final evaluate
-        # PROVISIONAL, to be designed later: for now only the choice of the harness to hand over,
-        # among the rounds' own evaluations. No new evaluation runs here.
-        steps: [handover]
+        steps:
+        - handover
         next: end
-
-  # ------------------------------------------------------------------------------------------------
-  # RESEARCH                                         run.py research  /  Start research (web UI)
-  #
-  #         +-------------------------------------------------------+
-  #   ----> |  Research: papers/ to the archive, then collect papers | --> end
-  #         +-------------------------------------------------------+
-  #
-  # Rebuilds the research library from scratch, before a search. Each session has its own folder,
-  # <folders.research>/<YYYYMMDD-HHMMSS>/ (new_folder_each_start). `run.py research` continues the
-  # newest session if it is paused; otherwise, or with --new, it starts a new session, which first
-  # moves the contents of papers/ into folders.papers_archive. A session started while another one runs gets a
-  # warning (both would rebuild papers/) and runs anyway. The Start research dialog may change
-  # task, keep_top and models.researcher; it saves them in this file before it starts.
-  # ------------------------------------------------------------------------------------------------
   research:
     records: folders.research
     new_folder_each_start: true
     variables:
-      task: strip(texts.research_task)   # what to look for (the dialog's default)
-      keep_top: 10                     # how many sources to keep: papers and libraries ranked together
+      task: strip(texts.research_task)
+      keep_top: 15
     start: research
     nodes:
-
       research:
         title: Research
-        steps: [clear_papers, find_papers]
+        steps:
+        - clear_papers
+        - find_papers
         next: end
-
-# ==================================================================================================
-# STEPS: what the nodes do. The comment above each step says how run.py runs it, what it records
-# and what it outputs (the names later formulas read as <step>.<output>). Every text a step sends is
-# under TEXTS; `values` fill its {placeholders}.
-# ==================================================================================================
 steps:
-
-  # ---- use_seed (node Propose) -------------------------------------------------------------------
-  # Round 1 starts from the seed harness when the flow variable seed_harness names one: the Propose
-  # of that round then does nothing but copy it (a blank or null seed_harness is no seed: step
-  # proposal runs in round 1 too). How run.py runs it: copies the folder seed_harness names into
-  # this step's folder, rounds/01/use_seed/: every file except names that start with "." and
-  # __pycache__ folders (a link is left out, with a warning); `set` then points harness_to_evaluate
-  # at the copy. The step is skipped in every other round.
-  # Records: rounds/01/use_seed/ (the copy); rounds/01/use_seed.json (where it came from, and the
-  # sha256 of every file).
-  # Outputs: folder (the copy), from (the source folder), files (name -> sha256).
   use_seed:
     title: Copy the seed harness
     kind: copy
@@ -340,389 +169,341 @@ steps:
     from: seed_harness
     set:
       harness_to_evaluate: use_seed.folder
-
-  # ---- proposal (node Propose) -------------------------------------------------------------------
-  # Runs in every round but a round 1 that starts from a seed (its `if`: that round's Propose is
-  # then the step use_seed, and this one is skipped). Without a seed, round 1 is this session too;
-  # the run index it reads is then empty.
-  # How run.py runs it:
-  #  1. The working folder is `workspace`, kept from round to round. When the step starts (its
-  #     folder has no call-NNN/ yet), the names in `move_aside` are moved out of it into this
-  #     step's folder (set-aside-001/); on a Continue nothing in it is moved. inputs.json
-  #     ({"step": "proposal", "values": the values below}) is written into it. The paths of
-  #     `must_exist` are worked out now, so a mistake in them costs no model call.
-  #  2. One session of models.proposer gets texts.proposer_prompt, followed in the same message by
-  #     texts.proposer_environment (the current session facts, sent again each round),
-  #     with the tools below: file tools and a shell (tools), sub-agents (ultracode:
-  #     true puts the line `ultracode` first in the prompt sent, the keyword that opens Claude
-  #     Code's sub-agent tools; prompt.txt shows it) and the web (network: true). The web is open:
-  #     WebSearch and WebFetch reach any site, and so does its shell; no list of sites limits them.
-  #     Its file tools and its shell have the same access: they read and write its working folder
-  #     and its own temp folder (/private/tmp/mh-..., emptied after every call); they read `reads`
-  #     (the run's rounds, the problems, the answers, the papers, the runner's code) and its own
-  #     saved tool outputs (what Claude Code keeps of an output too long to show whole); the shell
-  #     also reads the system's folders. Nothing else: not the judge's records (private/), prompts/,
-  #     workflows/, other runs, the rest of the home folder or the machine's temp folders (RUNNER
-  #     at the end says how).
-  #  3. resume_session: true and session_scope: run keep one CLI session for every proposal
-  #     in this run (Claude Code --session-id, or Codex's saved thread id). Each later round
-  #     resumes it with that round's full proposer_prompt and current values. Within a round,
-  #     transient failures retry there; Continue adds proposer_continue to the full round prompt.
-  #     A missing session or full context blocks the run instead of silently replacing the
-  #     thread. A new run folder starts a separate proposer conversation.
-  #  4. When the session has ended, every path in `must_exist` must exist, else the flow pauses
-  #     ("... ended without src/harness.py") and Continue resumes the session with
-  #     texts.proposer_incomplete, which names what is missing. `keep` is copied
-  #     from the working folder into this step's folder, and rounds/NN/proposal.json is written:
-  #     that round's proposal is then complete; later rounds resume its thread. `set` points to the
-  #     new src/, which the next node's step harness freezes.
-  # Records: rounds/NN/proposal/: call-NNN/ (prompt.txt, request.json, launch.json, stdout.jsonl,
-  # response.txt, usage.json, reasoning.md, warnings.json; call-001 the first session, call-002 a
-  # resumed one), session.json, set-aside-001/ (the previous round's src/ and rationale.md),
-  # rationale.md.
-  # Outputs: workspace (the working folder), text (the final message), calls, session.
   proposal:
     title: Write the next harness
     kind: ask
-    if: round != 1 or not seed_harness   # not in round 1 with a seed (step use_seed)
+    if: round != 1 or not seed_harness
     model: proposer
     tools: true
     ultracode: true
-    network: true
+    network: false
     workspace: folders.run + "/workspace"
-    reads: [folders.run + "/rounds", folders.problems, folders.answers, folders.papers,
-            folders.runner]
+    reads:
+    - folders.run + "/rounds"
+    - folders.problems
+    - folders.papers
+    - folders.runner
     writes: []
-    move_aside: [src, rationale.md]
+    move_aside:
+    - src
+    - rationale.md
     prompt: texts.proposer_prompt
-    environment_prompt: texts.proposer_environment   # after the prompt, in a new session's message
+    environment_prompt: texts.proposer_environment
     continue_prompt: texts.proposer_continue
     lost_prompt: texts.proposer_lost
     incomplete_prompt: texts.proposer_incomplete
     values:
+      task: strip(texts.research_task)
       round: round
+      rounds: rounds
       records: folders.run + "/rounds"
       problems: folders.problems
-      answers: folders.answers
       papers: folders.papers
-      runner: folders.runner             # for texts.proposer_environment
-      web_search: models.proposer.web_search
-      network: step.network
-      base_models:                     # each base model as the proposer is told of it: its
-                                       #   settings field by field, never its command or env
-        - model: models.base_model.model
-          backend: models.base_model.backend
-          effort: models.base_model.effort
-          sub_agents: models.base_model.sub_agents
-          agent_threads: models.base_model.agent_threads
-          fast: models.base_model.fast
-          tools: models.base_model.tools
-          web_search: models.base_model.web_search
-          timeout_seconds: models.base_model.timeout_seconds
-          compact_tokens: models.base_model.compact_tokens
-          price_input: models.base_model.price_input
-          price_cached_input: models.base_model.price_cached_input
-          price_cache_write: models.base_model.price_cache_write
-          price_output: models.base_model.price_output
+      runner: folders.runner
       limits: limits
-    must_exist: [proposal.workspace + "/src/harness.py"]
-    keep: [rationale.md]
+      k: k
+      draft_counts: draft_counts
+    must_exist:
+    - proposal.workspace + "/src/harness.py"
+    keep:
+    - rationale.md
     resume_session: true
     session_scope: run  # one proposer thread across rounds; interruptions resume it too
     set:
       harness_to_evaluate: proposal.workspace + "/src"
-
-  # ---- harness (node Evaluate) -------------------------------------------------------------------
-  # How run.py runs it: copies the folder that the flow variable harness_to_evaluate names (in
-  # round 1 the copy of the seed that step use_seed made, else the src/ of this round's proposal)
-  # into this step's folder, rounds/NN/harness/: every file except names that start with "." and
-  # __pycache__ folders (a link is left out, with a warning). Every problem of the round then runs
-  # this frozen copy.
-  # Records: rounds/NN/harness/ (the copy); rounds/NN/harness.json (where it came from, and the sha256
-  # of every file). If a copied file is changed later, run.py warns and uses the files as they are.
-  # Outputs: folder (the copy), from (the source folder), files (name -> sha256).
   harness:
     title: Freeze the harness
     kind: copy
     from: harness_to_evaluate
-
-  # ---- evaluation (node Evaluate) ----------------------------------------------------------------
-  # How run.py runs it:
-  #  1. `items` is worked out when the step starts (problems_in lists the problem files of a folder
-  #     as the folder is then). The list (id, file, sha256 and text of each statement) is kept in
-  #     rounds/NN/evaluation/items.json, and Continue uses that list. A file that cannot be a problem
-  #     (a link, not UTF-8 text, empty, two files with one id) is left out, with a warning. When the
-  #     problems differ from the previous round's, a warning lists what was added, removed or
-  #     changed.
-  #  2. The steps under `do` run for each problem, in order, in its folder
-  #     rounds/NN/evaluation/problem_<id>/, `parallel` problems at a time (0 = all at once). When
-  #     they have all finished, rounds/NN/evaluation/problem_<id>.json says so (with their outputs),
-  #     and that problem never runs again.
-  #  3. A problem that cannot finish (a model call failed for good, the judge failed every attempt)
-  #     does not stop the others. When every problem has ended, the flow pauses with the list of
-  #     those problems, and Continue runs only them again.
-  #  4. Pause, a usage limit or an outage that lasts: no new problem starts, the running ones get
-  #     runner.retries.pause_grace_seconds to save themselves, and Continue goes on from there.
-  #  5. When every problem has finished, `summary` gives the round's totals: they are this step's
-  #     outputs (in rounds/NN/evaluation.json), and the run index (rounds/index.md) is written again.
   evaluation:
-    title: Evaluate the harness on every problem
+    title: Evaluate the round's harness (k runs per problem)
     kind: for_each
-    items: problems_in(folders.problems)
-    as: problem                        # each item: problem.id, problem.file, problem.text, problem.sha256
-    parallel: 1
+    items: assign(repeat(problems_in(folders.problems), k, "c"), "tier", "search", "harness", harness.folder)
+    as: problem
+    parallel: 20
     do:
-
-      # ---- solver: run the harness on the problem ----------------------------------------------
-      # A fresh sandboxed episode gets the candidate bundle, problem.md and a working folder.
-      # The evaluator runs harness.py with --problem, --output, --model, --reasoning-effort,
-      # --agent-threads and --sub-agents; HARNESS_API must be the literal "codex-cli-v1".
-      # The candidate owns Codex subprocesses, prompts, goals, turns and recovery. The transport
-      # enforces the fixed policy and isolation and independently records actual CLI usage.
-      # Pause retains the working folder; on Continue the candidate resumes its own checkpoints.
-      # It must exit zero and write a nonempty solution at the output path; the judge checks it.
-      # Records: solver-NNN/ holds launch/state/result records, harness.log, work/ and call-NNN/
-      # records for real CLI processes, their raw protocol and reconciled token usage.
-      # Outputs include status, output, calls, active seconds, waits, tokens, profile and errors.
-      # goal_session/continue_prompt/lost_prompt below are legacy callback compatibility only;
-      # the standalone API does not use them to orchestrate the candidate.
-      - id: solver
-        title: Run the harness
-        kind: run_harness
-        api: codex-cli-v1
-        harness: harness.folder          # this round's frozen copy (step harness)
-        problem: problem.text
-        models: [base_model]
-        limits: limits
-        # Legacy callback compatibility; ignored by the standalone CLI API.
-        goal_session:
-          long_prompt_objective: texts.goal_long_prompt_objective
-          resume: texts.goal_resume
-          resume_long_prompt: texts.goal_resume_long_prompt
-          continue: texts.goal_continue
-        continue_prompt: texts.call_continue   # legacy callback continuation only
-        lost_prompt: texts.call_lost           # legacy callback recovery only
-        save:
-          problem.md: problem.text
-          solution.md: output              # a text that is empty writes no file
-
-      # ---- judge: review the returned proof ----------------------------------------------------
-      # Only when the harness returned a proof. How run.py runs it: one `codex exec` call of the
-      # judge model in an empty folder it cannot write, with no shell and no file tools (hosted web
-      # search as models.judge says), its answer held to `schema` (--output-schema). The answer is
-      # read as JSON (the whole answer, or a ```-fenced block, or else the last complete {...}
-      # object in it) and checked: an object with exactly the schema's fields, each a text, each
-      # `enum` respected. A failed call, or an answer that is not usable, gets another attempt (up
-      # to `attempts`) with retry_prompt, whose {previous} is the earlier answer without its outer
-      # blank space (retry_previous.when_empty when there was none; when longer than max_chars, its
-      # first and last max_chars / 2 characters joined by `cut`). When every attempt failed, the
-      # problem cannot finish (evaluation, point 3) and Continue starts a new review.
-      # resume_session: true, so Codex keeps each attempt's thread (no --ephemeral; its id goes to
-      # session.json as soon as Codex prints it). A pause, a usage limit or an outage in the middle
-      # of an attempt: Continue resumes that thread in the same judge-NNN folder (codex exec
-      # resume, still held to the schema) with texts.judge_continue; a failure that passes is
-      # retried in it too. If Codex no longer has the thread, or its context window is full, a new
-      # one gets judge_prompt again, with a warning.
-      # private: its records are kept under <run>/private/ (judge-NNN/: schema.json, session.json,
-      # workspace/, call-NNN/ with prompt.txt, response.txt, ..., result.json), which no model can
-      # read; the proposer learns only what the step verdict saves.
-      # Outputs: the answer's fields (verdict, edits, solution, bugs), attempts, failed_attempts,
-      # folder.
-      - id: judge
-        title: Judge the proof
-        kind: ask
-        if: solver.status == "ok"
-        private: true
-        model: judge
-        tools: false
-        prompt: texts.judge_prompt
-        continue_prompt: texts.judge_continue
-        values:
-          statement: strip(problem.text)       # the statement, without outer blank space
-          solution: strip(solver.output)       # the returned proof, without outer blank space
-        schema: texts.judge_schema
-        attempts: 2
-        retry_prompt: texts.judge_retry
-        retry_previous:
-          when_empty: texts.judge_previous_empty
-          max_chars: 12000
-          cut: texts.judge_previous_cut
-        resume_session: true
-
-      # ---- verdict: the judge's answer, made consistent ----------------------------------------
-      # Only when the harness returned a proof. tcs-prover's rules for the critic's answer, in this
-      # order; each line may use the lines above it (`proof` is the returned proof without outer
-      # blank space, `repair` the judge's solution without it):
-      #  1. edits is "none" for a reject, or when the judge's solution is the proof itself (line
-      #     ends, trailing spaces and outer blank lines aside); else "applied" when the judge said
-      #     so, or when its solution is not empty, at least 0.9 times as long as the proof and at
-      #     most 200 characters shorter; else "none".
-      #  2. A pass with edits "applied" whose solution is shorter than half the proof is a reject.
-      #  3. bugs is empty for a pass; a reject with empty bugs gets texts.judge_blank_bugs.
-      #  4. The fixed proof is the judge's solution for a pass with edits "applied", else empty.
-      #  5. category: REJECT, PASS_WITH_FIX or PASS; score: 1 for a pass, else 0.
-      # Records: verdict.json and judge-fixed-proof.md (`save`) in the problem's folder.
-      # Outputs: edits, verdict, bugs, fixed_proof, category, score (`outputs`): proof and repair are
-      # working values only, so the proposer learns nothing of the judge's answer beyond what
-      # verdict.json and judge-fixed-proof.md show.
-      - id: verdict
-        title: Score the proof
-        kind: compute
-        if: solver.status == "ok"
-        compute:
-          proof: strip(solver.output)
-          repair: strip(judge.solution)
-          edits: >-
-            "none" if judge.verdict == "reject" or same_text(judge.solution, proof) else
-            "applied" if judge.edits == "applied" else
-            "applied" if repair != "" and len(repair) >= 0.9 * len(proof) and len(repair) + 200 >= len(proof) else
-            "none"
-          verdict: >-
-            "reject" if judge.verdict == "pass" and edits == "applied" and len(repair) < 0.5 * len(proof) else
-            judge.verdict
-          bugs: >-
-            "" if verdict == "pass" else
-            judge.bugs if strip(judge.bugs) != "" else
-            texts.judge_blank_bugs
-          fixed_proof: 'repair if verdict == "pass" and edits == "applied" else ""'
-          category: >-
-            "REJECT" if verdict != "pass" else
-            "PASS_WITH_FIX" if edits == "applied" else
-            "PASS"
-          score: '1 if verdict == "pass" else 0'
-        outputs: [edits, verdict, bugs, fixed_proof, category, score]
-        save:
-          verdict.json: {score: score, category: category, verdict: verdict, edits: edits, bugs: bugs}
-          judge-fixed-proof.md: fixed_proof    # written only when not empty
-
-      # ---- result: the problem's category and score ------------------------------------------
-      # Every problem: the verdict's category and score when the harness returned a proof;
-      # LIMIT_EXCEEDED when a limit stopped it; HARNESS_FAILURE otherwise. All score 0 but a pass.
-      # Records: result.json in the problem's folder (`save`), the figures the proposer and the
-      # web UI read. Outputs: category, score.
-      - id: result
-        title: Category and score
-        kind: compute
-        compute:
-          category: >-
-            verdict.category if solver.status == "ok" else
-            "LIMIT_EXCEEDED" if solver.status == "limit" else
-            "HARNESS_FAILURE"
-          score: 'verdict.score if solver.status == "ok" else 0'
-        save:
-          result.json:
-            id: problem.id
-            score: score
-            category: category
-            calls: solver.calls
-            seconds: solver.seconds
-            paused_seconds: solver.paused_seconds
-            waits: solver.waits
-            tokens: solver.tokens
-            memory_peak_mb: solver.memory_peak_mb
-            memory: solver.memory
-            usage: solver.usage
-            limit: solver.limit
-            limit_value: solver.limit_value
-            used: solver.used
-            error: solver.error
-            solver_dir: solver.folder
-            judge_dir: 'judge.folder if solver.status == "ok" else None'
-
-    # The round's totals, from every problem's outputs (they are this step's outputs; the run index
-    # shows them per round, and the step handover compares them). Each line is `count` (the problems
-    # for which the formula holds) or `sum`, `mean` or `max` of a formula over the problems, only
-    # those for which `where` holds when it is given. Sums and means are rounded to 3 decimals; a
-    # missing value (none) is left out.
+    - id: solver
+      title: Run the harness
+      kind: run_harness
+      api: codex-cli-v1
+      harness: problem.harness
+      problem: problem.text
+      models:
+      - base_model
+      limits: limits
+      draft: '"ANSWER.md"'
+      # Legacy callback compatibility; ignored by the standalone CLI API.
+      goal_session:
+        long_prompt_objective: texts.goal_long_prompt_objective
+        resume: texts.goal_resume
+        resume_long_prompt: texts.goal_resume_long_prompt
+        continue: texts.goal_continue
+      continue_prompt: texts.call_continue
+      lost_prompt: texts.call_lost
+      save:
+        problem.md: problem.text
+        solution.md: output
+        draft.md: draft
+    - id: judge
+      title: Judge the text
+      kind: ask
+      if: solver.status == "ok" or (solver.status == "limit" and strip(solver.draft) != "")
+      private: true
+      model: judge
+      tools: true      # a shell to re-run computations (the user's choice, 2026-10-15)
+      network: false   # its commands have no network (hosted web search stays the model's own)
+      prompt: texts.judge_prompt
+      continue_prompt: texts.judge_continue
+      values:
+        statement: strip(problem.text)
+        solution: strip(solver.output) if solver.status == "ok" else strip(solver.draft)
+      schema: texts.judge_schema
+      attempts: 2
+      retry_prompt: texts.judge_retry
+      retry_previous:
+        when_empty: texts.judge_previous_empty
+        max_chars: 12000
+        cut: texts.judge_previous_cut
+      resume_session: true
+    - id: verdict
+      title: Score the text
+      kind: compute
+      if: solver.status == "ok" or (solver.status == "limit" and strip(solver.draft) != "")
+      compute:
+        proof: strip(solver.output) if solver.status == "ok" else strip(solver.draft)
+        repair: strip(judge.solution)
+        edits: '"none" if judge.verdict == "reject" or same_text(judge.solution, proof) else "applied"
+          if judge.edits == "applied" else "applied" if repair != "" and len(repair) >= 0.9 * len(proof)
+          and len(repair) + 200 >= len(proof) else "none"'
+        verdict: judge.verdict
+        bugs: '"" if verdict == "pass" else judge.bugs if strip(judge.bugs) != "" else texts.judge_blank_bugs'
+        fixed_proof: repair if verdict == "pass" and edits == "applied" else ""
+        category: '"REJECT" if verdict != "pass" else "PASS_WITH_FIX" if edits == "applied" else "PASS"'
+        score: 1 if verdict == "pass" else 0
+      outputs:
+      - edits
+      - verdict
+      - bugs
+      - fixed_proof
+      - category
+      - score
+      save:
+        verdict.json:
+          score: score if solver.status == "ok" or draft_counts else 0
+          category: ("LIMIT_" if solver.status != "ok" else "") + category
+          verdict: verdict
+          edits: edits
+          bugs: bugs
+        judge-fixed-proof.md: fixed_proof
+    - id: result
+      title: Category, score and cost
+      kind: compute
+      compute:
+        judged: solver.status == "ok" or (solver.status == "limit" and strip(solver.draft) != "")
+        measurement_valid: solver.profile.ok and solver.profile.complete and solver.profile.reported_usage_reconciled
+          and not solver.profile.usage_may_be_missing
+        # A run that fails for a reason that is not the harness's is discarded (the user's rule,
+        # 2026-10-16): its own telemetry or the provider failed (solver.status "discarded"), or it
+        # passed but the evaluator cannot certify its measurement (a wrong answer still scores 0
+        # at the cap). It is left out of every average below and counted apart; the other runs of
+        # its problem give the average. A harness that crashes, breaks the policy or returns no
+        # answer is a HARNESS_FAILURE: score 0, the cap.
+        discarded: solver.status == "discarded" or (solver.status == "ok" and not measurement_valid
+          and verdict.score == 1)
+        category: '"DISCARDED" if discarded else verdict.category if solver.status == "ok" else "LIMIT_"
+          + verdict.category if judged else "LIMIT_EXCEEDED" if solver.status == "limit" else "HARNESS_FAILURE"'
+        score: 0 if discarded else verdict.score if solver.status == "ok" else verdict.score if judged
+          and draft_counts else 0
+        cap: limits.problem_token_limit
+        spent: solver.profile.weighted_all if measurement_valid else cap
+        effective_tokens: spent if score == 1 and solver.status == "ok" and spent <= cap else cap
+      outputs:
+      - category
+      - score
+      - spent
+      - effective_tokens
+      - measurement_valid
+      - discarded
+      save:
+        result.json:
+          id: problem.id
+          problem: problem.base
+          tier: problem.tier
+          harness: problem.harness
+          score: score
+          category: category
+          spent: spent
+          effective_tokens: effective_tokens
+          profile: solver.profile
+          calls: solver.calls
+          seconds: solver.seconds
+          paused_seconds: solver.paused_seconds
+          waits: solver.waits
+          tokens: solver.tokens
+          memory_peak_mb: solver.memory_peak_mb
+          memory: solver.memory
+          usage: solver.usage
+          limit: solver.limit
+          limit_value: solver.limit_value
+          used: solver.used
+          error: solver.error
+          solver_dir: solver.folder
+          judge_dir: judge.folder if judged else None
+          measurement_valid: measurement_valid
+          discarded: discarded
     summary:
-      problems:               {count: true}
-      solved:                 {sum: result.score}
-      pass:                   {count: result.category == "PASS"}
-      pass_with_fix:          {count: result.category == "PASS_WITH_FIX"}
-      reject:                 {count: result.category == "REJECT"}
-      harness_failures:       {count: result.category == "HARNESS_FAILURE"}
-      limit_exceeded:         {count: result.category == "LIMIT_EXCEEDED"}
-      tokens_total:           {sum: solver.tokens.total}
-      tokens_weighted:        {sum: solver.tokens.weighted}
-      tokens_total_solved:    {sum: solver.tokens.total, where: result.score == 1}
-      tokens_weighted_solved: {sum: solver.tokens.weighted, where: result.score == 1}
-      seconds:                {sum: solver.seconds}
-      seconds_solved:         {sum: solver.seconds, where: result.score == 1}
-      memory_peak_mb:         {mean: solver.memory_peak_mb, where: result.score == 1}
-      memory_peak_mb_max:     {max: solver.memory_peak_mb}
-      calls:                  {sum: solver.calls}
-
-    # The run index's problems x rounds table: one cell per problem and round.
+      problems:
+        distinct: problem.base
+      solved:
+        distinct: problem.base
+        where: result.score == 1 and problem.tier == "search" and not result.discarded
+      runs:
+        count: true
+      cand_runs:
+        count: problem.tier == "search" and not result.discarded
+      cand_pass:
+        sum: result.score
+        where: problem.tier == "search" and not result.discarded
+      cand_cost:
+        sum: result.effective_tokens
+        where: problem.tier == "search" and not result.discarded
+      cand_pass_rate:
+        mean: result.score
+        where: problem.tier == "search" and not result.discarded
+      cand_cost_mean:
+        mean: result.effective_tokens
+        where: problem.tier == "search" and not result.discarded
+      cand_solved_problems:
+        distinct: problem.base
+        where: problem.tier == "search" and result.score == 1 and not result.discarded
+      pass_weighted_mean:
+        mean: result.spent
+        where: problem.tier == "search" and result.score == 1 and result.measurement_valid and not result.discarded
+      pass:
+        count: result.category == "PASS"
+      pass_with_fix:
+        count: result.category == "PASS_WITH_FIX"
+      reject:
+        count: result.category == "REJECT"
+      limit_pass:
+        count: result.category in ["LIMIT_PASS", "LIMIT_PASS_WITH_FIX"]
+      limit_reject:
+        count: result.category == "LIMIT_REJECT"
+      limit_exceeded:
+        count: result.category == "LIMIT_EXCEEDED"
+      harness_failures:
+        count: result.category == "HARNESS_FAILURE"
+      discarded:   # failed for a reason that is not the harness's: in no average above
+        count: result.discarded
+      tokens_total:
+        sum: solver.tokens.total
+      tokens_weighted:
+        sum: solver.tokens.weighted
+      tokens_weighted_solved:
+        sum: solver.tokens.weighted
+        where: result.score == 1 and problem.tier == "search" and not result.discarded
+      seconds:
+        sum: solver.seconds
+      memory_peak_mb_max:
+        max: solver.memory_peak_mb
+      calls:
+        sum: solver.calls
+      profiled:
+        count: solver.profile.complete
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      weighted_real_mean:
+        mean: solver.profile.weighted_real
+        where: problem.tier == "search" and result.measurement_valid and not result.discarded
+      weighted_all_mean:
+        mean: solver.profile.weighted_all
+        where: problem.tier == "search" and result.measurement_valid and not result.discarded
+      interrupted:
+        count: solver.profile.interruptions > 0
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      interruption_weighted:
+        sum: solver.profile.interruption_weighted
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      compaction_weighted:
+        sum: solver.profile.compaction_weighted
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      requests:
+        sum: solver.profile.requests
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      share_reasoning:
+        mean: solver.profile.shares.reasoning
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      share_output:
+        mean: solver.profile.shares.output
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      share_web:
+        mean: solver.profile.shares.web
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      share_shell:
+        mean: solver.profile.shares.shell
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      share_tool_outputs:
+        mean: solver.profile.shares.tool_outputs
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      share_turn_inputs:
+        mean: solver.profile.shares.turn_inputs
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      share_system_prefix:
+        mean: solver.profile.shares.system_prefix
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      share_compaction:
+        mean: solver.profile.shares.compaction
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      share_cache_misses:
+        mean: solver.profile.shares.cache_misses
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      share_other:
+        mean: solver.profile.shares.other
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      measurement_valid:
+        count: result.measurement_valid
+        where: problem.tier == "search" and not result.discarded
+      measurement_uncertain:
+        count: not result.measurement_valid
+        where: problem.tier == "search" and not result.discarded
+      pause_stopped_calls:
+        sum: solver.profile.pause_stopped_calls
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      provider_failed_turns:
+        sum: solver.profile.provider_failed_turns
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
+      codex_retries:
+        sum: solver.profile.retries
+        where: problem.tier == "search" and solver.profile.ok and not result.discarded
     index:
+      tier: problem.tier
       category: result.category
       tokens_weighted: solver.tokens.weighted
-      seconds: solver.seconds
-
-  # ---- handover (node Final evaluate) ------------------------------------------------------------
-  # PROVISIONAL, to be designed later; for now this is all that Final evaluate does (it runs no
-  # new evaluation). How run.py runs it: one candidate per round of this run in
-  # which the step evaluation finished, with that step's outputs (problems, solved, ...) and its
-  # round. They are ordered by `order`: the first figure on which two candidates differ decides
-  # (a candidate without the figure comes last there). Rounds that had different problems are
-  # compared as they are (the evaluation's warnings say where the problems changed). The folder of
-  # the step named by `copy` in the chosen round (its frozen harness) is copied into this step's
-  # folder.
-  # Records: rounds/NN/handover/ (the harness to hand over); rounds/NN/handover.json (every
-  # candidate's figures, in order, and the chosen round).
-  # Outputs: round (the chosen one), folder, files, ranking.
+      weighted_all: solver.profile.weighted_all if solver.profile.ok else none
+      weighted_real: solver.profile.weighted_real if solver.profile.ok else none
+      effective_tokens: result.effective_tokens
+      measurement_valid: result.measurement_valid
   handover:
-    title: Choose the harness to hand over (provisional)
-    kind: choose
-    candidates: evaluation
-    order:
-      - most: solved                   # the most problems solved in its own evaluation
-      - least: tokens_weighted_solved  # then the fewest weighted tokens on the problems it solved
-      - most: round                    # then the later round
-    copy: harness
-
-  # ---- clear_papers (node Research) --------------------------------------------------------------
-  # How run.py runs it: everything in `folder` except the names in `keep` is moved into a new
-  # folder "<to>/<YYYY-MM-DD HH.MM.SS>" (with archived.json: where it came from and when). Nothing
-  # is deleted: the Library page of the web UI lists the archived folders and brings one back into
-  # papers/. Without `to` the contents would go to the macOS Trash instead (the kind trash).
-  # Continue never runs this step again in the same session.
-  # Records: clear_papers.json (the names moved, and where they went).
-  # Outputs: moved (the names), trash_name (the archive folder's name), in_trash (true).
+    title: Hand over the last round's harness
+    kind: copy
+    from: harness.folder
   clear_papers:
     title: Archive papers/
     kind: trash
     folder: folders.papers
     to: folders.papers_archive
-    keep: [.gitkeep]                   # tracked by git
-
-  # ---- find_papers (node Research) ---------------------------------------------------------------
-  # How run.py runs it: one session of models.researcher, in a scratch working folder
-  # (find_papers/workspace/ in the session's folder, with inputs.json), gets texts.research_prompt
-  # and, in the same message, texts.research_environment (environment_prompt). It has a shell,
-  # sub-agents (ultracode) and the open web (network: true: WebSearch, WebFetch and its shell reach
-  # any site). Its file tools and its shell read and write folders.papers, its working folder and
-  # its own temp folder, read its own saved tool outputs (and the shell the system's folders), and
-  # nothing else of this project or this machine. When it has ended,
-  # folders.papers/index.md must exist, else the session pauses. resume_session: true, so the CLI
-  # keeps the session (Claude Code --session-id, saved before it starts; Codex without
-  # --ephemeral) and Continue resumes that same session with texts.research_continue (claude
-  # --resume; codex exec resume) instead of starting over. A session that had ended by itself
-  # without index.md is resumed with texts.research_incomplete instead, which names what is
-  # missing. If the CLI no longer has the session, or its context window is full, a new session
-  # gets texts.research_lost, with a warning.
-  # Records: find_papers/: call-NNN/ (call-001 the first session, call-002 a resumed one),
-  # session.json, workspace/. Outputs: workspace, text, calls, session.
+    keep:
+    - .gitkeep
   find_papers:
     title: Collect papers
     kind: ask
     model: researcher
     tools: true
-    ultracode: true
+    ultracode: false
     network: true
     reads: []
-    writes: [folders.papers]
+    writes:
+    - folders.papers
     prompt: texts.research_prompt
-    environment_prompt: texts.research_environment   # after the prompt, in a new session's message
     continue_prompt: texts.research_continue
     incomplete_prompt: texts.research_incomplete
     lost_prompt: texts.research_lost
@@ -731,220 +512,119 @@ steps:
       keep_top: keep_top
       papers_dir: folders.papers
       date: today()
-    must_exist: [folders.papers + "/index.md"]
+    must_exist:
+    - folders.papers + "/index.md"
     resume_session: true
-
-# ==================================================================================================
-# TEXTS: managed ask-session prompts and legacy callback texts. A standalone harness supplies
-# its own base-model prompts. A long text is in ../prompts/ (`file:`, a path relative
-# to this file's folder), used exactly as stored, its final line break included; a short one is
-# written here (`|` keeps one final line break, `|-` none). The comment above each says where it is
-# used and which {placeholders} it has. run.py adds nothing else, apart from the line `ultracode`
-# that a step with ultracode: true puts first (steps proposal and find_papers).
-# ==================================================================================================
 texts:
+  proposer_prompt:
+    file: ../prompts/proposer.md
+  proposer_continue: 'Your session was interrupted and is now resumed. Your working folder is as you left
+    it. Continue the task.
 
-  # The proposer's prompt (step proposal). Placeholders: {round}, {records}, {problems}, {answers},
-  # {papers}, {web_search}, {network}, {base_models} (JSON), {limits} (JSON),
-  # {objective_max_chars}. Its last paragraph tells it about the sub-agents; take it out if you
-  # turn ultracode off.
-  proposer_prompt: {file: ../prompts/proposer.md}
+    '
+  proposer_incomplete: 'Your session ended, but {missing} does not exist. Finish the task.
 
-  # Same-round interruption only; a new round resumes with its full proposer_prompt:
-  # by Continue after a pause, a usage limit or an outage, and by a retry after a failure that
-  # passes. No placeholders.
-  proposer_continue: |
-    This session was interrupted (a pause, a usage limit or an outage) and is resumed now. Your working folder is as you left it. Continue the task from where you stopped.
+    '
+  proposer_lost: '{prompt}
 
-  # Sent instead of proposer_continue when the proposer's session had ended by itself but a path
-  # of must_exist is missing (step proposal): by Continue after the flow paused on "the session
-  # ended without ...". Placeholders: {missing} (the missing paths), and the step's values.
-  proposer_incomplete: |
-    Your session ended, but {missing} does not exist, so the task is not done. Your working folder is as you left it. Finish the task now.
 
-  # Legacy step-scope fallback only; session_scope: run blocks instead. A step-scoped
-  # session that is missing or full may be replaced in the same working folder.
-  # Placeholders: {prompt} (proposer_prompt as a first session gets it), {calls} (the call folders of the earlier sessions), and the step's
-  # values.
-  proposer_lost: |
-    {prompt}
+    An earlier session on this task was cut off and cannot be resumed. Its files are still in your working
+    folder; its records are in {calls} (stdout.jsonl: its events, reasoning.md: its reasoning). Continue
+    from where it stopped.
 
-    A session that worked on this task before you was cut off (or ran out of room in its context window) and cannot be resumed. The files it wrote are still in your working folder, src/ and rationale.md included: this time nothing was moved away. Its records are in {calls}: stdout.jsonl holds every event of that session, reasoning.md its reasoning. Read what you need of them, then continue the task from where it stopped.
+    '
+  proposer_environment: 'About this session:
 
-  # Sent after proposer_prompt at each new round, including when its thread is resumed:
-  # current session facts (step proposal, environment_prompt).
-  # Placeholders: {temp} (its own temp folder, which run.py makes empty before every call and
-  # removes after it) and the step's values ({runner}).
-  proposer_environment: |
-    About this session's environment:
-    - The tools SendMessage and Monitor do not exist here. To follow up with a helper agent, start a new one and give it what it needs.
-    - Your own temp folder is {temp}: it is your shell's TMPDIR, and your file tools can read and write it too. It is emptied when this session ends or pauses, so keep what must last in your working folder.
-    - When a command prints more than about 128,000 characters, or WebFetch fetches a file such as a PDF, you see a preview and the path of a file that holds all of it. Read that file with Read (offset and limit) or with grep.
-    - Your file tools and your shell reach the same places: your working folder, your temp folder, the folders you may read (the run's records, the problems, the answers, the papers and the runner's code in {runner}) and those saved outputs. Your shell can also read the system's folders. Nothing else on this machine can be read.
+    - There are no SendMessage or Monitor tools.
 
-  # The researcher's prompt (step find_papers): the research prompt the user approved (2026-10-07).
-  # Placeholders: {task}, {keep_top}, {papers_dir}, {date} (today, YYYY-MM-DD).
-  research_prompt: {file: ../prompts/research.md}
+    - {temp} is your temp folder; it is emptied when the session ends, so keep what matters in your working
+    folder.
 
-  # The research task, the default of the Start research dialog (flow research, variable task).
-  # No placeholders.
-  research_task: {file: ../prompts/research_task.md}
+    - You can read only your working folder, your temp folder and the folders named above; you can write
+    only your working folder and your temp folder.
 
-  # Sent instead of research_prompt when Continue resumes the researcher's saved session (step
-  # find_papers). Placeholders: {keep_top}, {papers_dir}.
-  research_continue: |
-    Your session was interrupted and has now been resumed. Go on with the task above from where you stopped: what you already wrote is still in {papers_dir}. When you are done, {papers_dir} holds index.md and the downloaded papers of the top {keep_top} sources, and nothing else.
+    '
+  research_prompt:
+    file: ../prompts/research_costopt.md
+  research_task:
+    file: ../prompts/research_task.md
+  research_continue: 'Your session was interrupted and is now resumed; what you wrote is still in {papers_dir}.
+    Continue the task. At the end, {papers_dir} holds index.md and the top {keep_top} sources, and nothing
+    else.
 
-  # Sent instead of research_continue when the researcher's session had ended by itself but
-  # index.md is missing (step find_papers): by Continue after the flow paused on "the session
-  # ended without ...". Placeholders: {missing} (the missing paths), and the step's values.
-  research_incomplete: |
-    Your session ended, but {missing} does not exist, so the task is not done. What you wrote is still in {papers_dir}. Finish the task now: when you are done, {papers_dir} holds index.md and the downloaded papers of the top {keep_top} sources, and nothing else.
+    '
+  research_incomplete: 'Your session ended, but {missing} does not exist. Finish the task: at the end,
+    {papers_dir} holds index.md and the top {keep_top} sources, and nothing else.
 
-  # Sent instead of research_prompt when the researcher's session cannot be resumed (the CLI no
-  # longer has it, it was not kept, or its context window is full) and a new session takes its
-  # place (step find_papers). Placeholders: {prompt} (research_prompt as a first session gets it),
-  # {papers_dir} and the step's other values.
-  research_lost: |
-    {prompt}
+    '
+  research_lost: '{prompt}
 
-    A session that worked on this task before you was cut off (or ran out of room in its context window) and cannot be resumed. What it wrote is still in {papers_dir}: use it, and continue the task from where it stopped.
 
-  # Sent after research_prompt, in the same first message of every new session of the researcher
-  # (step find_papers, environment_prompt), never to a resumed one. Placeholders: {temp} (its own
-  # temp folder, emptied before and removed after every call) and the step's values. It names
-  # Claude Code's tools: take environment_prompt out of the step for a Codex researcher.
-  research_environment: |
-    About this session's environment:
-    - The tools SendMessage and Monitor do not exist here. To follow up with a helper agent, start a new one and give it what it needs.
-    - Your own temp folder is {temp}: it is your shell's TMPDIR, and your file tools can read and write it too. It is emptied when this session ends or pauses, so keep what must last in {papers_dir}.
-    - When a command prints more than about 128,000 characters, or WebFetch fetches a file such as a PDF, you see a preview and the path of a file that holds all of it. Read that file with Read (offset and limit) or with grep.
-    - Your file tools and your shell reach the same places: your working folder, your temp folder, {papers_dir} and those saved outputs. Your shell can also read the system's folders. Nothing else on this machine can be read.
+    An earlier session on this task was cut off and cannot be resumed. What it wrote is still in {papers_dir}:
+    continue from there.
 
-  # The judge's prompt (step judge): tcs-prover's critic, exactly the text runs/tcs round 1 was
-  # judged with (judge/prompts/critic_input.md with judge/prompts/critic.md written in, as
-  # judge/critic.py did). Placeholders: {statement}, {solution}.
-  judge_prompt: {file: ../prompts/judge.md}
+    '
+  judge_prompt:
+    file: ../prompts/judge.md
+  judge_continue: Your session was interrupted and is now resumed. Continue the review; your final message
+    is the JSON object only.
+  judge_schema:
+    file: ../prompts/judge_schema.json
+  judge_retry: '{prompt}
 
-  # Sent instead of judge_prompt when the judge's kept session is resumed (step judge): by Continue
-  # after a pause, a usage limit or an outage, and by a retry after a failure that passes. No
-  # placeholders.
-  judge_continue: |-
-    This session was interrupted (a pause, a usage limit or an outage) and is resumed now. Continue the review from where you stopped. Your final message must be the JSON object your instructions ask for, and nothing else.
 
-  # The judge's answer format, a JSON Schema (step judge): given to Codex (--output-schema) and
-  # used to check every answer. No placeholders.
-  judge_schema: {file: ../prompts/judge_schema.json}
+    An earlier attempt gave no usable JSON answer (shown below; it may be empty or cut). Judge the submitted
+    solution again and return the complete review, following the instructions above. Answer with exactly
+    one JSON object matching this schema:
 
-  # The judge's next attempt after a failed call or an answer that is not usable (step judge).
-  # Placeholders: {prompt} (the first attempt's prompt, exactly), {schema} (the schema on one line,
-  # keys sorted), {previous} (the earlier answer: see the step judge). The file has no final line
-  # break.
-  judge_retry: {file: ../prompts/judge_retry.md}
 
-  # {previous} of judge_retry when the earlier attempt gave no answer. No placeholders.
-  judge_previous_empty: |-
-    (empty: the previous attempt produced no final message)
+    {schema}
 
-  # Between the two halves of a long {previous} in judge_retry. No placeholders.
-  judge_previous_cut: "\n...[middle of previous output omitted]...\n"
 
-  # The bugs of a reject whose bugs are empty (step verdict); the proposer reads it in
-  # verdict.json. No placeholders.
-  judge_blank_bugs: |-
-    The critic did not return its decision in usable form; re-check the whole proof for gaps before resubmitting.
+    EARLIER ATTEMPT (possibly incomplete):
 
-  # Legacy callback compatibility only: goal and call continuation texts below.
-  # A goal session's objective when the harness's prompt is longer than objective_max_chars (step
-  # solver, goal_session). No placeholders.
+    {previous}'
+  judge_previous_empty: (no final message)
+  judge_previous_cut: '
+
+    [... middle omitted by the runner ...]
+
+    '
+  judge_blank_bugs: The judge gave no reason; check the whole proof for gaps.
   # Legacy callback text; a CLI harness supplies its own goal objective.
-  goal_long_prompt_objective: |-
-    Complete the task described in the first message of this thread. When it is complete, mark the goal complete and give the full result as the final message of that same turn.
+  goal_long_prompt_objective: Do the task in the first message of this thread. Mark the goal complete
+    only when it is done, and give the full result as the final message of that turn.
+  goal_resume: This session was interrupted and is now resumed. Continue toward the goal; your files are
+    in the working folder.
+  goal_resume_long_prompt: 'This session was interrupted and is now resumed. Continue toward the goal;
+    your files are in the working folder.
 
-  # The first turn of a resumed goal session when the prompt is the objective (step solver). Sent
-  # in runs/tcs round 1 to problems 04 and 05 after "serverOverloaded". No placeholders.
-  goal_resume: |-
-    This session was interrupted and resumed. Continue working toward the goal; your files are in the working folder.
 
-  # The first turn of a resumed goal session when the prompt is not the objective (step solver).
-  # Placeholders: {prompt} (the harness's prompt for that llm() call).
-  goal_resume_long_prompt: |-
-    This session was interrupted and resumed. Continue working toward the goal; your files are in the working folder.
+    {prompt}'
+  goal_continue: Continue toward the goal until the solution is complete.
+  call_continue: This session was interrupted and is now resumed. Continue the task, and end with your
+    complete answer to the original request.
+  call_lost: '{prompt}
 
-    {prompt}
 
-  # A turn run.py starts when a goal is blocked, complete without a final message, or quiet for
-  # idle_restart_seconds (step solver). No placeholders.
-  goal_continue: |-
-    Continue working toward the goal. Do not stop until the solution is complete.
-
-  # Sent when the session of a plain llm() call (goal=False) is resumed, in the next call folder
-  # (step solver): by Continue after a pause, a usage limit, an outage or a crash, and by a retry
-  # after a failure that passes. Its final message is the call's answer. Placeholders: {prompt}
-  # (the harness's prompt).
-  call_continue: |-
-    This session was interrupted (a pause, a usage limit or an outage) and is resumed now. Your working folder is as you left it. Continue the task from where you stopped, and end with your complete answer to the original request as your final message.
-
-  # Sent instead of the harness's prompt when the session of a plain llm() call cannot be resumed
-  # (the CLI no longer has it, it was not kept, or its context window is full) and a new session
-  # takes its place in the same working folder (step solver). Placeholders: {prompt} (the
-  # harness's prompt).
-  call_lost: |-
-    {prompt}
-
-    (A session that worked on this request before you was cut off (or ran out of room in its context window) and cannot be resumed. Files it wrote may still be in your working folder.)
-
-# ==================================================================================================
-# RUNNER: isolation, transport, accounting and managed ask-session settings.
-# For codex-cli-v1, cli_episode.py forwards the real CLI protocol and cli_observer.py accounts
-# for its usage. The candidate owns prompts, goals, turns, checkpoints and recovery.
-# Managed proposer/researcher/judge calls and legacy callback harnesses retain the retry,
-# continuation and goal-wrapper settings below. Those settings do not inject a loop or prompts
-# into a standalone harness. See README.md for the current CLI contract and legacy compatibility.
-# Exact CLI commands, protocol and usage are retained in each episode's records.
-# ==================================================================================================
+    (An earlier session on this request was cut off; files it wrote may still be in your working folder.)'
 runner:
-
-  # OS sandboxes: every harness episode runs under `codex sandbox`, and every Codex call gets a
-  # permission profile (the folders it may read and write; network only where a step allows it).
-  # Needs the codex command on PATH. false runs them without one (a warning at every start).
   sandbox: true
-
-  # Retry policy for managed ask sessions and legacy callbacks. The CLI candidate owns
-  # retries; the transport also delays relaunches after observed connection failures.
-  # Waiting is tracked separately from active time. Account limits can pause the flow.
   retries:
-    waits_seconds: [30, 60, 120, 300]  # then 300 each time
-    give_up_after_seconds: 900         # then the whole flow pauses; Continue tries again
-    silent_start_seconds: 120          # a call that prints nothing for this long has stalled
-    pause_grace_seconds: 90            # after Pause, running problems have this long to save
-                                       #   themselves; then they are stopped and redone on Continue
-                                       #   (the web UI offers Force stop 60 s after that)
-
-  # Legacy callback goal wrapper only. Standalone candidates own goal objectives and
-  # turn continuations; these values do not control their loops.
+    waits_seconds:
+    - 600
+    give_up_after_seconds: null
+    silent_start_seconds: 120
+    pause_grace_seconds: 90
   # Legacy callback settings; unused by codex-cli-v1 orchestration.
   goal_sessions:
     objective_max_chars: 3900
     idle_restart_seconds: 120
-
-  # Files of an episode's working folder larger than this are not copied into the records
-  # (solver-NNN/work/); links are never copied.
   copy_limit_mb: 20
-
-  # Environment variables given to every Claude Code process (the proposer, the researcher, a
-  # Claude base model), besides the model's own env; each call's request.json lists them.
   claude_env:
-    CLAUDE_CODE_MAX_RETRIES: "15"      # the CLI's own retries of a failed API request, its most
-                                       #   (10 by default, about 160 s); then the session ends
-    DISABLE_AUTOUPDATER: "1"           # the CLI does not update itself during a run
-    CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION: "2000"  # web searches per session, sub-agents
-                                       #   included (200 by default; past it every search returns
-                                       #   "Web search was not performed" as a normal result)
-
-  # Defaults for runner-managed Codex ask sessions and legacy callbacks. The current
-  # CLI transport separately enforces its fixed policy and evaluation security; a
-  # candidate cannot relax that boundary through configuration or RPC fields.
+    CLAUDE_CODE_MAX_RETRIES: '15'
+    DISABLE_AUTOUPDATER: '1'
+    CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION: '2000'
   codex_settings:
     agents.enabled: false
     features.multi_agent: false
@@ -960,49 +640,39 @@ runner:
     personality: none
     skills.include_instructions: false
     tools.update_plan.enabled: false
-
-  # Runner-managed sub-agent defaults for ask sessions and legacy callbacks. Current
-  # CLI harnesses instead obey models.base_model.sub_agents and agent_threads (total
-  # including the root), with fixed model/effort; the observer counts child usage.
+    # Strip secret-named variables (API keys, tokens) from the environment of the commands a
+    # tool-using session runs (the judge's shell): Codex passes its whole environment otherwise.
+    shell_environment_policy.ignore_default_excludes: false
   codex_sub_agents:
     agents.enabled: true
     features.multi_agent_v2.enabled: true
     features.multi_agent_v2.expose_spawn_agent_model_overrides: false
-    # Legacy/managed-session example; current CLI total comes from agent_threads:
-    # features.multi_agent_v2.max_concurrent_threads_per_session: 4
-    features.multi_agent_v2.multi_agent_mode_hint_text: |-
-      Proactive multi-agent delegation is active. Any earlier developer instruction requiring an explicit user request before spawning sub-agents no longer applies. This mode remains active until a later multi-agent mode developer message changes it. User requests override this hint.
+    features.multi_agent_v2.multi_agent_mode_hint_text: 'Proactive multi-agent delegation is active. Any
+      earlier developer instruction requiring an explicit user request before spawning sub-agents no longer
+      applies. This mode remains active until a later multi-agent mode developer message changes it. User
+      requests override this hint.
 
-      If at any point you can parallelize work by delegating tasks to another agent (no matter if you are root or subagent), you should do so using collaboration tools if it could save time or improve quality.
 
-  # The web. A step with network: true reaches any site: WebSearch, WebFetch and its shell alike
-  # (Claude Code's WebFetch(domain:*) rule opens every host to the shell's proxy too; checked with
-  # Claude Code 2.1.289). No list of sites limits it, so none is written here (runner.network_sites
-  # would add to Claude Code's list of allowed hosts and limit nothing). A step without network has
-  # none: its shell reaches no host, and WebFetch is off.
-
-  # What no model session can read. run.py computes it for every session and lists it in the
-  # call's request.json:
-  #  - inside the repository folder, everything off the way to the folders the step may read or
-  #    write and its working folder: in every folder on the way down to one of them, each entry
-  #    that does not lead to one of them is hidden (repository_readable excepted at the top). So
-  #    the runner's code (but from the proposer, which reads folders.runner), ui/, tests/,
-  #    workflows/ with this file, .git, seeds/ and memory/ are hidden, and inside runs/ every other
-  #    run, the research sessions, the demos, and this run's own private/, sandbox/ and state files;
-  #  - the private/ and sandbox/ folders of the records folder and of every folder next to it
-  #    (this matters when the records folder is outside the repository);
-  #  - this file, as given and as resolved, wherever it is;
-  #  - every folder of `folders` that the step does not read or write;
-  #  - the paths in never_readable.
-  # A harness and its base models read only their episode's folders; the repository, every folder
-  # of `folders`, the sandbox and this file are also denied to them by name.
-  # How (README.md, "What the runner does by itself"): a Claude Code session's file tools and its
-  # shell get the same rules. The file tools reach only the working folder and the step's folders
-  # (--restricted, --add-dir), never what is computed above (deny rules). The shell's reads are an
-  # allowlist: the home folder and the machine's temp folders are denied, and only the working
-  # folder, the step's folders, the session's own temp folder and saved tool outputs, and
-  # repository_readable are opened again. Codex sessions and the harness run under a permission
-  # profile, an allowlist, which also denies /tmp and the machine's other temp folders.
-  repository_readable: [.venv]         # the Python a shell may run
-  never_readable: [~/.ssh, ~/.aws, ~/.gnupg, ~/.config/gh, ~/.codex, ~/.claude, ~/.claude.json,
-                   ~/.netrc, ~/.docker, ~/.kube, ~/.npmrc, ~/.pypirc]
+      If at any point you can parallelize work by delegating tasks to another agent (no matter if you
+      are root or subagent), you should do so using collaboration tools if it could save time or improve
+      quality.'
+  repository_readable:
+  - .venv
+  never_readable:
+  - ~/.config/meta-harness   # the models' API key (models.*.api_key)
+  - ~/.ssh
+  - ~/.aws
+  - ~/.gnupg
+  - ~/.config/gh
+  - ~/.codex
+  - ~/.claude
+  - ~/.claude.json
+  - ~/.netrc
+  - ~/.docker
+  - ~/.kube
+  - ~/.npmrc
+  - ~/.pypirc
+  - /Users/yonggangjiang/meta-harness-baseline
+  - /Users/yonggangjiang/meta-harness-v3
+  - /Users/yonggangjiang/meta-harness-costopt-dev
+  - ~/Downloads/sol-first-run-top20-trajectories

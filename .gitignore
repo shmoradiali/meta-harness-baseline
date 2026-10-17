@@ -39,14 +39,8 @@ node_modules/
 !/prompts/*.md
 !/prompts/*.json
 
-# --- Workflow files: the shipped ones only (workflow.local.yaml is yours and stays out) ----------
+# --- Workflow files: the shipped one only (workflow.local.yaml is yours and stays out) -----------
 !/workflows/workflow.yaml
-!/workflows/workflow.smoke.yaml
-!/workflows/workflow.v3.yaml
-!/workflows/workflow.costopt.yaml
-!/workflows/workflow.costopt-hard.yaml
-!/workflows/workflow.costopt-qualification.yaml
-!/workflows/workflow.costopt-top10.yaml
 
 # --- The web UI's code ---------------------------------------------------------------------------
 !/ui/*.py

@@ -194,7 +194,7 @@ class DiscardFormulaTests(unittest.TestCase):
         import steps
         import workflow
         root = Path(__file__).resolve().parents[1]
-        wf, _ = workflow.load(str(root / "workflows" / "workflow.costopt-top10.yaml"))
+        wf, _ = workflow.load(str(root / "workflows" / "workflow.yaml"))
         evaluation = wf.steps["evaluation"]
         compute = [s for s in evaluation["do"] if s.get("id") == "result"][0]["compute"]
         shares = {key: 0.0 for key in ("reasoning", "output", "web", "shell", "tool_outputs",

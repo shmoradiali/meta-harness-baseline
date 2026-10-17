@@ -337,7 +337,7 @@ class ListingTests(Temporary):
         self.swap(settings, "WORKFLOWS", self.root / "workflows")
         self.swap(settings, "DEMO_PARENT", self.root / "runs" / "ui-demo")
         (self.root / "workflows").mkdir()
-        for name in ("workflow.yaml", "workflow.smoke.yaml", "workflow.local.yaml"):
+        for name in ("workflow.yaml", "workflow.mine.yaml", "workflow.local.yaml"):
             (self.root / "workflows" / name).write_text("version: 2\n", encoding="utf-8")
         demo = self.root / "runs" / "ui-demo" / "2026-10-07_10-00-00"
         demo.mkdir(parents=True)
@@ -350,7 +350,7 @@ class ListingTests(Temporary):
             [(item["label"], item["kind"], item["template"]) for item in listed],
             [
                 ("workflows/workflow.local.yaml", "workflow", False),
-                ("workflows/workflow.smoke.yaml", "workflow", True),
+                ("workflows/workflow.mine.yaml", "workflow", False),
                 ("workflows/workflow.yaml", "workflow", True),
                 ("runs/ui-demo/2026-10-07_10-00-00/workflow.yaml", "demo", False),
                 ("other/mine.yaml", "recent", False),
