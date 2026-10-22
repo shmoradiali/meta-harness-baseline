@@ -205,6 +205,43 @@ def records_of(workflow, flow):
     return str((Path(workflow.path).parent / os.path.expanduser(value)).resolve())
 
 
+REFERENCE_LIMIT = 4 * 1024 * 1024  # A scoring reference file larger than this is not read.
+
+
+def scoring_reference(workflow, flow="search"):
+    """The scoring reference of a flow: the JSON object in the file its variable
+    `scoring_reference` names, or when the flow names none, the first other flow of the file that
+    does (the shipped workflow keeps it in its calibrate flow: a search's rounds/index.json records
+    every variable of the search flow, and the proposer reads it). The name is resolved against the
+    workflow file's folder, as its folders are. With `file`, the name as the variable gives it
+    (worked out, for a formula over the file's sections, as run.py works out a flow's variables),
+    and `flow`, the flow that names it. The pages show its expected performance and cost next to
+    each round's (the shipped one is datasets/matharena/reference.json; no step of a search reads
+    it). None when no flow has such a variable, or the file is missing, too large or not a JSON
+    object: the demo's copy of the shipped file, for one, names a file that is not there."""
+    flows = getattr(workflow, "flows", None) if workflow is not None else None
+    flows = flows if isinstance(flows, dict) else {}
+
+    def names_one(name):
+        variables = flows.get(name).get("variables") if isinstance(flows.get(name), dict) else None
+        return isinstance(variables, dict) and "scoring_reference" in variables
+
+    named = next((name for name in [flow, *flows] if names_one(name)), None)
+    if named is None:
+        return None
+    value = runner_module("workflow").flow_variables(workflow, named).get("scoring_reference")
+    if not isinstance(value, str) or not value.strip():
+        return None
+    path = Path(workflow.path).parent / os.path.expanduser(value)
+    try:
+        if path.stat().st_size > REFERENCE_LIMIT:
+            return None
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):  # ValueError: not UTF-8, not JSON, a NUL.
+        return None
+    return dict(found, file=value, flow=named) if isinstance(found, dict) else None
+
+
 def pause_grace(workflow):
     """The seconds a pause may take: runner.retries.pause_grace_seconds (90 when the file does not say)."""
     retries = (workflow.runner if workflow else {}).get("retries")

@@ -45,7 +45,7 @@ import goal
 import runtime
 import tokenprofile
 import trash
-from workflow import SKIPPED, FormulaError, formula, item_folder_name, render
+from workflow import SKIPPED, FormulaError, formula, item_folder_name, one_line, render
 
 ULTRACODE_LINE = "ultracode"  # U2: the first line of a prompt that opens Claude Code's sub-agents
 HARNESS_FILES = (".md", ".txt")  # what may sit next to harness.py in a harness folder
@@ -633,9 +633,12 @@ def aggregate(summary, items):
     id: outputs, ...}). Each line has one of count (the items for which the formula holds), sum,
     mean, max, min, distinct (how many different values the formula has, e.g. the problems
     solved at least once: {distinct: problem.base, where: result.score == 1}), and optionally where
-    (only the items for which it holds). A value that is none is left out; a sum of nothing is 0,
-    a mean, max or min of nothing is none; sums and means are rounded to 3 decimals. The import of
-    a v1 run uses this same function."""
+    (only the items for which it holds) and one of by: G (a mapping: the figure of each value of
+    G, e.g. a mean cost per problem) or per: G (mean only: the mean of the means of each value of
+    G, so that every group weighs the same however many items it has). A value that is none is
+    left out, and so is an item whose G is none; a sum of nothing is 0, a mean, max or min of
+    nothing is none; sums and means are rounded to 3 decimals (per: once, at the end). The import
+    of a v1 run uses this same function."""
     result = {}
     for name, rule in summary.items():
         how = next((key for key in ("count", "sum", "mean", "max", "min", "distinct")
@@ -643,33 +646,59 @@ def aggregate(summary, items):
         if how is None:
             raise FormulaError(f"summary {name}: it needs one of count, sum, mean, max, min, "
                                "distinct")
-        values = []
+        if "by" in rule and "per" in rule:
+            raise FormulaError(f"summary {name}: by and per exclude each other")
+        if "per" in rule and how != "mean":
+            raise FormulaError(f"summary {name}: per goes with mean only")
+        group = rule.get("by", rule.get("per"))
+        groups = {}  # the group's name (a text) -> its values; None: no by or per
         for names in items:
             if "where" in rule and not formula(rule["where"], names):
                 continue
             value = formula(rule[how], names)
             if value is None:
                 continue
+            key = None
+            if group is not None:
+                key = formula(group, names)
+                if key is None:
+                    continue
+                key = key if isinstance(key, str) else json.dumps(key, sort_keys=True)
+            values = groups.setdefault(key, [])
             if how == "count":
                 if value:
                     values.append(1)
             else:
                 values.append(value)
-        if how == "count":
-            result[name] = len(values)
-        elif how == "sum":
-            result[name] = round(sum(values), 3) if values else 0
-        elif how == "mean":
-            result[name] = round(sum(values) / len(values), 3) if values else None
-        elif how == "distinct":
-            result[name] = len({json.dumps(float(value) if isinstance(value, int)
-                                           and not isinstance(value, bool) else value,
-                                           sort_keys=True) for value in values})
-        elif how == "max":
-            result[name] = max(values) if values else None
+        if group is None:
+            result[name] = summed(how, groups.get(None, []), True)
+        elif "per" in rule:
+            means = [summed(how, values, False) for values in groups.values() if values]
+            result[name] = round(sum(means) / len(means), 3) if means else None
         else:
-            result[name] = min(values) if values else None
+            result[name] = {key: summed(how, groups[key], True) for key in sorted(groups)}
     return result
+
+
+def summed(how, values, rounded):
+    """One summary figure of a list of values (aggregate): sums and means rounded to 3 decimals
+    when `rounded`."""
+    if how == "count":
+        return len(values)
+    if how == "sum":
+        return (round(sum(values), 3) if rounded else sum(values)) if values else 0
+    if how == "mean":
+        if not values:
+            return None
+        mean = sum(values) / len(values)
+        return round(mean, 3) if rounded else mean
+    if how == "distinct":
+        return len({json.dumps(float(value) if isinstance(value, int)
+                               and not isinstance(value, bool) else value,
+                               sort_keys=True) for value in values})
+    if how == "max":
+        return max(values) if values else None
+    return min(values) if values else None
 
 
 # --- run_harness --------------------------------------------------------------------------------
@@ -761,6 +790,7 @@ def run_harness(step, context):
             resume=state == "resume",
             api=api,
             network=step.get("network") is True,
+            tell_limits=step.get("tell_limits") is True,
             **({"carry": carry} if carry else {}),
         )
     status = record.get("status")
@@ -942,17 +972,22 @@ def frozen_policy(value):
 
 def freeze_model_policy(records, models):
     """User-selected model settings are fixed for a run, outside proposer-writable folders:
-    the model, its reasoning effort and fast (the service tier)."""
+    the model, its reasoning effort, fast (the service tier) and the model's fixed_settings (a
+    model without them writes the file it always did)."""
     from cli_policy import FixedPolicy
     if len(models) != 1 or models[0].get("backend") != "codex":
         raise Blocked("A standalone CLI harness requires exactly one Codex base model")
     model = models[0]
-    policy = {**FixedPolicy(model).public_parameters(), "fast": bool(model.get("fast"))}
+    fixed = FixedPolicy(model)
+    policy = {**fixed.public_parameters(), "fast": bool(model.get("fast"))}
+    if fixed.fixed_settings:
+        policy["fixed_settings"] = dict(sorted(fixed.fixed_settings.items()))
     path = Path(records) / "fixed-base-model.json"
     earlier = frozen_policy(read_json_file(path))
     if earlier is not None and earlier != policy:
-        raise Blocked("The model, reasoning effort or service tier differ from this run's "
-                      "fixed-base-model.json. Use a new run folder for a new model policy.")
+        raise Blocked("The model, reasoning effort, service tier or fixed settings differ from "
+                      "this run's fixed-base-model.json. Use a new run folder for a new model "
+                      "policy.")
     if earlier is None:
         path.parent.mkdir(parents=True, exist_ok=True)
         # Multiple evaluation workers all carry the same workflow policy. Exclusive creation
@@ -1011,6 +1046,10 @@ class AskPlan:
     schema: Optional[dict]  # the answer's JSON schema, or None
     attempts: int
     retry_template: Optional[str]
+    # valid: the formula an answer's text must hold without a schema (`reply` is the text), and
+    # the names it reads besides; None: every answer holds
+    valid: Optional[str]
+    names: dict
     previous_rules: dict  # retry_previous: when_empty, max_chars, cut
     tools: bool
     ultracode: bool
@@ -1162,6 +1201,8 @@ def ask_plan(step, context, name, folder, model_name, model):
         schema=schema,
         attempts=attempts,
         retry_template=retry_template,
+        valid=step.get("valid") if schema is None else None,  # with a schema: the schema checks
+        names=scope,
         previous_rules=previous_rules,
         tools=tools,
         ultracode=bool(step.get("ultracode", False)),
@@ -1327,6 +1368,15 @@ def ask_until_answered(plan, context):
                 resuming = True
         answer = {"text": text, "fields": None, "attempt": attempt, "failures": failures, "call": call,
                   "session": session if plan.resume_session else None}
+        if plan.schema is None and plan.valid is not None:
+            try:
+                holds = formula(plan.valid, {**plan.names, "reply": text})
+            except FormulaError as error:
+                raise Blocked(f"step {plan.name}: valid: {error}") from error
+            if not holds:  # as an answer that fails its schema: the next attempt, a new session
+                failures.append({"attempt": attempt, "error": "the answer does not hold valid: "
+                                 + one_line(plan.valid)})
+                continue
         if plan.schema is None:
             return answer  # (an empty text is not a failure here; runtime has warned about it)
         try:

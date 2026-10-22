@@ -273,7 +273,7 @@ class WorkflowApiTests(ServerCase):
         self.assertEqual((rounds["kind"], rounds["value"]), ("number", 2))
         text = [item for item in outline["texts"] if item["name"] == "proposer_prompt"][0]
         self.assertTrue(text["file"]["exists"])
-        self.assertGreater(text["bytes"], 5000)
+        self.assertEqual(text["bytes"], len(Path(text["file"]["resolved"]).read_bytes()))  # the file's own size
         self.assertNotIn("text", text, "the texts themselves are not in the outline")
         self.assertEqual(found["stand_ins"]["judge"], True)
         self.assertTrue(found["demo"], "every model is a stand-in")
@@ -677,8 +677,9 @@ ISO_TIME = r"^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$"
 BUSY = "A run.py works in this records folder: pause it first."
 RUN_KEYS = ["name", "folder", "current", "format", "state", "now", "cancelled", "created", "last",
             "after_round", "rounds", "lock_pid", "workflow"]
-ROUND_KEYS = ["round", "problems", "solved", "pass", "pass_with_fix", "reject", "harness_failures",
-              "limit_exceeded", "tokens_weighted", "seconds"]
+ROUND_KEYS = ["round", "problems", "solved", "pass", "pass_with_fix", "partial", "reject", "harness_failures",
+              "discarded", "limit_exceeded", "tokens_weighted", "seconds", "expected_performance",
+              "performance_answer", "performance_proof", "expected_cost", "expected_cost_usd"]
 
 
 class RunsTests(ServerCase):
@@ -833,6 +834,7 @@ class RunsTests(ServerCase):
         self.assertRegex(tcs["created"], ISO_TIME)
         figures = {"round": 1, "problems": 20, "solved": 10, "pass": 10, "pass_with_fix": 0, "reject": 0,
                    "harness_failures": 0, "limit_exceeded": 10, "tokens_weighted": 139455509.6, "seconds": 533852.3}
+        figures.update(dict.fromkeys(set(ROUND_KEYS) - set(figures)))  # what an old run's rounds.json does not say
         self.assertEqual(tcs["rounds"], [figures])
         # A run.py at work in a run makes it running, cancelled or not.
         with HeldLock(other / ".lock"):
@@ -1492,28 +1494,27 @@ class DemoTests(ServerCase):
         demo = config.read_text(encoding="utf-8")
         self.assertTrue(demo.startswith("# OFFLINE DEMO"))
         body = demo.split("\n", 4)[4]
-        # Only the values the demo sets differ: every other line, comments included, is the shipped file's.
-        changed = [(a, b) for a, b in zip(shipped.splitlines(), body.splitlines()) if a != b]
-        self.assertGreater(len(changed), 10)
-        for old, new in changed:
-            self.assertEqual(old.split("#")[0].split(":")[0].strip(), new.split("#")[0].split(":")[0].strip(), (old, new))
+        # Only values the demo sets differ or are added: every comment line of the shipped file is kept, in order.
+        comments = [line for line in shipped.splitlines() if line.lstrip().startswith("#")]
+        self.assertEqual([line for line in body.splitlines() if line.lstrip().startswith("#")], comments)
         loaded = settings.read_config(config)
         workflow = loaded["workflow"]
         self.assertIsNone(loaded["error"])
         for name, entry in workflow.models.items():
             self.assertEqual(entry["timeout_seconds"], 600, name)
             self.assertIn("fake_", entry["command"][-1], name)
+            self.assertEqual(entry.get("stand_in"), True if entry["backend"] == "codex" else None, name)
         self.assertEqual(workflow.flows["search"]["variables"]["rounds"], 3)
-        self.assertEqual(workflow.flows["search"]["variables"]["seed_harness"], str(ROOT / "seeds" / "goal"))
+        self.assertEqual(workflow.flows["search"]["variables"]["seed_harness"], str(ROOT / "seeds" / "baseline"))
         self.assertEqual(workflow.steps["evaluation"]["parallel"], 2)
         limits = workflow.sections["limits"]
         self.assertEqual((limits["problem_timeout_seconds"], limits["max_parallel_calls"]), (900, 2))
         self.assertNotIn("max_calls", limits)
         self.assertIs(workflow.sections["runner"]["sandbox"], False)
-        for name in ("run", "problems", "answers", "papers", "research"):
+        for name in ("run", "problems", "answers", "calibration", "papers", "research", "calibrate"):
             self.assertTrue(str(workflow.folders[name]).startswith(str(base)), name)
-        self.assertEqual(sorted(path.name for path in (base / "jobs").iterdir()), ["tournament-path.md", "tree-edges.md"])
-        self.assertEqual([path.name for path in (base / "answers").iterdir()], ["tree-edges.md"])
+        self.assertEqual(sorted(path.name for path in (base / "jobs").iterdir()), ["answer-01.md", "proof-01.md"])
+        self.assertEqual(sorted(path.name for path in (base / "answers").iterdir()), ["answer-01", "proof-01"])
         for name, file in workflow.text_files.items():
             self.assertEqual(file.parent, base / "prompts", "the prompt files are the demo's copies")
             self.assertEqual(file.read_bytes(), (ROOT / "prompts" / file.name).read_bytes())

@@ -1000,6 +1000,46 @@ def write_json(path, value):
     temporary.replace(path)
 
 
+# What a call's request.json may not show where a model reads it: the folders its session may not
+# read (hidden, deny_read and access.hidden), which name the machine's other data and projects (a
+# folder of `folders` such as the judge's references, Claude Code's project folders of other runs).
+HIDDEN_FIELDS = ("hidden", "deny_read")
+
+
+def private_request(directory):
+    """Where a call's whole request.json goes when its folder is one a model may read: the same
+    place under the records folder's private/ (RUN_TAG: the flow that runs; steps.private_path's
+    rule), as <records>/private/<call folder>/request.json. None for a call folder already under
+    private/ (a private step's) or outside the records folder (no flow runs: a direct call)."""
+    if not RUN_TAG:
+        return None
+    records = Path(RUN_TAG).resolve()
+    try:
+        relative = Path(directory).resolve().relative_to(records)
+    except ValueError:
+        return None
+    if relative.parts[:1] == ("private",):
+        return None
+    return records / "private" / relative / "request.json"
+
+
+def write_request(directory, request):
+    """A call's request.json. In a folder a model may read (rounds/: the next proposer reads every
+    call's), without the folders its session may not read (HIDDEN_FIELDS, access.hidden), and
+    naming the whole record under private/ instead (hidden_record: its path below the records
+    folder); the session's sandbox is the same either way (launch.json)."""
+    private = private_request(directory)
+    if private is None:
+        write_json(Path(directory) / "request.json", request)
+        return
+    write_json(private, request)
+    public = {key: value for key, value in request.items() if key not in HIDDEN_FIELDS}
+    if isinstance(request.get("access"), dict):
+        public["access"] = {key: value for key, value in request["access"].items() if key != "hidden"}
+    public["hidden_record"] = private.relative_to(Path(RUN_TAG).resolve()).as_posix()
+    write_json(Path(directory) / "request.json", public)
+
+
 # --- The processes a call starts: their environment, their tags, what they leave behind ---------
 #
 # Every CLI process (Codex, Claude Code, a goal session's app-server) gets of run.py's own
@@ -2416,9 +2456,17 @@ def claude_warnings(model, shell):
 #   With `command: [wsl, claude]` these variables reach the Windows side only: WSL passes a
 #     variable to the Linux CLI only when WSLENV names it, which the runner does not set, although
 #     request.json records them (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB included).
+#   CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1 (and the settings key includeGitInstructions: false):
+#     without it Claude Code (2.1.301) puts a gitStatus block into the first message of a session
+#     whose working folder is in a git repository: its branch, the first 2,000 characters of `git
+#     status --short` and its last commits. A run's folders lie in this repository, so that block
+#     named its branch and its private data folders (a local stand-in of the Messages API,
+#     2026-10-21); only a session with a system prompt of its own left it out. Every session goes
+#     without it now, and without the git instructions of the agent prompt.
 #   The variables above come from runner.claude_env (CLAUDE_ENV) and a model's own env (the
 #     shipped proposer and researcher set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS); runtime.py adds
-#     only CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1, for an ask session with tools.
+#     CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1 to every session, and CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1
+#     to an ask session with tools.
 #   Sessions (2.1.289, checked in its binary): --no-session-persistence keeps nothing;
 #     --session-id <uuid> keeps the session under that id ("Error: Session ID <id> is already in
 #     use." when one has it already); --resume <id> continues a kept session with the prompt as
@@ -3276,6 +3324,8 @@ def claude_once(
     environment = {**CLAUDE_ENV, **text_values(model.get("env")), **text_values(session.env)}
     if scrubbed:
         environment["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1"
+    # Never the git status of the repository that holds the working folder (see the notes above).
+    environment["CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS"] = "1"
     # A shell's temp folder of its own (Claude Code's CLAUDE_CODE_TMPDIR, which its commands get
     # as $TMPDIR), made empty now and removed when the call ends: the step's (Access.temp), or one
     # of the call's own when that path is too long for Claude Code (a base model's episode).
@@ -3368,6 +3418,7 @@ def claude_once(
         "disableAllHooks": True,
         "autoMemoryEnabled": False,
         "disableClaudeAiConnectors": True,
+        "includeGitInstructions": False,
         "permissions": {
             "defaultMode": mode,
             "allow": [rule for rule in rules if rule != "Bash" or ask],
@@ -3440,6 +3491,13 @@ def claude_once(
         "--effort",
         str(model.get("effort") or ""),
     ]
+    # models.<name>.system_prompt (claude, ask sessions only): the session's system prompt in place
+    # of Claude Code's agent prompt, which 2.1.301 then sends with only its billing header and one
+    # line of identity before it (160 characters with a 24-character prompt, against 3,535 without;
+    # a local stand-in of the Messages API, 2026-10-21): a judge without tools gets its prompt alone.
+    system_prompt = model.get("system_prompt") if ask else None
+    if isinstance(system_prompt, str) and system_prompt.strip():
+        command += ["--system-prompt", system_prompt]
     (directory / "prompt.txt").write_text(prompt, encoding="utf-8")
     hidden = [str(path) for path in plan["hidden"]]
     writes = [str(workspace)] if file_tools and (session.tools or not ask) else []
@@ -3474,7 +3532,7 @@ def claude_once(
         "note": "Requested settings; managed policy may impose additional restrictions.",
         **session.record,
     }
-    write_json(directory / "request.json", request)
+    write_request(directory, request)
     warnings = {}
     found = claude_warnings(model, shell)
     if found:
@@ -4289,8 +4347,8 @@ def codex_once(
         stop_leftovers(session.earlier, directory)
         restored = session_totals(session.earlier, "codex", session.session_id)
     (directory / "prompt.txt").write_text(prompt, encoding="utf-8")
-    write_json(
-        directory / "request.json",
+    write_request(
+        directory,
         {
             "model": recorded_model(model),
             "kind": session.kind,
@@ -6923,6 +6981,7 @@ def run_harness(
     carry=None,
     api="auto",
     network=False,
+    tell_limits=False,
 ):
     """Run a frozen harness in a sandboxed child process, with trusted accounting.
 
@@ -6952,7 +7011,9 @@ def run_harness(
     what it has spent and what is left (Episode.budget). carry: {name: folder}: folders carried
     from run to run of a problem (Episode.carry_folders). network (the step's `network`): a
     codex-cli-v1 harness process and its base model's commands reach the network; a legacy
-    episode ignores it.
+    episode ignores it. tell_limits (the step's `tell_limits`): a codex-cli-v1 harness process
+    gets its limits in MH_TOKEN_LIMIT, MH_TIME_LIMIT_SECONDS and MH_TOKEN_WEIGHTS
+    (cli_episode.CliEpisode.launch); a legacy harness has llm.budget() instead.
 
     When INTERRUPT is set the episode saves its state in directory/state.json and returns status
     "paused" (no result.json); resume=True continues such an episode (or one whose process was
@@ -6981,5 +7042,6 @@ def run_harness(
         resume=resume,
         carry=carry,
         network=network,
+        tell_limits=tell_limits,
     )
     return episode.run()

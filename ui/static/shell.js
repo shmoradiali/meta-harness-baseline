@@ -172,7 +172,7 @@ export function renderBanners(retry) {
   if (store.context && !error && outline()) {
     const names = [...new Set(Object.keys(outline().flows || {}).flatMap((flow) => modelsOfFlow(outline(), flow)))];
     if (offlineDemo()) {
-      items.push(note('info', h('strong', null, 'Offline demo. '), 'Every model this workflow file calls is a local stand-in program. Nothing is sent to a provider and no usage limit is used; proofs and verdicts are canned text.'));
+      items.push(note('info', h('strong', null, 'Offline demo. '), 'Every model this workflow file calls is a local stand-in program. Nothing is sent to a provider and no usage limit is used; the answers and the judge\'s points are canned text.'));
     } else {
       // A stand-in next to a real model is not an offline run: say which models reach a provider, and through which account.
       const routes = providerRoutes(names);

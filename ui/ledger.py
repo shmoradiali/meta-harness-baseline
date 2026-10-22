@@ -3597,6 +3597,28 @@ def access_of(request, launch):
     return found
 
 
+def private_request(folder, request):
+    """The whole request.json of a call in a folder a model may read (rounds/): the runner leaves
+    the folders its session may not read out of that one and keeps the whole record under the
+    run's private/ instead (runtime.write_request; hidden_record: its path below the records
+    folder, whose rest the call folder's own path ends in). None when it names none or is gone."""
+    pointer = request.get("hidden_record") if isinstance(request, dict) else None
+    if not isinstance(pointer, str):
+        return None
+    parts = pointer.split("/")
+    if len(parts) < 3 or parts[0] != "private" or parts[-1] != "request.json" or ".." in parts:
+        return None
+    below = parts[1:-1]
+    path = os.path.abspath(str(folder))
+    for _ in range(2):  # the call folder, or the folder of a failed attempt in it
+        pieces = path.split(os.sep)
+        if pieces[-len(below):] == below:
+            found = read_json(os.path.join(os.sep.join(pieces[:-len(below)]) or os.sep, *parts))
+            return found if isinstance(found, dict) else None
+        path = os.path.dirname(path)
+    return None
+
+
 def _claude_access(request, found):
     """access_of for a Claude Code call, an ask session or a base model's: file tools in its working
     folder and the folders added to it, a Bash sandbox, the hidden folders, and the network the
@@ -3752,7 +3774,7 @@ def _judge_record(record, path, read=read_object):
             conclusion, found["verdict_file"] = _verdict_of(folder, read)
         found.update(
             category=as_text(conclusion.get("category")),
-            score=whole(conclusion.get("score")),
+            score=measure(conclusion.get("score")),  # a fraction for a proof judged on points
             verdict=as_text(conclusion.get("verdict")),
             edits=as_text(conclusion.get("edits")),
             bugs=as_text(conclusion.get("bugs")),
@@ -4052,7 +4074,10 @@ def _detail(record, path):
         "response_truncated": response_truncated,
         "request": request,
         "settings": _settings(plain, record),
-        "access": access_of(plain, launch if isinstance(launch, dict) else {}),
+        # The folders the session could not read: from the private copy where the call's folder
+        # is one a model reads (runtime.write_request).
+        "access": access_of(private_request(base, plain) or plain,
+                            launch if isinstance(launch, dict) else {}),
         "launch": launch,
         "process": read_json(os.path.join(path, "process.json")),
         "usage_raw": read_json(os.path.join(path, "usage.json")),

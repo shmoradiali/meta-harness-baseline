@@ -43,18 +43,27 @@ EVALUATION = "evaluation"  # The shipped workflow's evaluation step (a round's f
 # attempt failed.
 ENDED = ("result.json", "error.json")
 # The figures of a round that the History page shows (the evaluation's summary in the run index;
-# challenger_scores in a run of the old format).
+# challenger_scores in a run of the old format): the counts, and the expected performance (overall
+# and per kind of problem) and expected cost (weighted tokens and US dollars per problem) that the
+# shipped workflow's summary gives. A figure the summary does not give, or gives as a mapping (one
+# value per problem), is None.
 FIGURES = (
     "problems",
     "solved",
     "pass",
     "pass_with_fix",
+    "partial",
     "reject",
     "harness_failures",
     "discarded",
     "limit_exceeded",
     "tokens_weighted",
     "seconds",
+    "expected_performance",
+    "performance_answer",
+    "performance_proof",
+    "expected_cost",
+    "expected_cost_usd",
 )
 WARNINGS_SHOWN = 50  # How many warnings /api/state carries (newest first).
 # A note about a pause among a harness run's warnings, as runners before this version wrote it:
@@ -923,7 +932,7 @@ def _live(records, now, loops, held, warned):
 
 def _item_cell(records, step_folder, name, held, warnings):
     """One item of the for_each step at work, from its folder and its markers:
-      scored       its marker says it is done: category, tokens_weighted, seconds, calls
+      scored       its marker says it is done: category, score, tokens_weighted, seconds, calls
       queued       listed in items.json, no folder yet
       starting     a folder, no harness run yet
       solving      a harness run (solver-NNN) whose state.json says running: calls, started,
@@ -954,13 +963,15 @@ def _item_cell(records, step_folder, name, held, warnings):
 
 
 def _figures(outputs):
-    """What a finished item's marker says: category (the inner step whose output has one),
-    weighted tokens, seconds and calls (the step that ran the harness: its output has tokens)."""
-    found = {"category": None, "tokens_weighted": None, "seconds": None, "calls": None}
+    """What a finished item's marker says: category and score (the inner step whose output has a
+    category; a later one wins), weighted tokens, seconds and calls (the step that ran the harness:
+    its output has tokens)."""
+    found = dict.fromkeys(("category", "score", "tokens_weighted", "seconds", "calls"))
     for output in _object(outputs).values():
         output = _object(output)
         if "category" in output:
             found["category"] = _text(output["category"])
+            found["score"] = _number(output.get("score"))
         if isinstance(output.get("tokens"), dict):
             found.update(
                 tokens_weighted=_number(output["tokens"].get("weighted")),

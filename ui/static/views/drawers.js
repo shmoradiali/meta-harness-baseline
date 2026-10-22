@@ -13,19 +13,21 @@ import { tokenPanel } from './tokens.js';
 export { openCall, roleName };
 
 // The categories the shipped workflow files' `result` steps give (the `verdict` and `result` formulas say when):
-// [class, glyph, label]: the glyph and the label say it without relying on colour. workflow.v3.yaml also judges the
-// ANSWER.md of a run its limit stopped: LIMIT_PASS, LIMIT_PASS_WITH_FIX, LIMIT_REJECT (a LIMIT_PASS counts as solved
-// when its draft_counts says so). Another workflow file may name other categories: they are shown as written, with a
-// neutral mark (OTHER).
+// [class, glyph, label]: the glyph and the label say it without relying on colour. A proof judged on points that earns
+// some of them is PARTIAL (its score a fraction). workflow.v3.yaml and the shipped workflow also judge the ANSWER.md of
+// a run its limit stopped: LIMIT_PASS, LIMIT_PASS_WITH_FIX, LIMIT_PARTIAL, LIMIT_REJECT (it scores when its draft_counts
+// says so). Another workflow file may name other categories: they are shown as written, with a neutral mark (OTHER).
 export const CATEGORY = {
   PASS: ['pass', '✓', 'Pass'],
   PASS_WITH_FIX: ['fix', '✎', 'Pass with fix'],
+  PARTIAL: ['mixed', '◐', 'Part of the points'],
   REJECT: ['zero', '✗', 'Rejected'],
   HARNESS_FAILURE: ['fail', '!', 'Harness failed'],
   DISCARDED: ['other', '○', 'Discarded (not the harness\'s failure: left out of every average)'],
   LIMIT_EXCEEDED: ['limit', '■', 'Stopped at the limit (no output)'],
   LIMIT_PASS: ['pass', '✓', 'Pass (ANSWER.md at the limit)'],
   LIMIT_PASS_WITH_FIX: ['fix', '✎', 'Pass with fix (ANSWER.md at the limit)'],
+  LIMIT_PARTIAL: ['mixed', '◐', 'Part of the points (ANSWER.md at the limit)'],
   LIMIT_REJECT: ['zero', '✗', 'Rejected (ANSWER.md at the limit)'],
 };
 export const OTHER = ['other', '?', 'another category, as the workflow file names it'];
@@ -191,8 +193,8 @@ function reviewView(review, judgeDir) {
 
 const EVALUATION_TABS = ['verdict', 'proof', 'problem', 'run', 'judge', 'tokens', 'memory'];
 
-// The categories of a run its limit stopped whose ANSWER.md the judge reviewed (workflow.v3.yaml).
-const JUDGED_AT_THE_LIMIT = ['LIMIT_PASS', 'LIMIT_PASS_WITH_FIX', 'LIMIT_REJECT'];
+// The categories of a run its limit stopped whose ANSWER.md the judge reviewed (workflow.v3.yaml, the shipped workflow).
+const JUDGED_AT_THE_LIMIT = ['LIMIT_PASS', 'LIMIT_PASS_WITH_FIX', 'LIMIT_PARTIAL', 'LIMIT_REJECT'];
 
 // What the Verdict tab says first about such a run. A pass at the limit scores 0 when the workflow file does not count it
 // as solved (workflow.v3.yaml: draft_counts: false).
@@ -276,7 +278,8 @@ export async function openEvaluation(dir, options = {}) {
         result && result.category === 'PASS_WITH_FIX'
           ? note('info', h('strong', null, 'The judge fixed the proof and passed it. '), 'Both versions are under Proof.') : null,
         detail.verdict ? h('div', { class: 'stack' },
-          kv([['Category', judged.category], ['Verdict', judged.verdict], ['Edits', judged.edits], ['Score', judged.score]]),
+          kv([['Category', judged.category], ['Verdict', judged.verdict], ['Edits', judged.edits],
+            ['Score', judged.score === undefined || judged.score === null ? null : fmt.figure('score', judged.score)]]),
           judged.bugs ? h('div', null, h('h3', null, 'Bugs the judge reported'), h('p', { style: { whiteSpace: 'pre-wrap' } }, judged.bugs))
             : h('p', { class: 'small muted' }, 'The judge reported no bug.'),
           h('p', { class: 'tiny muted' }, 'This is verdict.json: the judge\'s answer after the workflow\'s verdict rules, saved in the problem\'s folder where the proposer reads it.'))
@@ -321,7 +324,7 @@ export async function openEvaluation(dir, options = {}) {
     .filter(Boolean).concat(modelCalls(models) ? [`(${modelCalls(models)})`] : []).join(' · ') : '';
   replace(body,
     h('div', { class: 'row' },
-      view ? [glyph(view), h('strong', null, view.label), result.score !== undefined && result.score !== null ? badge('score ' + result.score) : null] : badge('not scored yet', 'warn'),
+      view ? [glyph(view), h('strong', null, view.label), result.score !== undefined && result.score !== null ? badge('score ' + fmt.figure('score', result.score)) : null] : badge('not scored yet', 'warn'),
       info.round ? badge('round ' + info.round) : null),
     spent ? h('p', { class: 'small', tip: tokens ? tokenTip(tokens) : null }, spent) : null,
     h('p', { class: 'tiny muted mono' }, detail.dir),

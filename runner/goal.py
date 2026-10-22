@@ -989,7 +989,7 @@ class GoalSession:
             **record,
             **(self.setup.records or {}),  # a call's own options: the settings they set
         }
-        runtime.write_json(self.directory / "request.json", request)
+        runtime.write_request(self.directory, request)
         route = provider_route(self.setup.command,
                                {**runtime.cli_environment(), **self.environment()})
         launch = {"command": self.setup.command, "cwd": str(self.workspace), "timeout_seconds": 0,

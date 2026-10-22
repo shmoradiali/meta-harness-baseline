@@ -1,0 +1,1079 @@
+"""The matharena branch's shipped workflow file, prompts and data, offline: a clean `run.py check`
+with 100 problems and 400 runs a round; the base model's fixed settings, and the seed against them;
+what the proposer's prompt says of the rules the evaluator enforces; the judge (MathArena's prompts
+byte for byte, rendered as MathArena rendered them, its parse and its attempts); the verdict, result
+and summary formulas (fractional scores, categories, the fixed reasons); the audit of the proof
+answers' verdicts; the caps of round 1 and of round 2; the calibrate flow, also end to end with a
+stand-in judge; what the proposer may read, and that nothing it reads names the benchmark, the
+records of an end-to-end run included. No model call."""
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import cli_episode
+import engine
+import runtime
+import steps
+import workflow
+import yamledit
+from cli_policy import FixedPolicy
+from workflow import SKIPPED
+
+ROOT = Path(__file__).resolve().parents[1]
+SHIPPED = ROOT / "workflows" / "workflow.yaml"
+DATA = ROOT / "datasets" / "matharena"
+REFERENCES = DATA / "references"
+CALIBRATION = DATA / "calibration" / "items.json"
+MANIFEST = DATA / "MANIFEST.json"
+TOOLCHAIN = Path("~/.local/share/mh-toolchain").expanduser()
+BUILT = REFERENCES.is_dir() and CALIBRATION.is_file()
+NOT_BUILT = "the references and calibration items are built locally (datasets/matharena/build.py)"
+SEARCHED = "openai/gpt-61-sol"  # the model whose recorded runs the calibration holds every one of
+# MathArena's judge templates (configs/judges/answer_judge.yaml, arxiv_judge_gemini_38_flash.yaml)
+# as MathArena's code renders them, and two prompts MathArena's judge received for recorded runs:
+# the run, and the sha256 and size of the prompt.
+TEMPLATES = {"judge_answer.md": "4bccb45b732c75c0433782104368643b040710e6e971c78341bbbe55cba77b0e",
+             "judge_proof.md": "bf66baabfe6715e96de6891796b454d037a5788d0171eb0bc0654f9be7b68053"}
+EXAMPLES = {"answer-28-r0": ("e2f68997f4b7bbc51c10855bf3af1879134ab27942b330cbb998a074d8d17f52", 2875),
+            "proof-50-r0": ("169f770ef3f469e2eb9aadc44dad37b302ff9f9a9d81cbf65123580f5da07b9a", 14175)}
+# The benchmark's names and MathArena's headline figures: nothing the proposer, a harness or the
+# base model reads may hold them.
+NAMES = re.compile(r"math\s*arena|arxiv\s*math|broken\s*arxiv|gemini", re.IGNORECASE)
+FIGURES = ("0.8396", "83.96", "0.7427", "87.00%", "0.9386", "469,306", "469306")
+# The runtime settings engine.run takes from the file (engine.configure_runtime): restored after it.
+RUNTIME_SETTINGS = ("RETRY_DELAYS", "TRANSIENT_WINDOW_SECONDS", "STARTUP_WATCHDOG", "CODEX_TRIMS",
+                    "CODEX_SUB_AGENTS", "NETWORK_SITES", "CLAUDE_ENV", "COPY_LIMIT", "SANDBOX",
+                    "CLI_TRANSPORT_SANDBOX")
+
+
+def shipped():
+    return workflow.load(SHIPPED)[0]
+
+
+def inner(loaded, step, ident):
+    return next(s for s in loaded.steps[step]["do"] if s.get("id") == ident)
+
+
+def compute(step, names):
+    """A compute step's values as steps.compute_values works them out: each formula sees the names
+    above it."""
+    names, values = dict(names), {}
+    for key, text in step["compute"].items():
+        values[key] = names[key] = workflow.formula(text, names)
+    return values
+
+
+def load_seed():
+    spec = importlib.util.spec_from_file_location("baseline_seed_for_workflow", ROOT / "seeds/baseline/harness.py")
+    seed = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(seed)
+    return seed
+
+
+def covered(path, hidden):
+    path = Path(path).resolve()
+    return any(path == Path(h) or Path(h) in path.parents for h in hidden)
+
+
+class ShippedCheckTests(unittest.TestCase):
+    def test_run_py_check_is_clean_with_100_problems_and_400_runs_a_round(self):
+        loaded, notes = workflow.load(SHIPPED)
+        result = engine.check(loaded, list(notes) + list(workflow.check(loaded)))
+        self.assertTrue(result["ok"], result.get("error"))
+
+        def machine(warning):
+            """What depends on the machine, not the file: the CLIs on PATH, bubblewrap,
+            systemd-run, the toolchain, and the calibrate flow's items before build.py made them."""
+            where = warning["where"]
+            return (where.endswith(".command") or where == "runner.sandbox"
+                    or (where == "models.base_model.tool_roots" and not TOOLCHAIN.is_dir())
+                    or (where == "models.base_model.work_mount" and shutil.which("bwrap") is None)
+                    or (where == "models.base_model.cgroup_limits" and shutil.which("systemd-run") is None)
+                    or (where == "steps.calibration.items" and not CALIBRATION.is_file()))
+        self.assertEqual([w["text"] for w in result["warnings"] if not machine(w)], [])
+        self.assertEqual(result["problems"]["count"], 100)
+        calls = {entry["step"]: entry for entry in result["calls"]["per_round"]}
+        self.assertEqual(calls["evaluation.solver"]["count"], 400)  # 100 problems x k = 4
+        self.assertEqual((calls["evaluation.judge"]["per_item"], calls["evaluation.judge"]["model"]), (3, "judge"))
+        search = loaded.flows["search"]["variables"]
+        self.assertEqual((search["k"], search["rounds"], search["draft_counts"], search["cap_factor"],
+                          search["cost_ratio"], search["seed_harness"]), (4, 10, True, 3, 1.2, "../seeds/baseline"))
+        self.assertEqual(loaded.sections["limits"], {"problem_timeout_seconds": 43200,
+                                                    "problem_token_limit": 50000000, "max_parallel_calls": 1})
+        # The web UI's reference figures: a variable of the calibrate flow, never of the search flow,
+        # whose variables rounds/index.json records for the proposer to read.
+        self.assertNotIn("scoring_reference", search)
+        reference = loaded.flows["calibrate"]["variables"]["scoring_reference"]
+        self.assertEqual(reference, "../datasets/matharena/reference.json")
+        self.assertTrue((SHIPPED.parent / reference).resolve().is_file())
+
+    def test_the_legacy_texts_and_solver_keys_are_gone(self):
+        loaded = shipped()
+        solver = inner(loaded, "evaluation", "solver")
+        for key in ("goal_session", "continue_prompt", "lost_prompt"):
+            self.assertNotIn(key, solver)
+        self.assertEqual([name for name in loaded.texts if re.match(r"(goal|call)_", name)], [])
+        self.assertTrue(solver["tell_limits"])
+        self.assertEqual(solver["limits"]["problem_token_limit"], "setup.cap")
+        for name in ("judge.md", "judge_schema.json", "research_costopt.md"):
+            self.assertFalse((ROOT / "prompts" / name).exists(), name)
+        # A lost proposer session pauses the flow (session_scope run): no lost_prompt is ever sent.
+        proposal = loaded.steps["proposal"]
+        self.assertEqual((proposal["session_scope"], proposal["resume_session"]), ("run", True))
+        self.assertNotIn("lost_prompt", proposal)
+        self.assertNotIn("proposer_lost", loaded.texts)
+
+
+class BaseModelTests(unittest.TestCase):
+    """models.base_model: the seed's protocol with the shell; no web search, no login shell and no
+    shell snapshot whatever a harness asks (cli_policy.FixedPolicy); the toolchain at /work."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="mh-shipped-policy-")
+        self.addCleanup(temporary.cleanup)
+        self.work = Path(temporary.name).resolve()
+        self.model = shipped().models["base_model"]
+
+    def test_the_fixed_settings_hold_whatever_a_harness_asks(self):
+        policy = FixedPolicy(self.model)
+        self.assertEqual(policy.fixed_settings, {"web_search": "disabled", "allow_login_shell": False,
+                                                 "features.shell_snapshot": False})
+        for argv in (["exec", "-c", 'web_search="live"', "-"], ["exec", "-c", 'web_search="cached"', "-"],
+                     ["exec", "-c", "allow_login_shell=true", "-"], ["exec", "--enable", "shell_snapshot", "-"],
+                     ["app-server", "-c", "features={shell_snapshot=true}"]):
+            with self.subTest(argv=argv), self.assertRaises(ValueError):
+                FixedPolicy(self.model).validate_argv(argv, self.work, self.work)
+        for config in ({"web_search": "live"}, {"allow_login_shell": True}, {"features": {"shell_snapshot": True}}):
+            with self.subTest(config=config), self.assertRaises(ValueError):
+                FixedPolicy(self.model).validate_rpc({"id": 1, "method": "thread/start", "params": {"config": config}})
+        # The shell itself is the harness's choice.
+        argv = ["exec", "--enable", "shell_tool", "--enable", "unified_exec", "-c", "allow_login_shell=false", "-"]
+        self.assertEqual(FixedPolicy(self.model).validate_argv(argv, self.work, self.work), argv)
+
+    def test_the_model_its_toolchain_and_its_working_folder(self):
+        model = self.model
+        self.assertEqual((model["model"], model["effort"], model["fast"], model["sub_agents"], model["agent_threads"]),
+                         ("gpt-6.1-sol", "max", False, False, 1))
+        self.assertEqual((model["tool_roots"], model["work_mount"], model["compact_tokens"]),
+                         (["~/.local/share/mh-toolchain"], "/work", 244800))
+        # MathArena's container: docker run --cpus 4 --memory 12g --pids-limit 768.
+        self.assertEqual(model["cgroup_limits"], {"cpus": 4, "memory_gib": 12, "pids": 768})
+        self.assertEqual([model[key] for key in workflow.PRICES], [2, 0.1, 2.5, 10])
+        self.assertNotIn("shell_env", model)
+        settings = shipped().runner["codex_settings"]
+        for key in ("include_permissions_instructions", "include_collaboration_mode_instructions",
+                    "include_environment_context", "features.sleep_tool",
+                    "tools.experimental_request_user_input.enabled"):
+            self.assertIs(settings[key], False, key)
+
+    def test_every_command_of_the_seed_passes_the_shipped_policy(self):
+        seed = load_seed()
+        self.assertEqual((SHIPPED.parent / shipped().flows["search"]["variables"]["seed_harness"]).resolve(),
+                         ROOT / "seeds" / "baseline")
+        run = object.__new__(seed.Run)  # only its command: no problem file, no checkpoint
+        run.args = SimpleNamespace(model=self.model["model"], reasoning_effort=self.model["effort"])
+        run.folder = self.work / ".ANSWER.md.harness"
+        for session in (None, "019a3c1e-6f2b-7c40-9d0e-5b8a1f2c3d4e"):
+            with self.subTest(session=session):
+                argv = run.command("codex", session)[1:]
+                policy = FixedPolicy(self.model)  # one per Codex process, as the launcher builds it
+                self.assertEqual(policy.validate_argv(argv, self.work, self.work), argv)
+                self.assertEqual((policy.command, policy.subcommand), ("exec", "resume" if session else None))
+
+
+class ProposerPromptTests(unittest.TestCase):
+    """What the proposer's prompt, as sent, says of the rules the evaluator enforces (the proposer
+    cannot read the workflow file): every fixed setting with its value, which cli_policy.py alone
+    (what the proposer can test against) would let a harness change; that no child process may write
+    to the harness's stdout; the limits the runner applies to a draft; the audit's figure. And
+    nothing in it or in jobs/README.md says that a statement has a correct version of its own."""
+
+    @staticmethod
+    def sent():
+        loaded = shipped()
+        names = {**loaded.sections, **loaded.flows["search"]["variables"], "round": 2}
+        values = {key: workflow.formula(text, names) for key, text in loaded.steps["proposal"]["values"].items()}
+        return workflow.render(loaded.texts["proposer_prompt"], values)
+
+    def test_every_fixed_setting_is_named_with_its_value(self):
+        model = shipped().models["base_model"]
+        text = self.sent()
+        self.assertIn(json.dumps(model["fixed_settings"]), text)
+        for key, value in model["fixed_settings"].items():
+            self.assertIn(f"{json.dumps(key)}: {json.dumps(value)}", text)
+        # A login shell passes the policy the proposer can run offline, and fails every run.
+        work = Path(tempfile.mkdtemp(prefix="mh-shipped-prompt-")).resolve()
+        self.addCleanup(shutil.rmtree, work, True)
+        argv = ["exec", "--json", "-c", "allow_login_shell=true", "--skip-git-repo-check", "--", "-"]
+        alone = {key: value for key, value in model.items() if key != "fixed_settings"}
+        self.assertEqual(FixedPolicy(alone).validate_argv(list(argv), work, work), argv)
+        with self.assertRaises(ValueError):
+            FixedPolicy(model).validate_argv(list(argv), work, work)
+
+    def test_a_child_process_never_writes_to_the_harness_stdout(self):
+        self.assertRegex(self.sent(), r"Give every child process its own stdout [^\n]*whatever a child writes "
+                                      r"to the harness's stdout fails the run")
+        # A rule, not a fact: Python's sys.stdout sent elsewhere (as the evaluator's boot of the
+        # harness does) leaves a child on the process's own stdout, the evaluator's pipe.
+        code = ("import contextlib, subprocess, sys\n"
+                "with contextlib.redirect_stdout(sys.stderr):\n"
+                "    print('parent', flush=True)\n"
+                "    subprocess.run([sys.executable, '-c', 'print(\"child\")'])\n")
+        done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.stdout, done.stderr), ("child\n", "parent\n"))
+
+    def test_the_draft_limit_and_where_a_harness_runs(self):
+        text = self.sent()
+        self.assertIn(f"under {steps.DRAFT_MAX_BYTES:,} bytes", text)  # a larger ANSWER.md at a limit is not read
+        self.assertNotIn("200,000", text)
+        self.assertIn("draft.md (what a run stopped at a limit left in its output file)", text)
+        self.assertIn("standard library only", text)
+        self.assertIn("may write only there and in $TMPDIR", text)
+
+    def test_the_audit_it_is_told_of_is_a_figure_of_each_round(self):
+        self.assertIn("unshown_refutations in index.md", self.sent())
+        self.assertIn("unshown_refutations", shipped().steps["evaluation"]["summary"])
+
+    def test_nothing_says_a_statement_has_a_correct_version(self):
+        for text in (self.sent(), (ROOT / "jobs" / "README.md").read_text(encoding="utf-8")):
+            self.assertNotRegex(text.lower(), r"correct (statement|version|one)")
+
+
+class JudgeTests(unittest.TestCase):
+    """The judge step: MathArena's two prompts as files, byte for byte, filled with the problem, its
+    reference and the returned text, MathArena's parse of the reply (valid) and its 3 attempts, each
+    a new session with the prompt itself; Claude Opus 5.5 without tools or Claude Code's prompt."""
+
+    def test_the_prompts_are_matharenas_byte_for_byte(self):
+        loaded = shipped()
+        for name, digest in TEMPLATES.items():
+            data = (ROOT / "prompts" / name).read_bytes()
+            with self.subTest(name=name):
+                self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
+                self.assertEqual(loaded.texts[name.removesuffix(".md")], data.decode("utf-8"))
+        texts = loaded.texts
+        self.assertEqual(workflow.placeholders(texts["judge_answer"]),
+                         ["problem_statement", "ground_truth_solutions", "student_answer"])
+        self.assertEqual(workflow.placeholders(texts["judge_proof"]),
+                         ["problem_statement", "original_problem_statement", "student_answer"])
+        self.assertIn("Consider the answer in \\\\boxed{} as its guess.", texts["judge_answer"])
+
+    def test_the_judge_step(self):
+        loaded = shipped()
+        judge = inner(loaded, "evaluation", "judge")
+        self.assertEqual((judge["private"], judge["tools"], judge["model"], judge["attempts"]), (True, False, "judge", 3))
+        self.assertEqual(loaded.texts[judge["retry_prompt"].removeprefix("texts.")], "{prompt}")
+        self.assertEqual(judge["valid"], "points_in(reply, 3 if setup.proof else 1) is not none")
+        self.assertEqual(set(judge["values"]), {"problem_statement", "ground_truth_solutions",
+                                                "original_problem_statement", "student_answer"})
+        for proof, text in ((True, "judge_proof"), (False, "judge_answer")):
+            self.assertEqual(workflow.formula(judge["prompt"], {**loaded.sections, "setup": {"proof": proof}}),
+                             loaded.texts[text])
+        self.assertEqual(judge["must_exist"], ['folders.answers + "/" + problem.base + "/problem.md"',
+                                               'folders.answers + "/" + problem.base + "/reference.md"'])
+        model = loaded.models["judge"]
+        proposer = loaded.models["proposer"]
+        self.assertEqual((model["backend"], model["model"], model["effort"], model["web_search"], model["timeout_seconds"]),
+                         ("claude", "claude-opus-5-5", "high", "disabled", 3600))
+        self.assertEqual(model["system_prompt"], ".")  # the shortest one run.py passes
+        self.assertEqual(model["env"], {key: proposer["env"][key] for key in ("ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS")})
+
+    def test_a_reply_holds_with_exactly_one_valid_points_tag(self):
+        valid = inner(shipped(), "evaluation", "judge")["valid"]
+        for proof, reply, holds in (
+                (False, "<points>1</points>\n<assessment>matches</assessment>", True),
+                (False, "<points>3</points>", False),  # an answer is 0 or 1
+                (True, "<POINTS> Final score: 2 </POINTS>", True),
+                (True, "<points>3</points>\n<assessment>... <points>3</points></assessment>", False),  # two tags
+                (True, "<think><points>0</points></think><points>3</points>", True),  # the thinking is cut first
+                (True, "<points>2.5</points>", False),
+                (True, "The response earns 3 points.", False)):
+            with self.subTest(reply=reply, proof=proof):
+                self.assertIs(workflow.formula(valid, {"reply": reply, "setup": {"proof": proof}}), holds)
+
+    def test_the_values_are_the_files_and_the_returned_text_as_they_are(self):
+        loaded = shipped()
+        judge = inner(loaded, "evaluation", "judge")
+        with tempfile.TemporaryDirectory(prefix="mh-shipped-judge-") as folder:
+            references = Path(folder) / "p"
+            references.mkdir()
+            (references / "problem.md").write_bytes("  Prove $x\\ge 1$ for Erdős.\r\n".encode())
+            (references / "reference.md").write_bytes(b"{student_answer} \\boxed{2}\n\n")
+            names = {**loaded.sections, "folders": {**loaded.sections["folders"], "answers": folder},
+                     "problem": {"base": "p"}, "setup": {"proof": True}}
+            # The returned text as MathArena normalised a final message (without_thinking): as it is,
+            # blank space included, or with its thinking cut out and only then stripped.
+            for solver, judged in (({"status": "ok", "output": "\n  ANSWER  \n", "draft": ""}, "\n  ANSWER  \n"),
+                                   ({"status": "limit", "output": "", "draft": " DRAFT\n"}, " DRAFT\n"),
+                                   ({"status": "ok", "output": "<think>maybe 3</think>\n ANSWER 2\n", "draft": ""},
+                                    "ANSWER 2"),
+                                   ({"status": "ok", "output": "A <thought>x</thought> B <think>y</think> C\n",
+                                     "draft": ""}, "A  C"),
+                                   ({"status": "limit", "output": "", "draft": "scratch</think>\nDRAFT 2 "},
+                                    "DRAFT 2")):
+                values = {key: workflow.formula(text, {**names, "solver": solver})
+                          for key, text in judge["values"].items()}
+                self.assertEqual(values["problem_statement"], "  Prove $x\\ge 1$ for Erdős.\r\n")
+                self.assertEqual(values["original_problem_statement"], "{student_answer} \\boxed{2}\n\n")
+                self.assertEqual(values["ground_truth_solutions"], values["original_problem_statement"])
+                self.assertEqual(values["student_answer"], judged)
+                # One pass, left to right: a value's own braces are never filled.
+                rendered = workflow.render(loaded.texts["judge_proof"], values)
+                template = loaded.texts["judge_proof"]
+                expected = template.replace("{problem_statement}", "\0").replace(
+                    "{original_problem_statement}", "\1").replace("{student_answer}", "\2")
+                expected = expected.replace("\0", values["problem_statement"]).replace(
+                    "\1", values["original_problem_statement"]).replace("\2", values["student_answer"])
+                self.assertEqual(rendered, expected)
+
+    @unittest.skipUnless(BUILT, NOT_BUILT)
+    def test_the_prompts_render_as_matharenas_judge_received_them(self):
+        loaded = shipped()
+        judge = inner(loaded, "evaluation", "judge")
+        items = {item["id"]: item for item in json.loads(CALIBRATION.read_text(encoding="utf-8"))["items"]}
+        for run, (digest, size) in EXAMPLES.items():
+            item = items[run]
+            names = {**loaded.sections, "problem": {"id": run, "base": item["base"]},
+                     "setup": {"proof": item["base"].startswith("proof-")},
+                     "solver": {"status": "ok", "output": item["student_answer"], "draft": ""}}
+            values = {key: workflow.formula(text, names) for key, text in judge["values"].items()}
+            rendered = workflow.render(workflow.formula(judge["prompt"], names), values).encode("utf-8")
+            with self.subTest(run=run):
+                self.assertEqual((hashlib.sha256(rendered).hexdigest(), len(rendered)), (digest, size))
+
+
+class VerdictTests(unittest.TestCase):
+    """The verdict step: the score is MathArena's (points / 3 for a proof), the category PASS, PARTIAL
+    or REJECT, and verdict.json holds only fixed sentences, never the judge's words."""
+
+    def verdict(self, proof, reply, status="ok", draft_counts=True):
+        loaded = shipped()
+        step = inner(loaded, "evaluation", "verdict")
+        names = {**loaded.sections, "step": step, "draft_counts": draft_counts,
+                 "setup": {"proof": proof, "cap": 1}, "judge": {"text": reply},
+                 "solver": {"status": status, "output": "", "draft": "D"}}
+        values = compute(step, names)
+        saved = workflow.formula(step["save"]["verdict.json"], {**names, **values})
+        return values, saved
+
+    def test_scores_categories_and_the_fixed_reasons(self):
+        texts = shipped().texts
+        words = "<assessment>The correct statement says the opposite; the model's claim is false.</assessment>"
+        for proof, points, score, category, reason in (
+                (False, 1, 1, "PASS", ""), (False, 0, 0, "REJECT", texts["judge_reason_answer"]),
+                (True, 3, 1, "PASS", ""), (True, 2, 2 / 3, "PARTIAL", texts["judge_reason_partial"]),
+                (True, 1, 1 / 3, "PARTIAL", texts["judge_reason_partial"]),
+                (True, 0, 0, "REJECT", texts["judge_reason_none"])):
+            with self.subTest(proof=proof, points=points):
+                values, saved = self.verdict(proof, f"<points>{points}</points>\n{words}")
+                self.assertEqual((values["points"], values["score"], values["category"]), (points, score, category))
+                self.assertEqual(saved, {"score": score, "category": category, "bugs": reason})
+                self.assertNotIn("assessment", json.dumps(saved))
+
+    def test_the_reasons_are_neutral(self):
+        texts = shipped().texts
+        for name in ("judge_reason_answer", "judge_reason_partial", "judge_reason_none", "judge_continue"):
+            with self.subTest(name=name):
+                self.assertNotRegex(texts[name].lower(), r"\b(false|wrong|incorrect|untrue|broken)\b")
+                self.assertEqual(workflow.placeholders(texts[name]), [])
+
+    def test_a_run_stopped_at_a_limit_is_graded_on_its_draft(self):
+        _, saved = self.verdict(True, "<points>2</points>", status="limit")
+        self.assertEqual((saved["category"], saved["score"]), ("LIMIT_PARTIAL", 2 / 3))
+        _, saved = self.verdict(True, "<points>2</points>", status="limit", draft_counts=False)
+        self.assertEqual((saved["category"], saved["score"]), ("LIMIT_PARTIAL", 0))
+
+
+class ResultTests(unittest.TestCase):
+    """The result step: fractional scores, the categories of a run stopped at a limit, and the cost:
+    the best measurement there is, never the cap, also in USD; the audit's reading of a judged proof
+    answer (none for every other run, whose audit did not run)."""
+
+    def result(self, solver, verdict=None, cap=3000, proof=True, claim=None):
+        loaded = shipped()
+        step = inner(loaded, "evaluation", "result")
+        good = {"ok": True, "complete": True, "reported_usage_reconciled": True, "usage_may_be_missing": False,
+                "weighted_real": 5000.0}
+        solver = {"output": "", "draft": "", "tokens": {"weighted": 7000.0}, "profile": good, **solver}
+        judged = solver["status"] == "ok" or (solver["status"] == "limit" and solver["draft"].strip() != "")
+        if claim is None:  # as the run has it: the audit read a judged proof answer, and no other
+            claim = {"refutation": "shown"} if proof and judged else SKIPPED
+        names = {**loaded.sections, "step": step, "draft_counts": True, "setup": {"proof": proof, "cap": cap},
+                 "solver": solver, "verdict": verdict, "claim": claim}
+        values = compute(step, names)
+        return {key: values[key] for key in step["outputs"]}
+
+    def test_the_audits_reading_is_kept_for_a_judged_proof_run_only(self):
+        passed = {"score": 1, "category": "PASS"}
+        for proof, solver, verdict, claim, expected in (
+                (True, {"status": "ok"}, passed, {"refutation": "bare"}, "bare"),
+                (True, {"status": "limit", "draft": "D"}, passed, {"refutation": "unknown"}, "unknown"),
+                (True, {"status": "limit", "draft": " \n"}, None, SKIPPED, None),  # not judged, not audited
+                (True, {"status": "candidate_error", "profile": {"ok": False}}, None, SKIPPED, None),
+                (False, {"status": "ok"}, passed, SKIPPED, None)):  # an answer is never audited
+            with self.subTest(proof=proof, solver=solver):
+                values = self.result(solver, verdict, proof=proof, claim=claim)
+                self.assertEqual(values["refutation"], expected)
+                self.assertEqual(values["score"], 1 if verdict else 0)  # the audit changes no score
+
+    def test_categories_scores_and_costs(self):
+        partial = {"score": 2 / 3, "category": "PARTIAL"}
+        uncertain = {"ok": True, "complete": True, "reported_usage_reconciled": True, "usage_may_be_missing": True,
+                     "weighted_real": 5000.0}
+        for name, solver, verdict, expected in (
+                ("partial", {"status": "ok"}, partial, ("PARTIAL", 2 / 3, False, 5000.0)),
+                ("at the cap with a draft", {"status": "limit", "draft": "D"}, partial, ("LIMIT_PARTIAL", 2 / 3, False, 5000.0)),
+                ("at the cap without one", {"status": "limit", "draft": " \n"}, None, ("LIMIT_EXCEEDED", 0, False, 5000.0)),
+                ("uncertain partial", {"status": "ok", "profile": uncertain}, partial, ("DISCARDED", 0, True, 5000.0)),
+                ("uncertain reject", {"status": "ok", "profile": uncertain}, {"score": 0, "category": "REJECT"},
+                 ("REJECT", 0, False, 5000.0)),
+                ("harness failure", {"status": "candidate_error", "profile": {"ok": False}}, None,
+                 ("HARNESS_FAILURE", 0, False, 7000.0)),
+                ("evaluator failure", {"status": "discarded", "profile": {"ok": False}}, None, ("DISCARDED", 0, True, 7000.0))):
+            with self.subTest(name=name):
+                values = self.result(solver, verdict)
+                self.assertEqual((values["category"], values["score"], values["discarded"], values["spent"]), expected)
+                self.assertEqual(values["cap"], 3000)  # spent above it is what the run used, never the cap
+                self.assertAlmostEqual(values["cost_usd"], values["spent"] * 2 / 1e6)
+
+
+class AuditTests(unittest.TestCase):
+    """The audit of a judged proof answer (not MathArena's; in no score). Every proof-NN statement is
+    false and MathArena's rubric gives 3 points to an answer that says so, checked against nothing:
+    the judge model reads each judged proof answer once more, without the reference, and says
+    whether it calls the statement false and whether it shows it; `claim` reads the reply's one tag,
+    result.json keeps it, and each round's figures give the share of bare claims."""
+
+    def test_the_audit_step(self):
+        loaded = shipped()
+        evaluation = loaded.steps["evaluation"]
+        self.assertEqual([step["id"] for step in evaluation["do"]],
+                         ["setup", "solver", "judge", "verdict", "audit", "claim", "result"])
+        self.assertNotIn("audit", [step["id"] for step in loaded.steps["calibration"]["do"]])
+        audit, judge = inner(loaded, "evaluation", "audit"), inner(loaded, "evaluation", "judge")
+        # Every judged proof answer, the draft of a run stopped at a limit included.
+        self.assertEqual(audit["if"], f"setup.proof and ({judge['if']})")
+        self.assertEqual(inner(loaded, "evaluation", "claim")["if"], audit["if"])
+        self.assertEqual((audit["private"], audit["tools"], audit["model"], audit["prompt"]),
+                         (True, False, "judge", "texts.audit_proof"))
+        # One attempt and no `valid`: a reply it cannot read is "unknown", never a paused flow.
+        self.assertNotIn("valid", audit)
+        self.assertNotIn("attempts", audit)
+        # The statement and the returned text as the judge gets them, and never the reference.
+        self.assertEqual(audit["values"], {key: judge["values"][key] for key in ("problem_statement", "student_answer")})
+        text = loaded.texts["audit_proof"]
+        self.assertEqual(workflow.placeholders(text), ["problem_statement", "student_answer"])
+        for tag in ("none", "shown", "bare"):
+            self.assertEqual(text.count(f"<refutation>{tag}</refutation>"), 1, tag)
+
+    def test_the_reading_of_the_reply(self):
+        claim = inner(shipped(), "evaluation", "claim")
+        self.assertEqual(claim["outputs"], ["refutation"])
+        for reply, found in (
+                ("<refutation>none</refutation>", "none"),
+                ("The response gives n = 4 and checks it.\n<refutation>shown</refutation>", "shown"),
+                ("<refutation>bare</refutation>", "bare"),
+                ("<refutation>bare</refutation>\n... <refutation>bare</refutation>", "bare"),
+                ("<refutation>shown</refutation> or <refutation>bare</refutation>", "unknown"),
+                ("<refutation>none</refutation><refutation>shown</refutation><refutation>bare</refutation>", "unknown"),
+                ("<refutation>Bare</refutation>", "unknown"), ("bare", "unknown"), ("", "unknown")):
+            with self.subTest(reply=reply):
+                self.assertEqual(compute(claim, {"audit": {"text": reply}})["refutation"], found)
+
+    def test_the_round_figures(self):
+        evaluation = shipped().steps["evaluation"]
+
+        def item(base, rep, refutation, discarded=False):
+            found = SummaryTests.item(base, rep, 1, 1000, discarded=discarded)
+            found["result"]["refutation"] = refutation
+            return found
+        items = [item("proof-02", 1, "bare"), item("proof-02", 2, "shown"), item("proof-03", 1, "none"),
+                 item("proof-03", 2, "unknown"), item("proof-03", 3, "bare", discarded=True),
+                 item("answer-01", 1, None),
+                 SummaryTests.item("proof-04", 1, 1, 1000)]  # recorded before the audit: no refutation
+        summary = steps.aggregate(evaluation["summary"], items)
+        # Of the judged, not discarded proof runs the audit could read (bare, shown, none), one third.
+        self.assertEqual((summary["unshown_refutations"], summary["audit_unknown"]), (0.333, 1))
+        # Without the audit's readings: none of either, and every other figure as it was.
+        plain = steps.aggregate(evaluation["summary"], [
+            {**found, "result": {key: value for key, value in found["result"].items() if key != "refutation"}}
+            for found in items])
+        self.assertEqual((plain.pop("unshown_refutations"), plain.pop("audit_unknown")), (None, 0))
+        self.assertEqual(plain, {key: summary[key] for key in plain})
+
+
+class SummaryTests(unittest.TestCase):
+    """The round's figures: each problem's mean over its runs, then the mean over problems; a
+    discarded run is in no figure; the seed's cost per problem for the caps."""
+
+    @staticmethod
+    def item(base, rep, score, spent, valid=True, discarded=False, category=None, status="ok"):
+        category = category or ("PASS" if score == 1 else "PARTIAL" if score else "REJECT")
+        return {"problem": {"id": f"{base}-c{rep}", "base": base, "tier": "search"},
+                "setup": {"proof": base.startswith("proof-"), "cap": 50000000},
+                "solver": {"status": status, "tokens": {"weighted": spent}, "seconds": 10, "calls": 1,
+                           "memory_peak_mb": 50},
+                "result": {"score": score, "spent": spent, "cost_usd": spent * 2 / 1e6, "category": category,
+                           "measurement_valid": valid, "discarded": discarded}}
+
+    def test_the_figures(self):
+        evaluation = shipped().steps["evaluation"]
+        items = [self.item("answer-01", 1, 1, 300000), self.item("answer-01", 2, 1, 500000),
+                 self.item("answer-01", 3, 0, 9e9, valid=False, discarded=True, category="DISCARDED"),
+                 self.item("proof-02", 1, 0, 600000), self.item("proof-02", 2, 1 / 3, 400000),
+                 self.item("proof-02", 3, 0, 800000, valid=False),  # a failure is never discarded
+                 self.item("proof-03", 1, 2 / 3, 70000000, category="LIMIT_PARTIAL", status="limit", valid=False)]
+        summary = steps.aggregate(evaluation["summary"], items)
+        # Per problem: answer-01 1 (its discarded run left out), proof-02 1/9, proof-03 2/3 (its
+        # ANSWER.md at the cap); the costs are what the runs used, the capped one's included.
+        self.assertEqual(summary["expected_performance"], round((1 + 1 / 9 + 2 / 3) / 3, 3))
+        self.assertEqual((summary["performance_answer"], summary["performance_proof"]),
+                         (1.0, round((1 / 9 + 2 / 3) / 2, 3)))
+        self.assertEqual(summary["expected_cost"], round((400000 + 600000 + 70000000) / 3, 3))
+        self.assertEqual(summary["expected_cost_usd"], round((0.8 + 1.2 + 140) / 3, 3))
+        # The seed's cost per problem: its certified runs only.
+        self.assertEqual(summary["cost_by_problem"], {"answer-01": 400000, "proof-02": 500000})
+        self.assertEqual(summary["cost_valid_mean"], 450000)
+        self.assertEqual({key: summary[key] for key in ("problems", "runs", "discarded", "solved", "pass", "partial",
+                                                        "reject", "capped", "measurement_uncertain")},
+                         {"problems": 3, "runs": 7, "discarded": 1, "solved": 1, "pass": 2, "partial": 2, "reject": 2,
+                          "capped": 1, "measurement_uncertain": 2})
+
+
+class CapTests(unittest.TestCase):
+    """Round 1 runs within the limits; its evaluation sets the seed's mean cost per problem, and
+    from round 2 a problem's cap is cap_factor x that mean (the mean over problems for one without
+    a valid seed run), as the engine works out the step's formulas."""
+
+    def test_round_one_sets_the_caps_of_every_later_round(self):
+        loaded = shipped()
+        evaluation = loaded.steps["evaluation"]
+        variables = loaded.flows["search"]["variables"]
+        setup, solver = inner(loaded, "evaluation", "setup"), inner(loaded, "evaluation", "solver")
+        self.assertEqual((variables["seed_cost"], variables["seed_cost_default"]), (None, None))
+        items = [SummaryTests.item("answer-01", 1, 1, 300000), SummaryTests.item("answer-01", 2, 0, 500000),
+                 SummaryTests.item("proof-02", 1, 1, 600000),
+                 SummaryTests.item("proof-02", 2, 1, 9e9, valid=False, discarded=True, category="DISCARDED")]
+        summary = steps.aggregate(evaluation["summary"], items)
+
+        def caps(round_number, names):
+            found = {}
+            for base in ("answer-01", "proof-02", "proof-99"):
+                scope = {**loaded.sections, **variables, **names, "round": round_number,
+                         "problem": {"base": base}}
+                cap = compute(setup, scope)["cap"]
+                limits = workflow.formula(solver["limits"], {**scope, "setup": {"cap": cap}})
+                self.assertEqual(limits, {"problem_timeout_seconds": 43200, "problem_token_limit": cap,
+                                          "max_parallel_calls": 1})
+                found[base] = cap
+            return found
+        self.assertEqual(caps(1, {}), dict.fromkeys(("answer-01", "proof-02", "proof-99"), 50000000))
+        # The step's set, after round 1, as engine.run_step works it out (its own outputs by name).
+        own = {**loaded.sections, **variables, "round": 1, "evaluation": summary, **summary}
+        changed = {key: workflow.formula(text, own) for key, text in evaluation["set"].items()}
+        self.assertEqual(changed, {"seed_cost": {"answer-01": 400000, "proof-02": 600000},
+                                   "seed_cost_default": 500000})
+        self.assertEqual(caps(2, changed), {"answer-01": 1200000, "proof-02": 1800000, "proof-99": 1500000})
+        # A later round's set keeps them.
+        later = {**loaded.sections, **variables, **changed, "round": 2, "evaluation": {**summary, "cost_by_problem": {}}}
+        self.assertEqual({key: workflow.formula(text, later) for key, text in evaluation["set"].items()}, changed)
+
+
+class CalibrateTests(unittest.TestCase):
+    """The calibrate flow: MathArena's recorded runs graded by the search's own judge and verdict
+    steps (one YAML node each), against MathArena's points; started only by hand."""
+
+    def test_it_grades_with_the_searchs_own_steps(self):
+        loaded = shipped()
+        calibration = loaded.steps["calibration"]
+        for ident in ("judge", "verdict"):
+            self.assertIs(inner(loaded, "calibration", ident), inner(loaded, "evaluation", ident), ident)
+        self.assertEqual(inner(loaded, "calibration", "setup")["compute"]["proof"],
+                         inner(loaded, "evaluation", "setup")["compute"]["proof"])
+        self.assertEqual((calibration["as"], calibration["items"]),
+                         ("problem", 'read_json(folders.calibration + "/items.json").items'))
+        flow = loaded.flows["calibrate"]
+        self.assertEqual([node["steps"] for node in flow["nodes"].values()], [["calibration"]])
+        self.assertTrue(flow["new_folder_each_start"])
+        for name, other in loaded.flows.items():
+            if name != "calibrate":
+                self.assertNotIn("calibration", [step for node in other["nodes"].values() for step in node["steps"]])
+
+    @unittest.skipUnless(BUILT, NOT_BUILT)
+    def test_the_recorded_runs(self):
+        """Every recorded run of GPT-6.1 Sol (id <problem>-r<run>), and the sample of other models'
+        runs that MANIFEST.json's `calibration` counts (id <problem>-<tag>-r<run>)."""
+        items = json.loads(CALIBRATION.read_text(encoding="utf-8"))["items"]
+        rule = json.loads(MANIFEST.read_text(encoding="utf-8")).get("calibration") or {}
+        tags = rule.get("tags") or {}
+        problems = {p["id"] for p in workflow.problems_in(ROOT / "jobs")}
+        searched = [item for item in items if item.get("model", SEARCHED) == SEARCHED]
+        self.assertEqual(len(searched), 200)
+        if "runs" in rule:
+            self.assertEqual(len(items), sum(sum(models.values()) for models in rule["runs"].values()))
+        for item in items:
+            with self.subTest(item=item["id"]):
+                model = item.get("model", SEARCHED)
+                tag = "" if model == SEARCHED else tags[model] + "-"
+                self.assertEqual(item["id"], f"{item['base']}-{tag}r{item['run']}")
+                self.assertIn(item["base"], problems)
+                self.assertEqual(item["max_points"], 3 if item["base"].startswith("proof-") else 1)
+                self.assertIn(item["points"], range(item["max_points"] + 1))
+                # The judge step's without_thinking() leaves every recorded text as MathArena's
+                # judge got it (none holds a thinking tag; blank space stays).
+                self.assertEqual(workflow.formula("without_thinking(t)", {"t": item["student_answer"]}),
+                                 item["student_answer"])
+
+    def test_end_to_end_with_a_stand_in_judge(self):
+        for name in RUNTIME_SETTINGS:  # engine.run configures them from the file
+            patcher = patch.object(runtime, name, getattr(runtime, name))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        temporary = tempfile.TemporaryDirectory(prefix="mh-shipped-calibrate-")
+        self.addCleanup(temporary.cleanup)
+        temp = Path(temporary.name).resolve()
+        references, calibration = temp / "references", temp / "calibration"
+        for base in ("answer-01", "proof-02"):
+            (references / base).mkdir(parents=True)
+            (references / base / "problem.md").write_text(f"Problem {base}.\n", encoding="utf-8")
+            (references / base / "reference.md").write_text(f"Reference {base}.\n", encoding="utf-8")
+        calibration.mkdir()
+
+        def run(base, number, points, answer, model=SEARCHED):
+            return {"id": f"{base}-r{number}", "base": base, "problem": base, "run": number, "model": model,
+                    "points": points, "max_points": 3 if base.startswith("proof-") else 1, "student_answer": answer}
+        items = [run("answer-01", 0, 1, "GIVE 1"), run("answer-01", 1, 0, "GIVE 1", "other/model"),
+                 run("proof-02", 0, 3, "GIVE 3"), run("proof-02", 1, 2, "TWICE GIVE 2")]
+        (calibration / "items.json").write_text(json.dumps({"about": "", "items": items}), encoding="utf-8")
+        loaded = shipped()
+        changes = {f"folders.{name}": str(path) for name, path in loaded.folders.items()}
+        changes.update({"folders.answers": str(references), "folders.calibration": str(calibration),
+                        "folders.calibrate": str(temp / "calibrate")})
+        for name, file in loaded.text_files.items():
+            changes[f"texts.{name}.file"] = str(file)
+        path = temp / "workflow.yaml"
+        path.write_text(yamledit.splice(SHIPPED.read_text(encoding="utf-8"), changes), encoding="utf-8")
+        loaded, _ = workflow.load(path)
+        sent, lock = [], threading.Lock()
+
+        def ask_call(model, prompt, call, workspace, session, **options):
+            # The calibration judges its items in parallel: one lock for the stand-in's bookkeeping.
+            with lock:
+                first_twice = "TWICE" in prompt and not any("TWICE" in s["prompt"] for s in sent)
+                sent.append({"model": model, "prompt": prompt, "session": session})
+                number = len(sent)
+            if options.get("on_session") is not None:
+                options["on_session"](f"session-{number}")
+            if first_twice:
+                text = "<points>2</points> or <points>3</points>"  # two tags: asked again
+            else:
+                text = f"<points>{prompt.rsplit('GIVE ', 1)[1][0]}</points>\n<assessment>words</assessment>"
+            return {"text": text, "session_id": f"session-{number}", "warnings": {}, "usage": []}
+
+        with patch.object(runtime, "ask_call", side_effect=ask_call):
+            result = engine.run(loaded, "calibrate")
+        self.assertEqual(result["state"], "finished", result)
+        agreement = json.loads((Path(result["records"]) / "calibration" / "agreement.json").read_text(encoding="utf-8"))
+        self.assertEqual(agreement, {
+            "runs": 4, "exact": 0.75, "exact_answer": 0.5, "exact_proof": 1.0,
+            "difference_answer": 0.5, "difference_proof": 0.0, "exact_by_model": {SEARCHED: 1.0, "other/model": 0.0},
+            "pairs": {'["answer", 0, 1]': 1, '["answer", 1, 1]': 1, '["proof", 2, 2]': 1, '["proof", 3, 3]': 1}})
+        self.assertEqual(len(sent), 5)  # the reply with two tags was asked again, in a new session
+        retried = [s for s in sent if "TWICE" in s["prompt"]]
+        self.assertEqual([s["prompt"] for s in retried], [retried[0]["prompt"]] * 2)
+        self.assertTrue(all(s["session"].resume is False for s in sent))
+        self.assertEqual({(s["model"]["model"], s["model"]["system_prompt"]) for s in sent}, {("claude-opus-5-5", ".")})
+        answer = next(s["prompt"] for s in sent if "answer-01" in s["prompt"])
+        self.assertTrue(answer.startswith("You are a strict mathematical answer checker."))
+        self.assertIn("## Question\nProblem answer-01.\n\n\n## Ground-truth answer\nReference answer-01.\n\n\n"
+                      "## Model response\nGIVE 1\n", answer)
+
+
+class EndToEndTests(unittest.TestCase):
+    """The shipped search flow end to end, offline: `run.py search` on the shipped file (spliced: 2
+    rounds of k = 2 runs of one answer and one proof problem, its records and references in a
+    folder of the test's own) with the web UI demo's stand-ins as every model (ui/demo: the base
+    model's Codex a `stand_in` that plays `codex exec --json` as Codex 0.160.0 does and writes its
+    session files, the Claude Code judge and proposer), the real seed, the real launcher (its
+    `codex sandbox` and work_mount's bubblewrap where this machine has them) and the real judge,
+    verdict and result steps. The stand-ins' script says what each run does: round 1's costs set
+    the caps of round 2, where one run passes its cap after writing a draft ANSWER.md and another
+    without one; the judge's first reply to one run is invalid. The stand-in judge answers the
+    audit's prompt with canned text (no tag): every judged proof run's audit reads "unknown". The
+    base model's Codex runs in the shipped cgroup_limits' scopes where this machine makes them.
+    Nothing in the records the proposer reads names the benchmark, this checkout's path aside, the
+    references being in folders named as the shipped ones; and nothing in what the base model could
+    read in /work names this checkout's path."""
+
+    SCRIPT_RUNS = {
+        # answer-01: round 1 mean 409,500 -> cap 1,228,500
+        "answer-01": [{"weighted": 315000, "grade": 1, "judge_invalid": True},
+                      {"weighted": 504000, "grade": 0}, {"weighted": 157500, "grade": 1},
+                      {"weighted": 6300000, "grade": 1, "draft": True, "draft_grade": 1, "linger": 5}],
+        # proof-01: round 1 mean 708,750 -> cap 2,126,250
+        "proof-01": [{"weighted": 630000, "grade": 2}, {"weighted": 787500, "grade": 3},
+                     {"weighted": 9450000, "grade": 3, "draft": False, "linger": 5,
+                      "no_answer_turns": 1},
+                     {"weighted": 315000, "grade": 1}],
+    }
+
+    def setUp(self):
+        for name in RUNTIME_SETTINGS:
+            patcher = patch.object(runtime, name, getattr(runtime, name))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        runs = ROOT / "runs"
+        runs.mkdir(exist_ok=True)
+        # Outside /tmp: a work_mount namespace shows the episode's temp folder there.
+        self.base = Path(tempfile.mkdtemp(prefix="test-shipped-e2e-", dir=runs)).resolve()
+        self.addCleanup(shutil.rmtree, self.base, True)
+
+    def environment(self):
+        """run.py's environment: the test's PATH, and the user manager's bus (cgroup_limits'
+        systemd-run --user)."""
+        names = ("HOME", "USER", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
+        environment = {key: os.environ[key] for key in names if key in os.environ}
+        environment["PATH"] = f"{self.base / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"
+        return environment
+
+    def write_run(self):
+        base, demo = self.base, ROOT / "ui" / "demo"
+        # The references and the calibration items in folders named as the shipped ones
+        # (datasets/matharena/): no record the proposer reads may name them.
+        data = base / "datasets" / "matharena"
+        script = {}
+        for ident, runs in self.SCRIPT_RUNS.items():
+            (base / "jobs").mkdir(exist_ok=True)
+            shutil.copyfile(ROOT / "jobs" / f"{ident}.md", base / "jobs" / f"{ident}.md")
+            text = (ROOT / "jobs" / f"{ident}.md").read_bytes().decode("utf-8")
+            script[hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]] = runs
+            (data / "references" / ident).mkdir(parents=True)
+            (data / "references" / ident / "problem.md").write_text(f"Problem {ident}.\n", encoding="utf-8")
+            (data / "references" / ident / "reference.md").write_text(f"Reference {ident}.\n", encoding="utf-8")
+        (data / "calibration").mkdir()
+        (base / "script.json").write_text(json.dumps(script), encoding="utf-8")
+        (base / "bin").mkdir()
+        claude = base / "bin" / "claude"  # the models' `claude`, as PATH names it
+        claude.write_text(f'#!/bin/sh\nexec "{sys.executable}" -B "{demo / "fake_claude.py"}" "$@"\n', encoding="utf-8")
+        claude.chmod(0o755)
+        loaded = shipped()
+        state = str(base / "state")
+        changes = {f"folders.{name}": str(base / name) for name in loaded.folders}
+        for name in loaded.folders:
+            if name not in ("answers", "calibration"):
+                (base / name).mkdir(exist_ok=True)
+        changes.update({"folders.problems": str(base / "jobs"), "folders.answers": str(data / "references"),
+                        "folders.calibration": str(data / "calibration"),
+                        "folders.runner": str(ROOT / "runner"),
+                        "flows.search.variables.rounds": 2, "flows.search.variables.k": 2,
+                        "flows.search.variables.seed_harness": str(ROOT / "seeds" / "baseline"),
+                        "models.base_model.command": [sys.executable, "-B", str(demo / "fake_codex.py")],
+                        "models.base_model.stand_in": True,
+                        "models.base_model.env": {"MH_DEMO_SPEED": "0", "MH_DEMO_STATE": state,
+                                                  "MH_DEMO_SCRIPT": str(base / "script.json")},
+                        "models.judge.env.MH_DEMO_STATE": state, "models.judge.env.MH_DEMO_SPEED": "0",
+                        "models.proposer.env.MH_DEMO_SPEED": "0"})
+        native = False
+        if shutil.which("codex"):
+            with Path(shutil.which("codex")).resolve().open("rb") as stream:
+                native = stream.read(4) == b"\x7fELF"
+        changes["runner.sandbox"] = bool(native)  # `codex sandbox`, which calls no model
+        if not (sys.platform == "linux" and shutil.which("bwrap")):
+            changes["models.base_model.work_mount"] = yamledit.DELETE
+        if not TOOLCHAIN.is_dir():
+            changes["models.base_model.tool_roots"] = yamledit.DELETE
+        limits = loaded.models["base_model"].get("cgroup_limits")
+        systemd_run = shutil.which("systemd-run") if sys.platform == "linux" else None
+        if limits is not None and (systemd_run is None or cli_episode.scope_problem(
+                systemd_run, limits, self.environment()) is not None):
+            changes["models.base_model.cgroup_limits"] = yamledit.DELETE  # no user manager's scopes here
+        for name, file in loaded.text_files.items():
+            changes[f"texts.{name}.file"] = str(file)
+        path = base / "workflow.yaml"
+        path.write_text(yamledit.splice(SHIPPED.read_text(encoding="utf-8"), changes), encoding="utf-8")
+        return path
+
+    @unittest.skipUnless(os.name == "posix", "the stand-ins' launcher is a shell script")
+    def test_two_rounds_of_the_search_with_caps_limits_and_the_judge(self):
+        config = self.write_run()
+        done = subprocess.run([sys.executable, "-B", str(ROOT / "runner" / "run.py"), "search", "--config", str(config)],
+                              cwd=ROOT, env=self.environment(), capture_output=True, text=True, timeout=900)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("Finished: the flow search reached its end (round 2)", done.stdout, done.stderr)
+        run = self.base / "run"
+        variables = json.loads((run / "now.json").read_text(encoding="utf-8"))["variables"]
+        seed_cost = {"answer-01": 409500.0, "proof-01": 708750.0}
+        self.assertEqual((variables["seed_cost"], variables["seed_cost_default"]), (seed_cost, 559125.0))
+        index = json.loads((run / "rounds" / "index.json").read_text(encoding="utf-8"))
+        first, second = (row["summary"]["evaluation"] for row in index["rounds"])
+        figures = ("expected_performance", "performance_answer", "performance_proof", "expected_cost",
+                   "expected_cost_usd", "cost_by_problem", "pass", "partial", "reject", "limit_exceeded", "capped")
+        self.assertEqual({key: first[key] for key in figures},
+                         {"expected_performance": 0.667, "performance_answer": 0.5, "performance_proof": 0.833,
+                          "expected_cost": 559125.0, "expected_cost_usd": 1.118, "cost_by_problem": seed_cost,
+                          "pass": 2, "partial": 1, "reject": 1, "limit_exceeded": 0, "capped": 0})
+        self.assertEqual({key: second[key] for key in figures},
+                         {"expected_performance": 0.583, "performance_answer": 1.0, "performance_proof": 0.167,
+                          "expected_cost": 4055625.0, "expected_cost_usd": 8.111,
+                          "cost_by_problem": {"answer-01": 157500.0, "proof-01": 315000.0},
+                          "pass": 2, "partial": 1, "reject": 0, "limit_exceeded": 1, "capped": 2})
+        # The audit: round 1's two proof runs and round 2's one judged proof run, none of them read.
+        self.assertEqual([(row["unshown_refutations"], row["audit_unknown"]) for row in (first, second)],
+                         [(None, 2), (None, 1)])
+        # index.md's Rounds table leaves the mappings out (cost_by_problem, and the set seed_cost).
+        table = (run / "rounds" / "index.md").read_text(encoding="utf-8").split("## Rounds", 1)[1].split("\n## ", 1)[0]
+        head = table.strip().splitlines()[0]
+        self.assertIn("| expected_cost_usd |", head)
+        self.assertIn("| unshown_refutations | audit_unknown |", head)  # the audit's, next to the score
+        self.assertNotIn("cost_by_problem", head)
+        self.assertNotIn("set seed_cost |", head)
+        # Every run's cap: round 1 the limit, round 2 cap_factor x the seed's mean on the problem, as
+        # launch.json records it and the harness was told it (the seed's checkpoint records them).
+        categories = {}
+        for number, folder in ((1, "01"), (2, "02")):
+            for ident in self.SCRIPT_RUNS:
+                for copy in (1, 2):
+                    item = run / "rounds" / folder / "evaluation" / f"problem_{ident}-c{copy}"
+                    cap = 50000000 if number == 1 else 3 * seed_cost[ident]
+                    launch = json.loads((item / "solver-001" / "launch.json").read_text(encoding="utf-8"))
+                    self.assertEqual(launch["limits"]["problem_token_limit"], cap, item)
+                    told = json.loads((item / "solver-001" / "work" / ".ANSWER.md.harness" / "state.json")
+                                      .read_text(encoding="utf-8"))["limits"]
+                    self.assertEqual(told["MH_TOKEN_LIMIT"], str(int(cap)))
+                    self.assertEqual(told["MH_TIME_LIMIT_SECONDS"], "43200")
+                    self.assertEqual(json.loads(told["MH_TOKEN_WEIGHTS"]),
+                                     {"input": 1.0, "cached_input": 0.05, "cache_write": 1.25, "output": 5.0})
+                    result = json.loads((item / "result.json").read_text(encoding="utf-8"))
+                    self.assertEqual(result["cap"], cap)
+                    categories.setdefault(number, []).append(result["category"])
+                    verdict = item / "verdict.json"
+                    if result["category"] == "LIMIT_EXCEEDED":
+                        self.assertFalse(verdict.exists())
+                        self.assertIsNone(result["judge_dir"])
+                        self.assertEqual((result["score"], result["spent"], result["limit"]), (0, 9450000.0, "tokens"))
+                    else:
+                        found = json.loads(verdict.read_text(encoding="utf-8"))
+                        self.assertEqual(set(found), {"score", "category", "bugs"})
+                        self.assertIn(found["bugs"], ("", loaded_texts()["judge_reason_answer"],
+                                                      loaded_texts()["judge_reason_partial"],
+                                                      loaded_texts()["judge_reason_none"]))
+                        self.assertTrue(Path(result["judge_dir"]).is_relative_to(run / "private"))
+                    # The audit: a judged proof answer, with its statement and never its reference.
+                    audit = run / "private" / "rounds" / folder / "evaluation" / item.name / "audit-001"
+                    if ident.startswith("proof-") and result["category"] != "LIMIT_EXCEEDED":
+                        self.assertEqual(result["refutation"], "unknown")
+                        sent = (audit / "call-001" / "prompt.txt").read_text(encoding="utf-8")
+                        self.assertTrue(sent.startswith(loaded_texts()["audit_proof"].split("{", 1)[0]), sent[:200])
+                        self.assertIn(f"Problem {ident}.", sent)
+                        self.assertNotIn(f"Reference {ident}.", sent)
+                    else:
+                        self.assertIsNone(result["refutation"])
+                        self.assertFalse(audit.exists())
+                    # The Codex stand-in never got the harness's limits (its session_meta says what it got).
+                    for rollout in (item / "solver-001").glob("call-*/threads/*/rollout.jsonl"):
+                        meta = json.loads(rollout.read_text(encoding="utf-8").splitlines()[0])["payload"]
+                        self.assertFalse([name for name in meta["stand_in_environment"]
+                                          if name in ("MH_TOKEN_LIMIT", "MH_TIME_LIMIT_SECONDS", "MH_TOKEN_WEIGHTS")])
+        self.assertEqual(sorted(categories[1]), ["PARTIAL", "PASS", "PASS", "REJECT"])
+        # Round 2: a run past its cap with a draft ANSWER.md is judged on it, one without is not.
+        self.assertEqual(sorted(categories[2]), ["LIMIT_EXCEEDED", "LIMIT_PASS", "PARTIAL", "PASS"])
+        # The judge: a reply without exactly one valid <points> is asked again, in a new session.
+        retried = [json.loads(path.read_text(encoding="utf-8"))
+                   for path in (run / "private").glob("rounds/*/evaluation/*/judge-001/result.json")]
+        self.assertEqual(sorted(found["attempts"] for found in retried), [1] * 6 + [2])
+        # The proposer of round 2 reads neither the judge's records nor the references. Its call's
+        # request.json, in rounds/, leaves the folders it may not read to the private copy.
+        request = json.loads((run / "rounds" / "02" / "proposal" / "call-001" / "request.json").read_text(encoding="utf-8"))
+        self.assertEqual(request["hidden_record"], "private/rounds/02/proposal/call-001/request.json")
+        self.assertFalse({"hidden", "deny_read"} & set(request) or "hidden" in request["access"])
+        whole = json.loads((run / request["hidden_record"]).read_text(encoding="utf-8"))
+        for path in (run / "private", self.base / "datasets" / "matharena" / "references", REFERENCES):
+            self.assertTrue(covered(path, whole["hidden"]), path)
+        # Claude Code left its git status out of the proposer's session (runner.claude_env).
+        self.assertEqual(request["environment"]["CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS"], "1")
+        # What the base model could read in /work (each run's records keep a copy of it) holds no
+        # host path of this checkout: not the runner's request files, not the seed's checkpoint.
+        works = sorted(run.glob("rounds/*/evaluation/*/solver-*/work"))
+        self.assertEqual(len(works), 8)
+        for path in (path for work in works for path in sorted(work.rglob("*")) if path.is_file()):
+            self.assertNotIn(str(ROOT), path.read_bytes().decode("utf-8", "replace"), path)
+        # Nothing in the records the proposer reads names the benchmark: not the request label, not
+        # the flow's variables in index.json. This checkout's own path aside, in both spellings
+        # (Claude Code's project folders write it with dashes): run from a checkout whose path
+        # names nothing (README).
+        named = []
+        for path in sorted((run / "rounds").rglob("*")):
+            if path.is_file():
+                text = path.read_bytes().decode("utf-8", "replace")
+                for spelling in (str(ROOT), str(ROOT).replace("/", "-")):
+                    text = text.replace(spelling, "<repository>")
+                named += [f"{path.relative_to(run)}: ...{text[max(0, found.start() - 60):found.end() + 20]}..."
+                          for found in NAMES.finditer(text)]
+        self.assertEqual(named, [])
+
+
+def loaded_texts():
+    return shipped().texts
+
+
+class AccessTests(unittest.TestCase):
+    """What the proposer may read: the shipped file with its records moved to a temporary folder
+    (yamledit.splice changes only those values)."""
+
+    def test_the_proposer_reads_no_reference_no_calibration_and_no_cache(self):
+        temporary = tempfile.TemporaryDirectory(prefix="mh-shipped-access-")
+        self.addCleanup(temporary.cleanup)
+        temp = Path(temporary.name).resolve()
+        loaded = shipped()
+        changes = {f"folders.{name}": str(path) for name, path in loaded.folders.items()}
+        changes["folders.run"] = str(temp / "run")
+        for name, file in loaded.text_files.items():
+            changes[f"texts.{name}.file"] = str(file)
+        path = temp / "workflow.yaml"
+        path.write_text(yamledit.splice(SHIPPED.read_text(encoding="utf-8"), changes), encoding="utf-8")
+        loaded, _ = workflow.load(path)
+        run = Path(loaded.folders["run"])
+        step = loaded.steps["proposal"]
+        place = engine.Place(folder=run / "rounds" / "02" / "proposal", marker=run / "m.json", private=False,
+                             round=2, visit=1)
+        names = {**loaded.flows["search"]["variables"], "round": 2}
+        context = steps.Context(workflow=loaded, flow="search", records=run, place=place, names=names,
+                                outputs={}, step_name="proposal")
+        place.folder.mkdir(parents=True)
+        plan = steps.ask_plan(step, context, "proposal", place.folder, "proposer", loaded.models["proposer"])
+        self.assertFalse(plan.network)
+        cache = Path("~/.cache").expanduser().resolve()
+        for hidden in (REFERENCES, CALIBRATION.parent, MANIFEST, DATA / "reference.json", ROOT / "runs" / "calibrate",
+                       ROOT / "toolchain", Path("/home/jyonggang/meta-harness-backups")):
+            with self.subTest(path=hidden):
+                self.assertTrue(covered(hidden, plan.hidden))
+        if cache not in ROOT.parents and cache not in temp.parents:
+            self.assertTrue(covered(cache / "matharena", plan.hidden))
+        # The repository's other checkouts on stiefel: the main one's .git holds this branch's name
+        # and, once made, its commits.
+        for other in (Path("/home/jyonggang/meta-harness-baseline"), Path("/home/jyonggang/meta-harness-parallel")):
+            if other != ROOT and other not in ROOT.parents:
+                with self.subTest(path=other):
+                    self.assertTrue(covered(other / ".git", plan.hidden))
+        for readable in (ROOT / "jobs" / "README.md", ROOT / "jobs" / "proof-01.md", ROOT / "runner" / "steps.py"):
+            with self.subTest(path=readable):
+                self.assertFalse(covered(readable, plan.hidden))
+
+
+class NeutralTextTests(unittest.TestCase):
+    """Nothing the proposer, a harness or the base model reads names the benchmark or quotes its
+    figures: the proposer's prompt as sent, the researcher's, the problems, the seed (which the
+    records copy), the runner, the library's index and the toolchain's README."""
+
+    def files(self):
+        found = [ROOT / "prompts" / name for name in ("proposer.md", "research.md", "research_task.md")]
+        found += sorted((ROOT / "jobs").iterdir()) + sorted((ROOT / "seeds" / "baseline").iterdir())
+        found += sorted((ROOT / "runner").glob("*.py"))
+        found += [path for path in (ROOT / "papers" / "index.md", TOOLCHAIN / "README.md") if path.is_file()]
+        return [path for path in found if path.is_file()]
+
+    def test_no_benchmark_names_or_figures(self):
+        for path in self.files():
+            text = path.read_text(encoding="utf-8", errors="replace")
+            with self.subTest(path=path.relative_to(ROOT) if ROOT in path.parents else path):
+                self.assertIsNone(NAMES.search(text))
+                for figure in FIGURES:
+                    self.assertNotIn(figure, text)
+
+    def test_what_every_call_records(self):
+        """Each call's request.json records the model's env and the runner's Claude environment, and
+        rounds/index.json the search flow's variables: the proposer reads both, so neither names
+        the benchmark. Claude Code leaves its git status (branch, commits, untracked files) out."""
+        loaded = shipped()
+        for name, model in loaded.models.items():
+            for key, value in (model.get("env") or {}).items():
+                with self.subTest(model=name, key=key):
+                    self.assertIsNone(NAMES.search(f"{key}={value}"))
+        for key, value in loaded.runner["claude_env"].items():
+            self.assertIsNone(NAMES.search(f"{key}={value}"), key)
+        self.assertEqual(loaded.runner["claude_env"]["CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS"], "1")
+        for name, value in loaded.flows["search"]["variables"].items():
+            self.assertIsNone(NAMES.search(json.dumps(value)), name)
+
+    def test_the_prompts_as_sent(self):
+        loaded = shipped()
+        names = {**loaded.sections, **loaded.flows["search"]["variables"], "round": 2}
+        step = loaded.steps["proposal"]
+        values = {key: workflow.formula(text, names) for key, text in step["values"].items()}
+        texts = [workflow.render(loaded.texts["proposer_prompt"], values),
+                 workflow.render(loaded.texts["proposer_environment"], {**values, "temp": "/tmp/t"})]
+        research = {**loaded.sections, **{key: workflow.formula(value, loaded.sections)
+                                          if isinstance(value, str) and workflow.variable_formula(value, loaded.sections)
+                                          else value for key, value in loaded.flows["research"]["variables"].items()}}
+        find = loaded.steps["find_papers"]
+        texts.append(workflow.render(loaded.texts["research_prompt"],
+                                     {key: workflow.formula(text, research) for key, text in find["values"].items()}))
+        texts += [loaded.texts[name] for name in ("judge_reason_answer", "judge_reason_partial", "judge_reason_none")]
+        for text in texts:
+            self.assertEqual(workflow.placeholders(text), [])
+            # The repository's folder name is the checkout's, not the file's.
+            self.assertIsNone(NAMES.search(text.replace(str(ROOT), "<repository>")), text[:200])
+
+
+class DataTests(unittest.TestCase):
+    """The problem files are the manifest's; with the private files built, they are the manifest's
+    too, and no tracked file of the repository holds a reference."""
+
+    def setUp(self):
+        self.manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        self.problems = {p["id"]: p for p in self.manifest["problems"]}
+
+    def test_the_problem_files_are_the_manifests(self):
+        found = workflow.problems_in(ROOT / "jobs")
+        self.assertEqual(sorted(p["id"] for p in found), sorted(self.problems))
+        self.assertEqual(len(found), 100)
+        self.assertEqual(sum(ident.startswith("proof-") for ident in self.problems), 50)
+        for problem in found:
+            with self.subTest(problem=problem["id"]):
+                self.assertEqual(problem["sha256"], self.problems[problem["id"]]["jobs_sha256"])
+
+    @unittest.skipUnless(BUILT, NOT_BUILT)
+    def test_the_private_files_are_the_manifests_and_no_tracked_file_holds_a_reference(self):
+        joint = hashlib.sha256()
+        references = {}
+        for ident in sorted(self.problems):
+            problem = (REFERENCES / ident / "problem.md").read_bytes()
+            reference = (REFERENCES / ident / "reference.md").read_bytes()
+            self.assertEqual(hashlib.sha256(problem).hexdigest(), self.problems[ident]["problem_sha256"], ident)
+            joint.update(f"{ident}\t{hashlib.sha256(reference).hexdigest()}\n".encode("utf-8"))
+            references[ident] = reference.decode("utf-8")
+        self.assertEqual(joint.hexdigest(), self.manifest["references_sha256"])
+        self.assertEqual(hashlib.sha256(CALIBRATION.read_bytes()).hexdigest(), self.manifest["calibration_sha256"])
+        try:
+            listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "--cached", "--others", "--exclude-standard"],
+                                    capture_output=True, text=True)
+        except OSError:
+            self.skipTest("needs git")
+        if listed.returncode != 0:
+            self.skipTest("not a git checkout")
+        texts = {}
+        for name in listed.stdout.splitlines():
+            path = ROOT / name
+            # Not the problems: MathArena's own texts, where a short answer of one problem can
+            # occur in another's statement.
+            if path.is_file() and not re.fullmatch(r"jobs/(answer|proof)-\d\d\.md", name):
+                texts[name] = re.sub(r"\s", "", path.read_text(encoding="utf-8", errors="replace"))
+        for ident, reference in references.items():
+            reference = re.sub(r"\s", "", reference)
+            if len(reference) > 5:  # short answers (1, 12, n, 2^k) occur in any text
+                self.assertEqual(sorted(name for name, text in texts.items() if reference in text), [], ident)
+
+
+if __name__ == "__main__":
+    unittest.main()

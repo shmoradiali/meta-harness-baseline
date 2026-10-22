@@ -16,15 +16,26 @@ import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import runtime
 import goal
 import cli_environment
 from cli_policy import FixedPolicy, DISABLE_ONLY_FEATURES, FILE_SETTINGS, VALUE_FLAGS, _leaves
 from cli_observer import Observer
+from workflow import cgroup_limits_problem, work_mount_problem
 
 CLI_FINISH_SECONDS = 300  # shutdown: how long stopped CLI calls may take to write their records
+METER_SECONDS = 1  # how often a running exec process's rollouts are read for its usage (poll)
+# The PATH of the model's commands when the base model has tool_roots or a work_mount: those
+# roots' bin/ folders, then these (never run.py's own PATH, which holds ~/.local/bin).
+SYSTEM_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+# models.<base>.work_mount: the model's HOME, a folder in the work folder (made before each launch).
+HARNESS_HOME = '.harness-home'
+# models.<base>.work_mount: where the namespace shows the episode's private Codex home, which is
+# CODEX_HOME there. Codex lets the model's commands read a folder of it (its helper programs), so
+# at its host path the commands would see the folders that lead to it (the run's, the repository's).
+CODEX_HOME_MOUNT = '/codex-home'
 # The observer's uncertainty that is the evaluator's or Codex's own, never the harness's: its
 # records of the requests (the session file missing, unreadable or behind the live total, a
 # request without identity or owner). A run whose only uncertainty is these is discarded; any
@@ -32,10 +43,23 @@ CLI_FINISH_SECONDS = 300  # shutdown: how long stopped CLI calls may take to wri
 # paid work, another model or effort, a malformed message) is the harness's failure, so that no
 # harness can make its expensive runs vanish (CliEpisode.ending).
 # Codex's own names (codexErrorInfo) of a provider or network failure: a failed run counts as
-# discarded only after one of these (CliEpisode.provider_failed), never after a bare message.
+# discarded only when it ended in one of these (CliEpisode.provider_ended), never after a bare
+# message, nor after a failure the harness went on from.
 PROVIDER_ERRORS = frozenset({'responseStreamDisconnected', 'responseStreamConnectionFailed',
                              'httpConnectionFailed', 'internalServerError', 'serverOverloaded',
                              'responseTooManyFailedAttempts'})
+# models.<base>.cgroup_limits with work_mount: between systemd-run and bwrap, CGROUP_SHIM puts the
+# folder of the cgroup systemd-run made (its /proc/self/cgroup) in place of CGROUP_PLACEHOLDER,
+# which bwrap then shows as the namespace's /sys/fs/cgroup (CliEpisode.limited_command).
+CGROUP_PLACEHOLDER = '@mh-cgroup@'
+CGROUP_SHIM = ("import os,sys\n"
+               "own=[line[3:] for line in open('/proc/self/cgroup').read().splitlines()"
+               " if line.startswith('0::/')]\n"
+               "if len(own)!=1: sys.exit('cgroup_limits: no cgroup of its own in a cgroup v2 hierarchy')\n"
+               "argv=['/sys/fs/cgroup'+own[0].rstrip('/') if word=='" + CGROUP_PLACEHOLDER + "' else word"
+               " for word in sys.argv[1:]]\n"
+               "os.execv(argv[0],argv)\n")
+SCOPE_CHECKS = set()  # what scope_problem found to work: (systemd-run, limits, user bus)
 # The marks of a gap in the request records (the live total above them, no session file).
 COVERAGE_GAPS = ('live usage exceeds persisted request coverage', 'no request-level rollout coverage')
 EVALUATOR_UNCERTAINTY = ('live usage exceeds persisted request coverage',
@@ -184,6 +208,71 @@ def connection_failure(directory, code):
     return bool(runtime.UNAVAILABLE.search('\n'.join(error_words(directory,code))))
 
 
+def scope_properties(limits):
+    """models.<base>.cgroup_limits as the properties of a systemd scope, and the limits its cgroup
+    then shows ({file: text}): CPUQuota (cpu.max), MemoryMax with as much swap again (a container's
+    default: docker run --memory without --memory-swap), TasksMax (pids.max); OOMPolicy=continue:
+    the kernel's OOM killer stops one process of the scope (the largest), as in a container, never
+    the whole scope (systemd's default policy would stop Codex with it)."""
+    properties, shown = ['OOMPolicy=continue'], {}
+    if 'cpus' in limits:
+        percent = max(round(limits['cpus'] * 100), 1)
+        properties.append(f'CPUQuota={percent}%')
+        shown['cpu.max'] = f'{percent * 1000} 100000'
+    if 'memory_gib' in limits:
+        memory = round(limits['memory_gib'] * 2**30)
+        properties += [f'MemoryMax={memory}', f'MemorySwapMax={memory}']
+        shown['memory.max'] = str(memory)
+    if 'pids' in limits:
+        properties.append(f'TasksMax={limits["pids"]}')
+        shown['pids.max'] = str(limits['pids'])
+    return properties, shown
+
+
+def scope_command(systemd_run, limits):
+    """The words that start a program in a transient systemd scope of its own with these limits:
+    `systemd-run --user --scope` keeps the process (its pid, group and session), so stop_process
+    and the sweep find it as before; --collect: a failed scope is not kept."""
+    words = [systemd_run, '--user', '--scope', '--quiet', '--collect']
+    for item in scope_properties(limits)[0]:
+        words += ['-p', item]
+    return [*words, '--']
+
+
+def scope_problem(systemd_run, limits, environment):
+    """Why a cgroup_limits scope cannot be made here, in words, or None: a program that
+    scope_command starts reads the limits of its own cgroup (a user manager without the cpu,
+    memory or pids controller leaves a limit out). Once it worked, not tried again."""
+    key = (systemd_run, json.dumps(limits, sort_keys=True), environment.get('XDG_RUNTIME_DIR'),
+           environment.get('DBUS_SESSION_BUS_ADDRESS'))
+    if key in SCOPE_CHECKS:
+        return None
+    python = os.path.realpath(getattr(sys, '_base_executable', None) or sys.executable)
+    probe = ("import json\n"
+             "own=[line[3:] for line in open('/proc/self/cgroup').read().splitlines()"
+             " if line.startswith('0::/')][0]\n"
+             "here='/sys/fs/cgroup'+own.rstrip('/')\n"
+             "print(json.dumps({name:open(here+'/'+name).read().strip()"
+             " for name in ('cpu.max','memory.max','pids.max')}))\n")
+    expected = scope_properties(limits)[1]
+    try:
+        done = subprocess.run([*scope_command(systemd_run, limits), python, '-I', '-S', '-c', probe],
+                              env=environment, capture_output=True, text=True, timeout=60)
+        if done.returncode != 0:
+            problem = (f'systemd-run --user --scope failed ({done.stderr.strip()[-300:] or done.returncode}); '
+                       'it needs a systemd user manager (and XDG_RUNTIME_DIR)')
+        else:
+            found = json.loads(done.stdout.strip().splitlines()[-1])
+            wrong = {name: found.get(name) for name, value in expected.items() if found.get(name) != value}
+            problem = (None if not wrong else f'the scope did not get them ({wrong}): the user '
+                       'manager needs the cpu, memory and pids controllers delegated')
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError) as error:
+        problem = f'systemd-run --user --scope could not be tried ({type(error).__name__}: {error})'
+    if problem is None:
+        SCOPE_CHECKS.add(key)
+    return problem
+
+
 def split_at_subcommand(tokens):
     """A validated argv (cli_policy.FixedPolicy.validate_argv) before its -- as: its tokens up to
     its last subcommand (exec, exec resume|fork or app-server) without their -c flags; those -c
@@ -252,6 +341,10 @@ def is_cli_harness(source):
 
 
 class CliEpisode(runtime.Episode):
+    # models.<base>.cgroup_limits and the systemd-run that applies them (__init__); None for an
+    # episode made without __init__ (seeds/baseline/request_probe.py builds one for command()).
+    cgroup_limits = systemd_run = None
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if kwargs.get('sandbox', True) and not self.sandbox:
@@ -262,7 +355,46 @@ class CliEpisode(runtime.Episode):
         # The step's `network`: the harness process (mh_harness) and the model's commands (the
         # base profile) reach the network; off, both have none.
         self.network = kwargs.get('network') is True
+        # The step's `tell_limits`: the harness process gets its limits (told_limits).
+        self.tell_limits = kwargs.get('tell_limits') is True
         self.cli_environment=cli_environment.resolve(self.model)
+        # models.<base>.work_mount (/work): every Codex CLI process runs in a mount namespace where
+        # the work folder is that path and the temp folder is /tmp (mounted_command).
+        self.work_mount = self.model.get('work_mount') or None
+        self.bwrap = None
+        if self.work_mount is not None:
+            problem = work_mount_problem(self.work_mount)
+            if problem is None and runtime.CLI_TRANSPORT_SANDBOX:
+                problem = 'runner.cli_transport_sandbox cannot be used with it'
+            self.bwrap = shutil.which('bwrap') if sys.platform == 'linux' else None
+            if problem is None and self.bwrap is None:
+                problem = 'it needs Linux and bubblewrap (bwrap on PATH)'
+            # The CLI keeps the host's paths in the namespace, but for /tmp and the mount itself.
+            hidden = (os.path.realpath('/tmp'), self.work_mount)
+            for path in (self.directory, self.sandbox_root, self.cli_environment.command[0]):
+                real = os.path.realpath(path)
+                if problem is None and any(real == top or real.startswith(top + os.sep) for top in hidden):
+                    problem = f'{path} is under /tmp or {self.work_mount}, which its Codex cannot see'
+            if problem is not None:
+                raise ValueError(f'models.{self.model.get("name") or "<base>"}.work_mount '
+                                 f'{self.work_mount!r}: {problem}')
+        # models.<base>.cgroup_limits: every Codex CLI process, with the model's commands, in a
+        # systemd scope with these limits, which its /sys/fs/cgroup shows under work_mount
+        # (limited_command). Until 2026-10-21 none: the model saw the machine's 24 CPUs and 503
+        # GiB, where a benchmark's container had 4 CPUs, 12 GiB and 768 processes (and its model
+        # read them in /sys/fs/cgroup).
+        self.cgroup_limits = self.model.get('cgroup_limits')
+        self.systemd_run = None
+        if self.cgroup_limits is not None:
+            problem = cgroup_limits_problem(self.cgroup_limits)
+            self.systemd_run = shutil.which('systemd-run') if sys.platform == 'linux' else None
+            if problem is None and self.systemd_run is None:
+                problem = 'it needs Linux and systemd-run (a systemd user manager)'
+            if problem is None:
+                problem = scope_problem(self.systemd_run, self.cgroup_limits,
+                                        dict(self.cli_environment.environment))
+            if problem is not None:
+                raise ValueError(f'models.{self.model.get("name") or "<base>"}.cgroup_limits: {problem}')
         self.model['model_provider']=self.cli_environment.provider
         # `codex sandbox` of the harness: the base model's own native Codex (models.*.command), so
         # a `codex` that PATH names (a shell wrapper the resolver refuses) never matters.
@@ -286,17 +418,24 @@ class CliEpisode(runtime.Episode):
 
     def prepare(self):
         super().prepare()
-        self.request_root = self.work / '.mh-cli-requests'
+        # The shim's requests (argv, its host cwd, stdin) are kept beside the work folder, never
+        # in it: the model's commands see the work folder (as /work under work_mount), and the host
+        # paths in them named the repository (review of 2026-10-21). An episode of an earlier
+        # build kept them in <work>/.mh-cli-requests: removed when it resumes.
+        self.request_root = self.episode / 'cli-requests'
         # Old transport requests are never replayed; the candidate owns checkpoint recovery.
-        if self.request_root.is_symlink():
-            self.request_root.unlink()
-        elif self.request_root.exists():
-            shutil.rmtree(self.request_root)
+        for folder in (self.request_root, self.work / '.mh-cli-requests'):
+            if folder.is_symlink():
+                folder.unlink()
+            elif folder.exists():
+                shutil.rmtree(folder)
         self.request_root.mkdir()
         self.response_root = self.episode / 'cli-responses'
         self.response_root.mkdir(exist_ok=True)
         self.home = self.episode / 'codex-home'
         self.cli_environment.install_home(self.home,self.work)
+        if self.work_mount:  # the work folder as its Codex sees it
+            self.cli_environment.ensure_untrusted(self.home,self.work_mount)
         binary = self.episode / 'cli-bin'
         binary.mkdir(exist_ok=True)
         python = os.path.realpath(getattr(sys, '_base_executable', None) or sys.executable)
@@ -325,7 +464,8 @@ class CliEpisode(runtime.Episode):
         if self.sandbox:
             executable = self.sandbox_command[0]
             access = runtime.Access(read=(source.parent, boot, self.episode/'cli-bin', self.response_root),
-                                    write=(self.work,), temp=self.temp, network=self.network)
+                                    write=(self.work, self.request_root), temp=self.temp,
+                                    network=self.network)
             profile = runtime.profile_arguments('mh_harness',runtime.profile_entries(access,executable=executable),
                                                 self.network)
             command = [*self.sandbox_command,'sandbox','-P','mh_harness','-C',str(self.work),*profile,'--',*command]
@@ -334,7 +474,9 @@ class CliEpisode(runtime.Episode):
             'episode':str(self.episode),'sandbox':'codex' if self.sandbox else 'none',
             'interface':'codex-cli-v1','fixed_parameters':self.policy.public_parameters(),
             'agent_defaults':self.policy.agent_settings(),
-            'students':[self.recorded_model()],'tag':self.harness_tag})
+            'students':[self.recorded_model()],'tag':self.harness_tag,
+            'limits':{'problem_timeout_seconds':self.timeout,'problem_token_limit':self.token_limit,
+                      'max_parallel_calls':self.parallel or 0}})
         self.launched_at = time.monotonic()
         self.save_due = self.launched_at + runtime.STATE_EVERY
         self.first_launch = self.first_launch or time.time()
@@ -344,6 +486,7 @@ class CliEpisode(runtime.Episode):
         environment['CODEX_HOME']=str(self.home)
         environment.update(PATH=str(self.episode/'cli-bin')+os.pathsep+environment.get('PATH',''),
             TMPDIR=str(self.temp),MH_CLI_REQUESTS=str(self.request_root),MH_CLI_RESPONSES=str(self.response_root),
+            **(self.told_limits() if self.tell_limits else {}),
             **runtime.process_tags(episode=self.directory,call=self.harness_tag))
         self.process = subprocess.Popen(command,cwd=self.work,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,start_new_session=os.name!='nt',env=environment)
@@ -355,6 +498,20 @@ class CliEpisode(runtime.Episode):
         for target,arguments in ((self.read_child,()),(self.write_child,()),(self.copy_log,(log,)),(self.serve_cli,())):
             thread=threading.Thread(target=target,args=arguments,daemon=True)
             thread.start();self.threads.append(thread)
+
+    def told_limits(self):
+        """The step's tell_limits: what the harness process gets to budget itself, never the
+        problem's id. MH_TOKEN_LIMIT: problem_token_limit, the weighted tokens at which the
+        evaluator stops the run (a whole number, rounded down; 0: none); MH_TIME_LIMIT_SECONDS:
+        problem_timeout_seconds, active time (0: none); MH_TOKEN_WEIGHTS: what one token of each
+        kind counts in them (JSON; reasoning tokens are output). The Codex CLI never gets them
+        (cli_call gives it an environment of its own)."""
+        weights=runtime.token_weights(self.model)
+        return {'MH_TOKEN_LIMIT':str(int(self.token_limit or 0)),
+                'MH_TIME_LIMIT_SECONDS':str(int(self.timeout or 0)),
+                'MH_TOKEN_WEIGHTS':json.dumps({'input':weights['fresh_input'],
+                    'cached_input':weights['cached_input'],'cache_write':weights['cache_write'],
+                    'output':weights['output']})}
 
     def receive(self, line):
         # Legacy RPC is deliberately unavailable, even if a candidate writes it to stdout.
@@ -412,7 +569,7 @@ class CliEpisode(runtime.Episode):
         process=None;observer=None;entry=None;error=None;code=1;feed_thread=None;read_threads=[]
         cancelled=False
         try:
-            request=json.loads(safe_read(input_folder/'request.json',self.work))
+            request=json.loads(safe_read(input_folder/'request.json',self.request_root))
             policy=FixedPolicy(self.model,self.parallel or 1)
             argv=policy.validate_argv(request['argv'],Path(request['cwd']),self.work)
             cwd=policy._cwd
@@ -426,9 +583,16 @@ class CliEpisode(runtime.Episode):
                 self.journal[number]=entry
                 self.save_state()
             directory=self.directory/entry['dir'];directory.mkdir()
-            self.cli_environment.ensure_untrusted(self.home,cwd)
-            environment={**self.cli_environment.for_home(self.home),'TMPDIR':str(self.temp),
+            self.untrusted(cwd)
+            # In the namespace (work_mount) the temp folder is /tmp; its HOME is made now (the
+            # harness may have removed it; something else that is there stays as it is).
+            environment={**self.cli_environment.for_home(self.home),
+                **({'CODEX_HOME':CODEX_HOME_MOUNT,'TMPDIR':'/tmp'} if self.work_mount
+                   else {'TMPDIR':str(self.temp)}),
                 **runtime.process_tags(episode=self.directory,call=runtime.new_tag())}
+            if self.work_mount and not os.path.lexists(self.work/HARNESS_HOME):
+                try: (self.work/HARNESS_HOME).mkdir()
+                except FileExistsError: pass
             argv,outputs=self.snapshot_argv(argv,cwd,directory)
             command,settings=self.command(argv,cwd,directory,transport=transport)
             runtime.write_json(directory/'request.json',{'kind':'base_model','model':self.recorded_model(),
@@ -443,6 +607,9 @@ class CliEpisode(runtime.Episode):
             with self.cli_lock: self.cli_observers[number]=observer
             if transport=='exec' and policy.subcommand=='resume':
                 observer.register_resume(policy.session_id)
+            elif transport=='exec' and policy.subcommand=='fork':
+                # Its thread's running total starts at its source's: only the growth counts.
+                observer.register_fork(policy.session_id)
             process=subprocess.Popen(command,cwd=cwd,env=environment,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,start_new_session=os.name!='nt',bufsize=0)
             with self.cli_lock: self.cli_processes[number]=process
@@ -456,7 +623,7 @@ class CliEpisode(runtime.Episode):
                 position=0;buffer=b''
                 try:
                     while process.poll() is None and not self.stop.is_set():
-                        data=safe_read(input_folder/'stdin',self.work,64_000_000)
+                        data=safe_read(input_folder/'stdin',self.request_root,64_000_000)
                         chunk=data[position:];position=len(data)
                         if chunk:
                             if transport=='exec': process.stdin.write(chunk);process.stdin.flush()
@@ -465,12 +632,13 @@ class CliEpisode(runtime.Episode):
                                 while b'\n' in buffer:
                                     line,buffer=buffer.split(b'\n',1)
                                     if not line.strip(): continue
-                                    message=policy.validate_rpc(json.loads(line))
+                                    message=policy.validate_rpc(self.mounted_rpc(json.loads(line),host=True))
                                     with rpc_lock: root_session.request(message)
                                     rpc_cwd=policy._rpc_cwd or cwd
-                                    self.cli_environment.ensure_untrusted(self.home,rpc_cwd)
+                                    self.untrusted(rpc_cwd)
                                     message=self.rpc_isolation(message,cwd=rpc_cwd,policy=policy)
                                     message=self.snapshot_rpc(message,rpc_cwd,directory)
+                                    message=self.mounted_rpc(message)
                                     if 'method' in message and 'id' in message:
                                         with rpc_lock:
                                             key=str(message['id'])
@@ -507,7 +675,7 @@ class CliEpisode(runtime.Episode):
                             if transport=='app-server' and 'id' in message and 'method' not in message:
                                 with rpc_lock: sent=pending.pop(str(message['id']),None)
                                 if sent:
-                                    self.check_reply(sent,message,policy)
+                                    self.check_reply(sent,message,policy,host=self.unmounted)
                                     with rpc_lock: root_session.reply(sent,message)
                         except Exception as e: errors.append(f'Observation error: {e}')
                         if errors:
@@ -529,7 +697,15 @@ class CliEpisode(runtime.Episode):
                                 if account: runtime.INTERRUPT.request('usage_limit',account)
             for target in (feed,output,stderr):
                 t=threading.Thread(target=target,daemon=True);t.start();read_threads.append(t)
+            metered=0.0  # exec reports usage only when its turn ends: its rollouts meanwhile
             while process.poll() is None:
+                if transport=='exec' and time.monotonic()>=metered:
+                    metered=time.monotonic()+METER_SECONDS
+                    try: observer.poll()
+                    except Exception as exc:  # the evaluator's own: finish still measures the call
+                        metered=float('inf')
+                        self.warnings.append(f"{entry['dir']}: live usage metering stopped "
+                                             f"({type(exc).__name__}: {exc})")
                 if self.stop.wait(.05) or runtime.INTERRUPT.is_set() or (input_folder/'cancel').exists():
                     self.pause_stop(number);cancelled=True;runtime.stop_process(process);break
             code=process.wait()
@@ -582,7 +758,6 @@ class CliEpisode(runtime.Episode):
             runtime.write_json(response/'result.json',{'returncode':code,'error':error})
 
     def command(self, argv, cwd, directory, *, transport=None):
-        access=runtime.Access(write=(self.work,),temp=self.temp,network=self.network)
         settings={**runtime.CODEX_TRIMS,
             'model':self.model['model'],'model_reasoning_effort':self.model['effort'],
             'model_reasoning_summary':self.model.get('reasoning_summary','auto'),
@@ -597,18 +772,22 @@ class CliEpisode(runtime.Episode):
         settings['model_provider']=self.policy.provider
         settings['service_tier']=self.policy.service_tier
         if self.model.get('compact_tokens'): settings['model_auto_compact_token_limit']=self.model['compact_tokens']
-        # Defaults first, candidate's non-fixed options after; immutable/security flags last.
-        # Sub-agents and thread caps are the candidate's; their model and effort are not.
+        settings.update(self.policy.fixed_settings)  # the run's fixed values win, defaults and tail alike
+        # -c flags: defaults first, the candidate's after, immutable/security flags last, among them
+        # the runner.codex_settings a harness may not set itself (a whole table it gives, such as
+        # features={...}, replaces the defaults under it). Codex applies --enable/--disable after
+        # every -c flag wherever they stand, so a fixed feature holds because validate_argv
+        # refuses a toggle that asks for another value. Sub-agents and thread caps are the
+        # candidate's; their model and effort are not.
         defaults=[]
         for k,v in settings.items(): defaults+=['-c',f'{k}={runtime.toml_value(v)}']
         fixed_keys=('model','model_reasoning_effort','model_provider','service_tier','approval_policy',
             'features.multi_agent','features.multi_agent_v2.expose_spawn_agent_model_overrides',
             'agents.default_subagent_reasoning_effort','agents.default_subagent_model',
-            *self.security_settings())
+            *self.unsettable_trims(),*self.security_settings(),*self.policy.fixed_settings)
         fixed=[]
         for k in fixed_keys: fixed+=['-c',f'{k}={runtime.toml_value(settings[k])}']
-        entries=runtime.profile_entries(access,executable=self.cli_environment.command[0])
-        isolation=runtime.profile_arguments(runtime.BASE_PROFILE,entries,self.network)
+        isolation=runtime.profile_arguments(runtime.BASE_PROFILE,self.base_entries(),self.network)
         extras=[]
         if transport is None:
             parsed=FixedPolicy(self.model,self.parallel or 1)
@@ -630,7 +809,7 @@ class CliEpisode(runtime.Episode):
         # every -c flag goes after the subcommand, in the order above, the candidate's own too
         # (also those it gave before the subcommand).
         boundary=argv.index('--') if '--' in argv else len(argv)
-        head,moved,tail=split_at_subcommand(argv[:boundary])
+        head,moved,tail=split_at_subcommand(self.pinned_cwd(argv[:boundary],self.mounted(cwd)))
         command=[*self.cli_environment.command,*head,*defaults,*moved,*tail,*fixed,*isolation,*extras,
                  *argv[boundary:]]
         # No outer `codex sandbox` around the CLI: macOS refuses a nested sandbox_apply, so inside
@@ -647,15 +826,135 @@ class CliEpisode(runtime.Episode):
                 runtime.profile_entries(outer,executable=self.cli_environment.command[0]),True)
             command=[*self.sandbox_command,'sandbox','-P','mh_cli_transport','-C',str(cwd),
                      *outer_args,'--',*command]
+        if self.work_mount:
+            command=self.mounted_command(command,cwd)
+        if self.cgroup_limits is not None:
+            command=self.limited_command(command)
         return command,settings
+
+    def limited_command(self, command):
+        """models.<base>.cgroup_limits: `command` (the Codex CLI process, or under work_mount the
+        bwrap around it) in a transient systemd scope of its own with the limits (scope_command):
+        Codex and every command of the model share them, as in a container. Under work_mount
+        CGROUP_SHIM runs between systemd-run and bwrap: it names the scope's cgroup folder in
+        place of CGROUP_PLACEHOLDER (mounted_command)."""
+        prefix=scope_command(self.systemd_run,self.cgroup_limits)
+        if self.work_mount:
+            python=os.path.realpath(getattr(sys,'_base_executable',None) or sys.executable)
+            prefix+=[python,'-I','-S','-c',CGROUP_SHIM]
+        return [*prefix,*command]
+
+    @staticmethod
+    def pinned_cwd(tokens,where):
+        """A validated argv before its -- with every -C/--cd value the launch folder `where` (as
+        the Codex process spells it): validate_argv resolved them from the harness's folder and
+        launches Codex in the last, where Codex would resolve a relative one again (`-C inner`
+        from inner/: "No such file or directory", Codex 0.160.0, 2026-10-21)."""
+        result,i=[],0
+        while i<len(tokens):
+            token=tokens[i]
+            if token in ('-C','--cd'):
+                result+=[token,where];i+=2;continue
+            if token in VALUE_FLAGS:  # its value is the next token, never a flag of its own
+                result+=tokens[i:i+2];i+=2;continue
+            if token.startswith('--cd='): token='--cd='+where
+            elif token.startswith('-C'): token='-C'+where  # -Cdir, -C=dir
+            result.append(token);i+=1
+        return result
+
+    def mounted(self, path):
+        """A path in the work folder as the Codex CLI process sees it: under work_mount (/work/x
+        for <work>/x), else as it is."""
+        if not self.work_mount: return str(path)
+        relative=Path(os.path.abspath(path)).relative_to(self.work)
+        return str(PurePosixPath(self.work_mount,*relative.parts))
+
+    def unmounted(self, path):
+        """The inverse of mounted: a path the Codex CLI process gives (a thread's cwd) as the host
+        spells it; one outside the mount stays as it is (the policy then refuses it)."""
+        if not self.work_mount or not isinstance(path,str): return path
+        try: relative=PurePosixPath(path).relative_to(self.work_mount)
+        except ValueError: return path
+        return str(self.work.joinpath(*relative.parts))
+
+    def mounted_command(self, command, cwd):
+        """models.<base>.work_mount: a Codex CLI process in a bubblewrap mount namespace of its own
+        whose root mirrors the host's top-level folders and links, but /tmp, the episode's temp
+        folder, and the mount path, its work folder; it starts in `cwd` there (a folder below the
+        work folder is the same folder below the mount). Codex keeps the host's network, its
+        private home (the same folder, as CODEX_HOME_MOUNT: cli_call) and the records (their host
+        paths are the same in the namespace), so metering and the rollout reading do not change.
+        The model's commands run in Codex's own sandbox inside it (base_entries: the mount and
+        /tmp, never their host paths). Codex's app-server
+        socket folder (/tmp/codex-daemon-<uid>) gets a tmpfs of its own: on a file system whose
+        mounts all show the root / (NFS), Codex 0.160.0 takes the work folder for another view of
+        a socket folder kept in the temp folder and fails to mask it there ("Can't mkdir
+        /work/codex-daemon-<uid>"). --unshare-pid: what is left in the namespace ends with it, and
+        --die-with-parent with the runner; runtime.stop_process kills the process group, bwrap and
+        Codex alike, and Codex's sandboxes end with Codex. With cgroup_limits the namespace has a
+        cgroup namespace of its own, and its /sys/fs/cgroup is the scope's cgroup folder (read
+        only; limited_command names it): /proc/self/cgroup says 0::/ and memory.max, cpu.max and
+        pids.max are the limits, as in a container."""
+        outer=[self.bwrap,'--die-with-parent','--unshare-pid']
+        if self.cgroup_limits is not None: outer.append('--unshare-cgroup')
+        for entry in sorted(os.listdir('/')):
+            path='/'+entry
+            if entry in ('proc','dev','tmp') or path in (self.work_mount,CODEX_HOME_MOUNT): continue
+            if os.path.islink(path): outer+=['--symlink',os.readlink(path),path]
+            elif os.path.isdir(path): outer+=['--bind',path,path]
+        outer+=['--proc','/proc','--dev-bind','/dev','/dev','--bind',str(self.temp),'/tmp',
+                '--perms','0700','--tmpfs',f'/tmp/codex-daemon-{os.geteuid()}',
+                '--bind',str(self.home),CODEX_HOME_MOUNT,
+                '--bind',str(self.work),self.work_mount]
+        if self.cgroup_limits is not None: outer+=['--ro-bind',CGROUP_PLACEHOLDER,'/sys/fs/cgroup']
+        outer+=['--chdir',self.mounted(cwd),'--']
+        return [*outer,*command]
+
+    def base_entries(self):
+        """The filesystem table of the model's command profile (runtime.BASE_PROFILE): Codex's
+        minimum and install, this Python, the tool roots (read), the work and temp folders (write);
+        under work_mount the mount and /tmp instead of their host paths, which exist only inside
+        the namespace (Codex makes the table there), and none of the temp denials, /tmp being the
+        episode's own temp folder there; with cgroup_limits also /sys/fs/cgroup (read), which the
+        namespace makes the call's own cgroup (its limits: mounted_command)."""
+        if not self.work_mount:
+            access=runtime.Access(read=self.tool_roots(),write=(self.work,),temp=self.temp,
+                                  network=self.network)
+            return runtime.profile_entries(access,executable=self.cli_environment.command[0])
+        access=runtime.Access(read=self.tool_roots(),network=self.network)
+        entries=runtime.profile_entries(access,executable=self.cli_environment.command[0])
+        for key in (':slash_tmp',':tmpdir'): entries.pop(key,None)
+        entries.update({self.work_mount:'write','/tmp':'write'})
+        if self.cgroup_limits is not None: entries['/sys/fs/cgroup']='read'
+        return entries
+
+    def untrusted(self, cwd):
+        """Codex's project trust of the folder a CLI process or thread works in: untrusted, as the
+        host and, under work_mount, as the namespace spell it (cli_environment.ensure_untrusted)."""
+        self.cli_environment.ensure_untrusted(self.home,cwd)
+        if self.work_mount:
+            self.cli_environment.ensure_untrusted(self.home,self.mounted(cwd))
+
+    def mounted_rpc(self, message, *, host=False):
+        """An app-server request as the Codex process gets it under work_mount: its cwd (the policy
+        checked it, as the host spells it) in the namespace's spelling. host=True: the other way,
+        before the policy checks it, for a harness that gives back the cwd a reply named."""
+        params=message.get('params') if isinstance(message,dict) else None
+        if not self.work_mount or not isinstance(params,dict) or not isinstance(params.get('cwd'),str):
+            return message
+        cwd=self.unmounted(params['cwd']) if host else self.mounted(params['cwd'])
+        return {**message,'params':{**params,'cwd':cwd}}
 
     def recorded_model(self):
         return runtime.recorded_model({key:value for key,value in self.model.items() if key!='env'})
 
-    def snapshot_file(self,value,cwd,directory):
+    def snapshot_file(self,value,cwd,directory,check=None):
+        """The evaluator's copy of a file the candidate names (in cli-inputs, by its hash); its
+        content is what `check` accepts (a model catalog: FixedPolicy.check_catalog)."""
         source=Path(value)
         if not source.is_absolute(): source=cwd/source
         data=safe_read(source,self.work,64_000_000)
+        if check is not None: check(data)
         import hashlib
         name=hashlib.sha256(data).hexdigest()+source.suffix
         folder=directory/'cli-inputs';folder.mkdir(exist_ok=True)
@@ -668,7 +967,8 @@ class CliEpisode(runtime.Episode):
         result={}
         for key,value in config.items():
             if key in FILE_SETTINGS:
-                value=self.snapshot_file(value,cwd,directory)
+                value=self.snapshot_file(value,cwd,directory,
+                    check=self.policy.check_catalog if key=='model_catalog_json' else None)
             elif isinstance(value,dict):
                 value=self.snapshot_config(value,cwd,directory)
             result[key]=value
@@ -745,8 +1045,16 @@ class CliEpisode(runtime.Episode):
         # Besides PATH, HOME, TMPDIR and LANG: zsh's TMPPREFIX in the temp folder (a
         # here-document's file; /tmp/zsh is denied, so `cat <<EOF` failed), and the model's
         # shell_env (this machine's CPLUS_INCLUDE_PATH), never its env (the CLI's credentials).
-        shell={'PATH':runtime.child_environment().get('PATH','/usr/bin:/bin'),
-               'HOME':str(self.work),'TMPDIR':str(self.temp),'TMPPREFIX':str(Path(self.temp)/'zsh'),
+        # With tool_roots or a work_mount, PATH is their bin/ folders and the system's
+        # (SYSTEM_PATH), else run.py's own; under work_mount the folders are the namespace's:
+        # HOME the work folder's HARNESS_HOME, TMPDIR /tmp.
+        path=runtime.child_environment().get('PATH','/usr/bin:/bin')
+        bins=[str(root/'bin') for root in self.tool_roots() if (root/'bin').is_dir()]
+        if self.tool_roots() or self.work_mount: path=SYSTEM_PATH
+        temp='/tmp' if self.work_mount else str(self.temp)
+        home=str(PurePosixPath(self.work_mount,HARNESS_HOME)) if self.work_mount else str(self.work)
+        shell={'PATH':os.pathsep.join([*bins,path]),
+               'HOME':home,'TMPDIR':temp,'TMPPREFIX':str(Path(temp)/'zsh'),
                'LANG':'en_US.UTF-8'}
         for name,value in runtime.text_values(self.model.get('shell_env')).items():
             shell.setdefault(name,value)
@@ -754,6 +1062,23 @@ class CliEpisode(runtime.Episode):
             'skills.include_instructions':False,'notify':[],'mcp_servers':{},
             'include_apps_instructions':False,
             'shell_environment_policy':{'inherit':'none','set':shell}}
+
+    def tool_roots(self):
+        """models.<base>.tool_roots: toolchain folders the model's commands read (and run from)."""
+        return tuple(Path(os.path.expanduser(str(root))).resolve()
+                     for root in (self.model.get('tool_roots') or []))
+
+    def unsettable_trims(self):
+        """The runner.codex_settings a harness may not set itself (FixedPolicy refuses them as its
+        own), pinned after its settings: a whole table it may give (-c features={...},
+        tools={...}) replaces the defaults under it in Codex, which would bring back what they
+        leave out (Codex's sleep and request_user_input tools, its environment texts)."""
+        policy=FixedPolicy(self.model)
+        found={}
+        for key,value in runtime.CODEX_TRIMS.items():
+            try: policy._setting(key,value)
+            except ValueError: found[key]=value
+        return found
 
     def rpc_isolation(self,message,*,cwd=None,policy=None):
         # The CLI permission profile applies to all threads. RPC fields may otherwise replace it.
@@ -774,7 +1099,7 @@ class CliEpisode(runtime.Episode):
                 # Codex replaces whole tables on thread operations. Merge the process's settings
                 # (thread_defaults) first, candidate context settings next, and pin protected
                 # settings last; a protected table replaces the whole table, as its -c does.
-                protected={**self.security_settings(),
+                protected={**self.unsettable_trims(),**self.security_settings(),**self.policy.fixed_settings,
                     'model_reasoning_effort':self.model['effort'],
                     'agents.default_subagent_reasoning_effort':self.model['effort'],
                     'agents.default_subagent_model':self.model['model'],
@@ -788,7 +1113,11 @@ class CliEpisode(runtime.Episode):
                 for key,value in protected.items():
                     if isinstance(value,dict): normalized.pop(key,None)
                     goal.put(normalized,key,value)
-                normalized.update(cli_environment.untrusted_project(cwd or self.work))
+                projects=cli_environment.untrusted_project(cwd or self.work)
+                if self.work_mount:  # the folder as the thread sees it, too
+                    projects['projects'].update(
+                        cli_environment.untrusted_project(self.mounted(cwd or self.work))['projects'])
+                normalized.update(projects)
                 params['config']=normalized
             else:
                 params['effort']=self.model['effort']
@@ -817,8 +1146,9 @@ class CliEpisode(runtime.Episode):
         return found
 
     @staticmethod
-    def check_reply(sent,message,policy):
-        """Fail before forwarding a thread configured differently by the real server."""
+    def check_reply(sent,message,policy,host=None):
+        """Fail before forwarding a thread configured differently by the real server. host: how
+        the host spells a path the server gives (CliEpisode.unmounted under work_mount)."""
         if sent.get('method') not in ('thread/start','thread/resume','thread/fork'):
             return
         result=message.get('result')
@@ -837,18 +1167,33 @@ class CliEpisode(runtime.Episode):
         if result.get('approvalPolicy') not in (None,'never'):
             raise ValueError('Server reported an unexpected approval policy')
         if result.get('cwd') is not None:
-            policy._rpc_cwd=Path(policy._path(result['cwd']))
+            policy._rpc_cwd=Path(policy._path(host(result['cwd']) if host else result['cwd']))
 
-    def provider_failed(self):
-        """Whether Codex gave up on a turn of this episode's CLI calls for a provider error that
-        Codex itself names (PROVIDER_ERRORS: its codexErrorInfo), not a bare message, which an
-        exec event can carry whatever the cause."""
+    def provider_ended(self):
+        """Whether the run ended in a turn that Codex gave up on for a provider error it names
+        itself (PROVIDER_ERRORS: its codexErrorInfo), not a bare message, which an exec event can
+        carry whatever the cause: the CLI call that ended last ended so (no turn of it completed
+        after that failure), and no turn of any call completed after the run's last such failure
+        (observer.json: provider_failures, last_completed_at, ended_at). A harness that went on
+        after a provider failure, and then failed (a turn completed after it, or its last call
+        failed otherwise), failed by itself: it cannot make a run vanish from the averages by
+        failing on purpose once the provider has failed once (review of 2026-10-21)."""
+        calls=[]
         for entry in self.journal.values():
             try: observed=json.loads((self.directory/entry['dir']/'observer.json').read_text())
-            except (OSError,ValueError): continue
-            for failure in (observed.get('provider_failures') or []) if isinstance(observed,dict) else []:
-                if isinstance(failure,dict) and set(failure.get('codes') or ())&PROVIDER_ERRORS: return True
-        return False
+            except (OSError,ValueError): observed={}
+            if not isinstance(observed,dict): observed={}
+            failures=[runtime.moment(failure.get('at')) for failure in observed.get('provider_failures') or []
+                      if isinstance(failure,dict) and set(failure.get('codes') or ())&PROVIDER_ERRORS]
+            failed=max((at for at in failures if at is not None),default=None)
+            ended=runtime.moment(observed.get('ended_at'))
+            calls.append((float('-inf') if ended is None else ended,entry['number'],failed,
+                          runtime.moment(observed.get('last_completed_at'))))
+        if not calls: return False
+        _,_,failed,completed=max(calls)  # the call that ended last (by number in older records)
+        if failed is None or (completed is not None and completed>=failed): return False
+        latest=max(at for _,_,at,_ in calls if at is not None)
+        return all(at is None or at<latest for _,_,_,at in calls)
 
     def uncertainty(self):
         """What leaves a call of this episode uncertain: "harness" when one call's uncertainty is
@@ -933,16 +1278,17 @@ class CliEpisode(runtime.Episode):
         if self.cli_errors: return 'candidate_error','; '.join(self.cli_errors)
         # A run that fails for a reason that is not the harness's is discarded (the user's rule,
         # 2026-10-16): left out of every average, counted apart; it scores nothing and costs
-        # nothing. Only what is clearly not the candidate's: the evaluator's own telemetry, a turn
-        # Codex gave up on for a provider error before the harness failed, and (below) a
-        # measurement the evaluator cannot certify. A harness that crashes, breaks the policy or
-        # returns no answer stays a candidate_error.
+        # nothing. Only what is clearly not the candidate's: the evaluator's own telemetry, a run
+        # that ended in a turn Codex gave up on for a provider error (provider_ended: nothing
+        # completed after it), and (below) a measurement the evaluator cannot certify. A harness
+        # that crashes, breaks the policy or returns no answer stays a candidate_error.
         if self.cli_failures: return 'discarded','evaluator: '+'; '.join(self.cli_failures)
         status,error=super().ending()
         uncertain=self.uncertainty()
         if status=='candidate_error':
-            if uncertain!='harness' and self.provider_failed():
-                return 'discarded',f'provider: Codex gave up on a turn for a provider error, then the harness failed ({error})'
+            if uncertain!='harness' and self.provider_ended():
+                return 'discarded',('provider: the run ended in a turn Codex gave up on for a provider '
+                                    f'error, then the harness failed ({error})')
             return status,error
         if status=='ok' and not self.journal:
             return 'candidate_error','No independently observed Codex CLI call; unmetered answers are not accepted'

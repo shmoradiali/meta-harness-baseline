@@ -5,7 +5,9 @@
 // a search running (an evaluation in progress), a search blocked in a Propose, a finished search with its handover, and a research
 // session in each state. It checks what the pages show (the diagram drawn from the workflow file's flows, the rounds view, the
 // research card, the warnings, the Settings editor, the call page) and what the dialogs send. The last area reads every page
-// source: nothing a person reads says "student", and nothing speaks of money.
+// source: nothing a person reads says "student", and nothing speaks of money but its one exception, the expected cost of a
+// round and of the scoring reference in dollars, which only figures.js writes (the area figures checks it, with the rounds'
+// expected performance and cost, the scoring reference, PARTIAL and the mean score, on answers of its own).
 // Run it with `node ui/tests/js/test.mjs`; ui/tests/test_js.py runs it when node is there. ONLY=<part of a name> runs just the tests
 // whose names have it.
 //
@@ -39,4 +41,4 @@
 
 // The areas run one after the other (importing a module that waits at its top level returns when it has finished). Each file is
 // a list of tests; every test starts from setup(), so none depends on the one before it.
-for (const area of ['overview', 'dialogs', 'research', 'rounds', 'settings', 'calls', 'pages', 'history', 'tokens', 'sessions', 'contract']) await import(`./${area}.mjs`);
+for (const area of ['overview', 'dialogs', 'research', 'rounds', 'settings', 'calls', 'pages', 'history', 'tokens', 'sessions', 'figures', 'contract']) await import(`./${area}.mjs`);

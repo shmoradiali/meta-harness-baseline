@@ -40,6 +40,15 @@ def finish():
   event('item/completed',turnId=t['id'],item=bad)
   t.update(status='failed',items=[bad],error={'message':'connection reset','codexErrorInfo':'httpConnectionFailed'})
   save(); event('turn/completed',turn=t); sys.exit(7)
+ if scenario=='error_wait' and db['starts']==1:
+  # An error Codex does not retry, then its failed turn/completed: stdin must stay open between.
+  import select
+  error={'message':'stream disconnected','codexErrorInfo':'responseStreamDisconnected'}
+  event('error',turnId=t['id'],willRetry=False,error=error)
+  ready,_,_=select.select([sys.stdin],[],[],0.5)
+  if ready and not sys.stdin.readline():
+   (root/'early-eof').write_text('stdin closed before the failed turn ended');sys.exit(0)
+  t.update(status='failed',error=error);save();event('turn/completed',turn=t);return
  if scenario=='usage_limit' and db['starts']==1:
   # Codex 0.160.0 saves the goal as usageLimited before the error and the failed turn.
   db['goal']['status']='usageLimited';save();event('thread/goal/updated',goal=db['goal'])
@@ -256,6 +265,14 @@ class SeedCliTests(unittest.TestCase):
         self.assertEqual(methods.count('turn/start'), 2)
         self.assertEqual(self.output.read_text(), 'Complete rigorous solution.\n')
         self.assertEqual(len((self.work/'argv.jsonl').read_text().splitlines()), 2)
+
+    def test_an_error_waits_for_its_failed_turn_before_codex_is_closed(self):
+        # Closing Codex's stdin before the failed turn/completed ends the turn as interrupted, and
+        # the thread keeps a note of that for the next request.
+        result, sleeps = self.run_local('error_wait')
+        self.assertEqual((result, sleeps), (0, [600]))
+        self.assertFalse((self.work / 'early-eof').exists())
+        self.assertEqual(self.output.read_text(), 'Complete rigorous solution.\n')
 
     def test_usage_limited_goal_is_retried_and_reset_by_a_new_turn(self):
         # Codex 0.160.0 saves a goal whose turn hit the usage limit as usageLimited. That is a

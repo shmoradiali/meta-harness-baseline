@@ -43,6 +43,7 @@ import runtime
 import steps
 import tokenprofile
 import workflow as workflow_file
+from cli_policy import FixedPolicy
 from workflow import SKIPPED, FormulaError, formula
 
 NOW = "now.json"  # where the flow is
@@ -1344,6 +1345,8 @@ def index_markdown(index, names, workflow, flow):
     for row in index["rounds"]:
         for stem, outputs in row["summary"].items():
             for key in outputs:
+                if isinstance(outputs[key], dict):
+                    continue  # a by: figure (one per problem): in index.json, too wide for the table
                 label = key if len(row["summary"]) == 1 else f"{stem}.{key}"
                 if label not in summary_keys:
                     summary_keys.append(label)
@@ -1355,6 +1358,8 @@ def index_markdown(index, names, workflow, flow):
     set_keys = []
     for row in index["rounds"]:
         for key in row["set"]:
+            if isinstance(row["set"][key], dict):
+                continue  # a mapping (the seed's cost per problem): in index.json only
             if key not in set_keys:
                 set_keys.append(key)
     header = ["round", *step_columns, *summary_keys, *[f"set {key}" for key in set_keys]]
@@ -1714,6 +1719,17 @@ def codex_notes(workflow):
     found = []
     for name, steps_using in places.items():
         model = (workflow.models or {}).get(name)
+        if isinstance(model, dict) and isinstance(model.get("fixed_settings"), dict):
+            where = f"models.{name}"
+            try:
+                FixedPolicy({**model, "fixed_settings": {}})  # the model's own settings first
+                where = f"models.{name}.fixed_settings"
+                FixedPolicy(model)  # as cli_episode.CliEpisode builds it when a run starts
+            except Exception as error:  # noqa: BLE001 -- a warning, never a failure of the check
+                found.append(workflow_file.Note(
+                    f"{where}: a codex-cli-v1 harness run cannot take it ({error}): every run of "
+                    f"{', '.join(steps_using)} fails as it starts", where,
+                    workflow.near_line(where)))
         command = model.get("command") if isinstance(model, dict) else None
         if (not isinstance(model, dict) or model.get("backend") != "codex"
                 or not workflow_file.is_text_list(command) or not command

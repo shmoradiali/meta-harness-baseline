@@ -1,5 +1,6 @@
 // History: every run of the runs folder (the folder that holds folders.run), newest first: its name (the current one is
-// marked), its state, when it was created and last active, its rounds and what each solved. View shows its run index
+// marked), its state, when it was created and last active, its rounds and what each solved (its expected performance and
+// cost, when its workflow's summary gives them: figures.js). View shows its run index
 // (rounds/index.md, or a summary of rounds.json for a run of the old format). Delete moves its folder to
 // archive/deleted-runs/<name>-<time>/, where nothing is erased: the only way a run leaves the runs folder. A cancelled run
 // stays here like any other.
@@ -8,6 +9,7 @@ import { get, post } from '../api.js';
 import { h, button, badge, note, replace, fmt, emptyState, spinner, reportError, toast, openDialog, named, preserve } from '../ui.js';
 import { document_ } from '../text.js';
 import { configPath, refreshState, refreshPlan, roundsPlanned, runOf, runPhase, isLive, placeOf, runsFolderOf } from '../store.js';
+import { expectedText, percentText, usd } from '../figures.js';
 
 let root = null;   // the page's parts while it is shown
 let data = null;   // the last /api/runs answer: { parent, current, runs }
@@ -60,9 +62,24 @@ function roundsText(run) {
   return planned ? `${done} of ${planned}` : String(done);
 }
 
-// "R1 10/20 · R2 12/20": what each round solved.
+// Whether a round's figures (the server's FIGURES of its summary) give its expected performance.
+const expected = (entry) => Number.isFinite(entry.expected_performance);
+
+// "R1 10/20 · R2 12/20": what each round solved; a round whose figures give its expected performance shows it, with its
+// expected cost per problem: "R1 87.0% (<cost>)".
 function solvedText(run) {
-  return (run.rounds || []).map((entry) => `R${entry.round} ${count(entry.solved)}/${count(entry.problems)}`).join(' · ') || '-';
+  const words = (entry) => (expected(entry)
+    ? [percentText(entry.expected_performance), Number.isFinite(entry.expected_cost_usd) ? `(${usd(entry.expected_cost_usd)})` : ''].filter(Boolean).join(' ')
+    : `${count(entry.solved)}/${count(entry.problems)}`);
+  return (run.rounds || []).map((entry) => `R${entry.round} ${words(entry)}`).join(' · ') || '-';
+}
+
+// Those rounds' expected performance and cost in full, with the cost against round 1's, for the cell's tooltip; null when
+// no round gives them.
+function expectedTip(run) {
+  const rounds = run.rounds || [];
+  const first = rounds.find((entry) => entry.round === 1);
+  return rounds.filter(expected).map((entry) => `Round ${entry.round}: ${expectedText(entry, entry.round === 1 ? null : first)}.`).join(' ') || null;
 }
 
 // The problems of its latest round.
@@ -84,7 +101,7 @@ function row(run) {
     h('td', { class: 'nowrap small' }, fmt.time(fmt.epoch(run.created))),
     h('td', { class: 'nowrap small' }, fmt.time(fmt.epoch(run.last))),
     h('td', { class: 'num' }, roundsText(run)),
-    h('td', { class: 'small' }, solvedText(run)),
+    h('td', { class: 'small', tip: expectedTip(run) }, solvedText(run)),
     h('td', { class: 'num' }, problemsText(run)),
     h('td', null, h('div', { class: 'row', style: { gap: '6px', flexWrap: 'nowrap' } },
       named(`view-${run.name}`, button({ label: 'View', icon: 'eye', small: true,
@@ -94,7 +111,8 @@ function row(run) {
 }
 
 function table(runs) {
-  const columns = ['Run', 'State', 'Created', 'Last activity', 'Rounds', 'Solved per round', 'Problems', ''];
+  const scored = runs.some((run) => (run.rounds || []).some(expected));
+  const columns = ['Run', 'State', 'Created', 'Last activity', 'Rounds', scored ? 'Per round' : 'Solved per round', 'Problems', ''];
   return h('div', { class: 'table-wrap', 'data-keep': 'history' }, h('table', { class: 'dense' },
     h('thead', null, h('tr', null, columns.map((name) => h('th', { class: name === 'Rounds' || name === 'Problems' ? 'num' : null }, name)))),
     h('tbody', null, runs.map(row))));

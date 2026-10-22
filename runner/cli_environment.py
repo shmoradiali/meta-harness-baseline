@@ -128,7 +128,7 @@ def sandbox_command(resolved):
     --no-daemon], so the `codex` that PATH names (a shell wrapper resolve() refuses: a UI started
     from a plain shell, 2026-10-16) never matters. Only an isolated test's fake CLI
     (allow_test_script: a script, or an interpreter with its arguments) falls back to the Codex on
-    PATH, which has the `sandbox` subcommand the fake lacks."""
+    PATH, which has the `sandbox` subcommand the fake lacks; so does a models.<name>.stand_in."""
     if resolved.command[1:] == ["--no-daemon"] and _native(resolved.command[0]):
         return list(resolved.command)
     return resolve({"command": ["codex"]}).command
@@ -149,6 +149,8 @@ class Environment:
     api: object = field(default=None, repr=False)  # runtime.ApiRoute: an api_key, not the login
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
     _homes: dict = field(default_factory=dict, repr=False)
+    # models.<name>.stand_in: an offline stand-in program (resolve), which never gets the login
+    stand_in: bool = field(default=False, repr=False)
 
     def __repr__(self):
         return f"Environment(command={self.command!r}, provider={self.provider!r}, credentials=<private>)"
@@ -180,7 +182,8 @@ class Environment:
         target.chmod(0o700)
         if target.resolve() == self.auth_home.resolve():
             raise ValueError("The private Codex home must differ from the source authentication home")
-        for name in ("models_cache.json",) if self.api is not None else ("auth.json", "models_cache.json"):
+        for name in ("models_cache.json",) if self.api is not None or self.stand_in \
+                else ("auth.json", "models_cache.json"):
             source, destination = self.auth_home / name, target / name
             if destination.is_symlink():
                 raise ValueError("A private Codex authentication file must not be a symlink")
@@ -223,11 +226,16 @@ class Environment:
 def resolve(model, base_environment=None, *, allow_test_script=False):
     """Resolve evaluator-owned model configuration. Never accept candidate environment.
 
-    allow_test_script is only for isolated fake-CLI unit tests, not production runs.
+    allow_test_script is only for isolated fake-CLI unit tests, not production runs; a model whose
+    file sets `stand_in: true` (an offline stand-in program, such as the web UI's demo's
+    ui/demo/fake_codex.py) is taken the same way, with Codex's built-in provider and nothing of
+    the trusted home: no provider definition, and no login (install_home).
     Unknown wrappers fail closed rather than changing authentication or routing.
     """
     environment = {**(runtime.cli_environment() if base_environment is None else base_environment),
                    **model.get("env", {})}
+    stand_in = model.get("stand_in") is True
+    allow_test_script = allow_test_script or stand_in
     command = list(model.get("command") or ["codex"])
     executable = shutil.which(command[0], path=environment.get("PATH"))
     if not executable:
@@ -251,6 +259,11 @@ def resolve(model, base_environment=None, *, allow_test_script=False):
     if not allow_test_script and "--no-daemon" not in command:
         command.append("--no-daemon")
     auth_home = runtime.codex_home(environment).resolve()
+    if stand_in:
+        # An offline stand-in reaches no provider: Codex's built-in one by name, nothing of the
+        # trusted home's configuration and, in install_home, no login.
+        config = {"model_provider": "openai", "cli_auth_credentials_store": "file"}
+        return Environment(command, environment, auth_home, "openai", config, stand_in=True)
     # models.<name>.api_key (runtime.api_route): the provider is the API route, whatever the
     # trusted home configures; its key is in the CLI's environment only, never in the home.
     api = runtime.api_route(model, environment)

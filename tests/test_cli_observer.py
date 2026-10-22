@@ -938,6 +938,211 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(usage["input"], 120)
         self.assertTrue(usage["partial"])
 
+    # poll: an exec process metered as it runs (exec reports usage only when its turn ends).
+    def counter(self, thread, total, last, at=None):
+        """The counter Codex 0.160.0 saves after a response: the running total and its own."""
+        self.append(thread, self.line("event_msg", {"type": "token_count", "info": {
+            "total_token_usage": total, "last_token_usage": last}}, at))
+
+    def respond(self, thread, response, usage, total, at=None):
+        """One model response as Codex saves it: its request record, then the counter."""
+        self.request(thread, response, usage, at)
+        self.counter(thread, total, usage, at)
+
+    def test_poll_meters_a_running_exec_per_response_and_its_end_stays_exact(self):
+        self.session("main")
+        updates = []
+        observer = self.observer(updates=updates, transport="exec")
+        self.exec_start(observer, "main")
+        observer.poll()
+        self.assertEqual(updates, [])
+        self.respond("main", "first", raw(100, 10, 40, 4), raw(100, 10, 40, 4))
+        observer.poll()
+        self.assertEqual((updates[-1]["input"], updates[-1]["output"]), (100, 10))
+        # A line still being written waits for the next poll, which reads it whole.
+        self.request("main", "second", raw(200, 20, 150, 8))
+        line = json.dumps(self.line("event_msg", {"type": "token_count", "info": {
+            "total_token_usage": raw(300, 30, 190, 12),
+            "last_token_usage": raw(200, 20, 150, 8)}})) + "\n"
+        with self.paths["main"].open("a") as stream:
+            stream.write(line[:60])
+        observer.poll()
+        with self.paths["main"].open("a") as stream:
+            stream.write(line[60:])
+        observer.poll()
+        observer.poll()
+        self.assertEqual([(u["input"], u["cached"], u["reasoning"]) for u in updates],
+                         [(100, 40, 4), (300, 190, 12)])  # once per response
+        self.completed("main")
+        self.exec_end(observer, raw(300, 30, 190, 12))  # turn.completed: the same total
+        usage = observer.finish()
+        self.assertFalse(usage["partial"], observer.errors)
+        self.assertEqual((usage["input"], usage["output"], usage["cached"]), (300, 30, 190))
+        self.assertEqual(updates[-1], usage)
+        summary = self.profile([usage])["summary"]
+        self.assertTrue(summary["reported_usage_reconciled"])
+        self.assertFalse(summary["usage_may_be_missing"])
+
+    def test_poll_finds_a_rollout_that_appears_late(self):
+        updates = []
+        observer = self.observer(updates=updates, transport="exec")
+        self.exec_start(observer, "main")
+        observer.poll()  # Codex has not written the session file yet
+        self.session("main")
+        self.respond("main", "first", raw(100, 10), raw(100, 10))
+        observer.poll()
+        self.assertEqual([u["input"] for u in updates], [100])
+
+    def test_poll_meters_a_resumed_thread_from_its_earlier_total(self):
+        self.session("main", at=self.start - 50)
+        self.respond("main", "old", raw(1000, 100, 300), raw(1000, 100, 300), at=self.start - 40)
+        updates = []
+        observer = self.observer(updates=updates, transport="exec")
+        observer.register_resume("main")  # exec resume main
+        self.exec_start(observer, "main")
+        # The thread's total again before a request of this process: nothing spent.
+        self.counter("main", raw(1000, 100, 300), raw(1000, 100, 300))
+        observer.poll()
+        self.assertEqual(updates, [])
+        self.respond("main", "new", raw(200, 20, 100), raw(1200, 120, 400))
+        observer.poll()
+        self.assertEqual([(u["input"], u["output"]) for u in updates], [(200, 20)])
+        self.completed("main")
+        self.exec_end(observer, raw(1200, 120, 400))  # exec's lifetime total
+        usage = observer.finish()
+        self.assertFalse(usage["partial"], observer.errors)
+        self.assertEqual((usage["input"], usage["output"], usage["cached"]), (200, 20, 100))
+        self.assertEqual(updates[-1], usage)
+
+    def test_an_exec_fork_meters_from_its_sources_counter(self):
+        # `codex exec fork <id>`: Codex starts the new thread's running total at its source's
+        # (Codex 0.160.0: a source at 1000 input tokens, the fork's first request of 2000 reports
+        # 3000 in its counter and in turn.completed). Only its own request counts, live and at its
+        # end; until 2026-10-21 the fork was metered from zero, its source's history again.
+        self.session("source", at=self.start - 50)
+        self.respond("source", "first", raw(1000, 10, 0, 5), raw(1000, 10, 0, 5), at=self.start - 40)
+        updates = []
+        observer = self.observer(updates=updates, transport="exec")
+        observer.register_fork("source")  # exec fork source
+        self.exec_start(observer, "fork")
+        self.session("fork")
+        self.respond("fork", "second", raw(2000, 10, 0, 5), raw(3000, 20, 0, 10))
+        observer.poll()
+        self.assertEqual([(u["input"], u["output"]) for u in updates], [(2000, 10)])
+        self.completed("fork")
+        self.exec_end(observer, raw(3000, 20, 0, 10))  # the fork's lifetime total
+        usage = observer.finish()
+        self.assertFalse(usage["partial"], observer.errors)
+        self.assertEqual((usage["input"], usage["output"], usage["reasoning"]), (2000, 10, 5))
+        self.assertEqual(updates[-1], usage)
+        # The source keeps what it had: the fork never charges it, nor its requests.
+        self.assertEqual(set(observer.threads), {"fork"})
+        # A source without a saved counter: uncertain, and its history is never charged.
+        self.session("bare")
+        other = self.observer(number=2, transport="exec")
+        other.register_fork("missing-source")
+        self.exec_start(other, "bare")
+        self.request("bare", "own", raw(200, 2))
+        self.completed("bare")
+        self.exec_end(other, raw(1200, 12))
+        usage = other.finish()
+        self.assertTrue(usage["partial"])
+        self.assertEqual(usage["input"], 200)
+        self.assertTrue(any("no persisted fork counter baseline" in e for e in other.errors), other.errors)
+
+    def test_poll_never_counts_a_response_twice_from_a_rollout_read_again(self):
+        self.session("main")
+        updates = []
+        observer = self.observer(updates=updates, transport="exec")
+        self.exec_start(observer, "main")
+        self.respond("main", "first", raw(100, 10), raw(100, 10))
+        self.respond("main", "second", raw(200, 20), raw(300, 30))
+        observer.poll()
+        # Replaced by a copy of itself (another file): read from its start again.
+        path = self.paths["main"]
+        copy = path.with_name("copy.tmp")
+        copy.write_bytes(path.read_bytes())
+        copy.replace(path)
+        self.respond("main", "third", raw(400, 40), raw(700, 70))
+        observer.poll()
+        self.assertEqual([u["input"] for u in updates], [300, 700])
+        self.completed("main")
+        self.exec_end(observer, raw(700, 70))
+        usage = observer.finish()
+        self.assertEqual((usage["input"], usage["partial"]), (700, False))
+        # Cut short, then read from its start again: still nothing twice.
+        self.session("cut")
+        cut, updates = self.paths["cut"], []
+        other = self.observer(number=2, updates=updates, transport="exec")
+        self.exec_start(other, "cut")
+        self.respond("cut", "first", raw(50, 5), raw(50, 5))
+        other.poll()
+        cut.write_text(cut.read_text().splitlines(True)[0])  # its session_meta line alone
+        other.poll()
+        self.respond("cut", "second", raw(50, 5), raw(100, 10))
+        other.poll()
+        self.assertEqual([u["input"] for u in updates], [50, 100])
+
+    def test_poll_meters_a_sub_agent_from_its_first_request_of_its_own(self):
+        # A forked sub-agent's file begins with copies of its parent's counters.
+        self.session("main")
+        self.session("child", "main")
+        self.append("main", self.line("event_msg", {"item": {"type": "SubAgentActivity",
+                    "agent_thread_id": "old-missing-child"}}, self.start - 100))  # history
+        updates = []
+        observer = self.observer(updates=updates, transport="exec")
+        self.exec_start(observer, "main")
+        self.respond("main", "root-request", raw(100, 10), raw(100, 10))
+        self.append("main", self.line("event_msg", {"type": "item_completed", "item": {
+            "type": "SubAgentActivity", "agent_thread_id": "child"}}))
+        self.counter("child", raw(100, 10), raw(100, 10))
+        observer.poll()  # finds the child
+        self.respond("child", "child-request", raw(20, 2), raw(120, 12))
+        observer.poll()
+        self.assertEqual([u["input"] for u in updates], [100, 120])
+        self.completed("child")
+        self.completed("main")
+        self.exec_end(observer, raw(100, 10))
+        usage = observer.finish()
+        self.assertEqual((usage["input"], usage["partial"]), (120, False))
+        self.assertEqual(updates[-1], usage)
+        self.assertEqual(observer.thread_ids, {"main", "child"})
+
+    def test_poll_then_a_turn_codex_gave_up_on_counts_each_response_once(self):
+        # As Codex 0.160.0 exec did on 2026-10-21: two answers, the model at capacity, exit 1.
+        message = "Selected model is at capacity. Please try a different model."
+        self.session("main")
+        self.append("main", self.line("event_msg", {"type": "task_started", "turn_id": "turn"}))
+        updates = []
+        observer = self.observer(updates=updates, transport="exec")
+        self.exec_start(observer, "main")
+        self.respond("main", "first", raw(100, 10), raw(100, 10))
+        self.respond("main", "second", raw(200, 20), raw(300, 30))
+        self.counter("main", raw(300, 30), raw(200, 20))  # repeated as the turn fails
+        self.append("main", self.line("event_msg", {"type": "token_count", "info": None}))
+        observer.poll()
+        self.append("main", self.line("event_msg", {"type": "task_complete", "turn_id": "turn",
+            "error": {"message": message, "codex_error_info": "server_overloaded"}}))
+        observer.feed({"type": "error", "message": message})
+        observer.feed({"type": "turn.failed", "error": {"message": message}})
+        usage = observer.finish(returncode=1)
+        self.assertEqual((usage["input"], usage["partial"]), (300, False))
+        self.assertEqual([u["input"] for u in updates], [300])  # live, and the final the same
+
+    def test_poll_leaves_an_app_server_to_its_own_reports(self):
+        self.session("main")
+        updates = []
+        observer = self.observer(updates=updates, transport="app-server")
+        self.rpc_start(observer, "main", 1)
+        self.respond("main", "response", raw(100, 10), raw(100, 10))
+        observer.poll()
+        self.assertEqual(updates, [])
+        self.app_server_usage(observer, "main", raw(100, 10), raw(100, 10))
+        self.completed("main")
+        self.rpc_end(observer, "main")
+        usage = observer.finish()
+        self.assertEqual((usage["input"], usage["partial"]), (100, False))
+
 
 if __name__ == "__main__":
     unittest.main()

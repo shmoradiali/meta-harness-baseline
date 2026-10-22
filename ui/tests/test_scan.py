@@ -867,9 +867,11 @@ class RunsFolderTests(unittest.TestCase):
 
     def test_the_figures_of_each_round_that_has_them(self):
         parent = fakerun.temporary("mh-scan-figures-")
-        evaluation = {"problems": 4, "solved": 2, "pass": 1, "pass_with_fix": 1, "reject": 1,
-                      "harness_failures": 0, "limit_exceeded": 1, "tokens_weighted": 12.5, "seconds": 30.25,
-                      "calls": 9}
+        evaluation = {"problems": 4, "solved": 2, "pass": 1, "pass_with_fix": 1, "partial": 1, "reject": 1,
+                      "harness_failures": 0, "discarded": 0, "limit_exceeded": 1, "tokens_weighted": 12.5,
+                      "seconds": 30.25, "expected_performance": 0.583, "performance_answer": 0.5,
+                      "performance_proof": 0.667, "expected_cost": 1000.5, "expected_cost_usd": 0.002,
+                      "calls": 9, "cost_by_problem": {"p1": 1000.5}}  # a mapping: no figure of History
         figures = dict({key: evaluation[key] for key in scan.FIGURES}, round=1)
         index = {
             "rounds": [
@@ -1163,12 +1165,14 @@ class RoundsViewTests(unittest.TestCase):
         table = view["tables"]["evaluation"]["items"][scored][
             "2"
         ]  # the index still holds the old figures
+        marker = read(records / "rounds" / "02" / "evaluation" / ("problem_%s.json" % scored))
         self.assertEqual(
             cells[scored],
             {
                 "state": "scored",
                 "folder": "02/evaluation/problem_" + scored,
                 "category": table["category"],
+                "score": marker["outputs"]["result"]["score"],  # the step that gives the category
                 "tokens_weighted": table["tokens_weighted"],
                 "seconds": table["seconds"],
                 "calls": 1,

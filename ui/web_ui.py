@@ -28,6 +28,7 @@ import errno
 import json
 import os
 import signal
+import socket
 import sys
 import time
 import urllib.request
@@ -133,6 +134,21 @@ def answers(url, timeout=2.0):
         return False
 
 
+def over_ssh(url):
+    """Lines on opening the UI from the computer an SSH session comes from (SSH_CONNECTION): the UI
+    listens on this computer only, so that browser needs a port forward, at any local port."""
+    if not os.environ.get("SSH_CONNECTION"):
+        return []
+    port = url.partition("://")[2].partition("/")[0].rpartition(":")[2]
+    return [
+        "",
+        "Over SSH, as here, open it on your own computer through a port forward: VS Code makes one when",
+        f"you open the link above (or in its Ports view: Forward a Port, {port}); else run there",
+        f"    ssh -N -L {port}:127.0.0.1:{port} {socket.gethostname()}",
+        f"and open http://localhost:{port}/#{url.partition('#')[2]} (any local port works).",
+    ]
+
+
 def already_running(directory, args):
     pid, url = running_instance(directory)
     if not url:
@@ -163,6 +179,7 @@ def already_running(directory, args):
         "UI, give it a state folder of its own:",
         "",
         "    MH_UI_STATE=/another/folder python ui/web_ui.py",
+        *over_ssh(url),
         error=True,
     )
     if args.config:
@@ -273,6 +290,7 @@ def main(argv=None):
         "a search is paused, which it does by itself."
         if args.stop_jobs_on_exit
         else "Jobs started from the UI run in the background and keep running when it exits.",
+        *over_ssh(url),
     )
     resumed = app.jobs.running()
     if resumed:

@@ -51,7 +51,7 @@ archive/papers/              the old libraries Start research moved out of paper
 papers/                      the research library (folders.papers): index.md and the papers kept; read-only for the proposer
 prompts/                     the long texts the workflow file names with file: (hidden from every model session)
 jobs/                        the problems (folders.problems): <id>.md, .txt, .tex or a file without an extension
-answers/                     reference answers (folders.answers); only the proposer reads them
+answers/                     reference answers (folders.answers); the shipped workflow gives them to the judge's step only
 ui/.state/                   the UI's own files: preferences, job logs and which jobs it asked to pause`;
 
 function section(title, ...content) {

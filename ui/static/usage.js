@@ -1,6 +1,8 @@
 // Tokens, the weekly limit and memory (RAM): the pure helpers every page shares. Nothing here is money:
 // runs are measured in tokens by kind, in weighted tokens (each kind at its weight), in points of
 // the account's weekly limit and in MB of resident memory. ui/tests/js/test.mjs drives these directly.
+// The pages' one money figure, an explicit exception, is a round's expected cost next to the scoring
+// reference's (figures.js writes it, and nothing else).
 
 import { fmt, plural } from './ui.js';
 

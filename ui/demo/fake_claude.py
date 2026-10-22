@@ -1,6 +1,6 @@
 """Offline stand-in for the Claude Code CLI (`claude --print --output-format stream-json`), used
-only by the UI's demo: as the proposer, the researcher and (when a workflow file chooses Claude
-Code for it) the base model.
+by the UI's demo and by offline end-to-end checks of a workflow: as the proposer, the judge, the
+researcher and (when a workflow file chooses Claude Code for it) the base model.
 
 It never opens a network connection and never contacts a model provider. It accepts every flag
 runtime.claude_once passes, reads the prompt from stdin and prints the same kind of stream-json
@@ -14,8 +14,11 @@ Which part it plays, it learns from inputs.json in its working folder (see stand
   line `ultracode` also gets sub-agents (the Agent tool), and only the tools of --tools show;
 * step "find_papers": the researcher. It searches, downloads one small PDF per source into
   values["papers_dir"] and writes index.md there;
-* no inputs.json: a call of a harness to a base model. Its answer follows the prompt, which may
-  start with the line `ultracode` and a blank line (stand_in.base_reply).
+* no inputs.json and a judge prompt (the answer judge's or the proof judge's text, without tools):
+  the judge. It answers <points>N</points><assessment>...</assessment> with the points the
+  judged response states for itself (stand_in.judge_reply), once an invalid reply when the
+  response asks for one (MH_DEMO_STATE remembers it);
+* no inputs.json otherwise: a call of a harness to a base model, answered with canned text.
 
 Sessions: exactly one of --no-session-persistence, --session-id ID and --resume ID, as the real
 CLI needs. A kept or resumed session is recorded in fake-sessions.json in the working folder (a
@@ -260,8 +263,9 @@ def agent_session(chat, steps, reply, prompt, extra_output):
     finish(chat.session, chat.model, usage, reply, chat.turns)
 
 
-def base_model(prompt, work, model, session):
-    """A call of a harness to a base model: partial thinking events, one answer, the result."""
+def plain_session(prompt, work, model, session, reply):
+    """A session without tools (the judge, or a call of a harness to a base model): partial
+    thinking events, one answer, the result."""
     usage = {
         "input_tokens": 300 + len(prompt) // 4,
         "cache_read_input_tokens": 2000,
@@ -281,7 +285,6 @@ def base_model(prompt, work, model, session):
         delta = {"type": "thinking_delta", "thinking": words}
         event = {"type": "content_block_delta", "index": 0, "delta": delta}
         emit({"type": "stream_event", "session_id": session, "event": event})
-    reply = stand_in.base_reply(prompt, work)
     stand_in.pause(0.8)
     content = [
         {"type": "thinking", "thinking": "Read the statement, then answer."},
@@ -332,7 +335,12 @@ def main():
         steps, reply = stand_in.research(values, work)
         agent_session(chat, steps, reply, prompt, 9000)
     else:
-        base_model(prompt, work, model, session)
+        reply = stand_in.judge_reply(prompt, os.environ.get("MH_DEMO_STATE"))
+        if reply is None:  # a base model's call: canned text, as a base model run's answer
+            problem = stand_in.problem_of(stand_in.without_ultracode(prompt))
+            key = stand_in.problem_key(problem)
+            reply = stand_in.answer_text(stand_in.run_plan(problem, key, 1))
+        plain_session(prompt, work, model, session, reply)
 
 
 if __name__ == "__main__":

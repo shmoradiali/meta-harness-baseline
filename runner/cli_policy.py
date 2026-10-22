@@ -10,6 +10,7 @@ RPC fields are based on the installed Codex 0.160.0 experimental JSON schema.
 from __future__ import annotations
 
 import copy
+import json
 import re
 import tomllib
 from pathlib import Path
@@ -25,14 +26,27 @@ NUMBER_SETTINGS = {
     "model_auto_compact_token_limit", "model_context_window", "tool_output_token_limit",
     "project_doc_max_bytes", "background_terminal_max_output", "background_terminal_max_time",
 }
-BOOL_SETTINGS = {"hide_agent_reasoning", "show_raw_agent_reasoning"}
-FILE_SETTINGS = {"model_instructions_file", "experimental_compact_prompt_file"}
+# allow_login_shell: false keeps the model's shell from sourcing a login profile.
+BOOL_SETTINGS = {"hide_agent_reasoning", "show_raw_agent_reasoning", "allow_login_shell"}
+# model_catalog_json: a static model catalog (the model's tools, reasoning, truncation, context)
+# that Codex then never fetches; like the others, a file in the work folder, snapshotted.
+FILE_SETTINGS = {"model_instructions_file", "experimental_compact_prompt_file", "model_catalog_json"}
 SAFE_FEATURES = {"goals", "undo", "apply_patch_freeform", "request_permissions_tool",
                  "default_mode_request_user_input", "enable_request_compression",
                  "shell_tool", "unified_exec", "code_mode"}
+# The launcher sets every one false on every process and thread (cli_episode security_settings).
+# The second group is what else a harness that copies a benchmark's Codex flags disables, all
+# known to Codex 0.160.0 (`codex features list`); shell_snapshot would source a login-shell
+# snapshot into the model's commands. multi_agent_v2 is not here: it is the harness's sub-agent
+# switch (AGENT_SETTINGS), which `--disable multi_agent_v2` may still turn off (_setting).
 DISABLE_ONLY_FEATURES = {"hooks", "memories", "apps", "plugins", "remote_plugin",
                          "skill_mcp_dependency_install", "tool_suggest", "image_generation",
-                         "view_image", "computer_use", "browser_use", "in_app_browser"}
+                         "view_image", "computer_use", "browser_use", "in_app_browser",
+                         "auth_elicitation", "in_app_updates", "mentions_v2", "personality",
+                         "plugin_sharing", "recommended_plugins", "shell_snapshot", "skill_search",
+                         "tool_call_mcp_elicitation", "workspace_dependencies",
+                         "browser_use_external", "browser_use_full_cdp_access",
+                         "standalone_web_search"}
 # request_permissions_tool merely exposes a request, but the trusted launcher must still
 # reject approvals. Do not allow features that install tools or change the execution host.
 # The harness chooses sub-agents and their thread caps (the user's decision): the run's
@@ -157,6 +171,7 @@ class FixedPolicy:
         self.agent_threads = model.get("agent_threads", 1)
         self.provider = model.get("model_provider", model.get("provider", "openai"))
         self.service_tier = model.get("service_tier", "priority" if model.get("fast") else "default")
+        self.fixed_settings = {}
         if not isinstance(self.model_name, str) or not self.model_name:
             raise ValueError("The fixed model must be a nonempty string")
         if not isinstance(self.effort, str) or not self.effort:
@@ -168,6 +183,17 @@ class FixedPolicy:
             if type(value) is not int or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
         self.max_parallel_calls = max_parallel_calls
+        # The run's own choices among the settings a harness could otherwise give
+        # (models.<name>.fixed_settings): the launcher sets them on every Codex process and thread
+        # after the candidate's own, and a candidate that asks for another value is refused.
+        given = model.get("fixed_settings") or {}
+        if not isinstance(given, dict):
+            raise ValueError("fixed_settings must map Codex settings to their values")
+        for name, value in _leaves(given):
+            if name in FILE_SETTINGS or isinstance(value, (dict, list)):
+                raise ValueError(f"fixed_settings: {name} cannot be fixed (only a plain value can)")
+            self._setting(name, value)  # one a harness could give itself
+            self.fixed_settings[name] = value
         self._work = None
         self._cwd = None
         self._rpc_cwd = None
@@ -187,6 +213,8 @@ class FixedPolicy:
         for key, value in self._configs:
             for name in [name for name in found if name == key or name.startswith(key + ".")]:
                 del found[name]
+            if key == "features.multi_agent_v2" and value is False:  # --disable multi_agent_v2
+                found["features.multi_agent_v2.enabled"] = False
             found.update((name, item) for name, item in _leaves({key: value})
                          if name in AGENT_SETTINGS)
         return found
@@ -210,6 +238,9 @@ class FixedPolicy:
         return str(target)
 
     def _setting(self, name, value, *, cwd=None, work=None):
+        if name in self.fixed_settings:
+            self._fixed(name, value, self.fixed_settings[name])
+            return
         fixed = {
             "model": self.model_name,
             "model_reasoning_effort": self.effort,
@@ -230,6 +261,10 @@ class FixedPolicy:
                 raise ValueError(f"{name} must be boolean")
             if AGENT_SETTINGS[name] is int and (type(value) is not int or not 1 <= value <= top):
                 raise ValueError(f"{name} must be an integer from 1 to {top}")
+        elif name == "features.multi_agent_v2":
+            # --disable multi_agent_v2: sub-agents off (the harness's choice); switching them on
+            # goes through features.multi_agent_v2.enabled, under the launcher's pinned sub-keys.
+            self._fixed(name, value, False)
         elif name == "agents.expose_spawn_agent_model_overrides":
             # Codex 0.160.0 reads an unknown agents.* key as an agent role and refuses to start.
             raise ValueError(f"{name} is not a Codex setting (Codex reads it as an agent role and "
@@ -486,6 +521,42 @@ class FixedPolicy:
                 and result.get("strictAutoReview", True) is True):
             return copy.deepcopy(message)
         raise ValueError("Only negative server approval responses are allowed")
+
+    def check_catalog(self, data: bytes):
+        """A model catalog (model_catalog_json) that a harness gives, as the launcher snapshots it:
+        what the harness may tune of its model's metadata (its instructions, truncation, context
+        window, shell type, ...), never what this policy's feature gates decide: tool_mode (code
+        mode alone, as `--enable code_mode_only` would), experimental_supported_tools (tools such
+        as request_user_input or clock, which runner.codex_settings leaves out),
+        use_responses_lite (no tools and no instructions in the request), the sub-agents' version
+        and effort, a default service tier other than the fixed one. Every model in it is checked;
+        and a fixed tier other than the default must be in the fixed model's entry (Codex leaves
+        out a tier that the entry does not advertise). Raises ValueError."""
+        try:
+            catalog = json.loads(data)
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            raise ValueError("model_catalog_json must be a JSON model catalog") from None
+        models = catalog.get("models") if isinstance(catalog, dict) else None
+        if not isinstance(models, list) or not all(isinstance(entry, dict) for entry in models):
+            raise ValueError("model_catalog_json must hold a list of models")
+        for entry in models:
+            where = f"model_catalog_json: model {entry.get('slug')!r}"
+            for key, allowed in (("tool_mode", (None, "direct")),
+                                 ("experimental_supported_tools", (None, [])),
+                                 ("use_responses_lite", (None, False)),
+                                 ("multi_agent_version", (None,)),
+                                 ("multi_agent_reasoning_effort", (None,)),
+                                 ("default_service_tier", (None, self.service_tier))):
+                if not any(_same(entry.get(key), value) for value in allowed):
+                    raise ValueError(f"{where}: {key} is controlled by the launcher "
+                                     f"(requested {entry.get(key)!r})")
+        if self.service_tier not in ("default", "flex") and not any(
+                entry.get("slug") == self.model_name and isinstance(entry.get("service_tiers"), list)
+                and any(isinstance(tier, dict) and tier.get("id") == self.service_tier
+                        for tier in entry["service_tiers"]) for entry in models):
+            raise ValueError(f"model_catalog_json: model {self.model_name!r} must be in it with the "
+                             f"fixed service tier {self.service_tier!r} in its service_tiers (Codex "
+                             "leaves out a tier the model's entry does not advertise)")
 
     def _input(self, items, *, cwd=None):
         if not isinstance(items, list):

@@ -165,7 +165,8 @@ def _codex_row(value):
     used = _number(value.get("used_percent"))
     if used is None:
         return None
-    # The account's credit balance (`credits`) is left out: the pages show no money.
+    # The account's credit balance (`credits`) is left out: the pages show no money (their one
+    # exception is a round's expected cost, from the run index: static/figures.js).
     return {
         "used_percent": used,
         "window_minutes": _number(value.get("window_minutes")),

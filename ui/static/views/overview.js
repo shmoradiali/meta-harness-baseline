@@ -13,6 +13,7 @@ import {
 } from '../actions.js';
 import { stepOf, field, stepLine, nodeFolders, folderLabel, provisional, titleOf, walkOrder, chooseStep, chooseOrder } from '../flow.js';
 import { flowFigure, flowArrows } from '../diagram.js';
+import { expectedText, firstName, referenceLine, evaluated, EXPECTED_TIP } from '../figures.js';
 import { openCall } from './drawers.js';
 import { callName, sessionOf, sessionSeconds, newSessionWords } from './call.js';
 import { researchState, researchCard, tickClocks } from './researchcard.js';
@@ -363,8 +364,10 @@ function handoverBlock() {
   const handover = handoverOf();
   if (!handover) return h('span', null, 'No round was chosen to hand over (the flow has no choose step, or it did not run).');
   const ranking = handover.ranking || [];
-  // The figures the choose step ranks by (its `order`), as columns; the runner records every figure of each candidate.
-  const present = [...new Set(ranking.flatMap((item) => Object.keys(item)))].filter((key) => key !== 'round');
+  // The figures the choose step ranks by (its `order`), as columns; the runner records every figure of each candidate (a
+  // mapping, such as a cost per problem, is no column).
+  const present = [...new Set(ranking.flatMap((item) => Object.keys(item)))]
+    .filter((key) => key !== 'round' && !ranking.some((item) => item[key] && typeof item[key] === 'object'));
   const ranked = [...new Set(chooseOrder(chooseStep(outline(), searchFlow())).map((rule) => rule.what))].filter((key) => present.includes(key));
   const keys = ranked.length ? ranked : present.slice(0, 4);
   return h('div', { class: 'stack', style: { gap: '8px', marginTop: '6px' } },
@@ -395,18 +398,27 @@ function roundsStrip() {
   const seed = flow && flow.variables && typeof flow.variables.seed_harness === 'string' ? flow.variables.seed_harness : '';
   const handover = handoverOf();
   const now = run.now || {};
+  // The scoring reference's line (a flow's variable scoring_reference), above the rounds: over the problems they evaluated.
+  const reference = referenceLine(roundsData && roundsData.reference, roundsData ? evaluated(roundsData) : null);
   if (!rounds.length && !run.exists) {
-    return emptyState('No rounds yet', 'Each round appears here once it has run: its harness, how many problems it solved, and what that used.');
+    const empty = emptyState('No rounds yet', 'Each round appears here once it has run: its harness, how many problems it solved, and what that used.');
+    return reference ? h('div', { class: 'stack', style: { gap: '6px' } }, reference, empty) : empty;
   }
+  // Round 1, whose expected cost every later round's is compared with ("1.12× seed").
+  const first = rounds.find((entry) => entry.round === 1);
+  const base = first ? totalsOf(first) : null;
   const rows = rounds.map((entry) => {
     const totals = totalsOf(entry);
     const running = Boolean(runningAt()) && now.round === entry.round;
     const live = running && roundsData && roundsData.live && roundsData.live.round === entry.round ? Object.values(roundsData.live.items || {}) : null;
+    // Its expected performance and cost when the workflow's summary gives them, then what it solved and its time.
+    const expected = totals ? expectedText(totals, entry.round === 1 ? null : base, firstName(first)) : '';
     const figures = totals && totals.problems !== undefined
-      ? `${totals.solved}/${totals.problems} solved · ${fmt.compact(totals.tokens_weighted)} weighted tokens (${fmt.compact(totals.tokens_weighted_solved)} on solved) · ${fmt.seconds(totals.seconds)}`
+      ? expected ? `${expected} · ${totals.solved}/${totals.problems} solved · ${fmt.seconds(totals.seconds)}`
+        : `${totals.solved}/${totals.problems} solved · ${fmt.compact(totals.tokens_weighted)} weighted tokens (${fmt.compact(totals.tokens_weighted_solved)} on solved) · ${fmt.seconds(totals.seconds)}`
       : live ? `${live.filter((cell) => cell.category || cell.state === 'scored').length} of ${live.length} scored` : running ? `${nodeTitle(now.node)} at work` : 'not evaluated yet';
     return h('button', { type: 'button', class: 'round-row' + (handover && entry.round === handover.round ? ' chosen' : ''), 'data-focus': 'round-' + entry.round,
-      tip: `Open the rounds view at round ${entry.round}: every problem, its category, weighted tokens and time.`,
+      tip: `Open the rounds view at round ${entry.round}: every problem, its category, weighted tokens and time.${expected ? ` ${EXPECTED_TIP}` : ''}`,
       onclick: () => navigate('rounds', { round: entry.round }) },
     h('strong', null, String(entry.round)), h('span', { class: 'small muted' }, harnessSource(entry, seed)), h('span', { class: 'small' }, figures),
     h('span', { class: 'row' }, running ? badge('running', 'accent live') : totals ? badge('done', 'good', 'check') : null,
@@ -421,7 +433,7 @@ function roundsStrip() {
     rows.push(h('div', { class: 'round-row pending' }, h('strong', null, String(coming.round)), h('span', { class: 'small muted' }, '—'),
       h('span', { class: 'small' }, `${nodeTitle(coming.node).toLowerCase()} ${coming.words}${coming.step ? ` (${coming.step})` : ''}`), h('span', null, '')));
   }
-  return h('div', { class: 'stack', style: { gap: '6px' } }, rows);
+  return h('div', { class: 'stack', style: { gap: '6px' } }, reference, rows);
 }
 
 // ------------------------------------------------------------------ warnings
@@ -542,7 +554,7 @@ export async function render(container, params) {
       h('section', { class: 'card stack' },
         h('div', { class: 'card-head', style: { marginBottom: '0' } }, h('div', null, h('h2', null, 'The search'), h('p', null, 'Its flow, as the workflow file draws it: the highlighted box is where it is now. A click on a box opens it in Settings.')), parts.figureHead),
         parts.figure, parts.now),
-      card('Rounds', 'One line per round: where its harness came from, how many problems it solved, what that used.', parts.rounds,
+      card('Rounds', 'One line per round: where its harness came from, its expected performance and cost (when the workflow\'s summary gives them; the scoring reference\'s above), how many problems it solved, what that used.', parts.rounds,
         button({ label: 'Open the rounds view', icon: 'grid', small: true, tip: 'Every problem in every round, side by side.', onClick: () => navigate('rounds') })),
       card('Research library', 'Start research archives papers/, then one researcher session keeps the top sources there with an index.md. The proposer reads it, read-only.', parts.research),
       parts.warningsCard,
@@ -588,7 +600,10 @@ export function update(topic) {
   const now = nowPanel();
   if (changed('now', now.outerHTML)) preserve(parts.now, () => replace(parts.now, now));
   // The phase counts too: a run that was cancelled keeps its rounds, but no longer has a next one.
-  if (changed('rounds', [run.rounds, run.handover, run.now, roundsData && roundsData.live, store.plan && store.plan.flows, runPhase()])) preserve(parts.rounds, () => replace(parts.rounds, roundsStrip()));
+  // The problems the rounds evaluated count as well (the reference's line is over them): the run index the strip is drawn from
+  // can arrive before or after the one of /api/rounds.
+  if (changed('rounds', [run.rounds, run.handover, run.now, roundsData && roundsData.live, roundsData && roundsData.reference, roundsData && evaluated(roundsData),
+    store.plan && store.plan.flows, runPhase()])) preserve(parts.rounds, () => replace(parts.rounds, roundsStrip()));
   const research = researchState();
   if (changed('research', [research, outline() && outline().flows && Object.keys(outline().flows)])) preserve(parts.research, () => replace(parts.research, research ? researchCard(research) : note('info', 'The server did not report the research library.')));
   if (changed('warnings', run.warnings)) preserve(parts.warnings, () => replace(parts.warnings, warningsBody()));

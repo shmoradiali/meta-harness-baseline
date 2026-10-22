@@ -905,6 +905,24 @@ class JudgeTests(Folders):
         self.assertIn("shorter than half", detail["bugs"])
         self.assertEqual(detail["answer"]["verdict"], "pass")  # Shown apart, as the judge gave it.
 
+    def test_a_proof_judged_on_points_keeps_the_fraction_it_scored(self):
+        """The shipped verdict step writes a proof's score as its points over the maximum (2 of 3:
+        0.667, a pass 1.0): the conclusion keeps it. What is no score (a flag, a text, a number
+        below 0, NaN) is none."""
+        self.judge()
+        write_json(self.judges / "judge-001" / "result.json", answer("pass"))
+        self.verdict_file(score=2 / 3, category="PARTIAL", bugs="The last step is not justified.")
+        row = self.row("judge")
+        self.assertEqual(row["verdict"], "PARTIAL")
+        detail = ledger.call_detail(row)["judge"]
+        self.assertEqual((detail["category"], detail["score"]), ("PARTIAL", 2 / 3))
+        cases = ((1.0, 1.0), (0.0, 0.0), (1, 1), (True, None), ("1", None), (-1, None),
+                 (float("nan"), None))  # fmt: skip
+        for score, kept in cases:
+            with self.subTest(score=score):
+                self.verdict_file(score=score, category="PASS")
+                self.assertEqual(ledger.call_detail(self.row("judge"))["judge"]["score"], kept)
+
     def test_a_problem_without_a_verdict_file_has_no_conclusion_yet(self):
         self.judge()
         write_json(self.judges / "judge-001" / "result.json", answer("pass"))
@@ -2640,6 +2658,28 @@ class ClaudeAskTests(Folders):
         self.assertNotIn("Ultracode", " ".join(quiet["access"]["summary"]))
         self.assertIn("off for the shell", " ".join(quiet["access"]["summary"]))
         self.assertEqual(quiet["settings"]["ultracode"], False)
+
+    def test_the_hidden_folders_of_a_call_a_model_reads_come_from_its_private_copy(self):
+        """runtime.write_request: a call folder in rounds/ (the next proposer reads it) keeps its
+        hidden list out of request.json, whose whole copy is under the run's private/."""
+        call = claude_proposal(self.proposals / "call-001", claude_events())
+        whole = json.loads((call / "request.json").read_text())
+        private = self.records / "private" / "rounds" / "02" / "proposal" / "call-001" / "request.json"
+        write_json(private, whole)
+        public = {key: value for key, value in whole.items() if key not in ("hidden", "deny_read")}
+        public["access"] = {key: value for key, value in whole["access"].items() if key != "hidden"}
+        public["hidden_record"] = "private/rounds/02/proposal/call-001/request.json"
+        write_json(call / "request.json", public)
+        ledger.forget()
+        access = ledger.call_detail(self.row("proposer"))["access"]
+        self.assertEqual(access["hidden"], ["/repo/prompts", "/runs/r1/private"])
+        self.assertEqual(access["read_only"], ["/mem", "/ans"])
+        self.assertEqual(ledger.private_request(call, public), whole)
+        self.assertEqual(ledger.private_request(call / "failed-01", public), whole)
+        self.assertIsNone(ledger.private_request(call, dict(public, hidden_record="private/../x/request.json")))
+        private.unlink()
+        ledger.forget()
+        self.assertEqual(ledger.call_detail(self.row("proposer"))["access"]["hidden"], [])
 
     def test_a_base_model_call_has_the_ultracode_setting_only_when_its_record_says_so(self):
         claude_call(self.solver / "call-001", claude_events())

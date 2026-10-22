@@ -20,6 +20,7 @@ HARNESS_API = "codex-cli-v1"
 RETRY_SECONDS = 600
 REQUEST_SECONDS = 120
 IDLE_SECONDS = 30
+ERROR_SECONDS = 120  # after an error that Codex does not retry, the wait for its failed turn to end
 CLOSE_SECONDS = 60  # a clean exit after stdin closes; a killed Codex leaves its usage uncertain
 OBJECTIVE = (
     "Resolve the mathematical problem supplied in the user message completely. "
@@ -251,10 +252,11 @@ class Goal:
             raise Stopped("The problem file is empty")
         self.config = fixed_config(args)
         self.running = False
+        self.error, self.error_at = None, None  # an error whose failed turn/completed is awaited
         self.unwritten = False  # the thread was opened but Codex has not written its session file
         identity = {"problem_sha256": hashlib.sha256(self.problem.encode()).hexdigest(),
                     "config": self.config, "output": str(self.output)}
-        self.state = json.loads(self.path.read_text()) if self.path.exists() else {
+        self.state = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {
             "identity": identity, "thread_id": None, "goal_status": None,
             "turn": None, "answer": None, "status": "starting"}
         if self.state.get("identity") != identity:
@@ -298,8 +300,14 @@ class Goal:
         params = message.get("params") or {}
         method = message.get("method")
         if method == "error" and params.get("threadId") in (None, self.state["thread_id"]):
-            if not params.get("willRetry"):
+            if params.get("willRetry"):
+                return
+            if not self.running:
                 raise failure(params.get("error"))
+            # The failed turn/completed follows: closing Codex before it would end the turn as
+            # interrupted, and the thread would keep a note of that for the next request.
+            if self.error_at is None:
+                self.error, self.error_at = params.get("error"), time.monotonic()
             return
         if params.get("threadId") != self.state["thread_id"]:
             return  # Subagents' answers and goals never complete the root task.
@@ -309,7 +317,7 @@ class Goal:
             if method == "turn/completed":
                 status = (self.state.get("turn") or {}).get("status")
                 if status != "completed":
-                    raise failure((params.get("turn") or {}).get("error") or status)
+                    raise failure((params.get("turn") or {}).get("error") or self.error or status)
         elif method == "item/completed":
             if params.get("turnId") == (self.state.get("turn") or {}).get("id"):
                 self.collect(params.get("item") or {})
@@ -351,6 +359,7 @@ class Goal:
 
     def session(self, server):
         self.running = False
+        self.error, self.error_at = None, None
         server.request("initialize", {"clientInfo": {
             "name": "standalone_goal_seed", "version": "1.0", "title": "Standalone goal seed"},
             "capabilities": {"experimentalApi": True, "optOutNotificationMethods": SUPPRESSED}})
@@ -391,6 +400,8 @@ class Goal:
             self.start_turn(server, text)
         idle_since = time.monotonic()
         while not self.finished():
+            if self.error_at is not None and time.monotonic() - self.error_at > ERROR_SECONDS:
+                raise failure(self.error)
             message = server.next_event(timeout=1)
             if message:
                 self.event(message)

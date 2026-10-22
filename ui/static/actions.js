@@ -1036,8 +1036,8 @@ export async function runDemo() {
     lines: [
       note('info', 'The demo runs the shipped workflow.yaml\'s flows (run.py, the seed harness, the judge\'s texts and rules, and the OS sandbox when the codex CLI is installed), '
         + 'with every model (the proposer, the base model, the judge and the researcher) replaced by a small local program. '
-        + 'Nothing is sent to any provider and no usage limit is used. The proofs and verdicts are canned text.'),
-      h('p', null, 'It creates a new folder under runs/ui-demo/ with a copy of workflows/workflow.yaml (models, folders and limits changed for the demo), its own problems, a reference answer, papers and records, and selects it here. '
+        + 'Nothing is sent to any provider and no usage limit is used. The answers and the judge\'s points are canned text.'),
+      h('p', null, 'It creates a new folder under runs/ui-demo/ with a copy of workflows/workflow.yaml (models, folders and limits changed for the demo), its own problems with their references, papers and records, and selects it here. '
         + 'Start research works there too, with the local researcher.'),
       h('div', { class: 'field-grid' },
         h('div', { class: 'field' }, h('label', { for: 'demoRounds' }, 'Rounds'), rounds),

@@ -10,6 +10,7 @@ import { configPath, isLive, navigate, runOf, folderName, handoverOf } from '../
 import { openCall } from './drawers.js';
 import { callName, sessionMark } from './call.js';
 import { tokenPanel, proposerBlock } from './tokens.js';
+import { performanceText, costText, ratioText, firstName, percentText, usd, EXPECTED_TIP } from '../figures.js';
 
 const TABS = ['code', 'rationale', 'diff', 'proposal', 'source'];
 
@@ -234,6 +235,10 @@ function drawDetail() {
   const handover = handoverOf();
   const entry = rounds.find((item) => item.round === selected) || {};
   const summary = Object.values(entry.summary || {})[0] || null;
+  // Its expected performance and cost when the workflow's summary gives them, the cost against round 1's ("1.12× seed").
+  const first = rounds.find((item) => item.round === 1);
+  const base = selected !== 1 && first ? Object.values(first.summary || {})[0] || null : null;
+  const cost = [costText(summary), base ? ratioText(summary, base, firstName(first)) : ''].filter(Boolean).join(' · ');
   replace(root.head,
     h('div', { class: 'spread' },
       h('div', { class: 'row' }, h('h2', null, `Round ${selected}'s harness`), handover && handover.round === selected ? badge('handed over', 'good', 'crown') : null,
@@ -241,7 +246,9 @@ function drawDetail() {
       h('div', { class: 'row' },
         button({ label: 'Its problems', icon: 'grid', small: true, tip: 'Open the rounds view at this round.', onClick: () => navigate('rounds', { round: selected }) }),
         button({ label: 'Its calls', icon: 'ledger', small: true, tip: 'Open the LLM ledger filtered to this round.', onClick: () => navigate('ledger', { round: selected }) }))),
-    kv([['Solved', summary && summary.problems !== undefined ? `${summary.solved} of ${summary.problems}` : null],
+    kv([['Expected performance', performanceText(summary) ? h('span', { tip: EXPECTED_TIP }, performanceText(summary)) : null],
+      ['Expected cost', cost ? h('span', { tip: EXPECTED_TIP }, cost) : null],
+      ['Solved', summary && summary.problems !== undefined ? `${summary.solved} of ${summary.problems}` : null],
       ['Weighted tokens', summary ? `${fmt.compact(summary.tokens_weighted)} (${fmt.compact(summary.tokens_weighted_solved)} on solved)` : null],
       ['Time', summary ? fmt.seconds(summary.seconds) : null],
       ['Folder', h('span', { class: 'mono small' }, detail.folder)]]));
@@ -262,6 +269,14 @@ function drawDetail() {
   preserve(root.content, () => replace(root.content, content));
 }
 
+// A round's figures in the list: its expected performance and cost when the workflow's summary gives them ("87.0% · <the
+// cost> per problem"), else what it solved and its weighted tokens.
+function listWords(summary) {
+  const cost = Number.isFinite(summary.expected_cost_usd) ? `${usd(summary.expected_cost_usd)} per problem` : '';
+  if (Number.isFinite(summary.expected_performance)) return [percentText(summary.expected_performance), cost].filter(Boolean).join(' · ');
+  return `${summary.solved}/${summary.problems} solved · ${fmt.compact(summary.tokens_weighted)} weighted`;
+}
+
 function drawList() {
   if (!root || !index) return;
   const rounds = (index.rounds || []).filter((entry) => entry.steps && entry.steps.harness);
@@ -273,7 +288,7 @@ function drawList() {
     h('div', { class: 'spread' }, h('strong', null, `Round ${entry.round}`),
       h('span', { class: 'row' }, handover && handover.round === entry.round ? badge('handover', 'good', 'crown') : null,
         entry.steps.use_seed ? badge('seed', 'info') : badge('proposed', ''))),
-    summary && summary.problems !== undefined ? h('span', { class: 'tiny muted' }, `${summary.solved}/${summary.problems} solved · ${fmt.compact(summary.tokens_weighted)} weighted`) : h('span', { class: 'tiny muted' }, 'not evaluated yet'));
+    summary && summary.problems !== undefined ? h('span', { class: 'tiny muted' }, listWords(summary)) : h('span', { class: 'tiny muted' }, 'not evaluated yet'));
   }) : h('p', { class: 'muted small' }, 'No round has frozen a harness yet.'));
 }
 

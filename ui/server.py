@@ -87,8 +87,9 @@ else:
         result["judge"] = {"ok": False, "error": ("%s: %s" % (type(error).__name__, error))[-600:]}
 print(json.dumps(result))
 """
-# The offline demo's problems (ui/demo/jobs), in the order a smaller demo keeps them.
-DEMO_PROBLEMS = ("tournament-path", "tree-edges", "pigeonhole-divisors", "nonregular-language")
+# The offline demo's problems (ui/demo/stand_in.py, PROBLEMS), in the order a smaller demo keeps them:
+# one of each kind first.
+DEMO_PROBLEMS = ("answer-01", "proof-01", "answer-02", "proof-02")
 STOPPED = (
     "The run was paused or stopped. Everything that finished is kept, and so is every session that was in "
     "flight (its CLI session and its working folder); Continue goes on from the records and resumes them."
@@ -1076,7 +1077,8 @@ class App:
         )
 
     def api_rounds(self, query):
-        """The problems x rounds view: rounds/index.json plus the live cells of the running round."""
+        """The problems x rounds view: rounds/index.json plus the live cells of the running round,
+        and `reference`: the workflow file's scoring reference (settings.scoring_reference)."""
         context = self.context(one(query, "config"))
         run = context["paths"]["run"]
         if not run:
@@ -1087,7 +1089,9 @@ class App:
             for step in outline.get("steps") or []
             if step.get("kind") == "for_each"
         ]
-        return scan.rounds_view(run, loops)
+        view = scan.rounds_view(run, loops)
+        view["reference"] = settings.scoring_reference(context["workflow"])
+        return view
 
     def api_library(self, query):
         """papers/ as the proposer reads it: index.md, the files, and the research session it came from."""
@@ -1626,6 +1630,8 @@ class App:
         found["run"] = problems.run_check(run, found["problems"], found["path"] or None)
         if found["run"] is not None:
             found["run"]["live"] = self.live(context)
+        # Each problem's figures in the scoring reference, for the tooltip of its row (None without one).
+        found["reference"] = settings.scoring_reference(context["workflow"])
         return found
 
     def api_problems(self, query):
@@ -1877,8 +1883,9 @@ class App:
         return identifier + suffix
 
     def post_answer_save(self, body):
-        """Write a reference answer only the proposer reads: an existing editable answer file (`file`), or a new
-        answers/<id><suffix>."""
+        """Write a reference answer: an existing editable answer file (`file`), or a new
+        answers/<id><suffix>. Who reads the answers is up to the workflow file: the shipped one gives
+        them to the judge's step only, never to the proposer, the harness or the base model."""
         context = self.context(body.get("config"))
         name = self._answer_name(context, body)
         data = self._statement_data(body, "answer")
@@ -2373,28 +2380,51 @@ class App:
         The shipped workflows/workflow.yaml, copied and changed with the Settings splice (every byte that
         is not changed stays, comments included), so the demo shows the real flows and texts: every
         model's command is the stand-in program of its backend in ui/demo (fake_claude.py for a Claude
-        Code model, fake_codex.py for a Codex one, which also serves the seed's goal session through its
-        app-server), every call times out after 600 s, and
-        the folders are the demo's own: jobs/ (the first `problems` of DEMO_PROBLEMS), answers/, run/,
-        papers/ and research/ inside `base`. The prompt files are copied to base/prompts/, so that
-        editing a prompt in the demo never changes the repository's. The OS sandbox is on when the codex
-        CLI is on PATH (sandbox=None): `codex sandbox` itself calls no model. `speed` (MH_DEMO_SPEED) goes
-        into every model's env: the runner gives a model's CLI the model's env of the file, not run.py's
-        whole environment."""
+        Code model, fake_codex.py for a Codex one, with `stand_in: true`, which lets a codex-cli-v1 run
+        take it as its Codex: it plays `codex exec` for the seed, seeds/baseline), every call times out
+        after 600 s, a round runs every problem twice, and the folders are the demo's own: jobs/ (the
+        first `problems` of DEMO_PROBLEMS, the stand-ins' toy problems), answers/<id>/ (each problem as
+        the judge quotes it and its reference), calibration/ (two recorded runs for `run.py
+        calibrate`), run/, papers/, research/ and the rest inside `base`; folders.runner is the
+        repository's runner. The prompt files are copied to base/prompts/, so that editing a prompt in
+        the demo never changes the repository's. The OS sandbox is on when the codex CLI is on PATH
+        (sandbox=None): `codex sandbox` itself calls no model. The base model's work_mount stays on
+        Linux with bubblewrap, its cgroup_limits on Linux with systemd-run and a user manager
+        (XDG_RUNTIME_DIR, which the demo's job inherits) and its tool_roots where they exist; else
+        they are left out. Every model's env gets MH_DEMO_STATE (base/stand-in-state, where the
+        stand-ins count each problem's runs) and `speed` (MH_DEMO_SPEED): the runner gives a
+        model's CLI the model's env of the file, not run.py's whole environment."""
+        import importlib.util
+
         base = Path(base)
         demo = UI_DIR / "demo"
         shipped = settings.WORKFLOWS / "workflow.yaml"
         text, trouble = settings.read_text(shipped)
         if trouble:
             raise ApiError(500, f"The shipped workflow file cannot be read: {trouble}")
-        for name in ("jobs", "answers", "papers", "run", "research", "prompts"):
+        spec = importlib.util.spec_from_file_location("demo_stand_in", demo / "stand_in.py")
+        stand_in = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(stand_in)
+        names = ("jobs", "answers", "calibration", "papers", "papers-evolution", "run", "research", "calibrate",
+                 "prompts", "stand-in-state")
+        for name in names:
             (base / name).mkdir(parents=True, exist_ok=True)
         chosen = DEMO_PROBLEMS[: max(1, min(problems, len(DEMO_PROBLEMS)))]
+        recorded = []
         for identifier in chosen:
-            shutil.copyfile(demo / "jobs" / f"{identifier}.md", base / "jobs" / f"{identifier}.md")
-            answer = demo / "answers" / f"{identifier}.md"
-            if answer.is_file():
-                shutil.copyfile(answer, base / "answers" / answer.name)
+            problem, reference = stand_in.PROBLEMS[identifier]
+            (base / "jobs" / f"{identifier}.md").write_text(problem, encoding="utf-8", newline="")
+            statement = problem.split("\n\n", 1)[1] if "\n\n" in problem else problem
+            (base / "answers" / identifier).mkdir(exist_ok=True)
+            (base / "answers" / identifier / "problem.md").write_text(statement, encoding="utf-8", newline="")
+            (base / "answers" / identifier / "reference.md").write_text(reference, encoding="utf-8", newline="")
+            top = 3 if identifier.startswith("proof-") else 1
+            plan = {"kind": "proof" if top == 3 else "answer", "grade": top, "max": top}
+            recorded.append({"id": f"{identifier}-r0", "base": identifier, "problem": identifier, "run": 0,
+                             "points": top, "max_points": top, "student_answer": stand_in.answer_text(plan)})
+        items = {"about": "Offline demo: recorded runs of the demo's problems, with their points.",
+                 "items": recorded[:2]}
+        (base / "calibration" / "items.json").write_text(json.dumps(items, indent=1), encoding="utf-8")
         if sandbox is None:
             sandbox = os.name != "nt" and bool(shutil.which("codex"))
         codex = [python, "-B", str(demo / "fake_codex.py")]
@@ -2404,32 +2434,54 @@ class App:
             "folders.run": "run",
             "folders.problems": "jobs",
             "folders.answers": "answers",
+            "folders.calibration": "calibration",
             "folders.papers": "papers",
+            "folders.papers_evolution": "papers-evolution",
             "folders.papers_archive": "papers-archive",
             "folders.research": "research",
+            "folders.calibrate": "calibrate",
+            "folders.runner": str(ROOT / "runner"),
             "flows.search.variables.rounds": int(rounds),
-            "flows.search.variables.seed_harness": str(ROOT / "seeds" / "goal"),
+            "flows.search.variables.k": 2,
+            "flows.search.variables.seed_harness": str(ROOT / "seeds" / "baseline"),
             "steps.evaluation.parallel": int(workers),
             "limits.problem_timeout_seconds": 900,
             "limits.max_parallel_calls": 2,
             "runner.sandbox": bool(sandbox),
         }
         for name, model in loaded.models.items():  # every model: the stand-in of its backend
-            changes[f"models.{name}.command"] = claude if model.get("backend") == "claude" else codex
-            changes[f"models.{name}.timeout_seconds"] = 600
+            stand_in_env = {"MH_DEMO_STATE": str(base / "stand-in-state")}
             if speed is not None:
-                if isinstance(model.get("env"), dict):  # kept, with the pace added
-                    changes[f"models.{name}.env.MH_DEMO_SPEED"] = str(speed)
-                else:
-                    changes[f"models.{name}.env"] = {"MH_DEMO_SPEED": str(speed)}
+                stand_in_env["MH_DEMO_SPEED"] = str(speed)
+            if model.get("backend") == "claude":
+                changes[f"models.{name}.command"] = claude
+            else:
+                changes[f"models.{name}.command"] = codex
+                changes[f"models.{name}.stand_in"] = True
+            changes[f"models.{name}.timeout_seconds"] = 600
+            if isinstance(model.get("env"), dict):  # kept, with the stand-ins' values added
+                for key, value in stand_in_env.items():
+                    changes[f"models.{name}.env.{key}"] = value
+            else:
+                changes[f"models.{name}.env"] = stand_in_env
+            if model.get("work_mount") is not None and (sys.platform != "linux" or not shutil.which("bwrap")):
+                changes[f"models.{name}.work_mount"] = settings.runner_module("yamledit").DELETE
+            if model.get("cgroup_limits") is not None and (
+                    sys.platform != "linux" or not shutil.which("systemd-run")
+                    or not os.environ.get("XDG_RUNTIME_DIR")):
+                changes[f"models.{name}.cgroup_limits"] = settings.runner_module("yamledit").DELETE
+            roots = model.get("tool_roots")
+            if isinstance(roots, list) and roots and not all(
+                    Path(os.path.expanduser(str(root))).is_dir() for root in roots):
+                changes[f"models.{name}.tool_roots"] = settings.runner_module("yamledit").DELETE
         for name, file in loaded.text_files.items():
             shutil.copyfile(file, base / "prompts" / file.name)
             changes[f"texts.{name}.file"] = f"prompts/{file.name}"
         demo_text = (
             "# OFFLINE DEMO, written by the web UI: workflows/workflow.yaml with every model changed to a\n"
             "# local stand-in program of ui/demo, and the folders to this folder's own. Nothing is sent to a\n"
-            "# provider and no usage limit is used; the proofs and verdicts are canned text. Everything below\n"
-            "# is the shipped file's own text.\n"
+            "# provider and no usage limit is used; the answers and the judge's points are canned text.\n"
+            "# Everything below is the shipped file's own text.\n"
         )
         edited = settings.runner_module("yamledit").splice(text, changes)
         config = base / "workflow.yaml"
@@ -2625,6 +2677,21 @@ POST_ROUTES = {
 }
 
 
+LOOPBACK_NAMES = ("127.0.0.1", "localhost", "[::1]")
+
+
+def loopback_port(host):
+    """The port of a Host header (or of an Origin after its "http://") that names this machine: a
+    loopback name with any port ("" without one), else None. Any port, because a port forward (VS
+    Code's, ssh -L) brings the server to the browser at a local port of its own when the server's is
+    taken there; a name (a DNS-rebinding page's own) is never this machine's."""
+    host = host or ""
+    name, colon, port = host.rpartition(":")
+    if not colon or not port.isdigit():
+        name, port = host, ""
+    return port if name.lower() in LOOPBACK_NAMES else None
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "MetaHarnessUI/" + VERSION
     protocol_version = "HTTP/1.1"
@@ -2639,16 +2706,14 @@ class Handler(BaseHTTPRequestHandler):
     def app(self):
         return self.server.app
 
-    def _hosts(self):
-        port = self.server.server_port
-        return {f"127.0.0.1:{port}", f"localhost:{port}"}
-
     def _trusted(self):
-        """Only this machine's browser, on the address we printed: blocks DNS-rebinding and cross-site calls."""
-        if self.headers.get("Host") not in self._hosts():
+        """Only a browser on this machine, or on one that forwards a port to it: blocks DNS-rebinding (a Host
+        that is not a loopback name) and cross-site calls (an Origin on another port or machine)."""
+        port = loopback_port(self.headers.get("Host"))
+        if port is None:
             return False
         origin = self.headers.get("Origin")
-        return origin is None or origin in {"http://" + host for host in self._hosts()}
+        return origin is None or (origin.startswith("http://") and loopback_port(origin[len("http://"):]) == port)
 
     def _authorized(self):
         token = self.headers.get("X-MH-Token", "")

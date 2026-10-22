@@ -174,9 +174,11 @@ class ClaudeTests(Folder):
                 self.assertEqual(
                     (request["kind"], request["ultracode"]), ("base_model", with_ultracode)
                 )
-                # runner.claude_env, then the model's own env: nothing is forced by the runtime.
+                # runner.claude_env, then the model's own env; the runtime forces only that no git
+                # status of the working folder's repository is sent (GitStatusTests).
                 self.assertEqual(
-                    request["environment"], {**runtime.CLAUDE_ENV, **WAIT_FOR_BACKGROUND}
+                    request["environment"], {**runtime.CLAUDE_ENV, **WAIT_FOR_BACKGROUND,
+                                             "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS": "1"}
                 )
                 (seen,) = [json.loads(path.read_text()) for path in records.glob("*.json")]
                 self.assertEqual(seen["environment"]["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"], "0")

@@ -5,6 +5,7 @@
 import { get, post } from '../api.js';
 import { h, button, badge, note, replace, fmt, plural, kv, confirmAction, reportError, toast, emptyState, spinner, preserve, activate } from '../ui.js';
 import { document_ } from '../text.js';
+import { problemReference } from '../figures.js';
 import { store, configPath, navigate, refreshPlan, runPhase } from '../store.js';
 
 // What a new problem or answer file may end in; '' is a file without an extension.
@@ -61,7 +62,7 @@ function runNotes() {
   }
   const items = [note('info', h('strong', null, `The search's records folder holds a run${check.path ? ` (${check.path})` : ''}. `),
     'Problems may change between its rounds: the next evaluation takes this folder as it is when it starts, and lists what was added, removed or changed since the round before as a warning. ',
-    'Problems change between runs too, so compare rounds of one run on the same problem (the Rounds page). Reference answers may change at any time; the proposer reads them as they are at its next session.')];
+    'Problems change between runs too, so compare rounds of one run on the same problem (the Rounds page). Reference answers may change at any time: a step that reads them takes them as they are when it runs.')];
   if (check.live) {
     items.push(note('info', h('strong', null, 'A search is running on this run. '),
       'An evaluation that has started keeps its list of problems (items.json); a change here reaches the next evaluation.'));
@@ -125,7 +126,7 @@ function drawTable() {
   const rows = data.problems.map((row) => {
     const key = keyOf(row);
     return h('tr', { class: key === selected ? 'selected' : '', tabindex: '0', dataset: { focus: 'problem-' + key },
-      tip: `Show ${row.id}: its statement and its answer files.`, ...activate(() => select(key)) },
+      tip: [`Show ${row.id}: its statement and its answer files.`, problemReference(data.reference, row.id)].filter(Boolean).join(' '), ...activate(() => select(key)) },
     h('td', null, h('strong', { class: 'mono' }, row.id), row.error ? h('div', null, badge(row.error, 'bad')) : null),
     folder ? h('td', { class: 'mono small' }, row.file) : null,
     folder ? h('td', { class: 'num nowrap' }, fmt.bytes(row.size)) : null,
@@ -156,7 +157,7 @@ function emptyIntro() {
         '. The file name without its extension is the id; the text is the exact statement the harness gets (UTF-8, Markdown and LaTeX are fine).'),
       h('li', null, 'Ignored: README files, names starting with . or _ (rename a problem to ', h('code', null, '_p3.md'), ' to park it), editor backups (names starting with # or ending in ~), other extensions (a name with a . that is not .md, .txt or .tex) and subfolders.'),
       h('li', null, 'Two files with one id (', h('code', null, 'p1'), ' and ', h('code', null, 'p1.md'), '), ids that differ only in letter case, and links are left out with a warning: copy a file in instead of linking it.'),
-      h('li', null, 'Optional reference answers: ', h('code', null, 'answers/<id>.md'), ', ', h('code', null, '.txt'), ', ', h('code', null, '.tex'), ', ', h('code', null, 'answers/<id>'), ' without an extension, or a folder ', h('code', null, 'answers/<id>/'), '. Only the proposer reads them, and they may change between rounds.'),
+      h('li', null, 'Optional reference answers: ', h('code', null, 'answers/<id>.md'), ', ', h('code', null, '.txt'), ', ', h('code', null, '.tex'), ', ', h('code', null, 'answers/<id>'), ' without an extension, or a folder ', h('code', null, 'answers/<id>/'), '. Who reads them is up to the workflow file (the shipped workflow gives them to the judge\'s step only), and they may change between rounds.'),
       h('li', null, 'Every evaluation takes every problem of the folder as it is when it starts.')),
     data.readme ? h('details', null, h('summary', null, `The folder's ${data.readme.name}`), document_(data.readme.text, { label: data.readme.name })) : null);
 }
@@ -209,9 +210,9 @@ function drawAnswers(row) {
     answer.note ? h('p', { class: 'small muted' }, answer.note) : h('details', null, h('summary', { class: 'small' }, 'Show the text'), document_(answer.text, { label: answer.path }))));
   return h('div', { class: 'stack' },
     h('h3', null, 'Reference answers'),
-    h('p', { class: 'small muted' }, 'Only the proposer reads these, to compare the harness\'s trajectories with them; the harness, the base model and the judge never see them. ',
+    h('p', { class: 'small muted' }, 'Who reads these is up to the workflow file: the shipped workflow gives them to the judge\'s step only, never to the proposer, the harness or the base model. ',
       `The page edits answers/${row.id}.md, .txt, .tex and answers/${row.id} without an extension; a folder answers/${row.id}/ and other extensions are shown read-only. `,
-      'Answers may change between rounds; the proposer reads them as they are at its next session.'),
+      'Answers may change between rounds: a step that reads them takes them as they are when it runs.'),
     items.length ? items : h('p', { class: 'small muted' }, 'No reference answer for this problem.'),
     !row.answer_file && canWrite
       ? h('div', null, button({ label: 'Add a reference answer', icon: 'plus', small: true, tip: `Write a reference answer for ${row.id} to ${shown(data.answers_dir)}.`, onClick: () => startAnswer(row, null) }))
@@ -283,10 +284,10 @@ function drawAnswerEdit(row) {
   });
   return h('section', { class: 'card stack' },
     h('div', { class: 'card-head' }, h('div', null, h('h2', null, draft.file ? `Edit answers/${name}` : 'New reference answer'),
-      h('p', null, 'A reference answer for ', h('strong', { class: 'mono' }, row.id), ': a proof, notes, or a strong model\'s trajectory. Only the proposer reads it.'))),
+      h('p', null, 'A reference answer for ', h('strong', { class: 'mono' }, row.id), ': a proof, notes, or a strong model\'s trajectory. Who reads it is up to the workflow file; the shipped workflow gives it to the judge\'s step only.'))),
     suffix ? field('Extension', suffix, 'Only the name differs: all are read as plain text. A folder answers/<id>/ can hold several files; create it by hand.') : null,
     field('Answer', textarea(draft.text, 'Reference answer', 'answer-text'), h('span', null, 'Written to ', label, '.')),
-    goesOn() ? note('info', 'The proposer of the run in the records folder reads the new text at its next session.') : null,
+    goesOn() ? note('info', 'The run in the records folder goes on with the new text: a step that reads the answers takes them as they are when it runs.') : null,
     h('div', { class: 'row' },
       button({ label: 'Save', icon: 'save', kind: 'primary', tip: 'Write the answer file.', onClick: () => saveAnswer(row) }),
       button({ label: 'Cancel', tip: 'Close the editor without writing anything.', onClick: () => { mode = 'view'; draft = {}; drawDetail(); } })));
@@ -420,7 +421,7 @@ async function deleteAnswer(row, file) {
     title: `Delete answers/${name}?`,
     lines: [
       h('p', null, 'This deletes ', h('span', { class: 'mono' }, `${shown(data.answers_dir)}/${name}`), ' from the disk. The UI cannot bring it back.'),
-      goesOn() ? 'The proposer reads the answers as they are at its next session.' : null,
+      goesOn() ? 'The run in the records folder goes on without it: a step that reads the answers takes them as they are when it runs.' : null,
     ].filter(Boolean),
     confirm: 'Delete answer', tip: `Delete answers/${name}.`, danger: true,
   });
@@ -528,7 +529,7 @@ export async function render(container, params) {
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Problems'),
       h('p', null, 'The problem folder (jobs/) of the selected workflow file: one file per problem, whose name without its extension is the problem id and whose text is the statement the harness receives. ',
-        'Reference answers go in the answers folder; only the proposer reads them. Nothing on this page calls a model.'))),
+        'Reference answers go in the answers folder; the shipped workflow gives them to the judge\'s step only. Nothing on this page calls a model.'))),
     h('div', { class: 'stack' }, root.notes, root.summary, root.table, root.detail));
   drawAll();
   await load(true);

@@ -144,18 +144,30 @@ export function sessionSeconds(record, now) {
   return before + (record.status === 'running' && record.started ? Math.max(0, now - record.started) : 0);
 }
 
-// The judge's categories, in words that never rely on colour. workflow.v3.yaml's verdict.json says LIMIT_PASS,
-// LIMIT_PASS_WITH_FIX or LIMIT_REJECT when the judge reviewed the ANSWER.md of a run its limit stopped.
+// The judge's categories, in words that never rely on colour (every category of drawers.js CATEGORY). A proof judged on
+// points that earns some of them is PARTIAL; the verdict.json of workflow.v3.yaml and of the shipped workflow says LIMIT_PASS,
+// LIMIT_PASS_WITH_FIX, LIMIT_PARTIAL or LIMIT_REJECT when the judge reviewed the ANSWER.md of a run its limit stopped.
 export const VERDICTS = {
   PASS: 'Pass',
   PASS_WITH_FIX: 'Pass after the judge fixed the proof',
+  PARTIAL: 'Part of the points',
   REJECT: 'Rejected',
   HARNESS_FAILURE: 'Harness failed',
+  DISCARDED: 'Discarded (not the harness\'s failure: left out of every average)',
   LIMIT_EXCEEDED: 'Stopped at the limit (no output)',
   LIMIT_PASS: 'Pass (ANSWER.md at the limit)',
   LIMIT_PASS_WITH_FIX: 'Pass after the judge fixed it (ANSWER.md at the limit)',
+  LIMIT_PARTIAL: 'Part of the points (ANSWER.md at the limit)',
   LIMIT_REJECT: 'Rejected (ANSWER.md at the limit)',
 };
+
+// The kind of a verdict's badge: a pass is good; a reject, a failed harness and a run its limit stopped without output are
+// warnings; part of the points, a discarded run and a category another workflow file names are neither.
+export function verdictKind(category) {
+  const name = String(category || '');
+  if (/^(LIMIT_)?PASS(_WITH_FIX)?$/.test(name)) return 'good';
+  return /REJECT$|^HARNESS_FAILURE$|^LIMIT_EXCEEDED$/.test(name) ? 'warn' : '';
+}
 
 // Where the token weights of a call come from, in a few words.
 export function weightsSource(call) {
@@ -243,7 +255,7 @@ function headerView(record, detail) {
       routeName(record) ? badge(routeName(record), record.fake ? 'info' : '') : null,
       record.model ? badge(record.model + (record.effort ? ' · ' + record.effort : '')) : null,
       record.student === 2 ? badge(baseModelWords(2)) : null,
-      record.verdict ? badge(VERDICTS[record.verdict] || record.verdict, /REJECT$/.test(record.verdict) ? 'warn' : 'good') : null,
+      record.verdict ? badge(VERDICTS[record.verdict] || record.verdict, verdictKind(record.verdict)) : null,
       record.warnings ? badge(`${record.warnings} warning${record.warnings === 1 ? '' : 's'}`, 'warn', 'alert') : null),
     kv([
       ['Call', h('span', { class: 'mono small' }, record.id)],
@@ -604,7 +616,7 @@ function judgeView(judge, record) {
       ? kv([
         ['Verdict', VERDICTS[judge.category] || judge.category],
         ['Given by', decided ? `attempt ${judge.attempts}` + (record.attempt === judge.attempts ? ' (this call)' : ' (another call of this review)') : null],
-        ['Score', judge.score],
+        ['Score', judge.score === null || judge.score === undefined ? null : fmt.figure('score', judge.score)],
         ['Fixes', judge.edits === 'applied' ? 'the judge\'s repaired proof is used' : judge.edits ? 'none' : null],
         ['Bugs found', judge.bugs || null],
         ['From', answer ? h('span', { class: 'mono small' }, judge.verdict_file || 'verdict.json') : null],

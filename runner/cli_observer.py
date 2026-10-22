@@ -1,11 +1,14 @@
 """Passive accounting for real Codex CLI subprocesses.
 
 The caller owns process launch, raw transport logging, retries and policy. Call
-register_request before forwarding every app-server request, and register_resume
-before launching ``exec resume``. feed only accepts messages read from the real
-CLI. Call stopping before the caller stops the process for the run's pause. The
-directory and Codex home must be evaluator-owned; candidate-written usage files
-are never read. This module never starts a process or a model turn.
+register_request before forwarding every app-server request, register_resume
+before launching ``exec resume`` and register_fork before launching ``exec
+fork``. feed only accepts messages read from the real
+CLI. Call poll every second or so while an exec process runs (exec reports usage
+only when its turn ends). Call stopping before the caller stops the process for
+the run's pause. The directory and Codex home must be evaluator-owned;
+candidate-written usage files are never read. This module never starts a process
+or a model turn.
 """
 
 import json
@@ -22,10 +25,24 @@ import runtime
 KEYS = runtime.SUB_AGENT_KEYS
 # App-server requests that ask the model for work; every exec process does.
 MODEL_WORK = ("turn/start", "turn/steer", "thread/compact/start")
+# The rollout lines poll reads (any other line is skipped unparsed): a request of the thread, the
+# counter Codex saves after each response (token_count), a sub-agent the thread started.
+LIVE_MARKS = (b'"token_usage_record"', b'"token_count"', b'"SubAgentActivity"')
 
 
 def zero():
     return dict.fromkeys(KEYS, 0)
+
+
+def counted(value):
+    """A rollout counter's inclusive counts (turn.completed's keys), or None when it is none."""
+    if not isinstance(value, dict):
+        return None
+    found = {key: value.get(key, 0) for key in KEYS}
+    if any(isinstance(number, bool) or not isinstance(number, int) or number < 0
+           for number in found.values()):
+        return None
+    return found
 
 
 def words(error):
@@ -87,7 +104,8 @@ def synchronized(method):
 class Observer:
     """Observe one actual CLI process, including all its roots and descendants.
 
-    on_usage receives cumulative inclusive runtime.usage_of-shaped counts.
+    on_usage receives cumulative inclusive runtime.usage_of-shaped counts as
+    they grow (app-server reports them; poll reads an exec process's rollouts).
     finish returns the same shape, with ``partial`` if coverage is uncertain.
     observer.json explains that flag. Each thread gets its own profile source;
     response identities, rather than overlapping wall-clock windows, assign a
@@ -125,6 +143,8 @@ class Observer:
         self.work = False  # a MODEL_WORK request was sent
         self.interrupts = set()  # turns the harness asked to interrupt: never a stop effect
         self.transport = transport  # exec or app-server, when the caller knows it at launch
+        self.forking = None  # `exec fork`: its source's counter, for the thread it starts (register_fork)
+        self.completed_at = None  # when a turn of this process last completed (_completed)
         self.current = None
         self.answer = None
         self.finished = False
@@ -134,6 +154,13 @@ class Observer:
     def _error(self, text):
         if text not in self.errors:
             self.errors.append(text)
+
+    def _completed(self, at):
+        """A turn of this process (any thread's) completed at `at` (seconds): observer.json's
+        "last_completed_at", which tells a provider failure the harness went on from from one that
+        ended its run (CliEpisode.provider_ended)."""
+        if at is not None and (self.completed_at is None or at > self.completed_at):
+            self.completed_at = at
 
     def _cut(self, text, at=None, key=None):
         """An uncertainty that a pause stop explains if it arose once the pause began (`at`: a
@@ -197,10 +224,14 @@ class Observer:
                 meter.earlier = zero()
             self.threads[thread] = {
                 "id": thread, "meter": meter, "new": new, "resume": False, "fork": fork,
+                "forked": False,  # started by `exec fork` (register_fork)
                 "before": set(), "turns": set(), "active": set(), "ended": set(),
                 "parent": parent, "answer": None, "response_ids": [],
                 "usage": zero(), "snapshot_seen": False, "path": None,
                 "rollout_turns": set(),  # turns its rollout shows during this process
+                # poll: where its rollout was read up to, and whether a request of its own was
+                # saved during this process (its counters from then on are its own)
+                "tail": {"path": None, "file": None, "offset": 0}, "own": False,
             }
         state = self.threads[thread]
         if parent:
@@ -260,6 +291,24 @@ class Observer:
         with self._lock:
             return frozenset(self.threads)
 
+    def _counter(self, thread_id):
+        """What a thread's session file holds before this process uses it: (its path, its
+        requests' response ids, the lifetime counter Codex goes on from or None when it cannot be
+        known, the last counter Codex saved)."""
+        path, rows = self._rows(thread_id)
+        records = [row["payload"].get("response_id") for row in rows
+                   if row.get("type") == "token_usage_record"
+                   and isinstance(row.get("payload"), dict)
+                   and row["payload"].get("thread_id") == thread_id]
+        found = runtime.session_spending(path, thread_id, 0, counted=True) if path else None
+        baseline = (found.recovered_total or found.total) if found else None
+        if baseline is None and found is not None and not records:
+            # Codex saves its first counter with the thread's first response: a session file
+            # with neither (a pause before that response) has a certain zero.
+            baseline = zero()
+        reported = dict(found.total or baseline) if baseline is not None else None
+        return path, records, baseline, reported
+
     @synchronized
     def register_resume(self, thread_id):
         """Capture the existing lifetime counter BEFORE the CLI resumes this thread."""
@@ -272,26 +321,52 @@ class Observer:
                 self._error(f"{thread_id}: resume baseline registered after model activity")
             return
         state["resume"] = True
-        path, rows = self._rows(thread_id)
-        records = [row["payload"].get("response_id") for row in rows
-                   if row.get("type") == "token_usage_record"
-                   and isinstance(row.get("payload"), dict)
-                   and row["payload"].get("thread_id") == thread_id]
+        path, records, baseline, reported = self._counter(thread_id)
+        if path is not None:  # poll reads only what this process adds to the thread's history
+            try:
+                info = path.stat()
+            except OSError:
+                pass
+            else:
+                state["tail"] = {"path": path, "file": (info.st_dev, info.st_ino),
+                                 "offset": info.st_size}
         state["before"] = set(records)
         if None in state["before"] or "" in state["before"]:
             self._error(f"{thread_id}: existing requests lack response identities")
-        found = runtime.session_spending(path, thread_id, 0, counted=True) if path else None
-        baseline = (found.recovered_total or found.total) if found else None
-        if baseline is None and found is not None and not records:
-            # Codex saves its first counter with the thread's first response: a session file
-            # with neither (a pause before that response) has a certain zero.
-            baseline = zero()
         if baseline is None:
             # Request records alone do not establish the CLI's current counter after resets.
             self._error(f"{thread_id}: no persisted resume counter baseline")
         else:
             state["meter"].earlier = dict(baseline)
-            state["meter"].earlier_reported = dict(found.total or baseline)
+            state["meter"].earlier_reported = reported
+
+    @synchronized
+    def register_fork(self, thread_id):
+        """Capture the lifetime counter of the thread `thread_id` BEFORE the CLI forks it (`exec
+        fork <id>`): Codex starts the new thread's running total at its source's (Codex 0.160.0:
+        a fork of a thread that had spent 1000 input tokens reports 3000 for its own first request
+        of 2000, in turn.completed and in its rollout's counter). The next new thread this process
+        starts is the fork; its meter counts only the growth from that counter, as a resumed
+        thread's does, and its source's requests are never its own."""
+        if not isinstance(thread_id, str) or not runtime.PLAIN_THREAD.fullmatch(thread_id):
+            self._error("CLI did not identify a valid thread to fork")
+            return
+        _, records, baseline, reported = self._counter(thread_id)
+        if None in records or "" in records:
+            self._error(f"{thread_id}: existing requests lack response identities")
+        if baseline is None:
+            self._error(f"{thread_id}: no persisted fork counter baseline")
+        self.forking = {"source": thread_id, "before": set(records) - {None, ""},
+                        "earlier": baseline, "reported": reported}
+
+    def _forked(self, state):
+        """A thread exec started for `exec fork`: its source's counter is where it starts."""
+        fork, self.forking = self.forking, None
+        state["fork"] = state["forked"] = True
+        state["before"] |= fork["before"]
+        if fork["earlier"] is not None:
+            state["meter"].earlier = dict(fork["earlier"])
+            state["meter"].earlier_reported = dict(fork["reported"])
 
     @synchronized
     def register_request(self, message):
@@ -322,6 +397,96 @@ class Observer:
                             "stopped_at": time.time()}
 
     @synchronized
+    def poll(self):
+        """Meter a running exec process from its threads' rollouts: exec reports usage only when
+        its turn ends, but Codex saves a counter after each model response (a token_count: the
+        thread's running total and that response's counts). Each new one meets the thread's meter
+        as app-server's thread/tokenUsage/updated does, so the run's token limit can stop the
+        process mid-turn. Only what this process added counts: lines from its start on, from the
+        thread's first request of its own (a fork's file begins with copies of its parent's
+        counters), and only a counter that grows; turn.completed and finish's request records
+        stay the measurement. Lines are read by byte offset (a line still being written waits);
+        a rollout that appears late is found, one replaced or cut short is read from its start
+        again. A file it cannot read waits for the next poll."""
+        if self.finished or self.transport != "exec":
+            return
+        changed = False
+        for state in list(self.threads.values()):  # a sub-agent found now is read next time
+            for row in self._tail(state):
+                changed = self._live(state, row) or changed
+        if changed:
+            self._publish()
+
+    def _tail(self, state):
+        """The rows of a thread's rollout written whole since the last poll (LIVE_MARKS only)."""
+        tail = state["tail"]
+        try:
+            info = tail["path"].stat() if tail["path"] else None
+        except OSError:
+            info = None
+        if info is None or (info.st_dev, info.st_ino) != tail["file"] or info.st_size < tail["offset"]:
+            found = runtime.session_file(self.home, state["id"])  # not yet there, moved or replaced
+            try:
+                info = found[0].stat() if found else None
+            except OSError:
+                info = None
+            if info is None:
+                return []
+            if (info.st_dev, info.st_ino) != tail["file"] or info.st_size < tail["offset"]:
+                tail["offset"] = 0  # another file, or this one rewritten: _live skips what counted
+            tail["path"], tail["file"] = found[0], (info.st_dev, info.st_ino)
+        if info.st_size <= tail["offset"]:
+            return []
+        try:
+            with tail["path"].open("rb") as stream:
+                stream.seek(tail["offset"])
+                data = stream.read(info.st_size - tail["offset"])
+        except OSError:
+            return []
+        data = data[:data.rfind(b"\n") + 1]  # a partial last line is read whole next time
+        tail["offset"] += len(data)
+        rows = []
+        for line in data.split(b"\n"):
+            if not any(mark in line for mark in LIVE_MARKS):
+                continue
+            try:
+                row = json.loads(line)
+            except (ValueError, RecursionError):
+                continue  # finish reads the whole file and says so
+            if isinstance(row, dict):
+                rows.append(row)
+        return rows
+
+    def _live(self, state, row):
+        """One rollout row for the thread's live meter (poll): True when the thread spent more."""
+        at = runtime.moment(row.get("timestamp"))
+        payload = row.get("payload")
+        if at is None or at < self.started or not isinstance(payload, dict):
+            return False  # the thread's history: an earlier process's
+        item = payload.get("item")
+        if isinstance(item, dict) and item.get("type") == "SubAgentActivity":
+            child = item.get("agent_thread_id")
+            if isinstance(child, str) and child and child not in self.threads:
+                self._thread(child, parent=state["id"])  # as _recover finds it, now
+            return False
+        if row.get("type") == "token_usage_record":
+            response = payload.get("response_id")
+            if (payload.get("thread_id") == state["id"] and isinstance(response, str)
+                    and response not in state["before"]):
+                state["own"] = True
+            return False
+        info = payload.get("info")
+        if payload.get("type") != "token_count" or not state["own"] or not isinstance(info, dict):
+            return False
+        total, last = counted(info.get("total_token_usage")), counted(info.get("last_token_usage"))
+        seen = state["meter"].seen
+        if total is None or last is None or (
+                seen is not None and any(total[key] < seen[key] for key in KEYS)):
+            return False  # no counter, or one counted before (a file read again from its start)
+        state["snapshot_seen"] = True
+        return state["meter"].update(camel(total), camel(last), True)
+
+    @synchronized
     def feed(self, message, transport="exec"):
         if self.finished:
             raise RuntimeError("Cannot feed a finished CLI observer")
@@ -342,9 +507,13 @@ class Observer:
         kind = message.get("type")
         if kind == "thread.started":
             thread = message.get("thread_id")
-            state = self._thread(thread, new=thread not in self.threads)
+            new = thread not in self.threads
+            fork = new and self.forking is not None and thread != self.forking["source"]
+            state = self._thread(thread, new=new, fork=fork)
             if state:
                 self.current = thread
+                if fork:
+                    self._forked(state)
         else:
             state = self.threads.get(message.get("thread_id") or self.current)
         # Keep the actual exec dialect, never a candidate-supplied output file.
@@ -371,15 +540,17 @@ class Observer:
             state["active"].add(turn)
         elif kind == "turn.completed":
             raw = self._raw(message.get("usage"), "exec completion")
-            if state["resume"] and state["meter"].earlier is None:
+            if (state["resume"] or state["forked"]) and state["meter"].earlier is None:
                 # exec reports a lifetime total, not its last request. Without the saved
                 # counter, count current response records at finish rather than charge history.
-                self._error(f"{state['id']}: exec total has no known resume baseline")
+                self._error(f"{state['id']}: exec total has no known "
+                            f"{'resume' if state['resume'] else 'fork'} baseline")
             else:
                 state["meter"].update(camel(raw), camel(raw), True)
             state["snapshot_seen"] = True
             state["active"].discard(turn)
             state["ended"].add(turn)
+            self._completed(time.time())
             self._publish()
         elif kind == "item.completed":
             self._item(state, message.get("item") or {})
@@ -469,6 +640,7 @@ class Observer:
             state["active"].discard(turn)
             if about.get("status") == "completed":
                 state["ended"].add(turn)
+                self._completed(time.time())
             elif about.get("status") == "failed" and refused(about.get("error")):
                 self._refused(thread, about.get("error"))
             elif turn in self.interrupts:
@@ -584,6 +756,7 @@ class Observer:
                         rollout_failed.add(turn)  # over, not unfinished: why decides (below)
                     if event == "task_complete" and not failed:
                         rollout_ended.add(turn)
+                        self._completed(item_at)
                     elif failed and refused(payload.get("error")):
                         self._refused(thread, payload.get("error"))
                     elif turn in self.interrupts:
@@ -747,11 +920,16 @@ class Observer:
                             "started": self.started, "ended": ended})
         stopped = ({"stopped_by_pause": self.stopped, "stop_effects": self.effects}
                    if self.stopped else {})
+        def stamp(at):
+            return None if at is None else datetime.fromtimestamp(at, UTC).isoformat(
+                timespec="milliseconds")
         runtime.write_json(self.directory / "observer.json", {
             "version": 1, "transport": self.transport, "threads": threads,
             "partial": bool(self.errors), "errors": self.errors, **stopped,
             "retries": self.retries, "provider_failures": self.provider,
             "provider_effects": self.explained, "model_work": bool(work),
+            # when a turn last completed, and when the process had ended (CliEpisode.provider_ended)
+            "last_completed_at": stamp(self.completed_at), "ended_at": stamp(ended),
             "measurement_basis": "observed CLI events and evaluator-owned Codex rollouts"})
         if self.retries:  # as a goal session keeps them: a quiet finding, not a warning
             runtime.write_json(self.directory / "warnings.json", {"retries": self.retries})

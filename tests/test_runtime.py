@@ -1691,13 +1691,14 @@ class EpisodeTests(Folder):
         self.addCleanup(signal.signal, signal.SIGINT, previous)
 
         def interrupt_after_first_failure():
+            # Only once the first call has failed: a late interrupt would land in a later test.
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
                 if self.solver("call-001", "error.json").is_file():
-                    break
+                    time.sleep(0.3)
+                    _thread.interrupt_main()
+                    return
                 time.sleep(0.05)
-            time.sleep(0.3)
-            _thread.interrupt_main()
 
         threads = threading.active_count()
         watcher = threading.Thread(target=interrupt_after_first_failure, daemon=True)
@@ -2771,11 +2772,13 @@ class GoldenArgvTests(unittest.TestCase):
         (without_this_build; `workspace`: the session's)."""
         command = self.canonical(captured["command"])
         golden = golden_command(name)
+        env = captured["env"]
         if "--settings" in command:
             command = without_this_build(command, golden, self.saved(captured, workspace),
                                          self.place(workspace))
+            env = without_this_builds_env(env)
         self.assertEqual(new_session(command), golden)
-        self.assertEqual(captured["env"], GOLDEN[name].get("env"))
+        self.assertEqual(env, GOLDEN[name].get("env"))
 
     def place(self, path):
         """A folder as a canonical command names it."""
@@ -3033,7 +3036,7 @@ class GoldenArgvTests(unittest.TestCase):
                                                  self.saved(captured, workspace),
                                                  self.place(workspace))
                     self.assertEqual(new_session(command), expected)
-                    self.assertEqual(captured["env"], GOLDEN[name].get("env"))
+                    self.assertEqual(without_this_builds_env(captured["env"]), GOLDEN[name].get("env"))
                     request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
                     self.assertIs(request["fast"], fast is True)
 
@@ -3985,6 +3988,10 @@ def without_this_build(command, golden, saved, workspace):
     settings["permissions"]["defaultMode"] = before["permissions"]["defaultMode"]
     settings.pop("bashOutputMaxChars", None)
     settings.pop("ultracode", None)  # the mode's own key, with enableWorkflows (2026-10-17)
+    # Never the git status of the working folder's repository (2026-10-21; GitStatusTests in
+    # test_runner_extensions.py), with its variable (without_this_builds_env).
+    if settings.pop("includeGitInstructions", None) is not False:
+        raise AssertionError("a Claude Code session without includeGitInstructions: false")
     if "filesystem" in before["sandbox"]:
         settings["sandbox"]["filesystem"] = before["sandbox"]["filesystem"]
     else:
@@ -3996,6 +4003,16 @@ def without_this_build(command, golden, saved, workspace):
     mode = command.index("--permission-mode") + 1
     command[mode] = golden[golden.index("--permission-mode") + 1]
     return command
+
+
+def without_this_builds_env(env):
+    """A Claude Code call's environment without what this build adds to every session:
+    CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1 (2026-10-21; GitStatusTests in
+    test_runner_extensions.py)."""
+    env = dict(env or {})
+    if env.pop("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS", None) != "1":
+        raise AssertionError("a Claude Code session without CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1")
+    return env or None
 
 
 def add_dir_folders(command):

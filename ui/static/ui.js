@@ -359,12 +359,14 @@ export const fmt = {
   int(value) {
     return blank(value) ? '-' : Math.round(Number(value)).toLocaleString('en-US');
   },
-  // A figure of a table by its column name: tokens compact, seconds as a time, any other number as written (compact from 10,000).
+  // A figure of a table by its column name: tokens compact, seconds as a time, any other number as written (compact from 10,000;
+  // a fraction with at most three decimals, so a score of 2/3 reads 0.667), a mapping (one figure per problem) by its size.
   figure(column, value) {
     if (value === null || value === undefined) return '-';
     if (/token/.test(column)) return fmt.compact(value);
     if (/second/.test(column)) return fmt.seconds(value);
-    if (typeof value === 'number') return Math.abs(value) >= 10000 ? fmt.compact(value) : String(value);
+    if (typeof value === 'number') return Math.abs(value) >= 10000 ? fmt.compact(value) : String(Number.isInteger(value) ? value : Number(value.toFixed(3)));
+    if (typeof value === 'object' && !Array.isArray(value)) return plural(Object.keys(value).length, 'value');
     return String(value);
   },
   // Three significant digits with K, M, B, T. A value that rounds up to 1000 of a unit moves to the

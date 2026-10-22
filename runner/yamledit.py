@@ -372,6 +372,14 @@ def change_span(text, place, value, newline, safe=False):
         # An empty value (`key:` with nothing after it): write it after the colon and a space.
         start = end = text.index(":", place.key.end_mark.index) + 1
         replacement = " " + replacement
+    elif block and node.start_mark.line > place.key.start_mark.line \
+            and node.start_mark.column <= place.key.start_mark.column:
+        # A block list at its key's own indentation (`key:`, then `- item` lines): a value written
+        # where the list starts would sit at that indentation, where YAML reads a new key. Write
+        # it on one line, indented under the key; the key's line and its comment stay.
+        if "\n" in replacement:
+            replacement = written(value, node, column, place.in_flow, False, True)
+        replacement = " " * (place.key.start_mark.column + 2 - node.start_mark.column) + replacement
     return start, end, replacement
 
 

@@ -11,6 +11,7 @@ import time
 from unittest.mock import patch
 
 import cli_episode
+import cli_observer
 import runtime
 from cli_policy import FixedPolicy
 from test_runtime import Folder, codex_student
@@ -355,11 +356,83 @@ if first and scenario=='stream_failure':
  message='stream disconnected before completion: An error occurred while processing your request.'
  for k in range(1,6): say(type='error',message=f'Reconnecting... {k}/5 (stream disconnected)')
  save({'type':'event_msg','payload':{'type':'task_complete','turn_id':'turn-1',
-       'error':{'message':message,'codex_error_info':'other'}}})
+       'error':{'message':message,'codex_error_info':os.environ.get('FAKE_CODE','other')}}})
  say(type='error',message=message);say(type='turn.failed',error={'message':message});sys.exit(1)
 save({'type':'event_msg','payload':{'type':'task_complete','turn_id':'turn-1'}})
 say(type='item.completed',item={'type':'agent_message','text':'Complete proof.'})
 say(type='turn.completed',usage=usage)
+'''
+
+# An exec turn of FAKE_RESPONSES model responses (FAKE_RESUMED when it resumes the thread),
+# FAKE_EVERY seconds apart, each saved as Codex 0.160.0 saves it: its request record, then its
+# counter (the thread's running total and the response's own counts). One thread, which a resume
+# goes on with from its last saved counter; turn.completed has the thread's total.
+FAKE_LIVE_EXEC = r'''
+import datetime,json,os,pathlib,sys,time
+home=pathlib.Path(os.environ['CODEX_HOME']);sys.stdin.read();resume='resume' in sys.argv
+thread,turn='live-thread',f'turn-{os.getpid()}'
+usage={'input_tokens':100,'cached_input_tokens':20,'cache_write_input_tokens':0,
+       'output_tokens':30,'reasoning_output_tokens':10}
+path=home/'sessions'/'2026'/'10'/'14'/f'rollout-test-{thread}.jsonl';path.parent.mkdir(parents=True,exist_ok=True)
+total=dict.fromkeys(usage,0)
+for line in path.read_text().splitlines() if resume else []:
+ payload=json.loads(line)['payload']
+ if payload.get('type')=='token_count': total=payload['info']['total_token_usage']
+def save(*rows):
+ stamp=datetime.datetime.now(datetime.timezone.utc).isoformat()
+ with path.open('a') as stream:
+  for row in rows: stream.write(json.dumps({'timestamp':stamp,**row})+'\n')
+def say(**event): print(json.dumps(event),flush=True)
+say(type='thread.started',thread_id=thread);say(type='turn.started')
+if not resume: save({'type':'session_meta','payload':{'id':thread}})
+save({'type':'turn_context','payload':{'model':'fake-codex','effort':'max'}},
+     {'type':'event_msg','payload':{'type':'task_started','turn_id':turn}})
+for n in range(int(os.environ['FAKE_RESUMED' if resume else 'FAKE_RESPONSES'])):
+ time.sleep(float(os.environ['FAKE_EVERY']))
+ total={key:total[key]+usage[key] for key in usage}
+ save({'type':'token_usage_record','payload':{'thread_id':thread,'turn_id':turn,'root_turn_id':turn,
+       'response_id':f'{turn}-{n}','usage':usage}},
+      {'type':'event_msg','payload':{'type':'token_count','info':{'total_token_usage':total,
+       'last_token_usage':usage}}})
+save({'type':'event_msg','payload':{'type':'task_complete','turn_id':turn}})
+say(type='item.completed',item={'type':'agent_message','text':'Complete proof.'})
+say(type='turn.completed',usage=total)
+'''
+# The harness for it: a new thread, then (RESUME) a second turn that resumes it.
+RESUME = ('["codex","exec","resume","--json","live-thread","-"]',
+          'subprocess.run(["codex","exec","--json","-"],input="Solve",text=True,check=True,capture_output=True)')
+
+# One exec turn of one response on live-thread (100 input tokens), or with `exec fork live-thread`
+# one on a new thread forked from it (200), as Codex 0.160.0 forks: the new thread's running total
+# starts at its source's last saved counter, in its counter and in turn.completed.
+FAKE_FORK_EXEC = r'''
+import datetime,json,os,pathlib,sys
+home=pathlib.Path(os.environ['CODEX_HOME']);sys.stdin.read();fork='fork' in sys.argv
+thread,turn=(f'fork-{os.getpid()}' if fork else 'live-thread'),f'turn-{os.getpid()}'
+usage={'input_tokens':200 if fork else 100,'cached_input_tokens':20,'cache_write_input_tokens':0,
+       'output_tokens':30,'reasoning_output_tokens':10}
+folder=home/'sessions'/'2026'/'10'/'14';folder.mkdir(parents=True,exist_ok=True)
+total=dict.fromkeys(usage,0)
+for line in (folder/'rollout-test-live-thread.jsonl').read_text().splitlines() if fork else []:
+ payload=json.loads(line)['payload']
+ if payload.get('type')=='token_count': total=payload['info']['total_token_usage']
+total={key:total[key]+usage[key] for key in usage}
+def save(*rows):
+ stamp=datetime.datetime.now(datetime.timezone.utc).isoformat()
+ with (folder/f'rollout-test-{thread}.jsonl').open('a') as stream:
+  for row in rows: stream.write(json.dumps({'timestamp':stamp,**row})+'\n')
+def say(**event): print(json.dumps(event),flush=True)
+say(type='thread.started',thread_id=thread);say(type='turn.started')
+save({'type':'session_meta','payload':{'id':thread}},
+     {'type':'turn_context','payload':{'model':'fake-codex','effort':'max'}},
+     {'type':'event_msg','payload':{'type':'task_started','turn_id':turn}},
+     {'type':'token_usage_record','payload':{'thread_id':thread,'turn_id':turn,'root_turn_id':turn,
+      'response_id':f'{turn}-0','usage':usage}},
+     {'type':'event_msg','payload':{'type':'token_count','info':{'total_token_usage':total,
+      'last_token_usage':usage}}},
+     {'type':'event_msg','payload':{'type':'task_complete','turn_id':turn}})
+say(type='item.completed',item={'type':'agent_message','text':'Complete proof.'})
+say(type='turn.completed',usage=total)
 '''
 
 # A harness that opens a thread and closes the app-server without asking for any model work,
@@ -467,6 +540,46 @@ class CliEpisodeTests(CliFolder):
         self.assertEqual(launch['command'].count('--json'),1)
         self.assertEqual(launch['route'],{'provider':'openai','openai_base_url':None,'from':'built-in'})
 
+    def test_the_transports_requests_are_kept_beside_the_work_folder(self):
+        # The shim's request files name host paths (its cwd); the model's commands see the work
+        # folder (as /work under work_mount), so the requests are kept beside it, writable by the
+        # harness alone (review of 2026-10-21).
+        finish=('import os\npathlib.Path(a.output).write_text(json.dumps({"listing":sorted(os.listdir(".")),'
+                '"requests":os.environ["MH_CLI_REQUESTS"],"work":os.getcwd()}))')
+        result=self.harness(self.candidate(finish=finish),[self.fake()],sandbox=False)
+        self.assertEqual(result['status'],'ok',result)
+        seen=json.loads(self.solver('proof.md').read_text())
+        self.assertNotIn('.mh-cli-requests',seen['listing'])
+        requests,work=Path(seen['requests']),Path(seen['work'])
+        self.assertEqual(requests.name,'cli-requests')
+        self.assertEqual(requests.parent,work.parent)  # the episode's folder, beside the work folder
+        self.assertEqual(result['calls'],1)
+        # An episode of an earlier build kept them in the work folder: a resume removes them.
+        source=self.file('bundle/harness.py','HARNESS_API="codex-cli-v1"\n')
+        episode=cli_episode.CliEpisode(source,'Problem',[codex_student()],{},self.root/'solver-002',
+                                      sandbox_root=self.root/'sandbox',sandbox=False)
+        episode.directory.mkdir();episode.prepare()
+        old=episode.work/'.mh-cli-requests'/('0'*32)
+        old.mkdir(parents=True);(old/'request.json').write_text('{"cwd":"/host/path"}')
+        (episode.request_root/('1'*32)).mkdir()
+        episode.prepare()
+        self.assertFalse((episode.work/'.mh-cli-requests').exists())
+        self.assertEqual(list(episode.request_root.iterdir()),[])
+        # The model's commands are granted nothing that holds them.
+        granted=[Path(key) for key in episode.base_entries() if not key.startswith(':')]
+        self.assertEqual([path for path in granted if path==episode.request_root
+                          or path in episode.request_root.parents],[])
+
+    def test_a_catalog_past_the_feature_gates_is_refused_before_native_cli_launch(self):
+        # model_catalog_json is the harness's, but not the tools the policy's gates decide.
+        setup=('pathlib.Path("catalog.json").write_text(json.dumps({"models":[{"slug":"gpt-6.1-sol",'
+               '"experimental_supported_tools":["request_user_input_async"]}]}))')
+        command='["codex","exec","-c","model_catalog_json=catalog.json","--json","-"]'
+        result=self.harness(self.candidate(command,setup=setup),[self.fake()],sandbox=False)
+        self.assertEqual(result['status'],'candidate_error',result)
+        self.assertIn('experimental_supported_tools is controlled by the launcher',result['error'])
+        self.assertFalse(self.solver('call-001','launch.json').exists())  # no Codex started
+
     def test_candidate_model_override_is_rejected_before_native_cli_launch(self):
         result=self.harness(self.candidate('["codex","exec","--model","other","-"]'),
                             [self.fake()],sandbox=False)
@@ -523,6 +636,106 @@ pathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('Invented answer
         self.assertEqual(result['limit'],'tokens')
         self.assertEqual(result['usage']['fake-codex']['input'],100)
         self.assertLess(time.monotonic()-started,10)
+
+    # exec reports usage only when its turn ends: the evaluator reads the counters Codex saves
+    # after each response meanwhile. One response of FAKE_LIVE_EXEC weighs 232 tokens.
+    def live(self, **environment):
+        return self.fake(FAKE_LIVE_EXEC,**{'FAKE_RESPONSES':'2','FAKE_RESUMED':'0',
+                                           'FAKE_EVERY':'0.05',**environment})
+
+    def answered(self, call):
+        """The responses of a call's own (each counted once)."""
+        return len(json.loads(self.solver(call,'observer.json').read_text())['threads'][0]['response_ids'])
+
+    def test_token_limit_stops_a_long_exec_turn_mid_turn(self):
+        started=time.monotonic()
+        result=self.harness(self.candidate(),[self.live(FAKE_RESPONSES='40',FAKE_EVERY='0.2')],
+                            sandbox=False,problem_token_limit=600)
+        self.assertEqual((result['status'],result['limit']),('limit','tokens'),result)
+        self.assertLess(time.monotonic()-started,6)  # the whole turn takes 8 s
+        answered=self.answered('call-001')
+        self.assertTrue(3<=answered<40,answered)
+        # Every response the rollout holds, once: the live figures never counted more.
+        self.assertEqual(result['usage']['fake-codex']['input'],100*answered)
+        call=json.loads(self.solver('state.json').read_text())['calls'][0]
+        usage=json.loads(self.solver('call-001','usage.json').read_text())[0]
+        self.assertEqual(call['usage'],{key:value for key,value in runtime.token_breakdown(
+            {'input':usage['input_tokens'],'cached':usage['cached_input_tokens'],
+             'output':usage['output_tokens'],'reasoning':usage['reasoning_output_tokens']}).items()
+            if key!='total'})
+
+    def test_live_metered_exec_and_its_resume_count_each_response_once(self):
+        live=[]
+        poll=cli_observer.Observer.poll
+        def watched(observer):
+            poll(observer)
+            if observer._last_published:
+                live.append((observer.directory.name,observer._last_published['input']))
+        with patch.object(cli_episode,'METER_SECONDS',.02),patch.object(cli_observer.Observer,'poll',watched):
+            result=self.harness(self.candidate(RESUME[0],setup=RESUME[1]),
+                                [self.live(FAKE_RESPONSES='3',FAKE_RESUMED='4',FAKE_EVERY='0.3')],sandbox=False)
+        self.assertEqual(result['status'],'ok',result)
+        self.assertEqual([self.answered('call-001'),self.answered('call-002')],[3,4])
+        # Each call's live figures grow from its own first response (the resumed one's from the
+        # thread's earlier total: its turn.completed has all 7), one response at a time.
+        for call,count in (('call-001',3),('call-002',4)):
+            figures=sorted({value for name,value in live if name==call})
+            self.assertGreater(len(figures),1,live)
+            self.assertEqual(figures[0],100,live)
+            self.assertTrue(set(figures)<={100*n for n in range(1,count+1)},live)
+        calls=json.loads(self.solver('state.json').read_text())['calls']
+        self.assertEqual([c['usage']['fresh_input'] for c in calls],[3*80,4*80])
+        self.assertEqual(result['usage']['fake-codex']['input'],700)
+        for call in ('call-001','call-002'):
+            self.assertFalse(json.loads(self.solver(call,'observer.json').read_text())['partial'])
+        self.assertTrue(result['profile']['reported_usage_reconciled'],result['profile'])
+        self.assertFalse(result['profile']['usage_may_be_missing'],result['profile'])
+
+    def test_token_limit_stops_a_resumed_exec_turn_only_for_its_own_responses(self):
+        # The cap (just under 5 responses) stops the resumed turn at its third response: the
+        # thread's earlier 2 responses are not spent again.
+        with patch.object(cli_episode,'METER_SECONDS',.02):
+            result=self.harness(self.candidate(RESUME[0],setup=RESUME[1]),
+                                [self.live(FAKE_RESPONSES='2',FAKE_RESUMED='30',FAKE_EVERY='0.4')],
+                                sandbox=False,problem_token_limit=5*232-50)
+        self.assertEqual((result['status'],result['limit']),('limit','tokens'),result)
+        answered=self.answered('call-002')
+        self.assertIn(answered,(3,4))
+        self.assertEqual(result['usage']['fake-codex']['input'],100*(2+answered))
+
+    def test_an_exec_fork_counts_only_its_own_responses(self):
+        # `exec fork live-thread` starts a thread whose running total goes on from its source's
+        # (100 input tokens): its own response (200) alone is its spending, live and at its end.
+        # Until 2026-10-21 it was metered from zero: 100+300, and its call uncertain.
+        live=[]
+        poll=cli_observer.Observer.poll
+        def watched(observer):
+            poll(observer)
+            if observer._last_published:
+                live.append((observer.directory.name,observer._last_published['input']))
+        fork=('["codex","exec","fork","live-thread","--json","-"]',
+              'subprocess.run(["codex","exec","--json","-"],input="Solve",text=True,check=True,capture_output=True)')
+        with patch.object(cli_episode,'METER_SECONDS',.02),patch.object(cli_observer.Observer,'poll',watched):
+            result=self.harness(self.candidate(*fork),[self.fake(FAKE_FORK_EXEC)],sandbox=False)
+        self.assertEqual(result['status'],'ok',result)
+        self.assertEqual(result['usage']['fake-codex']['input'],100+200)
+        calls=json.loads(self.solver('state.json').read_text())['calls']
+        self.assertEqual([c['usage']['fresh_input'] for c in calls],[100-20,200-20])
+        for call in ('call-001','call-002'):
+            self.assertFalse(json.loads(self.solver(call,'observer.json').read_text())['partial'])
+        self.assertTrue({value for name,value in live if name=='call-002'}<={200},live)
+        self.assertFalse(result['profile']['usage_may_be_missing'],result['profile'])
+
+    def test_app_server_processes_are_not_polled(self):
+        transports=[]
+        poll=cli_observer.Observer.poll
+        def watched(observer):
+            transports.append(observer.transport);poll(observer)
+        with patch.object(cli_observer.Observer,'poll',watched):
+            result=self.harness(APP_HARNESS,[self.fake(FAKE_CHILD_SERVER)],sandbox=False)
+        self.assertEqual(result['status'],'ok',result)
+        self.assertEqual(result['usage']['fake-codex']['input'],100+50+7)
+        self.assertEqual(transports,[])
 
     def test_standalone_goal_seed_uses_app_server_and_observed_rollouts(self):
         source=SEED_FAKE.replace("root = pathlib.Path(os.environ['FAKE_ROOT'])",
@@ -788,6 +1001,22 @@ pathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('Invented answer
         self.assertTrue(self.measurement_valid(profile),profile)
         self.assertEqual((profile['provider_failed_turns'],profile['retries']),(1,5))
 
+    def test_a_harness_that_recovers_from_a_provider_failure_and_then_fails_is_not_discarded(self):
+        # Real transport, the exec stand-in: its first start fails with a code Codex names as the
+        # provider's (server_overloaded in the session file), the next one completes.
+        fake=lambda: self.fake(EXEC_STARTS,FAKE_SCENARIO='stream_failure',FAKE_CODE='server_overloaded')  # noqa: E731
+        failed=self.harness(self.candidate(),[fake()],sandbox=False)
+        self.assertEqual(failed['status'],'discarded',failed)  # the run ended in it
+        self.assertEqual(self.observed('call-001')['provider_failures'][0]['codes'],['serverOverloaded'])
+        # Each episode has a Codex home of its own: here too the first start fails.
+        setup="first=subprocess.run(['codex','exec','--json','-'],input='Solve',text=True,capture_output=True)"
+        result=self.harness(self.candidate(setup=setup,finish='raise RuntimeError("nothing worth returning")'),
+                            [fake()],sandbox=False,name='solver-002')
+        self.assertEqual(result['status'],'candidate_error',result)
+        self.assertIn('nothing worth returning',result['error'])
+        later=json.loads(self.solver('call-002','observer.json',name='solver-002').read_text())
+        self.assertIsNotNone(later['last_completed_at'])
+
     def test_usage_limit_pause_then_continue_resets_the_usage_limited_goal(self):
         # Codex 0.160.0 saves the goal as usageLimited; Continue resumes the thread, and the
         # shipped seed resets the goal with a new turn instead of stopping.
@@ -1032,6 +1261,96 @@ class BoundaryTests(CliFolder):
         episode.directory.mkdir()
         episode.prepare()
         return episode
+
+    def test_the_runs_fixed_settings_are_pinned_on_every_process_and_thread(self):
+        # models.<name>.fixed_settings (the matharena workflow: no hosted web search and no shell):
+        # set after the candidate's own flags and pinned in every thread's config, also when the
+        # candidate never names them (Codex's own default is a shell); another value is refused.
+        source=self.file('bundle/harness.py','HARNESS_API="codex-cli-v1"\n')
+        model={**codex_student(),'web_search':'disabled',
+               'fixed_settings':{'web_search':'disabled','features.shell_tool':False}}
+        episode=cli_episode.CliEpisode(source,'Problem',[model],{},self.root/'solver',
+                                      sandbox_root=self.root/'sandbox',sandbox=False)
+        episode.directory.mkdir();episode.prepare()
+        directory=self.root/'call';directory.mkdir()
+        for argv in (['app-server','--stdio','-c','model_verbosity="low"'],
+                     ['exec','-c','model_verbosity="low"','-']):
+            with self.subTest(argv=argv):
+                command,_=episode.command(argv,episode.work,directory)
+                values=[command[i+1] for i,arg in enumerate(command) if arg=='-c']
+                for flag in ('web_search="disabled"','features.shell_tool=false'):
+                    self.assertGreater(len(values)-1-values[::-1].index(flag),
+                                       values.index('model_verbosity="low"'))
+        for method,params in (('thread/start',{'config':{'features':{'goals':True}}}),
+                              ('thread/resume',{'threadId':'root-thread'}),
+                              ('thread/fork',{'threadId':'root-thread','config':{'web_search':'disabled'}})):
+            with self.subTest(method=method):
+                config=episode.rpc_isolation({'id':1,'method':method,'params':params})['params']['config']
+                self.assertEqual((config['web_search'],config['features']['shell_tool']),('disabled',False))
+        for argv in (['exec','-c','web_search="live"','-'],['app-server','--stdio','--enable','shell_tool']):
+            with self.subTest(argv=argv),self.assertRaises(ValueError):
+                episode.command(argv,episode.work,directory)
+
+    def test_a_fixed_compact_limit_wins_over_compact_tokens(self):
+        source=self.file('bundle/harness.py','HARNESS_API="codex-cli-v1"\n')
+        model={**codex_student(),'compact_tokens':150000,
+               'fixed_settings':{'model_auto_compact_token_limit':100000}}
+        episode=cli_episode.CliEpisode(source,'Problem',[model],{},self.root/'solver',
+                                      sandbox_root=self.root/'sandbox',sandbox=False)
+        episode.directory.mkdir();episode.prepare()
+        directory=self.root/'call';directory.mkdir()
+        command,settings=episode.command(['exec','-'],episode.work,directory)
+        values={command[i+1] for i,arg in enumerate(command)
+                if arg=='-c' and command[i+1].startswith('model_auto_compact_token_limit=')}
+        self.assertEqual((values,settings['model_auto_compact_token_limit']),
+                         ({'model_auto_compact_token_limit=100000'},100000))
+        config=episode.rpc_isolation({'id':1,'method':'thread/start','params':{}})['params']['config']
+        self.assertEqual(config['model_auto_compact_token_limit'],100000)
+
+    def test_a_whole_table_cannot_drop_a_default_the_harness_may_not_set(self):
+        # runner.codex_settings leaves Codex's sleep and request_user_input tools and its environment
+        # text out. A harness may give a whole features or tools table, and Codex then replaces every
+        # default under it, so the defaults it could not set itself are pinned after its flags and
+        # in every thread's config.
+        trims={**runtime.CODEX_TRIMS,'features.sleep_tool':False,
+               'tools.experimental_request_user_input.enabled':False,'include_environment_context':False}
+        with patch.object(runtime,'CODEX_TRIMS',trims):
+            episode=self.episode()
+            self.assertEqual(episode.unsettable_trims(),{'features.sleep_tool':False,
+                'tools.experimental_request_user_input.enabled':False,'include_environment_context':False})
+            directory=self.root/'call';directory.mkdir()
+            command,_=episode.command(['exec','-c','features={goals=true}','-c',
+                                       'tools={update_plan={enabled=false}}','-'],episode.work,directory)
+            values=[command[i+1] for i,arg in enumerate(command) if arg=='-c']
+            for flag in ('features.sleep_tool=false','tools.experimental_request_user_input.enabled=false',
+                         'include_environment_context=false'):
+                with self.subTest(flag=flag):
+                    self.assertGreater(len(values)-1-values[::-1].index(flag),
+                                       values.index('tools={update_plan={enabled=false}}'))
+            for method,params in (('thread/start',{'config':{'features':{'goals':True}}}),
+                                  ('thread/resume',{'threadId':'root-thread',
+                                                    'config':{'tools':{'update_plan':{'enabled':True}}}})):
+                with self.subTest(method=method):
+                    config=episode.rpc_isolation({'id':1,'method':method,'params':params})['params']['config']
+                    self.assertEqual((config['features']['sleep_tool'],
+                                      config['tools']['experimental_request_user_input']['enabled'],
+                                      config['include_environment_context']),(False,False,False))
+
+    def test_a_threads_empty_base_instructions_reach_codex(self):
+        # The matharena seed sends MathArena's message with no base instructions of Codex's own
+        # (baseInstructions ""): the transport passes the field on, on every thread operation.
+        episode=self.episode()
+        policy=FixedPolicy(episode.model)
+        policy.validate_argv(['app-server','--stdio'],episode.work,episode.work)  # binds the CLI's cwd
+        for method,extra in (('thread/start',{'ephemeral':False}),
+                             ('thread/resume',{'threadId':'root-thread','excludeTurns':False}),
+                             ('thread/fork',{'threadId':'root-thread','lastTurnId':'turn-1'})):
+            with self.subTest(method=method):
+                message=policy.validate_rpc({'id':1,'method':method,'params':{'model':'fake-codex',
+                    'config':{},'cwd':str(episode.work),'approvalPolicy':'never','baseInstructions':'',**extra}})
+                params=episode.rpc_isolation(message,policy=policy)['params']
+                self.assertEqual(params['baseInstructions'],'')
+                for key,value in extra.items(): self.assertEqual(params[key],value)
 
     def test_harness_gets_exactly_the_four_arguments(self):
         import ast
@@ -1387,6 +1706,48 @@ class BoundaryTests(CliFolder):
                               config['check_for_update_on_startup']),('none','auto',150000,'none',False))
         finally: server.close()
 
+    def test_native_config_keeps_the_runs_fixed_settings_after_candidate_tables(self):
+        # The shipped workflow: its runner.codex_settings and its base model's fixed_settings (no
+        # web search, no login shell, no shell snapshot) as Codex itself resolves them after a
+        # harness's whole tables. No model is called, and a closed proxy keeps the CLI off the
+        # network.
+        if not shutil.which('codex'): self.skipTest('No native Codex available')
+        import workflow
+        from appserver import AppServer
+        shipped=workflow.load(Path(runtime.ROOT)/'workflows'/'workflow.yaml')[0]
+        trims=dict(shipped.runner['codex_settings'])
+        base=shipped.models['base_model']
+        model={**codex_student(),'web_search':base['web_search'],'fixed_settings':base['fixed_settings']}
+        source=self.file('bundle/harness.py','HARNESS_API="codex-cli-v1"\n')
+        with patch.object(runtime,'CODEX_TRIMS',trims):
+            episode=cli_episode.CliEpisode(source,'Problem',[model],{},self.root/'solver',
+                                          sandbox_root=self.root/'sandbox',sandbox=False)
+            episode.directory.mkdir();episode.prepare()
+            episode.cli_environment=cli_episode.cli_environment.resolve({'command':['codex']})
+            directory=self.root/'native-config';directory.mkdir()
+            argv=['app-server','--stdio','-cfeatures={goals=true}','-ctools={update_plan={enabled=false}}']
+            command,_=episode.command(argv,episode.work,directory,transport='app-server')
+        closed='http://127.0.0.1:9'
+        server=AppServer(command,cwd=episode.work,
+            env={**runtime.child_environment(),'CODEX_HOME':str(episode.home),'HTTPS_PROXY':closed,
+                 'HTTP_PROXY':closed,'ALL_PROXY':closed,'NO_PROXY':''},
+            stderr_path=directory/'stderr.txt')
+        try:
+            server.request('initialize',{'clientInfo':{'name':'policy-test','version':'1'},
+                'capabilities':{'experimentalApi':True}},timeout=10)
+            server.notify('initialized')
+            config=server.request('config/read',{'includeLayers':False,'cwd':str(episode.work)},timeout=10)['config']
+            self.assertEqual(config['web_search'],'disabled')
+            self.assertIs(config['allow_login_shell'],False)
+            self.assertIs(config['features']['shell_snapshot'],False)
+            self.assertIs(config['features']['goals'],True)  # the harness's own choice
+            self.assertIs(config['features']['sleep_tool'],False)  # (config/read shows no tools.experimental_*)
+            for key in ('include_permissions_instructions','include_collaboration_mode_instructions',
+                        'include_environment_context'):
+                with self.subTest(key=key):
+                    self.assertIs(config[key],False)
+        finally: server.close()
+
     def test_resolved_server_model_mismatch_is_rejected(self):
         policy=FixedPolicy({'model':'fixed','effort':'max'})
         for result in ({'model':'different'},{'reasoningEffort':'low'},{'modelProvider':'other'},
@@ -1453,15 +1814,52 @@ class BoundaryTests(CliFolder):
         episode.outcome={'status':'error','error':'The harness raised'}
         call=episode.directory/'call-001';call.mkdir()
         episode.journal={1:{'number':1,'dir':'call-001','model':'fake-codex','state':'done','usage':{'fresh_input':10}}}
+        at='2026-10-21T10:00:00.000+00:00'
         for codes,status in (([],'candidate_error'),(['responseStreamDisconnected'],'discarded')):
             with self.subTest(codes=codes):
                 runtime.write_json(call/'observer.json',{'version':1,'partial':False,'errors':[],'threads':[],
-                    'provider_failures':[{'thread':'t','turn':'exec','message':'stream error','codes':codes}]})
+                    'provider_failures':[{'thread':'t','turn':'exec','message':'stream error','codes':codes,'at':at}]})
                 self.assertEqual(episode.ending()[0],status)
         # an uncertainty that is not the evaluator's own keeps the failure the harness's
         runtime.write_json(call/'observer.json',{'version':1,'partial':True,'errors':['t: the harness interrupted a turn'],
-            'threads':[],'provider_failures':[{'thread':'t','turn':'x','message':'m','codes':['responseStreamDisconnected']}]})
+            'threads':[],'provider_failures':[{'thread':'t','turn':'x','message':'m','codes':['responseStreamDisconnected'],'at':at}]})
         self.assertEqual(episode.ending()[0],'candidate_error')
+
+    def test_a_provider_failure_discards_a_failed_run_only_when_the_run_ended_in_it(self):
+        # A harness that went on after a provider failure and then failed failed by itself: else
+        # a harness could drop every run that ever met one from the averages by failing on
+        # purpose when it goes badly (review of 2026-10-21). Discarded only when the call that
+        # ended last ended in it and no turn of any call completed after the run's last one.
+        import types
+        episode=self.episode()
+        episode.ready=True;episode.process=types.SimpleNamespace(returncode=0)
+        episode.outcome={'status':'error','error':'The harness raised'}
+        def at(second): return f'2026-10-21T10:00:{second:02d}.000+00:00'
+        def failure(second): return {'thread':'t','turn':'u','message':'m','codes':['serverOverloaded'],'at':at(second)}
+        def call(failures=(),completed=None,ended=None):
+            return {'version':1,'partial':False,'errors':[],'threads':[],'provider_failures':list(failures),
+                    'last_completed_at':None if completed is None else at(completed),
+                    'ended_at':None if ended is None else at(ended)}
+        cases=(
+            ('it failed straight away',[call([failure(5)],ended=6)],'discarded'),
+            ('a turn completed before the failure',[call([failure(5)],completed=3,ended=6)],'discarded'),
+            ('it went on and a turn completed',[call([failure(5)],ended=6),call(completed=9,ended=10)],'candidate_error'),
+            ('a turn completed after it in the same call',[call([failure(5)],completed=7,ended=8)],'candidate_error'),
+            ('its last call failed otherwise',[call([failure(5)],ended=6),call(ended=10)],'candidate_error'),
+            ('the provider kept failing',[call([failure(5)],ended=6),call([failure(9)],ended=10)],'discarded'),
+            ('another call completed a turn after the last failure',
+             [call(completed=9,ended=10),call([failure(8)],ended=12)],'candidate_error'),
+            ('records of an earlier build: the last call by number',[call([failure(5)]),call([failure(9)])],'discarded'),
+        )
+        for name,calls,status in cases:
+            with self.subTest(name):
+                episode.journal={}
+                for number,observed in enumerate(calls,1):
+                    folder=episode.directory/f'call-{number:03d}';folder.mkdir(exist_ok=True)
+                    runtime.write_json(folder/'observer.json',observed)
+                    episode.journal[number]={'number':number,'dir':folder.name,'model':'fake-codex',
+                                             'state':'failed','usage':{'fresh_input':10}}
+                self.assertEqual(episode.ending()[0],status)
 
     def test_a_record_gap_with_a_transient_codex_does_not_name_stays_the_harnesss(self):
         # A gap in the request records ("live usage exceeds persisted request coverage") that

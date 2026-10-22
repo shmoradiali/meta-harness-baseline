@@ -34,6 +34,18 @@ class ContractTests(unittest.TestCase):
             "model": "gpt-6.1-sol", "reasoning_effort": "max", "fast": False,
         })
 
+    def test_fixed_settings_are_frozen_with_the_model(self):
+        # models.<name>.fixed_settings (the matharena workflow: no web search, no shell) cannot
+        # change within a run, as the model and its effort cannot.
+        fixed = {"web_search": "disabled", "features.shell_tool": False}
+        self.freeze(web_search="disabled", fixed_settings=fixed)
+        frozen = json.loads((self.records / "fixed-base-model.json").read_text())
+        self.assertEqual(frozen["fixed_settings"], {"features.shell_tool": False, "web_search": "disabled"})
+        self.freeze(web_search="disabled", fixed_settings=dict(reversed(list(fixed.items()))))
+        for change in ({}, {"web_search": "live"}, {**fixed, "features.shell_tool": True}):
+            with self.subTest(change=change), self.assertRaises(steps.Blocked):
+                self.freeze(web_search="disabled", fixed_settings=change)
+
     def test_each_fixed_setting_rejects_change_in_existing_run(self):
         self.freeze()
         for change in ({"model": "other"}, {"effort": "low"}, {"fast": True}):
@@ -150,10 +162,12 @@ class CodexCheckTests(unittest.TestCase):
         path.start()
         self.addCleanup(path.stop)
 
-    def check(self, command, sandbox=True):
+    def check(self, command, sandbox=True, fixed=None, extra=""):
         config = self.root / "workflows" / "workflow.yaml"
         config.parent.mkdir(exist_ok=True)
-        config.write_text(CODEX_CHECK.replace("COMMAND", json.dumps(command))
+        text = CODEX_CHECK if fixed is None else CODEX_CHECK.replace(
+            "    web_search: disabled\n", f"    web_search: disabled\n    fixed_settings: {fixed}\n{extra}")
+        config.write_text(text.replace("COMMAND", json.dumps(command))
                           .replace("AUTH", str(self.root / "auth"))
                           .replace("SANDBOX", json.dumps(sandbox)), encoding="utf-8")
         loaded, notes = workflow.load(config)
@@ -173,6 +187,26 @@ class CodexCheckTests(unittest.TestCase):
     def test_a_pinned_native_codex_is_no_warning_whatever_path_names(self):
         self.assertEqual(self.check([str(self.native)]), [])
 
+    def test_fixed_settings_the_policy_cannot_take_are_a_warning(self):
+        # models.<name>.fixed_settings (the matharena workflow: no web search, no shell): as
+        # cli_episode builds the policy when a run starts.
+        self.assertEqual(self.check([str(self.native)],
+                                    fixed='{web_search: disabled, features.shell_tool: false}'), [])
+        for fixed, why in (('{web_search: everywhere}', "web_search must be disabled, cached, or live"),
+                           ('{features.apps: true}', "features.apps is fixed at False"),
+                           ('{model: other}', "model is fixed at 'gpt-test'")):
+            with self.subTest(fixed=fixed):
+                (found,) = self.check([str(self.native)], fixed=fixed)
+                self.assertEqual(found["where"], "models.base_model.fixed_settings")
+                self.assertIn(why, found["text"])
+                self.assertIn("every run of steps.solver fails as it starts", found["text"])
+
+    def test_a_model_the_policy_cannot_take_is_a_warning_on_the_model_not_a_crash(self):
+        (found,) = self.check([str(self.native)], fixed="{agents.max_threads: 2}",
+                              extra="    agent_threads: null\n")
+        self.assertEqual(found["where"], "models.base_model")
+        self.assertIn("agent_threads must be a positive integer", found["text"])
+
     def test_the_harness_sandbox_launcher_is_resolved_too(self):
         with patch.object(engine.cli_environment, "sandbox_command",
                           side_effect=ValueError("no launcher")):
@@ -187,8 +221,8 @@ if __name__ == "__main__":
 
 
 class DiscardFormulaTests(unittest.TestCase):
-    """The top-eight workflow's result formulas and summary (the user's discard rule, 2026-10-16):
-    a discarded run is left out of every candidate figure, a wrong answer is never discarded."""
+    """The shipped workflow's result formulas and summary (the user's discard rule, 2026-10-16): a
+    discarded run is left out of every figure, a failure is never discarded."""
 
     def test_categories_scores_and_the_summary_leave_discarded_runs_out(self):
         import steps
@@ -197,38 +231,42 @@ class DiscardFormulaTests(unittest.TestCase):
         wf, _ = workflow.load(str(root / "workflows" / "workflow.yaml"))
         evaluation = wf.steps["evaluation"]
         compute = [s for s in evaluation["do"] if s.get("id") == "result"][0]["compute"]
-        shares = {key: 0.0 for key in ("reasoning", "output", "web", "shell", "tool_outputs",
-                                       "turn_inputs", "system_prefix", "compaction", "cache_misses",
-                                       "other")}
-        rest = {"weighted_real": 1.0, "interruptions": 0, "interruption_weighted": 0.0,
-                "compaction_weighted": 0.0, "requests": 1, "shares": shares,
-                "pause_stopped_calls": 0, "provider_failed_turns": 0, "retries": 0}
+        rest = {"weighted_real": 123.0, "interruptions": 0, "interruption_weighted": 0.0,
+                "compaction_weighted": 0.0, "requests": 1}
         bad = {**rest, "ok": False, "complete": True, "reported_usage_reconciled": True,
                "usage_may_be_missing": True, "weighted_all": 1.0}
         good = {**rest, "ok": True, "complete": True, "reported_usage_reconciled": True,
                 "usage_may_be_missing": False, "weighted_all": 123.0}
+        uncertain = {**good, "usage_may_be_missing": True}
         cases = {
             "transport discarded": ({"status": "discarded", "profile": bad}, None, ("DISCARDED", 0, True)),
-            "uncertain pass": ({"status": "ok", "profile": bad}, {"category": "PASS", "score": 1}, ("DISCARDED", 0, True)),
-            "uncertain reject": ({"status": "ok", "profile": bad}, {"category": "REJECT", "score": 0}, ("REJECT", 0, False)),
+            "uncertain pass": ({"status": "ok", "profile": uncertain}, {"category": "PASS", "score": 1},
+                               ("DISCARDED", 0, True)),
+            "uncertain partial": ({"status": "ok", "profile": uncertain}, {"category": "PARTIAL", "score": 2 / 3},
+                                  ("DISCARDED", 0, True)),
+            "uncertain reject": ({"status": "ok", "profile": uncertain}, {"category": "REJECT", "score": 0},
+                                 ("REJECT", 0, False)),
             "certified pass": ({"status": "ok", "profile": good}, {"category": "PASS", "score": 1}, ("PASS", 1, False)),
             "harness failure": ({"status": "candidate_error", "profile": bad}, None, ("HARNESS_FAILURE", 0, False)),
         }
         items = []
         for name, (solver, verdict, expected) in cases.items():
-            names = {"solver": {"draft": "", **solver}, "verdict": verdict,
-                     "limits": {"problem_token_limit": 10000000}, "draft_counts": False}
+            solver = {"draft": "", "tokens": {"total": 1, "weighted": 1.0}, "seconds": 1, "calls": 1,
+                      "memory_peak_mb": 1, **solver}
+            names = {**wf.sections, "solver": solver, "verdict": verdict, "draft_counts": True,
+                     "setup": {"proof": False, "cap": 10000000}}
             result = {}
-            for key in ("judged", "measurement_valid", "discarded", "category", "score", "cap",
-                        "spent", "effective_tokens"):
+            for key in ("judged", "measurement_valid", "discarded", "category", "score", "cap", "spent",
+                        "cost_usd"):
                 result[key] = workflow.formula(compute[key], {**names, **result})
             with self.subTest(case=name):
                 self.assertEqual((result["category"], result["score"], result["discarded"]), expected)
-            items.append({"problem": {"id": name, "base": name, "tier": "search"},
-                          "solver": {"draft": "", "tokens": {"total": 1, "weighted": 1.0}, "seconds": 1,
-                                     "calls": 1, "memory_peak_mb": 1, **solver},
-                          "result": result})
+                # The cost is what the run used (its profile, else its live meter), never the cap.
+                self.assertEqual(result["spent"], 123.0 if solver["profile"]["ok"] else 1.0)
+            items.append({"problem": {"id": name, "base": name, "tier": "search"}, "setup": names["setup"],
+                          "solver": solver, "result": result})
         summary = steps.aggregate(evaluation["summary"], items)
-        self.assertEqual(summary["discarded"], 2)
-        self.assertEqual(summary["cand_runs"], 3)  # the reject, the pass, the harness failure
-        self.assertEqual(summary["cand_pass"], 1)
+        self.assertEqual((summary["runs"], summary["discarded"]), (6, 3))
+        # The reject, the pass and the harness failure, one problem each: (0 + 1 + 0) / 3.
+        self.assertEqual(summary["expected_performance"], 0.333)
+        self.assertEqual(summary["expected_cost"], round((123.0 + 123.0 + 1.0) / 3, 3))

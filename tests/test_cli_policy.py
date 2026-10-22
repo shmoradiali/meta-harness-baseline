@@ -1,6 +1,7 @@
 """Offline policy tests: no model requests, credentials, or live processes."""
 
 import copy
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -160,6 +161,50 @@ class FixedSettingsTests(PolicyCase):
                 self.argv("exec", "--enable", flag, "-")
         with self.assertRaises(ValueError):
             self.argv("exec", "-c", 'web_search="unrestricted"', "-")
+
+
+class SettingsFixedByTheRunTests(PolicyCase):
+    """models.<name>.fixed_settings: settings a harness could otherwise give, fixed by the run (the
+    matharena workflow: no hosted web search and no shell, as in MathArena's protocol)."""
+
+    def setUp(self):
+        super().setUp()
+        self.policy = FixedPolicy({"model": "gpt-6.1-sol", "effort": "max", "web_search": "disabled",
+                                   "fixed_settings": {"web_search": "disabled",
+                                                      "features.shell_tool": False}})
+
+    def test_the_fixed_value_is_accepted_and_every_other_is_refused(self):
+        self.argv("app-server", "--stdio", "-c", 'web_search="disabled"', "-c", "features.shell_tool=false")
+        for args in (["-c", 'web_search="live"'], ["-c", 'web_search="cached"'],
+                     ["-c", "features.shell_tool=true"], ["--enable", "shell_tool"],
+                     ["-c", "features={shell_tool=true}"], ['-cweb_search="live"']):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                self.argv("exec", *args, "-")
+        for config in ({"web_search": "live"}, {"features": {"shell_tool": True}},
+                       {"features.shell_tool": True}):
+            for method in ("thread/start", "thread/fork"):
+                with self.subTest(config=config, method=method), self.assertRaises(ValueError):
+                    self.rpc(method, threadId="t1", config=config)
+        # The harness's other choices stay its own.
+        self.argv("exec", "-c", 'model_verbosity="low"', "-c", "features={goals=true,shell_tool=false}", "-")
+        self.rpc("thread/start", config={"model_verbosity": "low", "features": {"goals": False}})
+
+    def test_only_a_value_a_harness_could_give_can_be_fixed(self):
+        for given in ({"web_search": "everywhere"}, {"features.apps": True}, {"model": "other"},
+                      {"features.network_proxy": False}, {"model_instructions_file": "rules.md"},
+                      {"notify": []}, {"features": {}}, "web_search=disabled"):
+            with self.subTest(given=given), self.assertRaises(ValueError):
+                FixedPolicy({"model": "m", "effort": "max", "fixed_settings": given})
+        nested = FixedPolicy({"model": "m", "effort": "max",
+                              "fixed_settings": {"features": {"shell_tool": False}}})
+        self.assertEqual(nested.fixed_settings, {"features.shell_tool": False})
+
+    def test_without_fixed_settings_the_harness_chooses_as_before(self):
+        # The cost-opt runs: the model's web_search is only a default, and the shell is the harness's.
+        self.assertEqual(FixedPolicy({}).fixed_settings, {})
+        policy = FixedPolicy({"model": "m", "effort": "max", "web_search": "disabled"})
+        policy.validate_argv(["exec", "-c", 'web_search="live"', "-c", "features.shell_tool=true", "-"],
+                             self.work, self.work)
 
 
 class ArgvTests(PolicyCase):
@@ -353,6 +398,62 @@ class RpcTests(PolicyCase):
         result = self.policy.validate_rpc(message)
         self.assertEqual(result, message)
         self.assertIsNot(result, message)
+
+
+
+class CatalogTests(PolicyCase):
+    """A harness's model_catalog_json may tune its model's metadata, never what the feature gates
+    decide (review of 2026-10-21: tool_mode code_mode_only and experimental request_user_input or
+    clock tools got past them; a catalog without the fixed tier made Codex leave it out)."""
+
+    def seed(self):
+        root = Path(__file__).resolve().parent.parent
+        return json.loads((root / "seeds" / "baseline" / "catalog.json").read_text(encoding="utf-8"))
+
+    def check(self, catalog, policy=None):
+        (policy or self.policy).check_catalog(json.dumps(catalog).encode())
+
+    def test_the_seeds_catalog_and_what_a_harness_may_tune_pass(self):
+        catalog = self.seed()
+        self.check(catalog)
+        entry = catalog["models"][0]
+        entry.update(truncation_policy={"mode": "tokens", "limit": 5000}, context_window=400000,
+                     shell_type="shell_command", tool_mode="direct",
+                     model_messages={"instructions_template": "Solve it."})
+        self.check(catalog)
+
+    def test_what_the_feature_gates_decide_is_refused(self):
+        for key, value in (("tool_mode", "code_mode_only"), ("tool_mode", "code_mode"),
+                           ("experimental_supported_tools", ["request_user_input_async", "clock"]),
+                           ("use_responses_lite", True), ("use_responses_lite", 0),
+                           ("multi_agent_version", "v1"), ("multi_agent_reasoning_effort", "low"),
+                           ("default_service_tier", "priority")):
+            with self.subTest(key=key, value=value):
+                catalog = self.seed()
+                catalog["models"][0][key] = value
+                with self.assertRaisesRegex(ValueError, key):
+                    self.check(catalog)
+        # every model of it, whatever its slug
+        catalog = self.seed()
+        catalog["models"].append({**catalog["models"][0], "slug": "other", "tool_mode": "code_mode_only"})
+        with self.assertRaisesRegex(ValueError, "'other'"):
+            self.check(catalog)
+        for data in (b"not json", b"[]", b'{"models": {}}', b'{"models": [1]}'):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                self.policy.check_catalog(data)
+
+    def test_a_fixed_priority_tier_must_be_advertised(self):
+        fast = FixedPolicy({"model": "gpt-6.1-sol", "effort": "max", "fast": True})
+        catalog = self.seed()
+        with self.assertRaisesRegex(ValueError, "priority"):
+            self.check(catalog, fast)
+        catalog["models"][0]["service_tiers"] = [{"id": "priority", "name": "Fast", "description": ""}]
+        self.check(catalog, fast)
+        catalog["models"][0]["default_service_tier"] = "priority"
+        self.check(catalog, fast)
+        catalog["models"][0]["slug"] = "another-model"  # the fixed model falls back: no tier
+        with self.assertRaisesRegex(ValueError, "priority"):
+            self.check(catalog, fast)
 
 
 if __name__ == "__main__":

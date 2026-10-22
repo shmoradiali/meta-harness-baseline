@@ -1,6 +1,12 @@
 # Everything is ignored by default. Below, only the meta-harness CODE is added back (so that it can be
-# read and checked). Not added: test scripts, the UI's demo files, and anything that belongs to a
-# run (the seed harnesses, the problem set, answers, papers, memory, run folders): for those, an
+# read and checked), with the shipped seed harnesses (seeds/goal, seeds/baseline), the offline
+# regression tests listed at the end and, on the matharena branch, the 100 public problems with the
+# README the proposer reads (jobs/answer-*.md, jobs/proof-*.md, jobs/README.md), the dataset's
+# README, manifest, scoring reference and build script (datasets/matharena/README.md, MANIFEST.json,
+# reference.json, build.py) and the base model's toolchain installer (toolchain/install.sh,
+# toolchain/README.md). Not added: other test scripts, the UI's demo files, the private
+# references and judge-calibration items (datasets/matharena/references/, calibration/) and anything
+# else that belongs to a run (other problems, answers, papers, memory, run folders): for those, an
 # empty folder is kept with a .gitkeep file.
 *
 
@@ -17,7 +23,6 @@
 __pycache__/
 node_modules/
 /archive/
-/ui/tests/
 /ui/demo/
 /ui/.state/
 
@@ -42,15 +47,32 @@ node_modules/
 # --- Workflow files: the shipped one only (workflow.local.yaml is yours and stays out) -----------
 !/workflows/workflow.yaml
 
+# --- The base model's toolchain: the installer and its README (the toolchain itself is built
+# outside the repository, in ~/.local/share/mh-toolchain) ------------------------------------------
+!/toolchain/install.sh
+!/toolchain/README.md
+
 # --- The web UI's code ---------------------------------------------------------------------------
 !/ui/*.py
 !/ui/README.md
 !/ui/ruff.toml
 !/ui/static/**
+# Its offline tests: the matharena branch's own (the older ones were added by hand; fakerun.py and
+# support.py, which some import, stay local).
+!/ui/tests/test_demo.py
+!/ui/tests/test_figures.py
+!/ui/tests/test_hosts.py
+!/ui/tests/js/figures.mjs
 
 # --- Run-related folders: contents ignored, the empty folder kept ---------------------------------
 /jobs/*
 !/jobs/.gitkeep
+# The matharena branch: 100 problems of MathArena's ArxivMath and BrokenArxiv sets of September 2026
+# (public, CC BY-SA 4.0) under neutral ids, and the README the proposer reads. Their references are
+# never tracked (datasets/matharena/build.py).
+!/jobs/README.md
+!/jobs/answer-*.md
+!/jobs/proof-*.md
 /answers/*
 !/answers/.gitkeep
 /papers/*
@@ -65,8 +87,23 @@ node_modules/
 /seeds/goal/*
 !/seeds/goal/harness.py
 !/seeds/goal/README.md
+!/seeds/baseline/
+/seeds/baseline/*
+!/seeds/baseline/harness.py
+!/seeds/baseline/README.md
+!/seeds/baseline/catalog.json
+!/seeds/baseline/request_probe.py
 /datasets/*
 !/datasets/.gitkeep
+!/datasets/matharena/
+/datasets/matharena/*
+!/datasets/matharena/README.md
+!/datasets/matharena/MANIFEST.json
+!/datasets/matharena/build.py
+!/datasets/matharena/reference.json
+# Never tracked: the references and the judge-calibration items, which only the judge side reads.
+/datasets/matharena/references/
+/datasets/matharena/calibration/
 /papers-evolution/*
 !/papers-evolution/.gitkeep
 
@@ -78,3 +115,9 @@ node_modules/
 !/tests/test_cli_contract.py
 !/tests/test_proposal_sessions.py
 !/tests/test_seed_cli.py
+# The matharena branch's seed, runner extensions, workflow, judge and data (offline, no model
+# calls).
+!/tests/test_baseline_seed.py
+!/tests/test_runner_extensions.py
+!/tests/test_shipped_workflow.py
+!/tests/test_matharena_build.py

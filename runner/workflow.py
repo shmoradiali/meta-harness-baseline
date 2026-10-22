@@ -27,6 +27,7 @@ import math
 import os
 import re
 import shutil
+import sys
 from datetime import date
 from pathlib import Path
 from typing import Callable, Dict, NamedTuple, Optional
@@ -95,11 +96,38 @@ MODEL_KEYS = {
     # codex only: variables the model's commands get (a base model's have only PATH, HOME,
     # TMPDIR, TMPPREFIX and LANG besides): on the CLI's command line and in the records
     "shell_env": {},
+    # base models only, codex only: toolchain folders (absolute or ~) the model's commands may read
+    # and run; their bin/ folders go first on the commands' PATH, before the system's
+    # (cli_episode.CliEpisode.security_settings)
+    "tool_roots": [],
+    # base models only, codex only: e.g. /work: a codex-cli-v1 harness's Codex runs in a mount
+    # namespace where the work folder is that path and the episode's temp folder is /tmp, and the
+    # model's commands work there (cli_episode.CliEpisode.mounted_command); none: the host's paths
+    "work_mount": None,
+    # base models only, codex only: {cpus, memory_gib, pids}: every Codex CLI process a
+    # codex-cli-v1 harness starts runs, with the model's commands, in a cgroup of its own with
+    # these limits (systemd-run --user --scope), as a container's (docker run --cpus 4 --memory 12g
+    # --pids-limit 768: {cpus: 4, memory_gib: 12, pids: 768}); with work_mount its /sys/fs/cgroup
+    # shows them (cli_episode.CliEpisode.limited_command); none: the machine's
+    "cgroup_limits": None,
+    # ask sessions only, claude only: the session's system prompt (--system-prompt) in place of
+    # Claude Code's own; none: Claude Code's
+    "system_prompt": None,
+    # codex only: the command is an offline stand-in program (the web UI's demo, ui/demo/
+    # fake_codex.py; tests), which a codex-cli-v1 run takes as its Codex without the native-
+    # executable check and without the account's login (cli_environment.resolve); never for a
+    # real run
+    "stand_in": False,
     "ultracode": False,  # base models only, claude only: the sub-agent tools in its sessions
     # base models only, codex only: what a harness may set per call (llm(..., codex={...})):
     # {option: a list of values, {min, max} (a whole number) or text}; a missing option is not
     # offered (CALL_OPTIONS, check_call_options)
     "call_options": {},
+    # base models only, codex only: the run's own choices among the Codex settings a codex-cli-v1
+    # harness could otherwise give ({dotted setting: a text, true/false or a whole number}, e.g.
+    # web_search: disabled): the launcher sets them on every Codex process and thread after the
+    # harness's own, and a harness that asks for another value is refused (cli_policy.FixedPolicy)
+    "fixed_settings": {},
     "price_input": None,  # required for a model a run_harness step lists
     "price_cached_input": None,
     "price_cache_write": None,
@@ -107,10 +135,13 @@ MODEL_KEYS = {
 }
 ONLY_FOR = {"shell": "claude", "windows_sandbox": "codex", "compact_tokens": "codex",
             "ultracode": "claude", "sub_agents": "codex", "agent_threads": "codex", "call_options": "codex",
-            "api_key": "codex", "api_url": "codex", "api_header": "codex", "shell_env": "codex"}
+            "api_key": "codex", "api_url": "codex", "api_header": "codex", "shell_env": "codex",
+            "tool_roots": "codex", "work_mount": "codex", "cgroup_limits": "codex",
+            "system_prompt": "claude", "fixed_settings": "codex", "stand_in": "codex"}
 API_KEY_FILE = "file:"  # api_key: file:PATH (runtime.API_KEY_FILE)
 API_DEFAULT_URL = "https://api.openai.com"  # runtime.API_DEFAULT_URL
-BASE_MODEL_KEYS = ("tools", "shell", "compact_tokens", "ultracode", "call_options") + PRICES
+BASE_MODEL_KEYS = ("tools", "shell", "compact_tokens", "ultracode", "call_options",
+                   "fixed_settings", "tool_roots", "work_mount", "cgroup_limits") + PRICES
 # The named options of llm(..., codex={...}) (README.md, "What llm() does"): the Codex setting
 # each one sets, its kind and what it may be (a choice's values, a whole number's bounds, a
 # text's length in characters). runtime.CALL_OPTIONS is the same table (this file cannot import
@@ -155,12 +186,13 @@ KIND_KEYS = {
     "for_each": {"items": REQUIRED, "as": "item", "parallel": 1, "do": REQUIRED, "summary": {},
                  "index": {}},
     "run_harness": {"harness": REQUIRED, "problem": REQUIRED, "models": REQUIRED,
-                    "api": "auto", "network": False,
+                    "api": "auto", "network": False, "tell_limits": False,
                     "limits": REQUIRED, "goal_session": None, "continue_prompt": None,
                     "lost_prompt": None, "draft": None, "carry": {}},
     "ask": {"model": REQUIRED, "prompt": REQUIRED, "values": {}, "tools": False, "ultracode": False,
             "network": False, "workspace": None, "reads": [], "writes": [], "move_aside": [],
-            "must_exist": [], "keep": [], "schema": None, "attempts": 1, "retry_prompt": None,
+            "must_exist": [], "keep": [], "schema": None, "valid": None, "attempts": 1,
+            "retry_prompt": None,
             "retry_previous": None, "resume_session": True, "session_scope": "step", "continue_prompt": None,
             "lost_prompt": None, "incomplete_prompt": None, "environment_prompt": None},
     "compute": {"compute": REQUIRED, "outputs": None},
@@ -182,10 +214,55 @@ WORKED_OUT = {
     "retry_prompt": "none",
     "retry_previous": "none",
     "schema": "none",
+    "valid": "none (every reply holds)",
     "api_key": "none (the Codex login)",
     "api_url": f"{API_DEFAULT_URL} (with an api_key)",
     "api_header": "none",
+    "work_mount": "none (the model's commands see the host's paths)",
+    "cgroup_limits": "none (the machine's CPUs, memory and processes)",
+    "system_prompt": "none (Claude Code's own)",
 }
+# models.<base>.work_mount: one folder name under / that is none of these (the namespace keeps the
+# host's own; /tmp is the episode's temp folder there, /codex-home its Codex home).
+WORK_MOUNT_REFUSED = ("bin", "boot", "dev", "etc", "home", "lib", "lib32", "lib64", "libx32",
+                      "opt", "proc", "root", "run", "sbin", "srv", "sys", "tmp", "usr", "var",
+                      "codex-home")
+
+
+def work_mount_problem(value):
+    """What is wrong with a models.<base>.work_mount value, in words, or None (cli_episode uses it
+    too): one folder under / (/work), so that the namespace makes it on its own root, never inside
+    a folder of the host's."""
+    if not isinstance(value, str) or not re.fullmatch(r"/[A-Za-z0-9_][A-Za-z0-9_.-]*", value):
+        return "it must be one folder under /, e.g. /work"
+    if value[1:] in WORK_MOUNT_REFUSED:
+        return f"{value} is a system folder"
+    return None
+
+
+# models.<base>.cgroup_limits: what each limit may be (a number > 0; pids a whole number).
+CGROUP_LIMITS = ("cpus", "memory_gib", "pids")
+
+
+def cgroup_limits_problem(value):
+    """What is wrong with a models.<base>.cgroup_limits value, in words, or None (cli_episode
+    uses it too): a mapping of at least one of CGROUP_LIMITS to a number above 0 (pids a whole
+    number, memory_gib at least 1/64, cpus at least 0.01)."""
+    if not isinstance(value, dict) or not value:
+        return "it must map cpus, memory_gib and pids to their limits, e.g. {cpus: 4, memory_gib: 12, pids: 768}"
+    for key, limit in value.items():
+        if key not in CGROUP_LIMITS:
+            return f"{key} is not a limit (cpus, memory_gib or pids)"
+        if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not limit > 0 \
+                or limit == float("inf"):
+            return f"{key} must be a number above 0"
+        if key == "pids" and not isinstance(limit, int):
+            return "pids must be a whole number"
+        if key == "memory_gib" and limit < 1 / 64:
+            return "memory_gib must be at least 1/64 (16 MiB)"
+        if key == "cpus" and limit < 0.01:
+            return "cpus must be at least 0.01"
+    return None
 GOAL_SESSION_KEYS = ("long_prompt_objective", "resume", "resume_long_prompt", "continue")
 RETRY_PREVIOUS_KEYS = ("when_empty", "max_chars", "cut")
 # What run.py fills in an ask step's lost_prompt besides the step's values: the prompt as a first
@@ -238,6 +315,9 @@ FORMULA_FIELDS = ("if", "items", "from", "harness", "problem", "limits", "worksp
                   "environment_prompt", "schema", "retry_prompt", "draft")
 FORMULA_LISTS = ("reads", "writes", "must_exist")
 FORMULA_MAPS = ("values", "let", "set", "compute", "save", "index", "carry")
+# An ask step's formulas that are worked out on each answer, with `reply` (its text) besides the
+# step's names: `valid` (steps.ask_until_answered).
+REPLY_FORMULAS = ("valid",)
 
 
 # ==================================================================================================
@@ -850,6 +930,8 @@ def check_model(workflow, warn, name, entry, used, priced):
         check_sub_agents(workflow, warn, where, entry)
         if "call_options" in entry:
             check_call_options(warn, where, entry, priced)
+        if "fixed_settings" in entry:
+            check_fixed_settings(warn, where, entry, priced)
     allowed = SUMMARIES.get(backend if isinstance(backend, str) else "codex", SUMMARIES["codex"])
     if "reasoning_summary" in entry and entry["reasoning_summary"] not in allowed:
         warn(f"{where}.reasoning_summary must be one of {', '.join(allowed)}",
@@ -877,7 +959,37 @@ def check_model(workflow, warn, name, entry, used, priced):
                 warn(f"{where}.shell_env.{variable} looks like a secret: the model's commands get "
                      "it, and the records keep it (the CLI's command line)",
                      f"{where}.shell_env.{variable}")
-    for key in ("tools", "shell", "ultracode"):
+    roots = entry.get("tool_roots", [])
+    if not is_text_list(roots):
+        warn(f"{where}.tool_roots must be a list of folders", f"{where}.tool_roots")
+    else:
+        for root in roots:
+            folder = Path(os.path.expanduser(root))
+            if not folder.is_absolute() or not folder.is_dir():
+                warn(f"{where}.tool_roots: {root} is not an absolute folder that exists",
+                     f"{where}.tool_roots")
+    if entry.get("work_mount") is not None and backend == "codex":
+        problem = work_mount_problem(entry["work_mount"])
+        if problem is not None:
+            warn(f"{where}.work_mount: {problem} (not a system folder): every codex-cli-v1 run "
+                 "of this model fails as it starts", f"{where}.work_mount")
+        elif shutil.which("bwrap") is None or sys.platform != "linux":
+            warn(f"{where}.work_mount needs Linux and bubblewrap (bwrap on PATH): every "
+                 "codex-cli-v1 run of this model fails as it starts", f"{where}.work_mount")
+    if entry.get("cgroup_limits") is not None and backend == "codex":
+        problem = cgroup_limits_problem(entry["cgroup_limits"])
+        if problem is not None:
+            warn(f"{where}.cgroup_limits: {problem}: every codex-cli-v1 run of this model fails as "
+                 "it starts", f"{where}.cgroup_limits")
+        elif shutil.which("systemd-run") is None or sys.platform != "linux":
+            warn(f"{where}.cgroup_limits needs Linux and systemd-run (a systemd user manager): "
+                 "every codex-cli-v1 run of this model fails as it starts", f"{where}.cgroup_limits")
+    prompt = entry.get("system_prompt")
+    if prompt is not None and backend == "claude" and (not isinstance(prompt, str)
+                                                        or not prompt.strip()):
+        warn(f"{where}.system_prompt must be a text (or none: Claude Code's own)",
+             f"{where}.system_prompt")
+    for key in ("tools", "shell", "ultracode", "stand_in"):
         if key in entry and not isinstance(entry[key], bool):
             warn(f"{where}.{key} must be true or false", f"{where}.{key}")
     if "windows_sandbox" in entry and entry["windows_sandbox"] not in ("unelevated", "elevated"):
@@ -1000,6 +1112,39 @@ def same_value(value, allowed):
 
 def whole_number(value):
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def check_fixed_settings(warn, where, entry, priced):
+    """A Codex base model's fixed_settings: a mapping of dotted Codex settings to plain values (a
+    text, true or false, or a whole number). A finding is a warning; which settings a harness
+    could give at all, and so may be fixed, cli_policy decides when a harness run starts (one it
+    does not take fails that run's start). Only a run_harness step's base model reads them."""
+    path = f"{where}.fixed_settings"
+    given = entry.get("fixed_settings")
+    if not isinstance(given, dict):
+        warn(f"{path} must map Codex settings to their values, e.g. web_search: disabled", path)
+        return
+    if not priced:
+        warn(f"{path}: {where} is not a base model of any run_harness step, so no harness call "
+             "gets it: ignored", path)
+        return
+    flat = {}
+    pending = [("", given)]
+    while pending:
+        prefix, table = pending.pop()
+        for key, value in table.items():
+            name = f"{prefix}{key}"
+            if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", key):
+                warn(f"{path}: {key!r} is not a Codex setting's name", path)
+            elif isinstance(value, dict) and value:
+                pending.append((name + ".", value))
+            elif isinstance(value, (dict, list)) or value is None or isinstance(value, float):
+                warn(f"{path}.{name} must be a text, true or false, or a whole number", path)
+            else:
+                flat[name] = value
+    if "web_search" in flat and "web_search" in entry and flat["web_search"] != entry["web_search"]:
+        warn(f"{path}.web_search ({flat['web_search']}) differs from {where}.web_search "
+             f"({entry['web_search']}): every codex-cli-v1 harness call gets the fixed one", path)
 
 
 def check_call_options(warn, where, entry, priced):
@@ -1444,10 +1589,15 @@ def check_for_each(workflow, warn, where, step):
         place = f"{where}.summary.{key}"
         kinds = [word for word in AGGREGATES if isinstance(rule, dict) and word in rule]
         extra = [word for word in (rule if isinstance(rule, dict) else {})
-                 if word not in AGGREGATES and word != "where"]
+                 if word not in AGGREGATES and word not in ("where", "by", "per")]
         if len(kinds) != 1 or extra:
             warn(f"{place} must be one of {{count: F}}, {{sum: F}}, {{mean: F}}, {{max: F}}, "
-                 "{min: F}, {distinct: F}, with an optional where: F", place)
+                 "{min: F}, {distinct: F}, with an optional where: F and an optional by: G (one "
+                 "figure per value of G) or per: G (mean only: the mean of the groups' means)", place)
+        elif isinstance(rule, dict) and "by" in rule and "per" in rule:
+            warn(f"{place}: by and per exclude each other", place)
+        elif isinstance(rule, dict) and "per" in rule and kinds != ["mean"]:
+            warn(f"{place}: per goes with mean only", place)
     if not isinstance(step.get("index", {}), dict):
         warn(f"{where}.index must be a mapping of columns to formulas", f"{where}.index")
 
@@ -1471,6 +1621,13 @@ def check_run_harness(workflow, warn, where, step):
     elif step.get("network") is True and api == "legacy":
         warn(f"{where}.network applies only to codex-cli-v1 harnesses: a legacy harness and its "
              "calls stay offline", f"{where}.network")
+    # tell_limits: the codex-cli-v1 harness process gets its run's limits (MH_TOKEN_LIMIT,
+    # MH_TIME_LIMIT_SECONDS, MH_TOKEN_WEIGHTS); a legacy harness has llm.budget().
+    if "tell_limits" in step and not isinstance(step["tell_limits"], bool):
+        warn(f"{where}.tell_limits must be true or false", f"{where}.tell_limits")
+    elif step.get("tell_limits") is True and api == "legacy":
+        warn(f"{where}.tell_limits applies only to codex-cli-v1 harnesses: ignored",
+             f"{where}.tell_limits")
     names = step.get("models")
     if "models" in step and not is_text_list(names):
         warn(f"{where}.models must be a list of model names", f"{where}.models")
@@ -1632,6 +1789,13 @@ def check_ask(workflow, warn, where, step):
         if isinstance(schema, str):
             for problem in schema_problems(schema):
                 warn(f"{where}.schema: {problem}", f"{where}.schema")
+    if step.get("valid") is not None:
+        if isinstance(step["valid"], (list, dict)):
+            warn(f"{where}.valid must be a formula (with `reply`, the answer's text)",
+                 f"{where}.valid")
+        elif step.get("schema") is not None:
+            warn(f"{where}.valid applies only to a step without a schema (the schema checks the "
+                 "answer): ignored", f"{where}.valid")
     workspace = static_value(workflow, step.get("workspace"))
     reads = static_value(workflow, step.get("reads"))
     if isinstance(workspace, str) and isinstance(reads, list):
@@ -1915,6 +2079,9 @@ def check_step_names(workflow, report, where, name, step, scope):
             continue
         for path, leaf in formula_leaves(step[key], f"{where}.{key}"):
             report(path, leaf, plain)
+    for key in REPLY_FORMULAS:
+        for path, leaf in formula_leaves(step.get(key), f"{where}.{key}"):
+            report(path, leaf, {**plain, "reply": known("the reply", None)})
     previous = step.get("retry_previous")
     if isinstance(previous, dict):
         for key in ("when_empty", "cut"):
@@ -1975,7 +2142,8 @@ def formula_places(workflow):
                 if isinstance(arrow.get("if"), str):
                     places.append((f"{where}.nodes.{node_name}.next.{position}.if", arrow["if"]))
     for where, step in every_step(workflow):
-        for key in FORMULA_FIELDS + FORMULA_LISTS + FORMULA_MAPS + ("goal_session", "summary"):
+        for key in FORMULA_FIELDS + FORMULA_LISTS + FORMULA_MAPS + REPLY_FORMULAS + (
+                "goal_session", "summary"):
             if key == "do":
                 continue
             places += list(formula_leaves(step.get(key), f"{where}.{key}"))
@@ -2088,6 +2256,9 @@ COMPARE = {
     ast.GtE: (">=", lambda a, b: a >= b),
     ast.In: ("in", None),
     ast.NotIn: ("not in", None),
+    # only with none, true or false on the right (refused_form): `points_in(reply, 1) is not none`
+    ast.Is: ("is", lambda a, b: a is b),
+    ast.IsNot: ("is not", lambda a, b: a is not b),
 }
 ARITHMETIC = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/"}
 # What the language refuses, in words (anything else not allowed is named by its ast type).
@@ -2099,7 +2270,7 @@ REFUSED = {
     "Tuple": "a tuple (use a list [...])", "Starred": "a starred argument", "keyword":
     "a keyword argument", "NamedExpr": "an assignment (:=)", "Pow": "**", "FloorDiv": "//",
     "Mod": "%", "MatMult": "@", "BitAnd": "&", "BitOr": "|", "BitXor": "^", "LShift": "<<",
-    "RShift": ">>", "Invert": "~", "UAdd": "unary +", "Is": "is", "IsNot": "is not",
+    "RShift": ">>", "Invert": "~", "UAdd": "unary +",
     "Await": "await", "Yield": "yield", "YieldFrom": "yield", "Slice": "a slice",
 }
 
@@ -2125,6 +2296,13 @@ def parse(text):
     return tree.body
 
 
+def singleton(node):
+    """Whether a part of a formula is none, true or false as written (what `is` compares with)."""
+    if isinstance(node, ast.Name):
+        return node.id in CONSTANTS
+    return isinstance(node, ast.Constant) and (node.value is None or isinstance(node.value, bool))
+
+
 def refused_form(node):
     """Why a node is not in the language, or None when it is."""
     if isinstance(node, (ast.Expression, ast.Load, ast.And, ast.Or, ast.Not, ast.USub, ast.IfExp,
@@ -2132,9 +2310,11 @@ def refused_form(node):
         if isinstance(node, ast.UnaryOp) and not isinstance(node.op, (ast.Not, ast.USub)):
             return REFUSED.get(type(node.op).__name__, type(node.op).__name__)
         if isinstance(node, ast.Compare):
-            for op in node.ops:
+            for op, right in zip(node.ops, node.comparators):
                 if type(op) not in COMPARE:
                     return REFUSED.get(type(op).__name__, type(op).__name__)
+                if isinstance(op, (ast.Is, ast.IsNot)) and not singleton(right):
+                    return "`is` with anything but none, true or false on its right (use == or !=)"
         return None
     if isinstance(node, tuple(COMPARE)) or isinstance(node, tuple(ARITHMETIC)):
         return None
@@ -2422,6 +2602,109 @@ def today():
     return date.today().isoformat()
 
 
+def get(mapping, key, default=None):
+    """get(m, k[, d]): the value under the text k in the mapping m, else d (none when not given);
+    none for m reads as an empty mapping. For keys that are not names, such as problem ids
+    (a.b reaches only names, and a subscript is not in the language)."""
+    if mapping is None:
+        return default
+    if not isinstance(mapping, dict):
+        raise FormulaError(f"get() needs a mapping, not {kind_of(mapping)}")
+    if not isinstance(key, str):
+        raise FormulaError(f"get() needs a text as its key, not {kind_of(key)}")
+    return mapping.get(key, default)
+
+
+def round_number(value, digits=None):
+    """round(x[, n]): the number x as a whole number, or with n decimals, as Python rounds (a half
+    to the even neighbour): e.g. a token cap without float noise, round(3 * 299998.15) = 899994."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise FormulaError(f"round() needs a number, not {kind_of(value)}")
+    if not math.isfinite(value):
+        raise FormulaError(f"round() needs a finite number, not {value}")
+    if digits is not None and (isinstance(digits, bool) or not isinstance(digits, int)
+                               or digits < 0):
+        raise FormulaError("round() needs a whole number >= 0 as its second value")
+    return round(value) if digits is None else round(value, digits)
+
+
+def read_text(path):
+    """read_text(p): the text of the file at the absolute path p, exactly as stored (UTF-8; line
+    ends and the last line break kept): a statement or a reference that a prompt quotes whole."""
+    if not isinstance(path, str) or not path:
+        raise FormulaError(f"read_text() needs a path (a text), not {kind_of(path)}")
+    if not os.path.isabs(path):
+        raise FormulaError(f"read_text() needs an absolute path (from folders.<name>), not {path}")
+    try:
+        with open(path, "rb") as stream:
+            data = stream.read()
+    except OSError as error:
+        raise FormulaError(f"read_text(): {path}: {error.strerror or error}") from None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise FormulaError(f"read_text(): {path} is not UTF-8 text ({error.reason})") from None
+
+
+def read_json(path):
+    """read_json(p): the value of the JSON file at the absolute path p (UTF-8): items with fields
+    of their own, such as recorded runs to grade again (a for_each's items)."""
+    if not isinstance(path, str) or not path:
+        raise FormulaError(f"read_json() needs a path (a text), not {kind_of(path)}")
+    if not os.path.isabs(path):
+        raise FormulaError(f"read_json() needs an absolute path (from folders.<name>), not {path}")
+    try:
+        with open(path, "rb") as stream:
+            data = stream.read()
+    except OSError as error:
+        raise FormulaError(f"read_json(): {path}: {error.strerror or error}") from None
+    try:
+        return json.loads(data.decode("utf-8"))
+    except UnicodeDecodeError as error:
+        raise FormulaError(f"read_json(): {path} is not UTF-8 text ({error.reason})") from None
+    except ValueError as error:
+        raise FormulaError(f"read_json(): {path} is not JSON ({error})") from None
+
+
+def without_thinking(text):
+    """A model's reply without its thinking: the <thought> tags read as <think>, then one span cut
+    from the first <think> (the start, when only an end tag is there) to the last </think>, and the
+    rest stripped."""
+    if "<thought>" in text or "</thought>" in text:
+        text = text.replace("<thought>", "<think>").replace("</thought>", "</think>")
+    if "<think>" not in text and "</think>" not in text:
+        return text
+    start = max(text.find("<think>"), 0)
+    end = text.rfind("</think>") + len("</think>")
+    return (text[:start] + text[end:]).strip()
+
+
+def without_thinking_text(text):
+    """without_thinking(t): a model's reply t without its thinking, as points_in reads a judge's:
+    the <thought> tags read as <think>, one span cut from the first <think> (the start, when only
+    an end tag is there) to the last </think>, and then the rest stripped; a reply without those
+    tags stays exactly as it is (nothing stripped). The judge's student_answer: the text a
+    harness returns, as the benchmark normalises a model's final message before its judge sees it."""
+    if not isinstance(text, str):
+        raise FormulaError(f"without_thinking() needs a text, not {kind_of(text)}")
+    return without_thinking(text)
+
+
+def points_in(text, maximum):
+    """points_in(t, m): the points a judge's reply t gives: without its thinking (without_thinking),
+    exactly one <points>...</points> (any case) holding a whole number (optionally after "Final
+    score:") from 0 to m; else none."""
+    if not isinstance(text, str):
+        raise FormulaError(f"points_in() needs a text, not {kind_of(text)}")
+    if isinstance(maximum, bool) or not isinstance(maximum, int) or maximum < 0:
+        raise FormulaError(f"points_in() needs a whole number >= 0 as its maximum, not {short(maximum)}")
+    fields = re.findall(r"<points>(.*?)</points>", without_thinking(text), re.IGNORECASE | re.DOTALL)
+    found = re.fullmatch(r"\s*(?:Final\s+score:\s*)?([0-9]+)\s*", fields[0],
+                         re.IGNORECASE) if len(fields) == 1 else None
+    points = int(found.group(1)) if found else None
+    return points if points is not None and 0 <= points <= maximum else None
+
+
 # --- Problems -------------------------------------------------------------------------------------
 PROBLEM_SUFFIXES = (".md", ".txt", ".tex")
 
@@ -2505,6 +2788,12 @@ FUNCTIONS: Dict[str, Callable] = {
     "today": today,
     "repeat": repeat,
     "assign": assign,
+    "get": get,
+    "round": round_number,
+    "read_text": read_text,
+    "read_json": read_json,
+    "points_in": points_in,
+    "without_thinking": without_thinking_text,
 }
 
 
@@ -2832,8 +3121,8 @@ def field_kind(workflow, path, key, node, value, parents):
         return "formula" if isinstance(value, str) and variable_formula(
             value, workflow.sections) else "text"
     if section in ("steps", "flows") and (
-            key in FORMULA_FIELDS + FORMULA_LISTS + ("records",) or (section == "flows"
-                                                                    and key == "if")
+            key in FORMULA_FIELDS + FORMULA_LISTS + REPLY_FORMULAS + ("records",)
+            or (section == "flows" and key == "if")
             or any(part in parents for part in FORMULA_MAPS + ("goal_session",))
             or ("retry_previous" in parents and key in ("when_empty", "cut"))):
         return "formula"
