@@ -33,6 +33,6 @@ Rules ({runner}/cli_policy.py and cli_episode.py enforce most; a refusal fails t
 - Only drive the model (at least one request): never run the model's code or compute, check or look up answers (comparing texts is fine).
 - Write the answer atomically (early best-so-far answers may be replaced); exit 0.
 - The output is deleted before every start; after a pause the same command reruns: checkpoint (thread IDs, finished work) beside the output and resume without paying twice.
-- A busy backend fails turns, even midway (e.g. "Selected model is at capacity"; exec exits 1), keeping the session's work: wait and resume, never give up. Busy, unreachable or reconnect reports: the evaluator holds the next Codex start 600 s, outside the time limit.
+- A busy backend fails turns, even midway (e.g. "Selected model is at capacity"; exec exits 1), keeping the session's work: wait and resume, never give up. Busy, unreachable or reconnect reports: the evaluator holds the next Codex start 60 s, outside the time limit.
 
 rationale.md: (1) starting harness; improvement or experiment; hypothesis. (2) Per change: what, where; source (paper: title, first author, year; earlier round; own analysis); evidence (paths); expected effect on score and cost. (3) Earlier changes: measured vs. expected effect (paths); keep, change or drop. (4) Overfitting check: what was checked, removed. (5) Offline test with a fake codex (you cannot call the model): how, result.

@@ -251,7 +251,7 @@ after 60 seconds with one fixed sentence, at most 3 times. A failure that Codex'
 the provider or the connection (the model at capacity, HTTP 429 or 5xx after its own retries, a
 dropped stream, a timeout) uses none of these: it is resumed the same way after 60 seconds,
 doubling up to 600 while such failures follow each other, until the time block's deadline (the
-evaluator holds the next Codex start 600 seconds after such a failure anyway, which overlaps these
+evaluator holds the next Codex start 60 seconds after such a failure anyway, which overlaps these
 waits: Limits of one problem) ([seeds/baseline/README.md](seeds/baseline/README.md)).
 
 Offline tests use an actual subprocess with a scripted fake CLI to check standalone execution,
@@ -651,10 +651,11 @@ than `runner.retries.give_up_after_seconds` (unless it is `null`); `--pause-afte
 `runner.retries.pause_grace_seconds` to save themselves. A second Ctrl+C ends the process at once.
 What was saved stays.
 
-The shipped workflow uses `waits_seconds: [600]` and `give_up_after_seconds: null`: transient
-server and connection failures retry every ten minutes indefinitely. Failed attempts keep their
+The shipped workflow uses `waits_seconds: [60]` (600 until 2026-10-22) and
+`give_up_after_seconds: null`: transient server and connection failures retry every minute
+indefinitely. Failed attempts keep their
 records and token usage. The runner's own retry waits are excluded from problem time limits; a
-codex-cli-v1 harness retries by itself, and of its waits only the 600 seconds the evaluator holds
+codex-cli-v1 harness retries by itself, and of its waits only the 60 seconds the evaluator holds
 back its next CLI call after an observed connection failure are excluded (Limits of one problem).
 Pause, cancellation, usage limits, sign-outs and permanent request errors still take effect.
 
@@ -674,7 +675,7 @@ start and uses the markers:
 **Retries.** A call that fails for a passing reason (the provider is unavailable, the network, a
 stall, an unexplained exit) is tried again after the waits of `runner.retries.waits_seconds` (the
 runner's defaults: 30, 60, 120 and then 300 seconds, for at most 900 seconds of waiting; the shipped
-workflow: every 600 seconds, with no end), and the flow pauses once `give_up_after_seconds` has
+workflow: every 60 seconds, with no end), and the flow pauses once `give_up_after_seconds` has
 passed (never, when it is `null` as in the shipped workflow). A reached usage limit, or a signed-out
 CLI, pauses at once. HTTP 400, 404 and 422 (the provider refuses the request) fail at once. Waiting
 does not count against a problem's time limit. A retry goes on in the session of the attempt that
@@ -692,7 +693,7 @@ seconds). The holdback: after a Codex process whose error events (or, when it ex
 stderr error lines) say the provider or the connection is unavailable (5xx, 429 or 403,
 overloaded, "at capacity", a stream, connection or network error, a timeout; Codex's own
 `Reconnecting...` notices too), the harness's next Codex process starts no sooner than the last of
-`runner.retries.waits_seconds` later (600 seconds in `workflow.yaml`). `limits.problem_token_limit`
+`runner.retries.waits_seconds` later (60 seconds in `workflow.yaml`). `limits.problem_token_limit`
 is weighted tokens over all its calls (on this branch, from round 2, each problem's own cap: the
 `run_harness` step's `limits` is a formula of the item, a whole number by `round()`), counted as
 each model request ends, `codex exec` ones too (the current harness contract, above). When either
