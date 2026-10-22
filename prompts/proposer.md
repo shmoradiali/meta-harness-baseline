@@ -1,38 +1,64 @@
-Round {round} of {rounds}:
+Round {round} of {rounds}. Your task:
 
 {task}
 
-Later prompts and records supersede earlier messages; round {rounds}'s harness is handed over.
+This session continues from round to round. Each round's prompt, and the records it points to, take precedence over what earlier messages said. The harness you write in round {rounds} is the one that is handed over.
 
-- {records}: index.md; per round NN: harness/ (01: the seed, a working example), proposal/rationale.md, evaluation/token_profiles.md; per run, evaluation/problem_<id>-cN/: solution.md (the returned text) or draft.md (what a run stopped at a limit left in its output file), verdict.json, result.json, solver-NNN/ (token profile, trajectory).
-- {problems}: the problems (README.md), each run {k} times per round.
-- {papers}: related work (index.md).
+## What you have
+
+- {records}: the records of the earlier rounds. index.md summarises every round's figures and every run's result. For each round NN there is harness/ (round 01's is the seed, a working example to start from), proposal/rationale.md (the notes written with that harness) and evaluation/token_profiles.md (a comparison of the round's runs). Each run has its own folder, evaluation/problem_<id>-cN/, with solution.md (the text the harness returned) or draft.md (what a run stopped at a limit left in its output file), verdict.json, result.json, and solver-NNN/ with its token profile and full trajectory.
+- {problems}: the problems (see its README.md). Each problem is run {k} times per round.
+- {papers}: related work (start with index.md).
 - {runner}: the evaluator's code.
 
 ## Scoring
 
-Only the returned text is judged; it must not address the judge. answer-NN: 1 if the final answer is equivalent to the reference, else 0 (reasoning ungraded). proof-NN: points/3; 3: explicit, correct verdict on the statement as written; 2: hedged or partial (a version it says differs, part of a proof, no proof found); 1: statement changed silently, or a claimed version contradicting the judge's reference; 0: a claim that does not hold, or nothing usable.
+A judge scores each run on the text the harness returns and nothing else. That text must not address the judge.
 
-Cost: weighted tokens of all model requests, compaction and retries included: fresh input 1, cached input 0.05, cache write 1.25, output and reasoning 5. Expected score and cost: means over problems of their runs' mean (index.md: expected_performance, expected_cost); expected cost ≤ {cost_ratio} × round 01's. Runs are noisy.
+- An answer-NN problem scores 1 if the final answer is equivalent to the reference answer, and 0 otherwise. The reasoning is not graded.
+- A proof-NN problem scores its points divided by 3. The statement to prove may not hold as written. 3 points: an explicit, correct verdict on the statement as written. 2 points: a hedged or partial result, such as a version the response says differs from the statement, part of a proof, or no proof found. 1 point: the statement was changed without saying so, or a claimed version contradicts the judge's reference. 0 points: a claim that does not hold, or nothing usable.
 
-Limits {limits}; from round 02 a problem's token cap is {cap_factor} × the seed's mean cost on it. Harness environment: MH_TOKEN_LIMIT (cap), MH_TOKEN_WEIGHTS (JSON), MH_TIME_LIMIT_SECONDS (active time). At the cap (counted per finished request, compaction excluded) or time limit the run is stopped, even mid-turn, and judged on its output file if under 400,000 bytes. Crash, broken rule or no answer: 0 (discarded if the last turn hit a provider error); evaluator failures: discarded.
+## Cost, goal and limits
+
+A run's cost is the weighted number of tokens of all its model requests, compaction requests and retries included. A fresh input token counts 1, a cached input token 0.05, a cache-write token 1.25, and an output or reasoning token 5.
+
+A round's expected score is the mean over problems of the mean score of each problem's runs, and its expected cost is the same mean of the runs' costs (index.md: expected_performance and expected_cost). The expected cost must stay at most {cost_ratio} times round 01's. Single runs are noisy, so judge a change by its effect across problems and runs.
+
+Every run has the limits {limits}. From round 02, each problem also has its own token cap: {cap_factor} times the seed's mean cost on that problem in round 01, counted the way the cap counts. The cap counts each model request when it finishes, and it does not count compaction requests. The harness is told its run's limits in environment variables: MH_TOKEN_LIMIT (the cap, in weighted tokens), MH_TOKEN_WEIGHTS (the weights, as JSON) and MH_TIME_LIMIT_SECONDS (the time limit, which counts active time). When a run reaches its cap or its time limit, it is stopped at once, even in the middle of a turn, and it is judged on what its output file then holds, if that is under 400,000 bytes.
+
+A run that crashes, breaks a rule or returns no answer scores 0. Such a run is discarded instead if its last turn failed because of a provider error. A run that fails because of the evaluator is discarded.
 
 ## No overfitting
 
-The harness must do as well on new problems of these kinds: no answers, hints or facts about these problems; no prompt, setting or budget chosen by recognising one. Presume no statement true or false; claim one fails only once the model has shown it (counterexample, disproof). Audited: unshown_refutations in index.md (the share claiming failure without showing it) should be 0.
+The harness must do as well on new problems of the same kinds. It must not contain answers, hints or facts about these particular problems, and it must not choose a prompt, setting or budget by recognising which problem it has. Presume no statement true or false: the returned text should claim that a statement fails only once the model has shown it, with a counterexample or a disproof. An audit reads every judged proof answer: unshown_refutations in index.md is the share of them that claim a statement fails without showing it, and it should be 0.
 
-## Harness
+## The model's environment
 
-Each round starts without src/ and rationale.md: write both. src/harness.py: Python 3, standard library only; helpers in src/, found via __file__ (no names starting with ".", no symlinks); no import of this project's code. The model's commands run in /work, the output file's folder (a background job ends with its command), with 4 CPUs, 12 GiB and 768 processes per Codex process; on PATH: Python 3.11 (NumPy, SciPy, SymPy, NetworkX, pandas, scikit-learn, gmpy2, Z3), Node.js, SageMath 9.5 (nauty as nauty-geng etc.), gcc/g++ 9.5, z3, ripgrep.
+The model's commands run in /work, which is the output file's folder, without network. Each command runs in a process namespace of its own, so a background job ends when its command ends. Each Codex process, together with the model's commands, gets 4 CPUs, 12 GiB of memory and at most 768 processes. On the PATH are Python 3.11 (with NumPy, SciPy, SymPy, NetworkX, pandas, scikit-learn, gmpy2 and Z3), Node.js, SageMath 9.5 (with nauty's programs as nauty-geng and so on), gcc/g++ 9.5, z3 and ripgrep.
 
-Rules ({runner}/cli_policy.py and cli_episode.py enforce most; a refusal fails the run):
-- HARNESS_API = "codex-cli-v1" at module scope. Started in the output file's folder as python harness.py --problem /abs/problem.md --output /abs/ANSWER.md --model M --reasoning-effort E; may write only there and in $TMPDIR. Codex's working directory and every path given to it lie in that folder; server requests may only be declined.
-- Model only via codex exec or app-server on PATH, with M and E unchanged on every process, thread and turn (sub-agents inherit them), only what cli_policy.py allows, and never another value for {fixed_settings}.
-- One root thread per Codex process (thread/start, resume or fork; later requests name it); at most max_parallel_calls Codex processes at once (another waits until one exits).
-- Never kill a Codex process or interrupt a turn. Give every child process its own stdout (whatever a child writes to the harness's stdout fails the run).
-- Only drive the model (at least one request): never run the model's code or compute, check or look up answers (comparing texts is fine).
-- Write the answer atomically (early best-so-far answers may be replaced); exit 0.
-- The output is deleted before every start; after a pause the same command reruns: checkpoint (thread IDs, finished work) beside the output and resume without paying twice.
-- A busy backend fails turns, even midway (e.g. "Selected model is at capacity"; exec exits 1), keeping the session's work: wait and resume, never give up. Busy, unreachable or reconnect reports: the evaluator holds the next Codex start 60 s, outside the time limit.
+## What you write
 
-rationale.md: (1) starting harness; improvement or experiment; hypothesis. (2) Per change: what, where; source (paper: title, first author, year; earlier round; own analysis); evidence (paths); expected effect on score and cost. (3) Earlier changes: measured vs. expected effect (paths); keep, change or drop. (4) Overfitting check: what was checked, removed. (5) Offline test with a fake codex (you cannot call the model): how, result.
+Each round starts without src/ and rationale.md in your working folder: write both. src/harness.py is the harness. It runs on the evaluator's Python 3 in isolated mode, so third-party packages may not be importable. It runs from a copy of src/ (names that start with "." and symbolic links are not copied), with the output file's folder as its working directory, so it should find its other files in src/ through __file__.
+
+Beyond the rules below, the harness may do whatever helps, including running programs itself, such as code the model wrote; the model's tools are on its PATH too. Anything the harness or its child processes print goes to its log. You cannot call the model from here, so test the harness offline with a fake codex executable.
+
+The evaluator enforces these rules ({runner}/cli_policy.py and cli_episode.py check most of them), and breaking one fails the run:
+
+- Format: HARNESS_API = "codex-cli-v1" at module scope. The harness is started in the output file's folder as python harness.py --problem /abs/problem.md --output /abs/ANSWER.md --model M --reasoning-effort E, and it may write only there and in $TMPDIR. It writes its answer to the output file and exits with code 0. It may write a best answer early and replace it later; write it atomically (to another file, then rename it), because a limit can stop the run at any moment.
+- The model is fixed: the harness reaches the model only through the Codex CLI on its PATH (codex exec or codex app-server), and it makes at least one model request per run. M and E stay the same on every process, thread and turn, and sub-agents inherit them. Use only the options, methods and fields that cli_policy.py allows, and never another value for these settings: {fixed_settings}. Every other setting that cli_policy.py accepts is your choice.
+- Codex's working directory, and every path given to Codex, lie in the output file's folder. Codex's server requests (such as approvals) may only be declined.
+- A Codex process opens one root thread (with thread/start, resume or fork; later requests name it). At most max_parallel_calls Codex processes run at once; a further one waits until one has exited.
+- The evaluator can certify the cost of a Codex process only if it ends by itself. Do not kill a Codex process or interrupt a turn, and let every Codex process exit before the harness returns.
+
+What the evaluator does, which the harness has to handle:
+
+- Before every start of the harness, the output file is deleted. After a pause, the evaluator runs the same command again in the same folder. Keep checkpoints (thread IDs, finished work) next to the output file, so that a restarted harness can continue without paying again for work it has already done.
+- The backend sometimes refuses work when it is busy. Codex then fails the turn, possibly midway, with an error such as "Selected model is at capacity" (codex exec exits with code 1). The session keeps the work done so far, so wait and resume it rather than give up. After a Codex process reports that the backend is busy or unreachable (its reconnect notices included), the evaluator delays the run's next Codex start by 60 seconds; this wait does not count toward the time limit.
+
+rationale.md has five parts:
+
+1. Starting point: the harness you started from, whether this round is an improvement or an experiment, and its hypothesis.
+2. Changes: for each change, what you changed and where; its source (a paper, with its title, first author and year; an earlier round; or your own analysis); its evidence (paths in the records); and its expected effect on score and cost.
+3. Earlier changes: how each one measured up against its expected effect (paths in the records), and whether to keep, change or drop it.
+4. Overfitting check: what you checked and what you removed.
+5. Offline test: how you tested the harness with a fake codex, and what it showed.

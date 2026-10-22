@@ -1,9 +1,9 @@
 """The baseline seed (seeds/baseline/harness.py) speaks real subprocess stdio to a deterministic fake
 `codex exec --json` that prints Codex 0.160.0's events: the message it sends, the flags it gives
 (and that the launcher's policy accepts), the answer it takes and when it publishes it, its
-recovery, the provider failures it waits out, its checkpoint and what it publishes. No model
-call. seeds/baseline/request_probe.py checks the same seed against the real Codex CLI and a mock
-server."""
+recoveries in a row and its fresh sessions, the provider failures it waits out, its checkpoint and
+what it publishes. No model call. seeds/baseline/request_probe.py checks the same seed against the
+real Codex CLI and a mock server."""
 import ast
 import contextlib
 from datetime import datetime, timedelta
@@ -34,6 +34,9 @@ CONTINUE = "Continue the interrupted task from where it stopped."
 # and the final line break; the message keeps every byte.
 QUESTION = "  Let $f(n)=\\sum_{k\\le n}\\binom{n}{k}$ for Erdős' $n\\ge 1$.\r\nCompute $f(10)$.\n"
 BOXED = "So $f(10)=1024$.\n\n\\boxed{1024}"
+# The same question asking for its final answer in \boxed{} (as the answer problems do): 3
+# recoveries in a row, where QUESTION (as a proof) gets 10.
+ANSWER_QUESTION = QUESTION + "Put the final answer you find within \\boxed{}.\n"
 # Codex 0.160.0's own words in a failed turn (turn.failed, after its own retries), as it printed
 # them against a local stand-in of the provider: the provider's or the connection's failures ...
 CAPACITY = "Selected model is at capacity. Please try a different model."
@@ -69,11 +72,11 @@ OTHER_WORDS = [
     "internal error; agent loop died unexpectedly",
     "turn failed",
 ]
-# The base model of the shipped design (models.base_model): the launcher pins these.
+# The base model of the shipped design (models.base_model): the launcher pins web search off; the
+# login shell, its snapshot and Codex's texts and extra tools are the harness's choice (the seed's
+# own settings).
 MODEL = {"backend": "codex", "model": "gpt-6.1-sol", "effort": "max", "fast": False,
-         "sub_agents": False, "agent_threads": 1,
-         "fixed_settings": {"web_search": "disabled", "allow_login_shell": False,
-                            "features.shell_snapshot": False}}
+         "sub_agents": False, "agent_threads": 1, "fixed_settings": {"web_search": "disabled"}}
 DISABLED = ["apps", "auth_elicitation", "computer_use", "goals", "hooks", "image_generation",
             "in_app_updates", "mentions_v2", "multi_agent", "multi_agent_v2", "personality",
             "plugin_sharing", "plugins", "recommended_plugins", "remote_plugin", "shell_snapshot",
@@ -281,7 +284,12 @@ class BaselineSeedTests(unittest.TestCase):
                         "model_context_window=1050000", "project_doc_max_bytes=0",
                         "project_doc_fallback_filenames=[]", 'personality="none"', "mcp_servers={}",
                         "agents.enabled=false", "tools.update_plan.enabled=false",
-                        "skills.include_instructions=false", "allow_login_shell=false"):
+                        "skills.include_instructions=false",
+                        "include_permissions_instructions=false",
+                        "include_collaboration_mode_instructions=false",
+                        "include_environment_context=false",
+                        "tools.experimental_request_user_input.enabled=false",
+                        "allow_login_shell=false"):
             flags += ["-c", setting]
         flags += ["--enable", "shell_tool", "--enable", "unified_exec"]
         for feature in DISABLED:
@@ -311,9 +319,9 @@ class BaselineSeedTests(unittest.TestCase):
         self.assertEqual((self.kept / "catalog.json").read_bytes(),
                          (SEED / "catalog.json").read_bytes())
 
-    def assert_message(self, message, seconds=43200):
+    def assert_message(self, message, seconds=43200, problem=QUESTION):
         """problem.md's bytes, then the time-limit block from the run's start."""
-        block = re.fullmatch(re.escape(QUESTION + "\n\n") + (
+        block = re.fullmatch(re.escape(problem + "\n\n") + (
             r"## Time limit\n"
             r"You have at the very most (\S+) hours to finish this question, including tool use "
             r"and any continuations\.\n"
@@ -353,14 +361,19 @@ class BaselineSeedTests(unittest.TestCase):
                 self.assertNotIn(name, text, path.name)
         readme = (SEED / "README.md").read_text(encoding="utf-8")
         for word in ("--problem", "--output", "--model", "--reasoning-effort", "standard library",
-                     "60 seconds", "at most 3 times", CONTINUE, INSTRUCTIONS, "catalog.json",
+                     "60 seconds", "3 in a row", "10 in a row", "\\boxed{}", "progress",
+                     "fresh session", "never gives up", CONTINUE, INSTRUCTIONS, "catalog.json",
                      "request_probe.py", "exits 1", "MH_TIME_LIMIT_SECONDS", "PROVIDER_FAILURE",
-                     "600 seconds", "outcome", "before Codex exits", "active_seconds",
-                     "once a minute", "model_auto_compact_token_limit"):
+                     "outcome", "before Codex exits", "active_seconds", "recovery_limit",
+                     "sessions", "include_environment_context", "once a minute",
+                     "model_auto_compact_token_limit"):
             self.assertIn(word, readme)
         self.assertEqual((self.harness.INSTRUCTIONS, self.harness.CONTINUE), (INSTRUCTIONS, CONTINUE))
-        self.assertEqual((self.harness.RETRY_SECONDS, self.harness.MAX_RETRY_SECONDS,
-                          self.harness.RECOVERIES, self.harness.SAVE_SECONDS), (60, 600, 3, 60))
+        self.assertEqual((self.harness.RETRY_SECONDS, self.harness.ANSWER_RECOVERIES,
+                          self.harness.RECOVERIES, self.harness.SAVE_SECONDS), (60, 3, 10, 60))
+        # One flat wait after every failed attempt.
+        self.assertFalse(hasattr(self.harness, "MAX_RETRY_SECONDS"))
+        self.assertFalse(hasattr(self.harness.Run, "provider_wait"))
 
     def test_the_catalog_is_codexs_metadata_for_an_unknown_model(self):
         catalog = json.loads((SEED / "catalog.json").read_text(encoding="utf-8"))
@@ -378,6 +391,19 @@ class BaselineSeedTests(unittest.TestCase):
         }
         self.assertEqual({key: entry.get(key) for key in expected}, expected)
         self.assertNotIn("tool_mode", entry)  # direct tools, never code mode
+
+    def test_the_recoveries_in_a_row_follow_what_the_problem_asks_for(self):
+        # A problem that asks for its final answer in \boxed{} gets 3, any other (a proof) 10: the
+        # rule separates the 100 problems as their names do.
+        limit = self.harness.recovery_limit
+        for path in sorted((ROOT / "jobs").glob("*-*.md")):
+            with self.subTest(problem=path.name):
+                expected = {"answer": 3, "proof": 10}[path.name.split("-")[0]]
+                self.assertEqual(limit(path.read_bytes().decode("utf-8")), expected)
+        self.assertEqual(len(list((ROOT / "jobs").glob("*-*.md"))), 100)
+        self.assertEqual((limit(QUESTION), limit(ANSWER_QUESTION)), (10, 3))
+        self.assertEqual(limit("Find $x$ and put it in $\\boxed{x}$."), 3)
+        self.assertEqual(limit("Prove that the boxed region is convex."), 10)
 
     def test_final_answer_removes_thinking_blocks_and_strips(self):
         final = self.harness.final_answer
@@ -474,6 +500,8 @@ class BaselineSeedTests(unittest.TestCase):
                          (message, "complete", 0))
         self.assertEqual(state["limits"], environment)
         self.assertEqual(state["session_id"], "00000000-0000-0000-0000-000000000001")
+        self.assertEqual((state["sessions"], state["recovery_limit"]), ([state["session_id"]], 10))
+        self.assertEqual([a["progress"] for a in state["attempts"]], [True])
         self.assert_protocol()
 
     def test_the_time_block_follows_mh_time_limit_seconds(self):
@@ -539,14 +567,18 @@ class BaselineSeedTests(unittest.TestCase):
                          (BOXED, BOXED, 1))
         self.assertEqual([(a["outcome"], a["answered"]) for a in state["attempts"]],
                          [("exit", False), ("answered", True)])
-        # A run that then fails has no answer of its own; its output is still that last answer.
+        # While the attempts after it fail (here past the time limit, which the evaluator enforces),
+        # the run has no answer of its own; its output is still that last answer, and a run stopped
+        # meanwhile is judged on it.
         self.clear()
-        self.plan({**answer("\\boxed{1}"), "exit": 1}, *[{"items": []}] * 3)
-        self.assertEqual(self.run_seed(), (1, [60, 60, 60]))
+        failure = {"items": [], "fail": CONTEXT}
+        self.plan({**answer("\\boxed{1}"), "exit": 1}, *[failure] * 4)
+        self.assertEqual(self.run_seed({"MH_TIME_LIMIT_SECONDS": "150"}, pause_at=4),
+                         (130, [60] * 4))
         self.assertEqual(self.output.read_text(encoding="utf-8"), "\\boxed{1}")
         state = self.state()
         self.assertEqual((state["status"], state["answer"], state["published"]),
-                         ("failed", None, "\\boxed{1}"))
+                         ("running", None, "\\boxed{1}"))
 
     def test_a_restart_writes_the_published_answer_again_before_codex_starts(self):
         # A pause during the recovery that followed an answer and a failure; the output deleted
@@ -567,9 +599,10 @@ class BaselineSeedTests(unittest.TestCase):
         self.assertEqual(self.state()["recoveries"], 1)
 
     # --- recovery -------------------------------------------------------------------------------------
-    def test_no_answer_is_resumed_after_60_seconds_with_the_exact_sentence_at_most_3_times(self):
+    def test_no_answer_is_resumed_after_60_seconds_with_the_exact_sentence(self):
         # The turn ends with a tool call and no message after it, with commentary only, or with no
-        # message; then the third recovery answers.
+        # message; then the third recovery answers. Each of these turns completed (the model made
+        # progress), so the recoveries in a row start afresh after each.
         self.plan({"items": [["message", "\\boxed{3}"], ["command", "ls"]]},
                   {"items": [["reasoning", "**Thinking**"]]},
                   {"items": [["message", "<think>nothing</think>"]]},
@@ -584,17 +617,86 @@ class BaselineSeedTests(unittest.TestCase):
                           for a in self.state()["attempts"]],
                          [("start", False, "no_answer"), ("recovery", False, "no_answer"),
                           ("recovery", False, "no_answer"), ("recovery", True, "answered")])
+        self.assertEqual([a["progress"] for a in self.state()["attempts"]], [True] * 4)
+        self.assertEqual(self.state()["recoveries"], 1)
         self.assert_protocol()
 
-    def test_after_the_third_recovery_the_run_fails_without_output_and_stays_failed(self):
-        self.plan({"items": []}, {"items": []}, {"items": []}, {"items": []}, answer(BOXED))
-        self.assertEqual(self.run_seed(), (1, [60, 60, 60]))
+    def test_with_no_recovery_left_the_problem_starts_again_in_a_fresh_session(self):
+        # Every resume fails at once (here: the session's context is full), with no progress: an
+        # answer problem gets 3 recoveries in a row, then a new exec with the first message, which
+        # answers; a proof gets 10.
+        stuck = {"items": [], "fail": CONTEXT}
+        for problem, limit in ((ANSWER_QUESTION, 3), (QUESTION, 10)):
+            with self.subTest(limit=limit):
+                self.clear()
+                self.problem.write_bytes(problem.encode("utf-8"))
+                self.plan(*[stuck] * (limit + 1), answer(BOXED))
+                self.assertEqual(self.run_seed(), (0, [60] * (limit + 1)))
+                self.assertEqual(self.output.read_bytes(), BOXED.encode("utf-8"))
+                state = self.state()
+                self.assert_message(state["message"], problem=problem)
+                self.assertEqual(self.stdins(), [state["message"], *[CONTINUE] * limit,
+                                                 state["message"]])
+                self.assertEqual([c["argv"][1] for c in self.calls()],
+                                 ["--json", *["resume"] * limit, "--json"])
+                first, fresh = (f"00000000-0000-0000-0000-{n:012x}" for n in (1, limit + 2))
+                self.assertEqual([a["kind"] for a in state["attempts"]],
+                                 ["start", *["recovery"] * limit, "fresh"])
+                self.assertEqual([a["progress"] for a in state["attempts"]],
+                                 [False] * (limit + 1) + [True])
+                self.assertEqual((state["recovery_limit"], state["recoveries"], state["session_id"],
+                                  state["sessions"]), (limit, 0, fresh, [first, fresh]))
+                self.assert_protocol()
+
+    def test_progress_starts_the_recoveries_in_a_row_afresh(self):
+        # An answer problem (3 in a row). A failure after the model worked (an item) starts the
+        # count afresh, a provider failure in which it did too; one with no progress neither counts
+        # nor resets it. Without the resets the fourth failure would end the session.
+        self.problem.write_bytes(ANSWER_QUESTION.encode("utf-8"))
+        stuck = {"items": [], "fail": CONTEXT}
+        worked = {"items": [["reasoning", "**Working**"]], "fail": CONTEXT}
+        busy = {"items": [], "fail": CAPACITY}
+        busy_worked = {"items": [["reasoning", "**Working**"]], "fail": CAPACITY}
+        self.plan(stuck, stuck, worked, stuck, busy, stuck, busy_worked, stuck, stuck, stuck, stuck,
+                  answer(BOXED))
+        self.assertEqual(self.run_seed(), (0, [60] * 11))
+        state = self.state()
+        self.assertEqual([(a["kind"], a["outcome"], a["progress"]) for a in state["attempts"]],
+                         [("start", "error", False), ("recovery", "error", False),
+                          ("recovery", "error", True), ("recovery", "error", False),
+                          ("recovery", "provider", False), ("retry", "error", False),
+                          ("recovery", "provider", True), ("retry", "error", False),
+                          ("recovery", "error", False), ("recovery", "error", False),
+                          ("recovery", "error", False), ("fresh", "answered", True)])
+        self.assertEqual(self.stdins()[-1], state["message"])
+        self.assertEqual(len(state["sessions"]), 2)
+        self.assert_protocol()
+
+    def test_a_persistent_failure_goes_on_in_fresh_sessions_past_the_time_limit(self):
+        # No limit on fresh sessions, and none on time: a failure that never lets the model work
+        # goes on, 60 seconds apart, past the time limit (MH_TIME_LIMIT_SECONDS) until the
+        # evaluator stops the run (here: a stop during the twelfth wait, after 11 minutes of a
+        # 10-minute limit, right after the third session ran out). The restart has no session:
+        # it sends the first message, and answers.
+        self.problem.write_bytes(ANSWER_QUESTION.encode("utf-8"))
+        self.plan(*[{"items": [], "fail": CONTEXT}] * 12, answer(BOXED))
+        limit = {"MH_TIME_LIMIT_SECONDS": "600"}
+        self.assertEqual(self.run_seed(limit, pause_at=12), (130, [60] * 12))
         self.assertFalse(self.output.exists())
-        self.assertEqual((self.state()["status"], self.state()["recoveries"]), ("failed", 3))
-        self.assertEqual(len(self.calls()), 4)
-        # The same command again asks nothing more.
-        self.assertEqual(self.run_seed(), (1, []))
-        self.assertEqual(len(self.calls()), 4)
+        state = self.state()
+        self.assertEqual([a["kind"] for a in state["attempts"]],
+                         ["start", *["recovery"] * 3, "fresh", *["recovery"] * 3, "fresh",
+                          *["recovery"] * 3])
+        message = state["message"]
+        self.assertEqual(self.stdins(), [message, *[CONTINUE] * 3] * 3)
+        self.assertEqual((state["status"], state["session_id"], state["recoveries"],
+                          len(state["sessions"])), ("running", None, 0, 3))
+        self.assertGreater(state["active_seconds"], 600)
+        self.assertEqual(self.run_seed(limit), (0, []))
+        self.assertEqual(self.stdins()[-1], message)
+        self.assertEqual(self.output.read_bytes(), BOXED.encode("utf-8"))
+        state = self.state()
+        self.assertEqual((state["attempts"][-1]["kind"], len(state["sessions"])), ("restart", 4))
         self.assert_protocol()
 
     def test_a_failed_turn_or_a_nonzero_exit_is_a_failed_attempt(self):
@@ -616,16 +718,16 @@ class BaselineSeedTests(unittest.TestCase):
                 self.assert_protocol()
 
     def test_provider_failures_are_waited_out_without_a_recovery(self):
-        # As in a real run: the model at capacity at once, then after it had worked a while (the
-        # wait starts afresh), also HTTP 503 and a process that ended in Codex's retries; then
-        # the answer. More than 3 failures, no recovery used, each resumed with the sentence.
+        # As in a real run: the model at capacity at once, then after it had worked a while, also
+        # HTTP 503 and a process that ended in Codex's retries; then the answer. More than 3
+        # failures, no recovery used, each resumed with the sentence 60 seconds later.
         busy = {"items": [], "fail": CAPACITY}
         unavailable = {"items": [], "fail": PROVIDER_WORDS[3]}
         worked = {"items": [["reasoning", "**Working**"], ["command", "ls"]], "fail": CAPACITY}
         dropped = {"items": [], "die": "Reconnecting... 3/5 (stream disconnected before "
                                        "completion: idle timeout waiting for websocket)"}
         self.plan(busy, unavailable, worked, dropped, answer(BOXED))
-        self.assertEqual(self.run_seed(), (0, [60, 120, 60, 120]))
+        self.assertEqual(self.run_seed(), (0, [60, 60, 60, 60]))
         self.assertEqual(self.output.read_bytes(), BOXED.encode("utf-8"))
         state = self.state()
         self.assertEqual((state["status"], state["recoveries"]), ("complete", 0))
@@ -640,68 +742,40 @@ class BaselineSeedTests(unittest.TestCase):
         session = "00000000-0000-0000-0000-000000000001"
         self.assertEqual([c["argv"][-3] for c in self.calls()], [".", *[session] * 4])
         self.assert_protocol()
-        # Waits double while the provider keeps failing at once, up to 600 seconds.
+        # The wait stays 60 seconds while the provider keeps failing at once.
         self.clear()
         self.plan(*[busy] * 7, answer(BOXED))
-        self.assertEqual(self.run_seed(), (0, [60, 120, 240, 480, 600, 600, 600]))
+        self.assertEqual(self.run_seed(), (0, [60] * 7))
         self.assertEqual(self.state()["recoveries"], 0)
 
-    def test_other_failures_keep_their_3_recoveries_between_provider_failures(self):
-        busy = {"items": [], "fail": CAPACITY}
-        self.plan({"items": []}, busy, {"items": []}, busy, busy, {"items": []}, {"items": []},
-                  answer(BOXED))
-        self.assertEqual(self.run_seed(), (1, [60, 60, 60, 60, 120, 60]))
-        self.assertFalse(self.output.exists())
+    def test_provider_failures_are_waited_out_past_the_time_limit(self):
+        # The harness does not stop at its own reading of the time limit (MH_TIME_LIMIT_SECONDS,
+        # the time block's, of the run's active time): the evaluator stops the run. Here 7 minutes
+        # of waits for a 5-minute limit, with a pause during the second wait: the active time
+        # carries over the pause (the wait it cut short is lost).
+        self.plan(*[{"items": [], "fail": CAPACITY}] * 8, answer(BOXED))
+        limit = {"MH_TIME_LIMIT_SECONDS": "300"}
+        self.assertEqual(self.run_seed(limit, pause_at=2), (130, [60, 60]))
+        self.assertEqual(self.run_seed(limit), (0, [60] * 6))
+        self.assertEqual(self.output.read_bytes(), BOXED.encode("utf-8"))
         state = self.state()
-        self.assertEqual((state["status"], state["recoveries"], state["failure"]),
-                         ("failed", 3, "no answer after 3 recoveries"))
-        self.assertEqual([(a["kind"], a["outcome"]) for a in state["attempts"]],
-                         [("start", "no_answer"), ("recovery", "provider"),
-                          ("retry", "no_answer"), ("recovery", "provider"),
-                          ("retry", "provider"), ("retry", "no_answer"),
-                          ("recovery", "no_answer")])
-        self.assertEqual(self.run_seed(), (1, []))
-        self.assertEqual(len(self.calls()), 7)
-
-    def test_provider_failures_are_waited_out_only_until_the_time_limit(self):
-        # MH_TIME_LIMIT_SECONDS (the time block's) of the run's active time: after 900 seconds of
-        # waits, the next one (600) would end after it.
-        self.plan(*[{"items": [], "fail": CAPACITY}] * 8)
-        limit = {"MH_TIME_LIMIT_SECONDS": "1000"}
-        self.assertEqual(self.run_seed(limit), (1, [60, 120, 240, 480]))
-        self.assertFalse(self.output.exists())
-        state = self.state()
-        self.assert_message(state["message"], 1000)
+        self.assert_message(state["message"], 300)
         self.assertEqual(state["deadline_at"], (datetime.fromisoformat(state["started_at"])
-                                                + timedelta(seconds=1000)).isoformat())
+                                                + timedelta(seconds=300)).isoformat())
         self.assertIn(f"Your deadline is {state['deadline_at']}.", state["message"])
-        self.assertEqual((state["status"], state["recoveries"], state["failure"]),
-                         ("failed", 0, "provider failures until the time limit"))
-        self.assertGreaterEqual(state["active_seconds"], 900)
-        self.assertLess(state["active_seconds"], 960)
-        self.assertEqual(len(self.calls()), 5)
-        self.assertEqual(self.run_seed(limit), (1, []))
-        self.assertEqual(len(self.calls()), 5)
-        # The active time carries over a pause: one during the fourth wait (after 420 seconds of
-        # waits; the wait it cut short is lost), then the restart's resumed turn fails too: the
-        # next wait (600) would end after the limit.
-        self.clear()
-        self.assertEqual(self.run_seed(limit, pause_at=4), (130, [60, 120, 240, 480]))
-        self.assertEqual(self.run_seed(limit), (1, []))
-        state = self.state()
-        self.assertEqual((state["status"], state["recoveries"], state["failure"]),
-                         ("failed", 0, "provider failures until the time limit"))
+        self.assertEqual((state["status"], state["recoveries"], state.get("failure")),
+                         ("complete", 0, None))
         self.assertEqual([a["kind"] for a in state["attempts"]],
-                         ["start", "retry", "retry", "retry", "restart"])
+                         ["start", "retry", "restart", *["retry"] * 6])
         self.assertGreaterEqual(state["active_seconds"], 420)
         self.assertLess(state["active_seconds"], 480)
-        self.assertEqual(len(self.calls()), 5)
+        self.assertEqual(len(self.calls()), 9)
 
-    def test_a_pause_longer_than_the_time_left_leaves_the_provider_retries(self):
-        # The time limit counts the run's active time, as the evaluator's does: not a pause. A
-        # pause during the wait after a provider failure that lasts 20 hours (the checkpoint's
-        # times dated back by them: the time block's deadline has passed); the restart's resumed
-        # turn fails for the provider's sake again: waited out, then answered.
+    def test_a_restart_after_the_deadline_goes_on_and_the_pause_is_not_active_time(self):
+        # The active time counts as the evaluator's time limit does: not a pause. A pause during
+        # the wait after a provider failure that lasts 20 hours (the checkpoint's times dated back
+        # by them: the time block's deadline has passed); the restart's resumed turn fails for the
+        # provider's sake again: waited out, then answered.
         busy = {"items": [], "fail": CAPACITY}
         self.plan(busy, busy, answer(BOXED))
         self.assertEqual(self.run_seed(pause_at=1), (130, [60]))
@@ -717,7 +791,7 @@ class BaselineSeedTests(unittest.TestCase):
         self.assertLess(datetime.fromisoformat(state["deadline_at"]),
                         datetime.now(datetime.fromisoformat(state["started_at"]).tzinfo))
         (self.kept / "state.json").write_text(json.dumps(state), encoding="utf-8")
-        self.assertEqual(self.run_seed(), (0, [120]))
+        self.assertEqual(self.run_seed(), (0, [60]))
         self.assertEqual(self.output.read_bytes(), BOXED.encode("utf-8"))
         state = self.state()
         self.assertEqual((state["status"], state["recoveries"], state.get("failure")),
@@ -726,8 +800,8 @@ class BaselineSeedTests(unittest.TestCase):
                          [("start", "provider"), ("restart", "provider"), ("retry", "answered")])
         self.assertEqual(self.stdins()[1:], [CONTINUE, CONTINUE])
         # Its attempts and its waits (the one a pause cut short is lost), not the pause.
-        self.assertGreaterEqual(state["active_seconds"], 120)
-        self.assertLess(state["active_seconds"], 180)
+        self.assertGreaterEqual(state["active_seconds"], 60)
+        self.assertLess(state["active_seconds"], 120)
         self.assert_protocol()
 
     def test_without_a_session_the_first_message_is_sent_again(self):
@@ -744,6 +818,8 @@ class BaselineSeedTests(unittest.TestCase):
         message = self.state()["message"]
         self.assertEqual(self.stdins(), [message, CONTINUE, message])
         self.assertEqual([c["argv"][1] for c in self.calls()], ["--json", "resume", "--json"])
+        self.assertEqual(self.state()["sessions"], ["00000000-0000-0000-0000-000000000001",
+                                                    "00000000-0000-0000-0000-000000000003"])
         self.assertEqual(self.output.read_text(encoding="utf-8"), "\\boxed{2}")
         self.assert_protocol()
 
@@ -837,8 +913,11 @@ class BaselineSeedTests(unittest.TestCase):
         self.assertEqual(saved[-1][:3], (1, True, BOXED))
 
     def test_a_restart_before_codex_opened_a_session_sends_the_first_message_again(self):
+        def one_attempt(run):  # a failure ends the run, as in request_probe.py
+            run.fail("one attempt")
+
         self.plan({"exit_at_start": 1})
-        with mock.patch.object(self.harness, "RECOVERIES", 0):
+        with mock.patch.object(self.harness.Run, "next_attempt", one_attempt):
             self.assertEqual(self.run_seed(), (1, []))
         state = self.state()
         state.update(status="running")  # as a pause during that attempt left it
@@ -847,6 +926,21 @@ class BaselineSeedTests(unittest.TestCase):
         self.assertEqual(self.run_seed(), (0, []))
         self.assertEqual(self.stdins(), [state["message"], state["message"]])
         self.assertEqual(self.calls()[1]["argv"][1], "--json")
+
+    def test_a_checkpoint_of_an_earlier_version_is_resumed(self):
+        # One written before the sessions and the recovery limit were kept.
+        self.plan({"items": [], "fail": CAPACITY}, answer(BOXED))
+        self.assertEqual(self.run_seed(pause_at=1), (130, [60]))
+        state = self.state()
+        sessions = state.pop("sessions")
+        del state["recovery_limit"]
+        (self.kept / "state.json").write_text(json.dumps(state), encoding="utf-8")
+        self.assertEqual(self.run_seed(), (0, []))
+        self.assertEqual(self.stdins()[1], CONTINUE)
+        state = self.state()
+        self.assertEqual((state["sessions"], state["recovery_limit"], state["status"]),
+                         (sessions, 10, "complete"))
+        self.assertEqual(len(sessions), 1)
 
     def test_a_completed_checkpoint_rewrites_the_output_without_a_call(self):
         answer_text = "Réponse : \\boxed{\\tfrac{3}{2}} ≤ 2"

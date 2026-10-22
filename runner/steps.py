@@ -61,6 +61,16 @@ class Blocked(Exception):
         self.items = list(items)
 
 
+class AttemptsFailed(Blocked):
+    """Every attempt of an ask step failed (ask_until_answered): its calls failed for good, or no
+    reply held its schema or `valid`. `failures`: [{attempt, error}], as error.json keeps them.
+    An `optional: true` step goes on with an empty text instead (ask_failed)."""
+
+    def __init__(self, message, failures):
+        super().__init__(message)
+        self.failures = list(failures)
+
+
 @dataclass
 class Context:
     """Where a step runs and what its formulas see (SPEC_v2 3.3). engine.py makes one for every
@@ -1071,7 +1081,7 @@ def ask(step, context):
     """One session of a model (SPEC_v2 2.6.4, 5.5.4): a single call (with a JSON schema and
     attempts) or an agent with tools and folders. Node-level: its calls are call-NNN/ in the
     step's folder. Inner: in a try folder <id>-NNN/ of the item, whose result.json a Continue of
-    the item reuses."""
+    the item reuses. `optional: true`: when every attempt failed, an empty text (ask_failed)."""
     name = own_name(step, context)
     model_name = step.get("model")
     model = context.workflow.models.get(model_name) if isinstance(model_name, str) else None
@@ -1086,8 +1096,28 @@ def ask(step, context):
     folder.mkdir(parents=True, exist_ok=True)
     plan = ask_plan(step, context, name, folder, model_name, model)
     get_ready(plan, context)
-    answer = ask_until_answered(plan, context)
+    try:
+        answer = ask_until_answered(plan, context)
+    except AttemptsFailed as failed:
+        if step.get("optional") is not True:
+            raise
+        return ask_failed(plan, context, failed)
     return ask_outputs(plan, step, answer)
+
+
+def ask_failed(plan, context, failed):
+    """`optional: true`, and every attempt failed: the step goes on with an empty text instead of
+    failing its item (or pausing the flow). A warning says so; error.json keeps the failures; an
+    inner step's try also gets result.json (`failed`: true), which a Continue of its item reuses.
+    A pause (runtime.Interruption) is never a failed attempt: it still pauses."""
+    context.warn(f"step {plan.name} (optional): {failed.message}; it goes on with an empty text",
+                 source="call", where=str(plan.folder))
+    found = {"text": "", "attempts": plan.attempts, "failed_attempts": failed.failures,
+             "model": plan.model.get("model"), "effort": plan.model.get("effort")}
+    if plan.inner:
+        runtime.write_json(plan.folder / "result.json", {**found, "failed": True})
+    return {**found, "failed": True, "workspace": str(plan.workspace), "folder": str(plan.folder),
+            "calls": len(numbered(plan.folder, "call")), "session": None}
 
 
 def ask_plan(step, context, name, folder, model_name, model):
@@ -1290,7 +1320,8 @@ def ask_until_answered(plan, context):
     is full (runtime.SessionFull), or when an earlier call of the step ran a session that no
     session.json names (it was not kept). When no call had started the session (the CLI was
     stopped first), a new one gets the prompt.
-    Returns {text, fields, attempt, failures, call, session}; every attempt failed: Blocked."""
+    Returns {text, fields, attempt, failures, call, session}; every attempt failed: AttemptsFailed
+    (a Blocked)."""
     resuming = plan.saved is not None
     session = plan.saved["id"] if resuming else None
     replacing = None  # the call whose session cannot be resumed, which a new session replaces
@@ -1390,7 +1421,8 @@ def ask_until_answered(plan, context):
         plan.folder / "error.json",
         {"type": "InfrastructureError", "error": message, "failed_attempts": failures},
     )
-    raise Blocked(f"every attempt of step {plan.name} failed (see {plan.folder / 'error.json'}): {message}")
+    raise AttemptsFailed(f"every attempt of step {plan.name} failed (see {plan.folder / 'error.json'}): "
+                         f"{message}", failures)
 
 
 def attempt_folders(folder):

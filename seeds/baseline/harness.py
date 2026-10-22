@@ -6,10 +6,12 @@ The message is problem.md as it is, then a time-limit block. Codex gets one line
 instructions, a model catalog that fixes the model's metadata (catalog.json: the shell tools, no
 other) and no other context. The answer is the model's last message after its last tool call,
 written as soon as its turn completes. A failed attempt (no answer, a nonzero exit or an error) is
-resumed in the same session with one fixed sentence: 60 seconds later, at most 3 times; after a
-provider failure (the model at capacity, a rate limit, HTTP 429 or 5xx, a dropped stream or
-connection) 60 to 600 seconds later, without counting, until the time limit (of the time the
-harness has run: a pause does not count). See README.md.
+resumed in the same session with one fixed sentence, 60 seconds later. A provider failure (the
+model at capacity, a rate limit, HTTP 429 or 5xx, a dropped stream or connection) is resumed
+without counting. Any other uses a recovery: 3 in a row for a problem that asks for its final
+answer in \\boxed{}, 10 for any other, counted afresh after an attempt in which the model made
+progress; with none left, the problem starts again in a fresh session with the first message. The
+harness never gives up on a problem by itself: the evaluator's time limit stops it. See README.md.
 """
 
 import argparse
@@ -41,9 +43,13 @@ TIME_LIMIT = (
     "Exceeding the time limit counts as incorrect.\n"
 )
 TIME_LIMIT_SECONDS = 43200  # when MH_TIME_LIMIT_SECONDS gives none
-RETRY_SECONDS = 60
-MAX_RETRY_SECONDS = 600  # the wait after provider failures in a row doubles up to this
-RECOVERIES = 3  # for failures that are not the provider's
+RETRY_SECONDS = 60  # the wait after every failed attempt
+# Recoveries in a row: failed attempts that are not the provider's, with no progress in between,
+# before the problem starts again in a fresh session. ANSWER_RECOVERIES for a problem that asks for
+# its final answer in \boxed{} (ANSWER_FORMAT), RECOVERIES for any other (a proof, say).
+RECOVERIES = 10
+ANSWER_RECOVERIES = 3
+ANSWER_FORMAT = re.compile(r"\\boxed\{")
 STOP_SECONDS = 60  # after Ctrl-C or SIGTERM: how long Codex may take to end its interrupted turn
 SAVE_SECONDS = 60  # while Codex runs: how often, at most, its events save the active time
 # Codex's words (`codex exec --json` gives its error messages, not their codes) when it gave up on
@@ -74,6 +80,10 @@ SETTINGS = (
     ("agents.enabled", False),  # no sub-agents
     ("tools.update_plan.enabled", False),
     ("skills.include_instructions", False),
+    ("include_permissions_instructions", False),  # no permissions text
+    ("include_collaboration_mode_instructions", False),  # no collaboration-mode text
+    ("include_environment_context", False),  # no environment context (folder, shell, date, zone)
+    ("tools.experimental_request_user_input.enabled", False),  # no request_user_input tool
     ("allow_login_shell", False),  # commands run in a non-login shell
 )
 ENABLE = ("shell_tool", "unified_exec")
@@ -90,7 +100,7 @@ DISABLE = (
 
 
 class Stopped(Exception):
-    """No answer: a configuration error, a refused checkpoint, or no recovery left."""
+    """No answer: a configuration error, or a checkpoint that is refused or failed."""
 
 
 def atomic_write(path, data):
@@ -117,6 +127,12 @@ def time_limit_seconds():
     except ValueError:
         seconds = TIME_LIMIT_SECONDS
     return seconds if seconds > 0 else TIME_LIMIT_SECONDS
+
+
+def recovery_limit(problem):
+    """The recoveries in a row a problem gets: ANSWER_RECOVERIES when it asks for its final answer
+    in \\boxed{}, else RECOVERIES."""
+    return ANSWER_RECOVERIES if ANSWER_FORMAT.search(problem) else RECOVERIES
 
 
 def first_message(problem, seconds, started=None):
@@ -210,11 +226,11 @@ def outcome(turn, code, stderr):
 
 class Run:
     """The checkpoint (state.json in the hidden folder beside the output) keeps the first message
-    and its deadline, the active time, the session, the recoveries used, each attempt, the answer
-    and what the output holds (published: the last answer a turn completed with), and no path of
-    the machine (the model's commands can read it: the output's path only as its hash). A restart
-    resumes the session (or, with none yet, sends the first message again), without counting a
-    recovery."""
+    and its deadline, the active time, the sessions (the current one, and every one opened), the
+    recoveries in a row and their limit, each attempt, the answer and what the output holds
+    (published: the last answer a turn completed with), and no path of the machine (the model's
+    commands can read it: the output's path only as its hash). A restart resumes the session (or,
+    with none, sends the first message again), without counting a recovery."""
 
     def __init__(self, args):
         self.clock = time.monotonic()  # this start's
@@ -235,6 +251,10 @@ class Run:
             self.state = json.loads(self.path.read_text(encoding="utf-8"))
             if self.state.get("identity") != identity:
                 raise Stopped("Checkpoint belongs to a different problem, model or output")
+            # (one an earlier version of this harness wrote has neither)
+            session = self.state.get("session_id")
+            self.state.setdefault("sessions", [session] if session else [])
+            self.state.setdefault("recovery_limit", recovery_limit(self.problem))
         else:
             seconds = time_limit_seconds()
             started = datetime.now(timezone.utc)
@@ -246,13 +266,18 @@ class Run:
                 "deadline_at": (started + timedelta(seconds=seconds)).isoformat(timespec="seconds"),
                 # The time the harness has run, all its starts (each up to its last save), and
                 # not the time between a stop and the next start (a pause), as the evaluator's
-                # time limit counts: provider failures are waited out within the limit.
+                # time limit counts. Recorded only: the evaluator stops the run at its limit.
                 "active_seconds": 0,
                 # Recorded only: this harness does not budget itself.
                 "limits": {name: os.environ.get(name) for name in
                            ("MH_TOKEN_LIMIT", "MH_TIME_LIMIT_SECONDS", "MH_TOKEN_WEIGHTS")},
-                "session_id": None, "recoveries": 0, "attempts": [], "answer": None,
-                "published": None, "status": "running"}
+                # Every session the run opened, in order: a fresh one follows when the recoveries
+                # in a row run out (or Codex lost the last one).
+                "session_id": None, "sessions": [],
+                # Failed attempts that are not the provider's, since the last one in which the
+                # model made progress or the session's start, and how many the problem gets.
+                "recoveries": 0, "recovery_limit": recovery_limit(self.problem),
+                "attempts": [], "answer": None, "published": None, "status": "running"}
         # An output this harness published before a pause is its own; any other is not.
         published = self.state.get("published")
         if self.output.exists() and self.state["status"] != "complete" and (
@@ -320,6 +345,7 @@ class Run:
                     turn.read(event)
                     if turn.session and not self.state["session_id"]:
                         self.state["session_id"] = turn.session
+                        self.state["sessions"].append(turn.session)
                         self.save()
                     if turn.answer and self.state["answer"] != turn.answer:
                         # Kept, then published at once, before Codex exits: a restart from here
@@ -346,8 +372,11 @@ class Run:
             log.seek(offset)
             stderr = log.read().decode("utf-8", "replace")
         result, words = outcome(turn, code, stderr)
+        # Progress: its turn completed or the model gave an item (a reasoning summary, a message, a
+        # command), that is, the provider answered the model's requests at least once.
         record.update(ended_at=now(), exit_code=code, answered=result == "answered",
-                      outcome=result, model_items=turn.items)
+                      outcome=result, model_items=turn.items,
+                      progress=turn.completed or turn.items > 0)
         if words:
             record["error"] = ABSOLUTE_PATH.sub("<path>", words)[:300]
         if result != "answered":
@@ -366,22 +395,30 @@ class Run:
         atomic_write(self.output, self.state["answer"].encode("utf-8"))
 
     def fail(self, reason):
+        """The run ends without an answer, for good (request_probe.py's one attempt ends so; this
+        harness itself never gives up on a problem)."""
         self.state.update(status="failed", failure=reason)
         self.save()
         raise Stopped(f"No answer: {reason} (see {self.path})")
 
-    def provider_wait(self):
-        """The wait after a provider failure: 60 seconds, doubled for each one right before it, up
-        to 600. One in which the model still gave an item (the provider served it for a while)
-        starts the count afresh."""
-        streak = 0
-        for attempt in reversed(self.state["attempts"]):
-            if attempt.get("outcome") != "provider":
-                break
-            streak += 1
-            if attempt.get("model_items"):
-                break
-        return min(RETRY_SECONDS * 2 ** (streak - 1), MAX_RETRY_SECONDS)
+    def next_attempt(self):
+        """After a failed attempt, the next one's kind; it starts RETRY_SECONDS later. An attempt in
+        which the model made progress starts the recoveries in a row afresh. A provider failure
+        uses none ("retry"). Any other uses one ("recovery"); with none left, the problem starts
+        again in a fresh session with the first message ("fresh"). Fresh sessions have no limit,
+        nor do the attempts in time: the evaluator's time limit stops the run."""
+        if self.state["attempts"][-1].get("progress"):
+            self.state["recoveries"] = 0
+        if self.state["attempts"][-1]["outcome"] == "provider":
+            kind = "retry"
+        elif self.state["recoveries"] < self.state["recovery_limit"]:
+            self.state["recoveries"] += 1
+            kind = "recovery"
+        else:
+            self.state.update(session_id=None, recoveries=0)
+            kind = "fresh"
+        self.save()
+        return kind
 
     def run(self):
         if self.state["status"] == "complete" or self.state["answer"]:
@@ -400,19 +437,8 @@ class Run:
             atomic_write(self.output, self.state["published"].encode("utf-8"))
         kind = "restart" if self.state["attempts"] else "start"
         while self.attempt(codex, kind) is None:
-            if self.state["attempts"][-1]["outcome"] == "provider":
-                # Not the model's failure: waited out without a recovery, while the next attempt
-                # would start within the time limit of active time (a pause does not count).
-                wait, kind = self.provider_wait(), "retry"
-                if self.active_seconds() + wait >= self.state["time_limit_seconds"]:
-                    self.fail("provider failures until the time limit")
-            else:
-                if self.state["recoveries"] >= RECOVERIES:
-                    self.fail(f"no answer after {RECOVERIES} recoveries")
-                self.state["recoveries"] += 1
-                self.save()
-                wait, kind = RETRY_SECONDS, "recovery"
-            time.sleep(wait)
+            kind = self.next_attempt()
+            time.sleep(RETRY_SECONDS)
         self.finish()
 
 

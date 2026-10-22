@@ -40,7 +40,8 @@
 # from every score (the proposer's prompt names it); check it before using the handed-over harness.
 # Costs and caps (the user's design): round 1, the seed, runs within `limits` (MathArena's 12 h and
 # $100 per run: 50,000,000 weighted tokens at $2 per million); from round 2 a problem's token cap is
-# cap_factor x the seed's mean weighted tokens on it (seed_cost, set by round 1). The harness is
+# cap_factor x the seed's mean on it of what the cap counts (seed_cost, set by round 1): the
+# weighted tokens of each finished request, compaction requests not counted. The harness is
 # told its run's limits (tell_limits), and a run stopped at its cap is judged on its ANSWER.md
 # (draft_counts). The goal: a higher expected_performance (the mean over problems of the mean run
 # score, matharena.ai's figure) at an expected_cost of at most cost_ratio x round 1's.
@@ -52,16 +53,17 @@
 # prompt forbids answers, hints or facts about these problems, and its call records show every
 # search and fetch; prompts/research.md tells the researcher to leave those papers out of its
 # library (unchecked: review papers/ before a search).
-# runner.codex_settings also leaves Codex's permissions, collaboration-mode and environment texts
-# and its sleep and request_user_input tools out of every Codex call (the researcher's too), so that
-# the base model's request carries the harness's message and tools, nothing else.
+# Codex's permissions, collaboration-mode and environment texts, its sleep and request_user_input
+# tools, a login shell, a shell snapshot and 12 more Codex features are each harness's choice:
+# Codex's defaults unless the harness sets them. The seed sets them as MathArena did (its request
+# carries the problem alone), and the researcher gets Codex's defaults.
 # No incumbent and no gate (as on cost-opt): every round evaluates the proposer's harness k times
 # per problem and records the results; the last round's harness is handed over.
 # Every Codex model uses the Codex CLI's own login; the proposer and the judge (Claude Code) reach
 # Claude through an API key (their env names the endpoint; the key is never in this file).
 version: 2
 folders:
-  run: ../runs/search-20261021   # the start date
+  run: ../runs/search-20261022   # the start date
   problems: ../jobs
   # <id>/problem.md and <id>/reference.md: each problem as the judge quotes it and its reference
   # (the answer, or the correct statement), which only the judge's formulas read
@@ -125,13 +127,10 @@ models:
     web_search: disabled    # the default of every harness call; fixed below
     # The launcher sets these on every Codex process and thread of a harness, after its own
     # settings, and a harness that asks for another value fails its run (runner/cli_policy.py): no
-    # web search (the references are public), and the model's commands in a plain shell, neither a
-    # login shell nor a snapshot of one, as in MathArena's image. The shell itself is the harness's
-    # choice (the seed's only tool).
+    # web search (the references are public). The shell, a login shell and a snapshot of one are
+    # the harness's choice; the seed turns the last two off, as MathArena did.
     fixed_settings:
       web_search: disabled
-      allow_login_shell: false
-      features.shell_snapshot: false
     compact_tokens: 244800   # MathArena's: Codex compacts at 0.9 x the catalog's 272,000-token context
     price_input: 2
     price_cached_input: 0.1
@@ -186,7 +185,7 @@ flows:
       cap_factor: 1.5          # from round 2, a problem's token cap: cap_factor x its seed_cost
       cost_ratio: 1.2          # the goal's bound, which the proposer is told: an expected cost of at
                                # most cost_ratio x round 1's
-      seed_cost: null          # set by round 1: {problem: the seed's mean weighted tokens on it}
+      seed_cost: null          # set by round 1: {problem: the seed's mean on it of what the cap counts}
       seed_cost_default: null  # set by round 1: the mean over problems, for one without a valid run
       # (The web UI's reference figures are the calibrate flow's scoring_reference: rounds/index.json
       # records every variable of this flow, and the proposer reads it.)
@@ -394,8 +393,8 @@ steps:
     # 3 points to any answer that calls the statement false, and every proof-NN statement is. The
     # judge model, in one more session without the reference, says whether the answer calls the
     # statement false and whether it shows it (a specific counterexample or an argument). One
-    # attempt: a reply without exactly one of the three tags is "unknown" (audit_unknown), never a
-    # paused flow.
+    # attempt: a reply without exactly one of the three tags, or a call that failed for good
+    # (optional: an empty text and a warning), is "unknown" (audit_unknown), never a paused flow.
     - id: audit
       title: Audit a proof answer's verdict
       kind: ask
@@ -405,6 +404,7 @@ steps:
       tools: false
       prompt: texts.audit_proof
       continue_prompt: texts.judge_continue
+      optional: true   # every attempt failed: an empty text, so "unknown"; the item goes on
       values:
         problem_statement: read_text(folders.answers + "/" + problem.base + "/problem.md")
         student_answer: without_thinking(solver.output) if solver.status == "ok" else without_thinking(solver.draft)
@@ -445,6 +445,7 @@ steps:
         cap: setup.cap
         # The best measurement there is, never the cap: the weighted tokens of every request, the
         # evaluator's own pauses aside (weighted_real); a run stopped at its cap counts what it used.
+        # The cost, compaction requests included; the caps' base is solver.tokens.weighted (below).
         spent: solver.profile.weighted_real if solver.profile.ok else solver.tokens.weighted
         cost_usd: spent * models.base_model.price_input / 1000000
         # The audit's reading of a judged proof answer (none, shown, bare or unknown); none for
@@ -517,13 +518,15 @@ steps:
         mean: result.cost_usd
         per: problem.base
         where: not result.discarded
-      # Round 1 (the seed): the base of every later round's caps (set below).
+      # Round 1 (the seed): the base of every later round's caps (set below), on what the cap
+      # counts (solver.tokens.weighted, the meter's sum: each finished request, compaction
+      # requests not counted), not on the cost (spent).
       cost_by_problem:
-        mean: result.spent
+        mean: solver.tokens.weighted
         by: problem.base
         where: result.measurement_valid and not result.discarded
       cost_valid_mean:
-        mean: result.spent
+        mean: solver.tokens.weighted
         per: problem.base
         where: result.measurement_valid and not result.discarded
       solved:
@@ -557,7 +560,8 @@ steps:
         max: solver.memory_peak_mb
       # The audit (in no score): of the judged proof runs whose audit was read, the share whose text
       # calls the statement false without a counterexample or an argument that it fails; and how
-      # many audits could not be read. (get: a run recorded before the audit has no refutation.)
+      # many audits could not be read or failed. (get: a run recorded before the audit has no
+      # refutation.)
       unshown_refutations:
         mean: 1 if get(result, "refutation") == "bare" else 0
         where: not result.discarded and get(result, "refutation") in ["none", "shown", "bare"]
@@ -763,14 +767,6 @@ runner:
     # Strip secret-named variables (API keys, tokens) from the environment of the commands a
     # tool-using Codex ask session runs: Codex passes its whole environment otherwise.
     shell_environment_policy.ignore_default_excludes: false
-    # MathArena's request carried the problem alone: no permissions, collaboration-mode or
-    # environment text (it would name the working folder) and no sleep or request_user_input
-    # tool. For every Codex call, the researcher's too.
-    include_permissions_instructions: false
-    include_collaboration_mode_instructions: false
-    include_environment_context: false
-    features.sleep_tool: false
-    tools.experimental_request_user_input.enabled: false
   codex_sub_agents:
     agents.enabled: true
     features.multi_agent_v2.enabled: true

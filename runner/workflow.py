@@ -192,7 +192,7 @@ KIND_KEYS = {
     "ask": {"model": REQUIRED, "prompt": REQUIRED, "values": {}, "tools": False, "ultracode": False,
             "network": False, "workspace": None, "reads": [], "writes": [], "move_aside": [],
             "must_exist": [], "keep": [], "schema": None, "valid": None, "attempts": 1,
-            "retry_prompt": None,
+            "retry_prompt": None, "optional": False,
             "retry_previous": None, "resume_session": True, "session_scope": "step", "continue_prompt": None,
             "lost_prompt": None, "incomplete_prompt": None, "environment_prompt": None},
     "compute": {"compute": REQUIRED, "outputs": None},
@@ -1700,7 +1700,7 @@ def check_ask(workflow, warn, where, step):
         else None
     if isinstance(entry, dict) and entry.get("backend") == "codex" and step.get("ultracode"):
         warn(f"{where}.ultracode applies only to Claude Code: ignored", f"{where}.ultracode")
-    for key in ("tools", "ultracode", "network", "resume_session"):
+    for key in ("tools", "ultracode", "network", "resume_session", "optional"):
         if key in step and not isinstance(step[key], bool):
             warn(f"{where}.{key} must be true or false", f"{where}.{key}")
     scope = step.get("session_scope", "step")

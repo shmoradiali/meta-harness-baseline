@@ -120,4 +120,5 @@ node_modules/
 !/tests/test_baseline_seed.py
 !/tests/test_runner_extensions.py
 !/tests/test_shipped_workflow.py
+!/tests/test_optional_ask.py
 !/tests/test_matharena_build.py

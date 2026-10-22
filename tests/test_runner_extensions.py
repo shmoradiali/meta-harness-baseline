@@ -27,7 +27,7 @@ import engine
 import runtime
 import steps
 import workflow
-from cli_policy import DISABLE_ONLY_FEATURES, FixedPolicy
+from cli_policy import DISABLE_ONLY_FEATURES, SAFE_FEATURES, FixedPolicy
 from test_cli_episode import METER, CliFolder
 from test_runtime import Folder, ask_session, base_session, claude_student, codex_student
 
@@ -378,19 +378,27 @@ class PolicyTests(unittest.TestCase):
             with self.subTest(arguments=arguments), self.assertRaises(ValueError):
                 self.argv(*arguments)
 
-    def test_every_feature_a_benchmark_command_disables_may_be_disabled_never_enabled(self):
+    def test_every_feature_a_benchmark_command_disables_may_be_disabled(self):
         self.argv("exec", *[part for name in BENCHMARK_DISABLES for part in ("--disable", name)], "-")
+        # The harness's choice either way (the user's decision of 2026-10-22): goals, and the
+        # features the launcher no longer fixes off; the rest stays disable-only.
+        chosen = {"goals", "auth_elicitation", "in_app_updates", "mentions_v2", "personality",
+                  "plugin_sharing", "recommended_plugins", "shell_snapshot", "skill_search",
+                  "tool_call_mcp_elicitation", "workspace_dependencies", "browser_use_external",
+                  "browser_use_full_cdp_access", "standalone_web_search"}
         for name in BENCHMARK_DISABLES:
             with self.subTest(name=name):
-                if name in ("goals",):
-                    continue  # a safe feature: the harness's choice either way
-                with self.assertRaises(ValueError):
+                if name in chosen:
                     self.argv("exec", "--enable", name, "-")
-        new = {"auth_elicitation", "in_app_updates", "mentions_v2", "personality", "plugin_sharing",
-               "recommended_plugins", "shell_snapshot", "skill_search", "tool_call_mcp_elicitation",
-               "workspace_dependencies", "browser_use_external", "browser_use_full_cdp_access",
-               "standalone_web_search"}
-        self.assertLessEqual(new, DISABLE_ONLY_FEATURES)
+                else:
+                    with self.assertRaises(ValueError):
+                        self.argv("exec", "--enable", name, "-")
+        self.assertLessEqual(chosen | {"sleep_tool"}, SAFE_FEATURES)
+        self.assertFalse(SAFE_FEATURES & DISABLE_ONLY_FEATURES)
+        self.assertEqual(DISABLE_ONLY_FEATURES, {
+            "hooks", "memories", "apps", "plugins", "remote_plugin", "skill_mcp_dependency_install",
+            "tool_suggest", "image_generation", "view_image", "computer_use", "browser_use",
+            "in_app_browser"})
         self.assertNotIn("multi_agent_v2", DISABLE_ONLY_FEATURES)  # the harness's sub-agent switch
 
     def test_disabling_multi_agent_v2_is_sub_agents_off(self):

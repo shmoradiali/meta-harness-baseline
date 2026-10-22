@@ -112,10 +112,16 @@ while True:
     time.sleep(.02)
 '''
 
+# The harness's control channel (ready, done) is a copy of its stdout that no child inherits
+# (os.dup); fd 1 itself becomes stderr, so what the harness or any program it starts writes to
+# stdout lands in harness.log, never in the channel. Until 2026-10-22 a child that wrote to the
+# stdout it inherited broke the protocol and failed the run.
 BOOT = r'''import contextlib,json,os,runpy,sys,traceback
 settings=json.loads(__SETTINGS__)
 os.environ.pop('CODEX_HOME',None)
-print(json.dumps({"type":"ready","pid":os.getpid()}),flush=True)
+control=os.fdopen(os.dup(1),"w",encoding="utf-8")
+os.dup2(2,1)
+print(json.dumps({"type":"ready","pid":os.getpid()}),file=control,flush=True)
 try:
     sys.argv=[settings["source"],*settings["argv"]]
     sys.path.insert(0,os.path.dirname(settings["source"]))
@@ -131,7 +137,10 @@ try:
 except BaseException as e:
     traceback.print_exc()
     result={"type":"done","status":"candidate_error","error":type(e).__name__+": "+str(e)}
-print(json.dumps(result),flush=True)
+for stream in (sys.stdout,sys.stderr):
+    try: stream.flush()
+    except BaseException: pass
+print(json.dumps(result),file=control,flush=True)
 os._exit(0)
 '''
 
@@ -461,9 +470,12 @@ class CliEpisode(runtime.Episode):
         source = self.episode / 'bundle' / self.source.name
         python = os.path.realpath(getattr(sys, '_base_executable', None) or sys.executable)
         command = [python, '-I', '-B', '-X', 'utf8', str(boot)]
+        # models.<base>.tool_roots: the harness may run the model's toolchain itself (it reads
+        # those folders, and their bin/ follow cli-bin on its PATH).
+        tools = self.tool_roots()
         if self.sandbox:
             executable = self.sandbox_command[0]
-            access = runtime.Access(read=(source.parent, boot, self.episode/'cli-bin', self.response_root),
+            access = runtime.Access(read=(source.parent, boot, self.episode/'cli-bin', self.response_root, *tools),
                                     write=(self.work, self.request_root), temp=self.temp,
                                     network=self.network)
             profile = runtime.profile_arguments('mh_harness',runtime.profile_entries(access,executable=executable),
@@ -484,7 +496,8 @@ class CliEpisode(runtime.Episode):
         # The native sandbox launcher itself must not load the user's full config.
         # BOOT removes this path again before executing candidate Python.
         environment['CODEX_HOME']=str(self.home)
-        environment.update(PATH=str(self.episode/'cli-bin')+os.pathsep+environment.get('PATH',''),
+        bins = [str(root/'bin') for root in tools if (root/'bin').is_dir()]
+        environment.update(PATH=os.pathsep.join([str(self.episode/'cli-bin'),*bins,environment.get('PATH','')]),
             TMPDIR=str(self.temp),MH_CLI_REQUESTS=str(self.request_root),MH_CLI_RESPONSES=str(self.response_root),
             **(self.told_limits() if self.tell_limits else {}),
             **runtime.process_tags(episode=self.directory,call=self.harness_tag))
@@ -514,7 +527,8 @@ class CliEpisode(runtime.Episode):
                     'output':weights['output']})}
 
     def receive(self, line):
-        # Legacy RPC is deliberately unavailable, even if a candidate writes it to stdout.
+        # Legacy RPC is deliberately unavailable: the channel (BOOT's copy of the harness's stdout,
+        # never its fd 1) carries BOOT's ready and done alone.
         try: kind=json.loads(line).get('type')
         except (ValueError,AttributeError): kind=None
         if kind not in ('ready','done'):
@@ -778,7 +792,11 @@ class CliEpisode(runtime.Episode):
         # features={...}, replaces the defaults under it). Codex applies --enable/--disable after
         # every -c flag wherever they stand, so a fixed feature holds because validate_argv
         # refuses a toggle that asks for another value. Sub-agents and thread caps are the
-        # candidate's; their model and effort are not.
+        # candidate's; their model and effort are not. Codex's permissions, collaboration-mode
+        # and environment texts, its sleep and request_user_input tools, the login shell and the
+        # shell snapshot are the candidate's too (2026-10-22): at most a default here (the
+        # shipped workflow gives none), pinned only if the run's fixed_settings name them (the
+        # shipped workflow's fix web search alone).
         defaults=[]
         for k,v in settings.items(): defaults+=['-c',f'{k}={runtime.toml_value(v)}']
         fixed_keys=('model','model_reasoning_effort','model_provider','service_tier','approval_policy',
@@ -1070,9 +1088,10 @@ class CliEpisode(runtime.Episode):
 
     def unsettable_trims(self):
         """The runner.codex_settings a harness may not set itself (FixedPolicy refuses them as its
-        own), pinned after its settings: a whole table it may give (-c features={...},
-        tools={...}) replaces the defaults under it in Codex, which would bring back what they
-        leave out (Codex's sleep and request_user_input tools, its environment texts)."""
+        own), pinned after its settings: a whole table it may give (-c skills={...}) replaces the
+        defaults under it in Codex, which would bring back what they leave out. The rest are
+        mere defaults, which its own flags and tables replace. Until 2026-10-22 this pinned
+        Codex's texts and its sleep and request_user_input tools, now the harness's choice."""
         policy=FixedPolicy(self.model)
         found={}
         for key,value in runtime.CODEX_TRIMS.items():

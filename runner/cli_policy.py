@@ -26,27 +26,34 @@ NUMBER_SETTINGS = {
     "model_auto_compact_token_limit", "model_context_window", "tool_output_token_limit",
     "project_doc_max_bytes", "background_terminal_max_output", "background_terminal_max_time",
 }
-# allow_login_shell: false keeps the model's shell from sourcing a login profile.
-BOOL_SETTINGS = {"hide_agent_reasoning", "show_raw_agent_reasoning", "allow_login_shell"}
+# The harness's choice either way: a login shell for the model's commands, and Codex's
+# permissions, collaboration-mode and environment texts (the environment context tells the model
+# the working folder, the shell, the date and the time zone).
+BOOL_SETTINGS = {"hide_agent_reasoning", "show_raw_agent_reasoning", "allow_login_shell",
+                 "include_permissions_instructions", "include_collaboration_mode_instructions",
+                 "include_environment_context"}
 # model_catalog_json: a static model catalog (the model's tools, reasoning, truncation, context)
 # that Codex then never fetches; like the others, a file in the work folder, snapshotted.
 FILE_SETTINGS = {"model_instructions_file", "experimental_compact_prompt_file", "model_catalog_json"}
+# Features the harness may turn on or off (`--enable`, `--disable`, `-c features.<name>=`). The
+# second group is what else a benchmark's Codex command disables, all known to Codex 0.160.0
+# (`codex features list`), and the sleep tool; Codex's defaults apply where a harness sets nothing.
+# shell_snapshot sources a login-shell snapshot into the model's commands. standalone_web_search
+# adds no tool while web_search stays fixed off (models.<name>.fixed_settings), and
+# browser_use_external and browser_use_full_cdp_access only qualify browser_use, which stays off.
 SAFE_FEATURES = {"goals", "undo", "apply_patch_freeform", "request_permissions_tool",
                  "default_mode_request_user_input", "enable_request_compression",
-                 "shell_tool", "unified_exec", "code_mode"}
-# The launcher sets every one false on every process and thread (cli_episode security_settings).
-# The second group is what else a harness that copies a benchmark's Codex flags disables, all
-# known to Codex 0.160.0 (`codex features list`); shell_snapshot would source a login-shell
-# snapshot into the model's commands. multi_agent_v2 is not here: it is the harness's sub-agent
-# switch (AGENT_SETTINGS), which `--disable multi_agent_v2` may still turn off (_setting).
+                 "shell_tool", "unified_exec", "code_mode",
+                 "auth_elicitation", "in_app_updates", "mentions_v2", "personality",
+                 "plugin_sharing", "recommended_plugins", "shell_snapshot", "skill_search",
+                 "tool_call_mcp_elicitation", "workspace_dependencies", "browser_use_external",
+                 "browser_use_full_cdp_access", "standalone_web_search", "sleep_tool"}
+# The launcher sets every one false on every process and thread (cli_episode security_settings);
+# a harness may only disable them. multi_agent_v2 is not here: it is the harness's sub-agent switch
+# (AGENT_SETTINGS), which `--disable multi_agent_v2` may still turn off (_setting).
 DISABLE_ONLY_FEATURES = {"hooks", "memories", "apps", "plugins", "remote_plugin",
                          "skill_mcp_dependency_install", "tool_suggest", "image_generation",
-                         "view_image", "computer_use", "browser_use", "in_app_browser",
-                         "auth_elicitation", "in_app_updates", "mentions_v2", "personality",
-                         "plugin_sharing", "recommended_plugins", "shell_snapshot", "skill_search",
-                         "tool_call_mcp_elicitation", "workspace_dependencies",
-                         "browser_use_external", "browser_use_full_cdp_access",
-                         "standalone_web_search"}
+                         "view_image", "computer_use", "browser_use", "in_app_browser"}
 # request_permissions_tool merely exposes a request, but the trusted launcher must still
 # reject approvals. Do not allow features that install tools or change the execution host.
 # The harness chooses sub-agents and their thread caps (the user's decision): the run's
@@ -300,9 +307,11 @@ class FixedPolicy:
         elif name == "tools.web_search.context_size":
             if value not in ("low", "medium", "high"):
                 raise ValueError("Invalid web context size")
-        elif name == "tools.update_plan.enabled":
+        elif name in ("tools.update_plan.enabled",
+                      "tools.experimental_request_user_input.enabled"):
+            # The plan tool and Codex's request_user_input tool: the harness's choice either way.
             if type(value) is not bool:
-                raise ValueError("tools.update_plan.enabled must be boolean")
+                raise ValueError(f"{name} must be boolean")
         else:
             raise ValueError(f"Codex setting {name!r} is protected or not supported by this launcher")
 
@@ -527,7 +536,7 @@ class FixedPolicy:
         what the harness may tune of its model's metadata (its instructions, truncation, context
         window, shell type, ...), never what this policy's feature gates decide: tool_mode (code
         mode alone, as `--enable code_mode_only` would), experimental_supported_tools (tools such
-        as request_user_input or clock, which runner.codex_settings leaves out),
+        as request_user_input_async or clock: what each adds is not reviewed),
         use_responses_lite (no tools and no instructions in the request), the sub-agents' version
         and effort, a default service tier other than the fixed one. Every model in it is checked;
         and a fixed tier other than the default must be in the fixed model's entry (Codex leaves

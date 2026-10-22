@@ -1198,10 +1198,9 @@ pathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('Invented answer
                 self.assertTrue(observer['partial'])
                 self.assertIn(error,observer['errors'])
 
-    def test_real_harness_sandbox_launches_the_fake_cli_in_no_outer_sandbox(self):
-        # The harness in mh_harness; the CLI it asks for outside any outer profile (macOS refuses
-        # a nested sandbox_apply), still with the instruction snapshot (cli-inputs) and -o
-        # (cli-outputs) of its call, its private home, and the inner profile for its commands.
+    def native_sandbox(self):
+        """Skip unless `codex sandbox` works here; the test's folder moves to runs/, which unlike
+        /private/tmp is not implicitly writable on macOS."""
         if not runtime.sandbox_available():self.skipTest('Codex sandbox unavailable')
         native=cli_episode.cli_environment.resolve({'command':['codex']})
         preflight=subprocess.run([*native.command,'sandbox','--','/usr/bin/true'],
@@ -1209,12 +1208,64 @@ pathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('Invented answer
         if preflight.returncode and 'sandbox_apply: Operation not permitted' in preflight.stderr:
             self.skipTest('Enclosing managed sandbox denies native sandbox_apply (exit '+str(preflight.returncode)+')')
         self.assertEqual(preflight.returncode,0,preflight.stderr)
-        # Unlike /private/tmp, this location is not implicitly writable on macOS.
         import tempfile
         runs=runtime.ROOT/'runs';runs.mkdir(exist_ok=True)
         own=Path(tempfile.mkdtemp(prefix='test-cli-episode-',dir=runs)).resolve()
         self.addCleanup(shutil.rmtree,own,True)
         self.root=own
+
+    def test_a_child_may_write_to_the_stdout_it_inherited(self):
+        # The control channel (ready, done) is a copy of the harness's stdout that no child
+        # inherits, and fd 1 is stderr: what a program the harness starts writes to the stdout it
+        # inherited, or the harness itself to fd 1, lands in harness.log. Until 2026-10-22 it
+        # broke the protocol, and the run failed.
+        setup=('import os\nsubprocess.run(["sh","-c","echo child-wrote-to-stdout"],check=True)\n'
+               'os.write(1,b"harness-wrote-to-fd-1\\n")\nprint("harness-printed")')
+        result=self.harness(self.candidate(setup=setup),[self.fake()],sandbox=False)
+        self.assertEqual(result['status'],'ok',result)
+        self.assertEqual(self.solver('proof.md').read_text(),'Complete proof.')
+        log=self.solver('harness.log').read_text()
+        for text in ('child-wrote-to-stdout','harness-wrote-to-fd-1','harness-printed'):
+            self.assertIn(text,log)
+
+    def tool_root(self):
+        """A models.<base>.tool_roots folder whose bin/ holds mh-test-tool."""
+        tool=self.file('toolchain/bin/mh-test-tool','#!/bin/sh\necho toolchain-ran\n')
+        tool.chmod(0o755)
+        return tool.parent.parent
+
+    TOOL_SETUP='import os\ntool=subprocess.run(["mh-test-tool"],capture_output=True,text=True,check=True).stdout'
+    TOOL_FINISH='pathlib.Path(a.output).write_text(json.dumps({"tool":tool,"path":os.environ["PATH"]}))'
+
+    def test_the_harness_runs_a_tool_from_the_tool_roots(self):
+        # models.<base>.tool_roots: the harness may run the model's toolchain itself, each root's
+        # bin/ on its PATH right after cli-bin (its codex).
+        tools=self.tool_root()
+        model={**self.fake(),'tool_roots':[str(tools)]}
+        result=self.harness(self.candidate(setup=self.TOOL_SETUP,finish=self.TOOL_FINISH),[model],sandbox=False)
+        self.assertEqual(result['status'],'ok',result)
+        seen=json.loads(self.solver('proof.md').read_text())
+        self.assertEqual(seen['tool'],'toolchain-ran\n')
+        path=seen['path'].split(os.pathsep)
+        self.assertEqual((Path(path[0]).name,path[1]),('cli-bin',str(tools/'bin')))
+
+    def test_a_sandboxed_harness_reads_the_tool_roots(self):
+        # In mh_harness the harness reads the tool roots (outside them a sandboxed harness reads
+        # only the system's minimum, its bundle and its transport), so it can run the toolchain.
+        self.native_sandbox()
+        tools=self.tool_root()
+        model={**self.fake(),'tool_roots':[str(tools)]}
+        result=self.harness(self.candidate(setup=self.TOOL_SETUP,finish=self.TOOL_FINISH),[model],sandbox=True)
+        if result['status']!='ok':
+            self.fail(str(result)+'\n'+self.solver('harness.log').read_text())
+        self.assertEqual(result['sandbox'],'codex')
+        self.assertEqual(json.loads(self.solver('proof.md').read_text())['tool'],'toolchain-ran\n')
+
+    def test_real_harness_sandbox_launches_the_fake_cli_in_no_outer_sandbox(self):
+        # The harness in mh_harness; the CLI it asks for outside any outer profile (macOS refuses
+        # a nested sandbox_apply), still with the instruction snapshot (cli-inputs) and -o
+        # (cli-outputs) of its call, its private home, and the inner profile for its commands.
+        self.native_sandbox()
         setup='pathlib.Path("inner").mkdir(); pathlib.Path("inner/instructions.md").write_text("Rigor")'
         command=repr(['codex','exec','-C','inner','-cmodel_instructions_file="instructions.md"','-o','answer.txt','-'])
         finish='pathlib.Path(a.output).write_text(pathlib.Path("inner/answer.txt").read_text())'
@@ -1308,33 +1359,68 @@ class BoundaryTests(CliFolder):
         self.assertEqual(config['model_auto_compact_token_limit'],100000)
 
     def test_a_whole_table_cannot_drop_a_default_the_harness_may_not_set(self):
-        # runner.codex_settings leaves Codex's sleep and request_user_input tools and its environment
-        # text out. A harness may give a whole features or tools table, and Codex then replaces every
-        # default under it, so the defaults it could not set itself are pinned after its flags and
-        # in every thread's config.
-        trims={**runtime.CODEX_TRIMS,'features.sleep_tool':False,
-               'tools.experimental_request_user_input.enabled':False,'include_environment_context':False}
+        # A runner.codex_settings entry the policy refuses from a harness (here MathArena's
+        # skills.bundled.enabled) is pinned after its flags and in every thread's config: a whole
+        # table the harness may give (skills={...}; Codex then replaces every default under it)
+        # cannot drop it.
+        trims={**runtime.CODEX_TRIMS,'skills.bundled.enabled':False}
         with patch.object(runtime,'CODEX_TRIMS',trims):
             episode=self.episode()
-            self.assertEqual(episode.unsettable_trims(),{'features.sleep_tool':False,
-                'tools.experimental_request_user_input.enabled':False,'include_environment_context':False})
+            self.assertEqual(episode.unsettable_trims(),{'skills.bundled.enabled':False})
             directory=self.root/'call';directory.mkdir()
-            command,_=episode.command(['exec','-c','features={goals=true}','-c',
-                                       'tools={update_plan={enabled=false}}','-'],episode.work,directory)
+            command,_=episode.command(['exec','-c','skills={include_instructions=false}','-'],
+                                      episode.work,directory)
             values=[command[i+1] for i,arg in enumerate(command) if arg=='-c']
-            for flag in ('features.sleep_tool=false','tools.experimental_request_user_input.enabled=false',
-                         'include_environment_context=false'):
-                with self.subTest(flag=flag):
-                    self.assertGreater(len(values)-1-values[::-1].index(flag),
-                                       values.index('tools={update_plan={enabled=false}}'))
-            for method,params in (('thread/start',{'config':{'features':{'goals':True}}}),
+            self.assertGreater(len(values)-1-values[::-1].index('skills.bundled.enabled=false'),
+                               values.index('skills={include_instructions=false}'))
+            for method,params in (('thread/start',{'config':{'skills':{'include_instructions':False}}}),
                                   ('thread/resume',{'threadId':'root-thread',
-                                                    'config':{'tools':{'update_plan':{'enabled':True}}}})):
+                                                    'config':{'skills':{'include_instructions':False}}})):
                 with self.subTest(method=method):
                     config=episode.rpc_isolation({'id':1,'method':method,'params':params})['params']['config']
-                    self.assertEqual((config['features']['sleep_tool'],
-                                      config['tools']['experimental_request_user_input']['enabled'],
-                                      config['include_environment_context']),(False,False,False))
+                    self.assertIs(config['skills']['bundled']['enabled'],False)
+
+    def test_codexs_texts_and_tools_are_the_harnesss_own(self):
+        # Decision 1 (2026-10-22): Codex's permissions, collaboration-mode and environment texts,
+        # its sleep and request_user_input tools, the login shell and the shell snapshot are the
+        # harness's choice. Even a run whose runner.codex_settings still had the five keys as
+        # defaults pins none of them: the harness's own values reach Codex, through -c, --enable
+        # and a thread's config alike.
+        five={'include_permissions_instructions':False,'include_collaboration_mode_instructions':False,
+              'include_environment_context':False,'features.sleep_tool':False,
+              'tools.experimental_request_user_input.enabled':False}
+        with patch.object(runtime,'CODEX_TRIMS',{**runtime.CODEX_TRIMS,**five}):
+            episode=self.episode()
+            self.assertEqual(episode.unsettable_trims(),{})
+            directory=self.root/'call';directory.mkdir()
+            own=['include_permissions_instructions=true','include_collaboration_mode_instructions=true',
+                 'include_environment_context=true','tools.experimental_request_user_input.enabled=true',
+                 'allow_login_shell=true']
+            argv=['exec',*[word for flag in own for word in ('-c',flag)],
+                  '--enable','sleep_tool','--enable','shell_snapshot','-']
+            command,_=episode.command(argv,episode.work,directory)
+            values=[command[i+1] for i,arg in enumerate(command) if arg=='-c']
+            for flag in own:  # the last -c of each key is the harness's
+                with self.subTest(flag=flag):
+                    key=flag.split('=')[0]
+                    self.assertEqual([value for value in values if value.split('=')[0]==key][-1],flag)
+            toggles=[command[i:i+2] for i,arg in enumerate(command) if arg in ('--enable','--disable')]
+            self.assertEqual(toggles,[['--enable','sleep_tool'],['--enable','shell_snapshot']])
+            self.assertNotIn('features.shell_snapshot=false',values)
+            asked={'include_permissions_instructions':True,'include_collaboration_mode_instructions':True,
+                   'include_environment_context':True,'allow_login_shell':True,
+                   'features':{'sleep_tool':True,'shell_snapshot':True},
+                   'tools':{'experimental_request_user_input':{'enabled':True}}}
+            for method,params in (('thread/start',{'config':asked}),
+                                  ('thread/resume',{'threadId':'root-thread','config':asked})):
+                with self.subTest(method=method):
+                    config=episode.rpc_isolation({'id':1,'method':method,'params':params})['params']['config']
+                    self.assertEqual((config['include_permissions_instructions'],
+                                      config['include_collaboration_mode_instructions'],
+                                      config['include_environment_context'],config['allow_login_shell'],
+                                      config['features']['sleep_tool'],config['features']['shell_snapshot'],
+                                      config['tools']['experimental_request_user_input']['enabled']),
+                                     (True,)*7)
 
     def test_a_threads_empty_base_instructions_reach_codex(self):
         # The matharena seed sends MathArena's message with no base instructions of Codex's own
@@ -1708,9 +1794,10 @@ class BoundaryTests(CliFolder):
 
     def test_native_config_keeps_the_runs_fixed_settings_after_candidate_tables(self):
         # The shipped workflow: its runner.codex_settings and its base model's fixed_settings (no
-        # web search, no login shell, no shell snapshot) as Codex itself resolves them after a
-        # harness's whole tables. No model is called, and a closed proxy keeps the CLI off the
-        # network.
+        # web search, the only one since 2026-10-22) as Codex itself resolves them after a
+        # harness's whole tables. The login shell, the shell snapshot, the sleep tool and Codex's
+        # texts are the harness's own either way: off as the seed sets them, or on. No model is
+        # called, and a closed proxy keeps the CLI off the network.
         if not shutil.which('codex'): self.skipTest('No native Codex available')
         import workflow
         from appserver import AppServer
@@ -1719,34 +1806,39 @@ class BoundaryTests(CliFolder):
         base=shipped.models['base_model']
         model={**codex_student(),'web_search':base['web_search'],'fixed_settings':base['fixed_settings']}
         source=self.file('bundle/harness.py','HARNESS_API="codex-cli-v1"\n')
-        with patch.object(runtime,'CODEX_TRIMS',trims):
-            episode=cli_episode.CliEpisode(source,'Problem',[model],{},self.root/'solver',
-                                          sandbox_root=self.root/'sandbox',sandbox=False)
-            episode.directory.mkdir();episode.prepare()
-            episode.cli_environment=cli_episode.cli_environment.resolve({'command':['codex']})
-            directory=self.root/'native-config';directory.mkdir()
-            argv=['app-server','--stdio','-cfeatures={goals=true}','-ctools={update_plan={enabled=false}}']
-            command,_=episode.command(argv,episode.work,directory,transport='app-server')
+        texts=('include_permissions_instructions','include_collaboration_mode_instructions',
+               'include_environment_context')
         closed='http://127.0.0.1:9'
-        server=AppServer(command,cwd=episode.work,
-            env={**runtime.child_environment(),'CODEX_HOME':str(episode.home),'HTTPS_PROXY':closed,
-                 'HTTP_PROXY':closed,'ALL_PROXY':closed,'NO_PROXY':''},
-            stderr_path=directory/'stderr.txt')
-        try:
-            server.request('initialize',{'clientInfo':{'name':'policy-test','version':'1'},
-                'capabilities':{'experimentalApi':True}},timeout=10)
-            server.notify('initialized')
-            config=server.request('config/read',{'includeLayers':False,'cwd':str(episode.work)},timeout=10)['config']
-            self.assertEqual(config['web_search'],'disabled')
-            self.assertIs(config['allow_login_shell'],False)
-            self.assertIs(config['features']['shell_snapshot'],False)
-            self.assertIs(config['features']['goals'],True)  # the harness's own choice
-            self.assertIs(config['features']['sleep_tool'],False)  # (config/read shows no tools.experimental_*)
-            for key in ('include_permissions_instructions','include_collaboration_mode_instructions',
-                        'include_environment_context'):
-                with self.subTest(key=key):
-                    self.assertIs(config[key],False)
-        finally: server.close()
+        for chosen in (False,True):
+            word,toggle=('true','--enable') if chosen else ('false','--disable')
+            argv=['app-server','--stdio','-cfeatures={goals=true}','-ctools={update_plan={enabled=false}}',
+                  '-c',f'allow_login_shell={word}',toggle,'shell_snapshot',toggle,'sleep_tool',
+                  *[part for key in texts for part in ('-c',f'{key}={word}')]]
+            with self.subTest(chosen=chosen),patch.object(runtime,'CODEX_TRIMS',trims):
+                episode=cli_episode.CliEpisode(source,'Problem',[model],{},self.root/f'solver-{word}',
+                                              sandbox_root=self.root/f'sandbox-{word}',sandbox=False)
+                episode.directory.mkdir();episode.prepare()
+                episode.cli_environment=cli_episode.cli_environment.resolve({'command':['codex']})
+                directory=self.root/f'native-config-{word}';directory.mkdir()
+                command,_=episode.command(argv,episode.work,directory,transport='app-server')
+                server=AppServer(command,cwd=episode.work,
+                    env={**runtime.child_environment(),'CODEX_HOME':str(episode.home),'HTTPS_PROXY':closed,
+                         'HTTP_PROXY':closed,'ALL_PROXY':closed,'NO_PROXY':''},
+                    stderr_path=directory/'stderr.txt')
+                try:
+                    server.request('initialize',{'clientInfo':{'name':'policy-test','version':'1'},
+                        'capabilities':{'experimentalApi':True}},timeout=10)
+                    server.notify('initialized')
+                    config=server.request('config/read',{'includeLayers':False,'cwd':str(episode.work)},
+                                          timeout=10)['config']
+                    self.assertEqual(config['web_search'],'disabled')
+                    self.assertIs(config['features']['goals'],True)  # the harness's own choices
+                    self.assertIs(config['allow_login_shell'],chosen)
+                    self.assertIs(config['features']['shell_snapshot'],chosen)
+                    self.assertIs(config['features']['sleep_tool'],chosen)  # (config/read shows no tools.experimental_*)
+                    for key in texts:
+                        self.assertIs(config[key],chosen,key)
+                finally: server.close()
 
     def test_resolved_server_model_mismatch_is_rejected(self):
         policy=FixedPolicy({'model':'fixed','effort':'max'})

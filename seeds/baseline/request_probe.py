@@ -8,10 +8,12 @@ answer, a private CODEX_HOME, and (unless --no-isolation) a network namespace of
 instructions, exactly one user message equal to the harness's message, the tools exec_command and
 write_stdin, reasoning {effort, summary auto}, no text.verbosity, parallel_tool_calls true.
 
-With --runner DIR --workflow FILE it launches Codex as the evaluator would (DIR/cli_episode.py,
-CliEpisode.command: the workflow's runner.codex_settings, the base model's fixed settings and the
-evaluator's own) and reports whether DIR/cli_policy.py accepts the harness's arguments; the mock
-provider then replaces the evaluator's. Run it with a Python that has the runner's dependencies.
+Every check passes with or without the evaluator: the harness's own settings leave out the
+permissions text, the environment context and the request_user_input tool. With --runner DIR
+--workflow FILE it launches Codex as the evaluator would (DIR/cli_episode.py, CliEpisode.command:
+the workflow's runner.codex_settings, the base model's fixed settings and the evaluator's own) and
+also reports whether DIR/cli_policy.py accepts the harness's arguments; the mock provider then
+replaces the evaluator's. Run it with a Python that has the runner's dependencies.
 """
 
 import argparse
@@ -20,7 +22,6 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import sys
 import tempfile
@@ -196,10 +197,8 @@ def main(argv=None):
     spec = importlib.util.spec_from_file_location("probed_harness", HERE / "harness.py")
     harness = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(harness)
-    # One attempt: a failure is reported, not retried (and none counts as the provider's, which
-    # would be waited out).
-    harness.RECOVERIES = 0
-    harness.PROVIDER_FAILURE = re.compile(r"(?!)")
+    # One attempt: a failure is reported, not retried (in the same session or a fresh one).
+    harness.Run.next_attempt = lambda run: run.fail("the probe makes one attempt")
     log = []
     server = serve(log)
     with tempfile.TemporaryDirectory(prefix="request-probe-") as folder:

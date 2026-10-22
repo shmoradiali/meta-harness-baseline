@@ -136,8 +136,8 @@ class ShippedCheckTests(unittest.TestCase):
 
 
 class BaseModelTests(unittest.TestCase):
-    """models.base_model: the seed's protocol with the shell; no web search, no login shell and no
-    shell snapshot whatever a harness asks (cli_policy.FixedPolicy); the toolchain at /work."""
+    """models.base_model: the seed's protocol with the shell; no web search whatever a harness asks
+    (cli_policy.FixedPolicy), and the rest the harness's choice; the toolchain at /work."""
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="mh-shipped-policy-")
@@ -147,19 +147,25 @@ class BaseModelTests(unittest.TestCase):
 
     def test_the_fixed_settings_hold_whatever_a_harness_asks(self):
         policy = FixedPolicy(self.model)
-        self.assertEqual(policy.fixed_settings, {"web_search": "disabled", "allow_login_shell": False,
-                                                 "features.shell_snapshot": False})
+        self.assertEqual(policy.fixed_settings, {"web_search": "disabled"})
         for argv in (["exec", "-c", 'web_search="live"', "-"], ["exec", "-c", 'web_search="cached"', "-"],
-                     ["exec", "-c", "allow_login_shell=true", "-"], ["exec", "--enable", "shell_snapshot", "-"],
-                     ["app-server", "-c", "features={shell_snapshot=true}"]):
+                     ["app-server", "-c", 'web_search="live"']):
             with self.subTest(argv=argv), self.assertRaises(ValueError):
                 FixedPolicy(self.model).validate_argv(argv, self.work, self.work)
-        for config in ({"web_search": "live"}, {"allow_login_shell": True}, {"features": {"shell_snapshot": True}}):
+        for config in ({"web_search": "live"}, {"web_search": "cached"}):
             with self.subTest(config=config), self.assertRaises(ValueError):
                 FixedPolicy(self.model).validate_rpc({"id": 1, "method": "thread/start", "params": {"config": config}})
-        # The shell itself is the harness's choice.
-        argv = ["exec", "--enable", "shell_tool", "--enable", "unified_exec", "-c", "allow_login_shell=false", "-"]
-        self.assertEqual(FixedPolicy(self.model).validate_argv(argv, self.work, self.work), argv)
+        # The shell, a login shell, its snapshot and Codex's texts and tools are the harness's choice.
+        for argv in (["exec", "--enable", "shell_tool", "--enable", "unified_exec", "-c", "allow_login_shell=true", "-"],
+                     ["exec", "--enable", "shell_snapshot", "-c", "include_environment_context=true", "-"],
+                     ["exec", "-c", "tools.experimental_request_user_input.enabled=true", "--enable", "sleep_tool", "-"],
+                     ["app-server", "-c", "features={shell_snapshot=true,sleep_tool=true}"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(FixedPolicy(self.model).validate_argv(argv, self.work, self.work), argv)
+        for config in ({"allow_login_shell": True}, {"features": {"shell_snapshot": True}},
+                       {"include_permissions_instructions": True}):
+            with self.subTest(config=config):
+                FixedPolicy(self.model).validate_rpc({"id": 1, "method": "thread/start", "params": {"config": config}})
 
     def test_the_model_its_toolchain_and_its_working_folder(self):
         model = self.model
@@ -171,11 +177,13 @@ class BaseModelTests(unittest.TestCase):
         self.assertEqual(model["cgroup_limits"], {"cpus": 4, "memory_gib": 12, "pids": 768})
         self.assertEqual([model[key] for key in workflow.PRICES], [2, 0.1, 2.5, 10])
         self.assertNotIn("shell_env", model)
+        # Codex's context texts and its sleep and request_user_input tools: Codex's defaults for
+        # every call; a harness sets them itself (the seed turns them off, as MathArena did).
         settings = shipped().runner["codex_settings"]
         for key in ("include_permissions_instructions", "include_collaboration_mode_instructions",
                     "include_environment_context", "features.sleep_tool",
                     "tools.experimental_request_user_input.enabled"):
-            self.assertIs(settings[key], False, key)
+            self.assertNotIn(key, settings)
 
     def test_every_command_of_the_seed_passes_the_shipped_policy(self):
         seed = load_seed()
@@ -195,8 +203,8 @@ class BaseModelTests(unittest.TestCase):
 class ProposerPromptTests(unittest.TestCase):
     """What the proposer's prompt, as sent, says of the rules the evaluator enforces (the proposer
     cannot read the workflow file): every fixed setting with its value, which cli_policy.py alone
-    (what the proposer can test against) would let a harness change; that no child process may write
-    to the harness's stdout; the limits the runner applies to a draft; the audit's figure. And
+    (what the proposer can test against) would let a harness change; that what a harness or its
+    children print goes to its log; the limits the runner applies to a draft; the audit's figure. And
     nothing in it or in jobs/README.md says that a statement has a correct version of its own."""
 
     @staticmethod
@@ -212,33 +220,26 @@ class ProposerPromptTests(unittest.TestCase):
         self.assertIn(json.dumps(model["fixed_settings"]), text)
         for key, value in model["fixed_settings"].items():
             self.assertIn(f"{json.dumps(key)}: {json.dumps(value)}", text)
-        # A login shell passes the policy the proposer can run offline, and fails every run.
+        # Web search passes the policy the proposer can run offline, and fails every run.
         work = Path(tempfile.mkdtemp(prefix="mh-shipped-prompt-")).resolve()
         self.addCleanup(shutil.rmtree, work, True)
-        argv = ["exec", "--json", "-c", "allow_login_shell=true", "--skip-git-repo-check", "--", "-"]
+        argv = ["exec", "--json", "-c", 'web_search="live"', "--skip-git-repo-check", "--", "-"]
         alone = {key: value for key, value in model.items() if key != "fixed_settings"}
         self.assertEqual(FixedPolicy(alone).validate_argv(list(argv), work, work), argv)
         with self.assertRaises(ValueError):
             FixedPolicy(model).validate_argv(list(argv), work, work)
 
-    def test_a_child_process_never_writes_to_the_harness_stdout(self):
-        self.assertRegex(self.sent(), r"Give every child process its own stdout [^\n]*whatever a child writes "
-                                      r"to the harness's stdout fails the run")
-        # A rule, not a fact: Python's sys.stdout sent elsewhere (as the evaluator's boot of the
-        # harness does) leaves a child on the process's own stdout, the evaluator's pipe.
-        code = ("import contextlib, subprocess, sys\n"
-                "with contextlib.redirect_stdout(sys.stderr):\n"
-                "    print('parent', flush=True)\n"
-                "    subprocess.run([sys.executable, '-c', 'print(\"child\")'])\n")
-        done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=60)
-        self.assertEqual((done.stdout, done.stderr), ("child\n", "parent\n"))
+    def test_what_a_harness_or_its_children_print_goes_to_its_log(self):
+        # The evaluator's boot keeps its control channel on a private descriptor and gives fd 1 to
+        # stderr (cli_episode.BOOT), so any child may print: test_cli_episode checks harness.log.
+        self.assertIn("Anything the harness or its child processes print goes to its log.", self.sent())
+        self.assertNotIn("own stdout", self.sent())
 
     def test_the_draft_limit_and_where_a_harness_runs(self):
         text = self.sent()
         self.assertIn(f"under {steps.DRAFT_MAX_BYTES:,} bytes", text)  # a larger ANSWER.md at a limit is not read
         self.assertNotIn("200,000", text)
         self.assertIn("draft.md (what a run stopped at a limit left in its output file)", text)
-        self.assertIn("standard library only", text)
         self.assertIn("may write only there and in $TMPDIR", text)
 
     def test_the_audit_it_is_told_of_is_a_figure_of_each_round(self):
@@ -467,9 +468,12 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(inner(loaded, "evaluation", "claim")["if"], audit["if"])
         self.assertEqual((audit["private"], audit["tools"], audit["model"], audit["prompt"]),
                          (True, False, "judge", "texts.audit_proof"))
-        # One attempt and no `valid`: a reply it cannot read is "unknown", never a paused flow.
+        # One attempt and no `valid`: a reply it cannot read is "unknown", never a paused flow; and
+        # optional: a call that fails for good is an empty reply, "unknown" too (test_optional_ask).
         self.assertNotIn("valid", audit)
         self.assertNotIn("attempts", audit)
+        self.assertIs(audit["optional"], True)
+        self.assertNotIn("optional", judge)  # a judge that cannot grade still pauses the flow
         # The statement and the returned text as the judge gets them, and never the reference.
         self.assertEqual(audit["values"], {key: judge["values"][key] for key in ("problem_statement", "student_answer")})
         text = loaded.texts["audit_proof"]
@@ -515,23 +519,28 @@ class AuditTests(unittest.TestCase):
 
 class SummaryTests(unittest.TestCase):
     """The round's figures: each problem's mean over its runs, then the mean over problems; a
-    discarded run is in no figure; the seed's cost per problem for the caps."""
+    discarded run is in no figure; per problem, the seed's mean of what the cap counts, for the
+    caps."""
 
     @staticmethod
-    def item(base, rep, score, spent, valid=True, discarded=False, category=None, status="ok"):
+    def item(base, rep, score, spent, valid=True, discarded=False, category=None, status="ok",
+             metered=None):
+        """metered: the run's solver.tokens.weighted, what its cap counted (default: spent)."""
         category = category or ("PASS" if score == 1 else "PARTIAL" if score else "REJECT")
         return {"problem": {"id": f"{base}-c{rep}", "base": base, "tier": "search"},
                 "setup": {"proof": base.startswith("proof-"), "cap": 50000000},
-                "solver": {"status": status, "tokens": {"weighted": spent}, "seconds": 10, "calls": 1,
-                           "memory_peak_mb": 50},
+                "solver": {"status": status, "tokens": {"weighted": spent if metered is None else metered},
+                           "seconds": 10, "calls": 1, "memory_peak_mb": 50},
                 "result": {"score": score, "spent": spent, "cost_usd": spent * 2 / 1e6, "category": category,
                            "measurement_valid": valid, "discarded": discarded}}
 
     def test_the_figures(self):
         evaluation = shipped().steps["evaluation"]
+        # proof-02's first run: its cost (spent, weighted_real: compaction requests in) is not what
+        # its cap counted (tokens.weighted).
         items = [self.item("answer-01", 1, 1, 300000), self.item("answer-01", 2, 1, 500000),
                  self.item("answer-01", 3, 0, 9e9, valid=False, discarded=True, category="DISCARDED"),
-                 self.item("proof-02", 1, 0, 600000), self.item("proof-02", 2, 1 / 3, 400000),
+                 self.item("proof-02", 1, 0, 600000, metered=560000), self.item("proof-02", 2, 1 / 3, 400000),
                  self.item("proof-02", 3, 0, 800000, valid=False),  # a failure is never discarded
                  self.item("proof-03", 1, 2 / 3, 70000000, category="LIMIT_PARTIAL", status="limit", valid=False)]
         summary = steps.aggregate(evaluation["summary"], items)
@@ -542,9 +551,10 @@ class SummaryTests(unittest.TestCase):
                          (1.0, round((1 / 9 + 2 / 3) / 2, 3)))
         self.assertEqual(summary["expected_cost"], round((400000 + 600000 + 70000000) / 3, 3))
         self.assertEqual(summary["expected_cost_usd"], round((0.8 + 1.2 + 140) / 3, 3))
-        # The seed's cost per problem: its certified runs only.
-        self.assertEqual(summary["cost_by_problem"], {"answer-01": 400000, "proof-02": 500000})
-        self.assertEqual(summary["cost_valid_mean"], 450000)
+        # The base of the caps: per problem, the mean of what the cap counts (tokens.weighted) over
+        # its certified runs.
+        self.assertEqual(summary["cost_by_problem"], {"answer-01": 400000, "proof-02": 480000})
+        self.assertEqual(summary["cost_valid_mean"], 440000)
         self.assertEqual({key: summary[key] for key in ("problems", "runs", "discarded", "solved", "pass", "partial",
                                                         "reject", "capped", "measurement_uncertain")},
                          {"problems": 3, "runs": 7, "discarded": 1, "solved": 1, "pass": 2, "partial": 2, "reject": 2,
@@ -552,9 +562,10 @@ class SummaryTests(unittest.TestCase):
 
 
 class CapTests(unittest.TestCase):
-    """Round 1 runs within the limits; its evaluation sets the seed's mean cost per problem, and
-    from round 2 a problem's cap is cap_factor x that mean (the mean over problems for one without
-    a valid seed run), as the engine works out the step's formulas."""
+    """Round 1 runs within the limits; its evaluation sets the seed's mean per problem of what the
+    cap counts (tokens.weighted, not the cost), and from round 2 a problem's cap is cap_factor x
+    that mean (the mean over problems for one without a valid seed run), as the engine works out
+    the step's formulas."""
 
     def test_round_one_sets_the_caps_of_every_later_round(self):
         loaded = shipped()
@@ -562,8 +573,10 @@ class CapTests(unittest.TestCase):
         variables = loaded.flows["search"]["variables"]
         setup, solver = inner(loaded, "evaluation", "setup"), inner(loaded, "evaluation", "solver")
         self.assertEqual((variables["seed_cost"], variables["seed_cost_default"]), (None, None))
-        items = [SummaryTests.item("answer-01", 1, 1, 300000), SummaryTests.item("answer-01", 2, 0, 500000),
-                 SummaryTests.item("proof-02", 1, 1, 600000),
+        # The cap's base is what the cap counts (tokens.weighted), never the cost (spent).
+        items = [SummaryTests.item("answer-01", 1, 1, 330000, metered=300000),
+                 SummaryTests.item("answer-01", 2, 0, 520000, metered=500000),
+                 SummaryTests.item("proof-02", 1, 1, 640000, metered=600000),
                  SummaryTests.item("proof-02", 2, 1, 9e9, valid=False, discarded=True, category="DISCARDED")]
         summary = steps.aggregate(evaluation["summary"], items)
 

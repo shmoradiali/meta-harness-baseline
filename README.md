@@ -56,9 +56,11 @@ MathArena does; `workflows/workflow.yaml` is its workflow:
   Sol (max) on these sets in its agentic Codex harness: one `codex exec` turn whose message is the
   problem file and a time-limit block, one line of base instructions, Codex's shell as the only
   tool, with MathArena's toolchain in `/work` and no network, the model's last message as the
-  answer (written as soon as the turn completes), at most three resumed attempts when a turn gives
-  none, and a busy or unreachable provider waited out until the time block's deadline. The seed
-  harness, below, lists what still differs from MathArena's runs.
+  answer (written as soon as the turn completes), resumed attempts when a turn gives none (as
+  MathArena's wrapper: 3 in a row for an answer problem, 10 for a proof, then a fresh session with
+  the first message), and a busy or unreachable provider retried every 60 seconds, until the
+  evaluator's time limit stops the run. The seed harness, below, lists what still differs from
+  MathArena's runs.
 - The judge is Claude Opus 5.5 at effort high (the user's choice in place of MathArena's Gemini
   3.8 Flash) with MathArena's judge prompts, byte for byte, and its parse (The judge, below): a run
   scores its points / maximum, 0 or 1 for `answer-NN`, 0 to 3 thirds for `proof-NN`.
@@ -70,8 +72,9 @@ MathArena does; `workflows/workflow.yaml` is its workflow:
   The goal: a higher expected performance at an expected cost of at most `cost_ratio` (1.2) times
   round 1's, the seed's.
 - The caps: round 1 runs within MathArena's limits, 12 hours and $100 (50,000,000 weighted tokens)
-  per run; from round 2 a problem's token cap is `cap_factor` (1.5) times the seed's mean cost on it,
-  as a whole number (`round()`). The harness is told its run's limits (`tell_limits`). The
+  per run; from round 2 a problem's token cap is `cap_factor` (1.5) times the seed's mean on it of
+  what the cap counts (`tokens.weighted`: each finished request, compaction requests not counted;
+  the cost, `spent`, counts them), as a whole number (`round()`). The harness is told its run's limits (`tell_limits`). The
   evaluator meters each model request as it ends, `codex exec` ones too (from the counter Codex
   saves after each response), and stops a run once its weighted tokens reach its cap, mid-turn if
   need be; the run is judged on its `ANSWER.md` as it then stood (`draft_counts`); without one it
@@ -159,13 +162,12 @@ process at once (a missing field is unknown, not a mismatch); one whose rollout 
 model or effort makes the call's usage partial. Either way the run fails with all its usage kept.
 These are experiment inputs, not model or proposer decisions; a request to change one is refused.
 A workflow may fix more of the settings a harness could otherwise choose: a Codex base model's
-`fixed_settings` (on this branch `web_search: disabled`, `allow_login_shell: false` and
-`features.shell_snapshot: false`) are set on every Codex process after the candidate's own `-c` flags and in every thread's config after its own,
+`fixed_settings` (on this branch `web_search: disabled` alone) are set on every Codex process after the candidate's own `-c` flags and in every thread's config after its own,
 and a candidate that asks for another value, in a `-c` flag, a thread's config or an
 `--enable`/`--disable` (which Codex applies after every `-c` flag), is refused; `run.py check` warns
 about a fixed setting the policy cannot take. The `runner.codex_settings` a harness may not set
-itself are pinned the same way, so that a whole table it gives (`-c features={...}`) cannot drop
-them.
+itself (on this branch `shell_environment_policy.ignore_default_excludes`) are pinned the same way,
+so that a whole table it gives (`-c shell_environment_policy={...}`) cannot drop them.
 
 Free for the harness: subagents on or off and the agent thread counts, `agents.enabled`,
 `agents.max_threads`, `features.multi_agent_v2.enabled` and
@@ -173,8 +175,18 @@ Free for the harness: subagents on or off and the agent thread counts, `agents.e
 in a thread's `config` on `thread/start`, `thread/resume` and `thread/fork`. The workflow's
 `models.base_model.sub_agents` and `agent_threads` (the total concurrent agents, root included)
 are only the defaults the transport applies before the candidate's settings; a new thread
-inherits its process's `-c` choices. Filesystem/network permissions, authentication, protected
-records, and measurement settings stay outside candidate control.
+inherits its process's `-c` choices. Free as well, either way (where the harness sets nothing,
+Codex's defaults apply): Codex's permissions, collaboration-mode and environment texts
+(`include_permissions_instructions`, `include_collaboration_mode_instructions`,
+`include_environment_context`), its request_user_input and sleep tools
+(`tools.experimental_request_user_input.enabled`, `features.sleep_tool`), a login shell
+(`allow_login_shell`), the shell snapshot (`shell_snapshot`) and 12 more Codex features
+(`auth_elicitation`, `in_app_updates`, `mentions_v2`, `personality`, `plugin_sharing`,
+`recommended_plugins`, `skill_search`, `tool_call_mcp_elicitation`, `workspace_dependencies`,
+`browser_use_external`, `browser_use_full_cdp_access`, `standalone_web_search`; the last three do
+nothing while `web_search` is fixed off and `browser_use` stays off), as `-c` flags,
+`--enable`/`--disable` or in a thread's `config`. Filesystem/network permissions, authentication,
+protected records, and measurement settings stay outside candidate control.
 
 [runner/cli_episode.py](runner/cli_episode.py) supplies a transparent CLI transport: it validates
 the candidate's command and RPC settings, applies evaluation isolation, and forwards the real
@@ -250,12 +262,17 @@ does not satisfy this completion check. The judge separately checks the claimed 
 baseline seed has no goal: it publishes the model's last message after its last tool call in its
 one `codex exec` turn, as soon as the turn completes (a run stopped right after still has it). A
 turn without one, a nonzero exit or an error that no answer follows is resumed in the same session
-after 60 seconds with one fixed sentence, at most 3 times. A failure that Codex's own words put on
-the provider or the connection (the model at capacity, HTTP 429 or 5xx after its own retries, a
-dropped stream, a timeout) uses none of these: it is resumed the same way after 60 seconds,
-doubling up to 600 while such failures follow each other, until the time block's deadline (the
-evaluator holds the next Codex start 60 seconds after such a failure anyway, which overlaps these
-waits: Limits of one problem) ([seeds/baseline/README.md](seeds/baseline/README.md)).
+after 60 seconds with one fixed sentence, as MathArena's wrapper did: at most 3 times in a row for
+a problem whose text asks for its answer in `\boxed{}`, 10 for any other (a proof), the count
+starting again after any attempt in which the model made progress (its turn completed, or it gave
+an item). With none left, a fresh session gets the original first message, byte for byte, and the
+count starts again; fresh sessions are not counted, and the model's files in `/work` stay. A
+failure that Codex's own words put on the provider or the connection (the model at capacity, HTTP
+429 or 5xx after its own retries, a dropped stream, a timeout) uses none of these: it is resumed
+the same way after a flat 60 seconds (the evaluator holds the next Codex start 60 seconds after
+such a failure anyway, which overlaps this wait: Limits of one problem). The seed never gives up
+at its own reading of the time limit: the evaluator stops the run there, and a run stopped at a
+limit is judged on its `ANSWER.md` ([seeds/baseline/README.md](seeds/baseline/README.md)).
 
 Offline tests use an actual subprocess with a scripted fake CLI to check standalone execution,
 fixed settings, continuations, reconnection and final-output handling (`tests/test_seed_cli.py`
@@ -373,7 +390,7 @@ is hidden.
 | Section | What it holds |
 | --- | --- |
 | `folders` | names for paths: `run` (the search's records), `problems`, `answers`, `papers`, `research` (on this branch also `calibration`, MathArena's recorded runs, and `calibrate`, the calibrate flow's records). A relative path is relative to the folder of the YAML file |
-| `models` | the fixed model policy and how managed model sessions are called: `backend` (`codex` or `claude`), `command`, `model`, `effort` (`low` to `max`; Codex also `ultra` on the models that offer it: `xhigh` per agent for gpt-6.1-sol and gpt-6-astra, `max` for the others, handing work to sub-agents only with `sub_agents: true`), `reasoning_summary`, `timeout_seconds`, `web_search`, `env`, `fast`, and for Codex `sub_agents` and `agent_threads` (total concurrent agents, root included; default 1). The current CLI interface freezes model, effort, `fast` and `fixed_settings` per run; for it `sub_agents` and `agent_threads` are only defaults the harness may change. A base model also has `tools`, `shell` and `ultracode`, which act on managed and legacy `llm()` sessions only (a codex-cli-v1 harness sets `features.shell_tool` and `web_search` itself, within `runner/cli_policy.py`), `compact_tokens`, the four `price_*` token weights and, for Codex, `fixed_settings`: settings a codex-cli-v1 harness could otherwise give (`{dotted setting: value}`, a text, true or false, or a whole number), which the transport sets on every Codex process and thread after the harness's own, refusing a harness that asks for another value (this branch: `web_search: disabled`, `allow_login_shell: false`, `features.shell_snapshot: false`). A Codex model may reach its model with an API key instead of the Codex login: `api_key` (the key, or `file:PATH`, a file that holds it, which keeps it out of git and the records; a relative PATH is from the workflow file's folder), `api_url` (the endpoint, default `https://api.openai.com`; Codex posts to `<api_url>/v1/responses`, `/v1` not added twice, a trailing `/responses` cut) and `api_header` (one more request header, not a secret: `Name: value` with a space after the colon, or a bare value of CLIProxyAPI's `X-CLIProxy-Source`); the key goes into the CLI's environment only, never a record, a command line or the model's commands, and the route (provider and base URL) is in each call's launch.json. The endpoint must also serve Codex's standalone web search (`<api_url>/v1/alpha/search`, as CLIProxyAPI does), and the calls get the account's model catalog (the trusted Codex home's `models_cache.json`, frozen into `<records>/private/codex-models.json` at the run's first call) so that windows and model settings are the login's. `shell_env` names variables the model's commands get (a base model's commands have only PATH, HOME, TMPDIR, TMPPREFIX and LANG besides): never a secret, since the CLI's command line and the records show them. A Codex base model's `tool_roots` lists toolchain folders (absolute or `~`) its model's commands may read and run: each one's `bin/` comes first on the commands' PATH, then `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` (with `tool_roots` or `work_mount`, never run.py's own PATH, which holds `~/.local/bin`; Codex itself puts the folder of its bundled `rg` first). A Codex base model's `work_mount` (one folder under `/`, e.g. `/work`; Linux with bubblewrap) runs every Codex CLI process a codex-cli-v1 harness starts in a bubblewrap mount namespace of its own: the host's top-level folders as they are, but the episode's work folder at that path, its temp folder at `/tmp` and its private Codex home at `/codex-home` (`CODEX_HOME` there), with Codex started in the work folder's place (a subfolder at `/work/sub`, which also every `-C` names), the host's network, a PID namespace that ends with it, and its app-server socket folder on a tmpfs of its own (on NFS every mount shows the root `/`, and Codex 0.160.0 would otherwise take the work folder for a second view of that folder and fail). The model's commands then see the work folder at `/work` and the temp folder at `/tmp`, both writable, never their host paths, with `HOME=/work/.harness-home` (made before each launch) and `TMPDIR=/tmp`; metering and the rollout reading do not change. The run's records and sandbox folders and the Codex executable must lie outside `/tmp` and the mount path (else every run fails as it starts), and `runner.cli_transport_sandbox` cannot be used with it. A Codex base model's `cgroup_limits` (`{cpus, memory_gib, pids}`, e.g. `{cpus: 4, memory_gib: 12, pids: 768}`: a container's `docker run --cpus 4 --memory 12g --pids-limit 768`; Linux with `systemd-run` and a user manager, `XDG_RUNTIME_DIR` in run.py's environment) runs every Codex CLI process a codex-cli-v1 harness starts, with the model's commands, in a transient systemd scope of its own (`systemd-run --user --scope`) with these limits: as much swap again as memory (a container's default), and an out-of-memory kill stops one process, not the run. Under `work_mount` the namespace's `/sys/fs/cgroup` (read-only) shows them, as a container's does. Each run checks as it starts that a scope gets them, else it fails; `run.py check` warns without `systemd-run`. A Claude model's `system_prompt` (a text) replaces Claude Code's own system prompt in its ask sessions (`--system-prompt`), e.g. a judge without tools that gets nothing but its prompt; base model calls never get it. A Codex model's `stand_in: true` marks its `command` as an offline stand-in program (the web UI's demo, `ui/demo/fake_codex.py`, and offline end-to-end checks such as `tests/test_shipped_workflow.py`): a codex-cli-v1 run takes it as its Codex as it is, without the native-executable check, with Codex's built-in provider and nothing of the trusted Codex home (no provider definition, no login), and the harness's `codex sandbox` is the native Codex on PATH; never for a real run. `call_options` belongs only to the legacy callback API described below; it does not authorize changing the current fixed policy |
+| `models` | the fixed model policy and how managed model sessions are called: `backend` (`codex` or `claude`), `command`, `model`, `effort` (`low` to `max`; Codex also `ultra` on the models that offer it: `xhigh` per agent for gpt-6.1-sol and gpt-6-astra, `max` for the others, handing work to sub-agents only with `sub_agents: true`), `reasoning_summary`, `timeout_seconds`, `web_search`, `env`, `fast`, and for Codex `sub_agents` and `agent_threads` (total concurrent agents, root included; default 1). The current CLI interface freezes model, effort, `fast` and `fixed_settings` per run; for it `sub_agents` and `agent_threads` are only defaults the harness may change. A base model also has `tools`, `shell` and `ultracode`, which act on managed and legacy `llm()` sessions only (a codex-cli-v1 harness sets `features.shell_tool` and `web_search` itself, within `runner/cli_policy.py`), `compact_tokens`, the four `price_*` token weights and, for Codex, `fixed_settings`: settings a codex-cli-v1 harness could otherwise give (`{dotted setting: value}`, a text, true or false, or a whole number), which the transport sets on every Codex process and thread after the harness's own, refusing a harness that asks for another value (this branch: `web_search: disabled`). A Codex model may reach its model with an API key instead of the Codex login: `api_key` (the key, or `file:PATH`, a file that holds it, which keeps it out of git and the records; a relative PATH is from the workflow file's folder), `api_url` (the endpoint, default `https://api.openai.com`; Codex posts to `<api_url>/v1/responses`, `/v1` not added twice, a trailing `/responses` cut) and `api_header` (one more request header, not a secret: `Name: value` with a space after the colon, or a bare value of CLIProxyAPI's `X-CLIProxy-Source`); the key goes into the CLI's environment only, never a record, a command line or the model's commands, and the route (provider and base URL) is in each call's launch.json. The endpoint must also serve Codex's standalone web search (`<api_url>/v1/alpha/search`, as CLIProxyAPI does), and the calls get the account's model catalog (the trusted Codex home's `models_cache.json`, frozen into `<records>/private/codex-models.json` at the run's first call) so that windows and model settings are the login's. `shell_env` names variables the model's commands get (a base model's commands have only PATH, HOME, TMPDIR, TMPPREFIX and LANG besides): never a secret, since the CLI's command line and the records show them. A Codex base model's `tool_roots` lists toolchain folders (absolute or `~`) its model's commands may read and run: each one's `bin/` comes first on the commands' PATH, then `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` (with `tool_roots` or `work_mount`, never run.py's own PATH, which holds `~/.local/bin`; Codex itself puts the folder of its bundled `rg` first). A Codex base model's `work_mount` (one folder under `/`, e.g. `/work`; Linux with bubblewrap) runs every Codex CLI process a codex-cli-v1 harness starts in a bubblewrap mount namespace of its own: the host's top-level folders as they are, but the episode's work folder at that path, its temp folder at `/tmp` and its private Codex home at `/codex-home` (`CODEX_HOME` there), with Codex started in the work folder's place (a subfolder at `/work/sub`, which also every `-C` names), the host's network, a PID namespace that ends with it, and its app-server socket folder on a tmpfs of its own (on NFS every mount shows the root `/`, and Codex 0.160.0 would otherwise take the work folder for a second view of that folder and fail). The model's commands then see the work folder at `/work` and the temp folder at `/tmp`, both writable, never their host paths, with `HOME=/work/.harness-home` (made before each launch) and `TMPDIR=/tmp`; metering and the rollout reading do not change. The run's records and sandbox folders and the Codex executable must lie outside `/tmp` and the mount path (else every run fails as it starts), and `runner.cli_transport_sandbox` cannot be used with it. A Codex base model's `cgroup_limits` (`{cpus, memory_gib, pids}`, e.g. `{cpus: 4, memory_gib: 12, pids: 768}`: a container's `docker run --cpus 4 --memory 12g --pids-limit 768`; Linux with `systemd-run` and a user manager, `XDG_RUNTIME_DIR` in run.py's environment) runs every Codex CLI process a codex-cli-v1 harness starts, with the model's commands, in a transient systemd scope of its own (`systemd-run --user --scope`) with these limits: as much swap again as memory (a container's default), and an out-of-memory kill stops one process, not the run. Under `work_mount` the namespace's `/sys/fs/cgroup` (read-only) shows them, as a container's does. Each run checks as it starts that a scope gets them, else it fails; `run.py check` warns without `systemd-run`. A Claude model's `system_prompt` (a text) replaces Claude Code's own system prompt in its ask sessions (`--system-prompt`), e.g. a judge without tools that gets nothing but its prompt; base model calls never get it. A Codex model's `stand_in: true` marks its `command` as an offline stand-in program (the web UI's demo, `ui/demo/fake_codex.py`, and offline end-to-end checks such as `tests/test_shipped_workflow.py`): a codex-cli-v1 run takes it as its Codex as it is, without the native-executable check, with Codex's built-in provider and nothing of the trusted Codex home (no provider definition, no login), and the harness's `codex sandbox` is the native Codex on PATH; never for a real run. `call_options` belongs only to the legacy callback API described below; it does not authorize changing the current fixed policy |
 | `limits` | the limits of one harness run: `problem_timeout_seconds`, `problem_token_limit`, `max_parallel_calls` (for a legacy `llm()` harness the calls in flight, 0 meaning no cap; for a codex-cli-v1 harness the Codex processes at once, where 0 means 1). There is no limit on the number of calls |
 | `flows` | the graphs: `search` and `research` (on this branch also `calibrate`) |
 | `steps` | what the nodes do |
@@ -431,7 +448,7 @@ before the step), `save` (files to write) and `private` (everything it writes go
 | `copy` | copies a folder into the step's records | `folder`, `from`, `files` (name to sha256) |
 | `for_each` | runs inner steps (`do`) for each item of `items`, `parallel` items at a time (0 means all), and sums them up with `summary` | the `summary` values |
 | `run_harness` | runs a harness on one problem. With `api: codex-cli-v1`, it requires the literal API marker and runs the standalone CLI program with the fixed model policy. Legacy configurations can still run `solve(problem, llm)`. Optional: `network` (default false; true: the codex-cli-v1 harness process and its base model's commands reach the network, through the `mh_harness` and `mh_base_model` profiles; what outside services they use is not metered; a legacy harness stays offline), `tell_limits` (default false; true: the codex-cli-v1 harness process gets its run's limits in its environment, `MH_TOKEN_LIMIT` (the `problem_token_limit` in weighted tokens, rounded down to a whole number; 0: none), `MH_TIME_LIMIT_SECONDS` (`problem_timeout_seconds`, active time; 0: none) and `MH_TOKEN_WEIGHTS` (JSON `{"input": 1, "cached_input": c, "cache_write": w, "output": o}`, what one token of each kind counts in them; reasoning tokens are output tokens); never the problem's id, and the Codex CLI processes never get them; the harness's `launch.json` records `limits` either way), `draft` (a file name in the working folder, or none: when the run returned no text, the output `draft` is that file as the run left it, a limit included, read from the records' copy of `work/`; over 400,000 bytes it is not read, with a warning), `carry` (`{name: folder}`: a folder carried from run to run of a problem; a new run starts with a copy in its working folder (the kept version, else the latest of its history, else an empty folder), and its records keep that copy in `solver-NNN/carried/<name>/`; a run that ends scored puts its version back, every earlier version kept in `<folder>.history/NNN/`; links, hard-linked files and files over `runner.copy_limit_mb` are never carried, and a version in which no file is left never replaces a kept one that holds files; partial copies a crash left behind are removed; an error is a warning, and `result.json` is always written; a formula giving none carries nothing; give each problem its own folder) | `status` (`ok`, `limit`, `candidate_error`, or `discarded`: a codex-cli-v1 run that failed for a reason that is not the harness's: its own telemetry, or a run that ended in a provider failure Codex names, with nothing completed after it; the evaluation leaves it out of every average; a passing run whose measurement the evaluator cannot certify is discarded by the workflow's formulas), `output`, `draft`, `calls`, `seconds`, `tokens`, `memory_peak_mb`, `usage`, `limit`, `error`, `folder`, `profile` (the summary of the run's token profile: `ok`, `complete` (every call read from its session file, so its compaction requests are counted), `weighted_all`, `weighted_counted`, `compaction_weighted`, `weighted_real`, `interruption_weighted`, `interruptions`, `requests`, `compactions`, `calls`, `routes`, `shares` with `reasoning`, `output`, `web`, `shell`, `tool_outputs`, `turn_inputs`, `system_prefix`, `compaction`, `cache_misses`, `other`, and `sources`; a formula reads `solver.profile.weighted_all` or `solver.profile.shares.reasoning`; `{ok: false, error}` when there is none) |
-| `ask` | one session of a model with a prompt from `texts`: a single call, or an agent with tools and folders (the proposer, the researcher, the judge). A `schema` holds the answer to a JSON object; without one, `valid` (a formula that also reads `reply`, the answer's text, e.g. `points_in(reply, 1) is not none`) must hold, else the attempt failed and the next one follows (`retry_prompt`, in a new session), as after an answer that fails its schema | `text` or the fields of the answer, `attempts`, `workspace`, `folder`, `calls`, `session` |
+| `ask` | one session of a model with a prompt from `texts`: a single call, or an agent with tools and folders (the proposer, the researcher, the judge). A `schema` holds the answer to a JSON object; without one, `valid` (a formula that also reads `reply`, the answer's text, e.g. `points_in(reply, 1) is not none`) must hold, else the attempt failed and the next one follows (`retry_prompt`, in a new session), as after an answer that fails its schema. When every attempt failed (calls that failed for good, or no answer that held), the step's item fails and the flow pauses; with `optional: true` (default false) the step goes on with an empty `text` and a warning instead, its `error.json` kept and, for an inner step, a `result.json` with `failed: true` that a Continue reuses (a pause, such as a usage limit, still pauses) | `text` or the fields of the answer, `attempts`, `workspace`, `folder`, `calls`, `session` |
 | `compute` | named values from formulas | the names it computes |
 | `choose` | picks one round by ordered figures and copies one of its folders | `round`, `folder`, `files`, `ranking` |
 | `trash` | moves a folder's contents to the macOS Trash, or with `to:` into an archive folder | `moved`, `trash_name`, `in_trash` |
@@ -813,8 +830,12 @@ command (`launch.json`) and settings (`request.json`).
   `"fastMode": true` in `--settings` (Opus models only; it draws on the account's usage credits,
   extra usage, and stays off where they are off); `request.json` records `fast`.
 - A harness runs as `codex sandbox -P mh_harness -C <work> python -I -B -X utf8 boot.py harness.py`:
-  it reads its bundle, writes its working folder and its temp folder (its `TMPDIR`), has no
-  network (unless the step's `network` is true) and sees only a few variables of the environment.
+  it reads its bundle and the base model's `tool_roots` (each one's `bin/` on its PATH right after
+  the folder of its `codex`, so it may run the model's toolchain itself), writes its working folder
+  and its temp folder (its `TMPDIR`), has no network (unless the step's `network` is true) and sees
+  only a few variables of the environment. What it or any program it starts writes to stdout goes
+  to `harness.log`, as its stderr does: `boot.py` sends `ready` and `done` on a copy of its
+  original stdout that no child inherits.
 - Every CLI process (Codex, Claude Code, a goal session's app-server) gets of run.py's own
   environment only what the programs need, as a harness gets only its own: `PATH`, `HOME`, the
   user and locale, `TMPDIR`, `CODEX_HOME` and `CLAUDE_CONFIG_DIR`, the XDG folders, proxies and
@@ -990,7 +1011,9 @@ a scripted session ran each command and file tool and the runner's records were 
 **Measured.** Tokens by category per call, per model and per problem: fresh input, cached input,
 cache writes, output and reasoning. Weighted tokens are the unit of the token limit and of a
 round's cost (on this branch a run's `spent`, from the token profile's `weighted_real`, and the
-round's `expected_cost`; on the cost-opt branch `effective_tokens`, from `weighted_all`):
+round's `expected_cost`; on the cost-opt branch `effective_tokens`, from `weighted_all`; this
+branch's caps from round 2 rest instead on the seed's `tokens.weighted`, what the token limit
+counts: each finished request, compaction requests not counted):
 `fresh + cached x w_cached + cache_write x w_write + (output + reasoning) x w_out`, with
 each weight a `price_*` setting divided by `price_input` (only the ratios matter), worked out with
 the prices of the model that made each call when the harness run ends. Each harness run's token
@@ -1213,10 +1236,13 @@ watches for it: for each judged proof run, step `audit` (private, the judge mode
 `texts.audit_proof`) gives the judge model the statement and the returned text, without the
 reference, and asks whether the text says the statement is false and, if so, whether it shows it
 (a specific counterexample, or an argument that it fails); step `claim` reads the one tag of the
-reply (`none`, `shown` or `bare`; a reply without exactly one of them is `unknown`), and
-`result.json`'s `refutation` keeps it. The round's figures add `unshown_refutations` (the share of
-judged, not discarded, proof runs with a `bare` reading) and `audit_unknown` (how many readings
-are `unknown`); neither is in any score, and the proposer's prompt asks for 0. The audit does not
+reply (`none`, `shown` or `bare`; a reply without exactly one of them is `unknown`, and so is a
+call that failed for good: the step is `optional`, so it goes on with an empty text and a warning
+instead of pausing the flow), and `result.json`'s `refutation` keeps it. The round's figures add
+`unshown_refutations` (the share of judged, not discarded, proof runs with a `bare` reading) and
+`audit_unknown` (how many readings are `unknown`: check it each round, since a broken judge
+endpoint shows there, though the judge step, which still pauses on a failure, usually meets it
+first); neither is in any score, and the proposer's prompt asks for 0. The audit does not
 check a counterexample, so a harness whose model invents one passes it; only true statements to
 prove, scored apart, would catch that, and this search has none. It costs one more judge call per
 judged proof run (about 200 a round).
@@ -1251,9 +1277,10 @@ Around the baseline seed the evaluator gives the model's commands `/work` (`work
 `HOME=/work/.harness-home` and `TMPDIR=/tmp`, the toolchain first on their PATH (`tool_roots`:
 Python 3.11 with MathArena's pinned packages, Node.js 22, ripgrep and SageMath 9.5;
 [toolchain/README.md](toolchain/README.md) says what differs from MathArena's image) and no
-network, and leaves Codex's permissions, collaboration-mode and environment texts and its sleep and
-request_user_input tools out of every request (`runner.codex_settings`). What still differs from
-MathArena's runs of these sets:
+network. The seed's own settings, MathArena's, leave Codex's permissions, collaboration-mode and
+environment texts and its request_user_input tool out of its request (its catalog brings no sleep
+tool), and run the model's commands in a plain shell, neither a login shell nor a snapshot of one.
+What still differs from MathArena's runs of these sets:
 
 - Codex 0.160.0 with `seeds/baseline/catalog.json`, the metadata Codex 0.159.0 (MathArena's) fell
   back to for a model its catalog lacked: the same two tools, reasoning, truncation and context.
@@ -1288,10 +1315,12 @@ MathArena's runs of these sets:
   arxivmath-0926 runs' commands), and the proof problems' under `/bin/bash`; a few recorded answer
   runs hit dash-only errors (`[[: not found`, `set: Illegal option -o pipefail`) and rewrote their
   commands, which bash runs as written here.
-- A provider failure is resumed without limit until the time block's deadline; MathArena counted
-  it as a recovery and, with none left, ran the run again from scratch later. Other failures get 3
-  recoveries in all, for both kinds; MathArena's proof runs had 10, counted afresh after a resume
-  that made a successful request.
+- A provider failure is resumed every 60 seconds without limit and uses no recovery; MathArena
+  counted it as a recovery. Other failures get MathArena's recoveries in a row (10 for a proof, 3
+  for an answer problem, counted afresh after any attempt with progress), then a fresh session
+  with the first message in the same run, the model's files kept; MathArena ran the run again from
+  scratch later, in an empty `/work`, and its answer-problem runs had an older wrapper's 3
+  recoveries in all, never counted afresh.
 - The time limit is active time (the evaluator's holds and the run's pauses left out); MathArena's
   was wall-clock time.
 - The judge is Claude Opus 5.5 (effort high, system prompt `.`) with MathArena's prompts, in place
@@ -1358,17 +1387,20 @@ their parent (a background child, `setsid`, `nohup` and a double-forked daemon:
 
 This branch adds `tests/test_baseline_seed.py` (the seed against a fake `codex exec --json`: its
 message byte for byte, its flags against the launcher's policy, the answer it takes and when it
-writes it, its recoveries, its waits after provider failures in Codex's own words, pause and
+writes it, its recoveries in a row and its fresh sessions, its 60-second waits after provider
+failures in Codex's own words, pause and
 restart, its checkpoint, which holds no host path), `tests/test_runner_extensions.py` (the
 runner's additions: `get`, `round`, `read_text`, `read_json`, `points_in`, `without_thinking`,
 summary `by` and `per`, `tell_limits`, `tool_roots`, `work_mount` with the real bubblewrap,
 `cgroup_limits` with real systemd scopes, `valid`, `system_prompt`, `stand_in`, the policy's new
-settings and a call's hidden folders kept out of `rounds/`), the live metering of `codex exec` in `tests/test_cli_observer.py` and
+settings and a call's hidden folders kept out of `rounds/`), `tests/test_optional_ask.py` (an ask
+step's `optional`: a call that failed for good is an empty text and its flow goes on), the live
+metering of `codex exec` in `tests/test_cli_observer.py` and
 `tests/test_cli_episode.py` (session files written as a running Codex writes them: the token limit
 stops a turn midway, a resumed or forked thread counts from its own first response) and
 `tests/test_shipped_workflow.py` (a clean `run.py check` with 100 problems and 400 runs a round,
 the base model's fixed settings and the seed's commands against them, what the proposer's prompt
-says of the evaluator's rules (every fixed setting with its value, a child's stdout, the draft
+says of the evaluator's rules (every fixed setting with its value, where children's output goes, the draft
 limit), MathArena's judge prompts byte for byte and two of its recorded judge prompts rendered
 byte for byte, the verdict, result and summary formulas, the audit of the proof answers (its step,
 the reading of its reply, its figures), the caps of rounds 1 and 2, the calibrate flow end to end

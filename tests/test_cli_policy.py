@@ -156,11 +156,40 @@ class FixedSettingsTests(PolicyCase):
         self.assertEqual(self.argv(*args), args)
 
     def test_features_that_expand_tool_or_network_access_are_protected(self):
-        for flag in ("apps", "plugins", "hooks", "remote_plugin", "multi_agent", "network_proxy"):
+        for flag in ("apps", "plugins", "hooks", "remote_plugin", "multi_agent", "network_proxy",
+                     "browser_use", "in_app_browser", "computer_use", "memories"):
             with self.subTest(flag=flag), self.assertRaises(ValueError):
                 self.argv("exec", "--enable", flag, "-")
         with self.assertRaises(ValueError):
             self.argv("exec", "-c", 'web_search="unrestricted"', "-")
+
+    def test_codexs_texts_its_extra_tools_and_a_login_shell_are_the_harnesss_choice(self):
+        # Codex's permissions, collaboration-mode and environment texts, its request_user_input
+        # tool, a login shell, and the features a benchmark's Codex command disables (with the
+        # sleep tool): true or false, in every spelling, on the argv and in a thread's config.
+        keys = ("include_permissions_instructions", "include_collaboration_mode_instructions",
+                "include_environment_context", "tools.experimental_request_user_input.enabled",
+                "allow_login_shell")
+        features = ("auth_elicitation", "in_app_updates", "mentions_v2", "personality",
+                    "plugin_sharing", "recommended_plugins", "shell_snapshot", "skill_search",
+                    "tool_call_mcp_elicitation", "workspace_dependencies", "browser_use_external",
+                    "browser_use_full_cdp_access", "standalone_web_search", "sleep_tool")
+        for key in (*keys, *(f"features.{name}" for name in features)):
+            for value in (True, False):
+                with self.subTest(key=key, value=value):
+                    self.argv("exec", "-c", f"{key}={json.dumps(value)}", "-")
+                    self.rpc("thread/start", config={key: value})
+        for name in features:
+            with self.subTest(name=name):
+                self.argv("exec", "--enable", name, "-")
+                self.argv("exec", "--disable", name, "-")
+        self.argv("exec", "-c", "features={shell_snapshot=true,sleep_tool=true}",
+                  "-c", "tools={experimental_request_user_input={enabled=true}}", "-")
+        for text in ('include_environment_context="no"', "allow_login_shell=0",
+                     "tools.experimental_request_user_input.enabled=1",
+                     'features.sleep_tool={mode="always_on"}'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                self.argv("exec", "-c", text, "-")
 
 
 class SettingsFixedByTheRunTests(PolicyCase):
