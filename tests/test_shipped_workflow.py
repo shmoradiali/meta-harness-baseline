@@ -108,7 +108,7 @@ class ShippedCheckTests(unittest.TestCase):
         self.assertEqual((calls["evaluation.judge"]["per_item"], calls["evaluation.judge"]["model"]), (3, "judge"))
         search = loaded.flows["search"]["variables"]
         self.assertEqual((search["k"], search["rounds"], search["draft_counts"], search["cap_factor"],
-                          search["cost_ratio"], search["seed_harness"]), (4, 10, True, 3, 1.2, "../seeds/baseline"))
+                          search["cost_ratio"], search["seed_harness"]), (4, 10, True, 1.5, 1.2, "../seeds/baseline"))
         self.assertEqual(loaded.sections["limits"], {"problem_timeout_seconds": 43200,
                                                     "problem_token_limit": 50000000, "max_parallel_calls": 1})
         # The web UI's reference figures: a variable of the calibrate flow, never of the search flow,
@@ -584,7 +584,7 @@ class CapTests(unittest.TestCase):
         changed = {key: workflow.formula(text, own) for key, text in evaluation["set"].items()}
         self.assertEqual(changed, {"seed_cost": {"answer-01": 400000, "proof-02": 600000},
                                    "seed_cost_default": 500000})
-        self.assertEqual(caps(2, changed), {"answer-01": 1200000, "proof-02": 1800000, "proof-99": 1500000})
+        self.assertEqual(caps(2, changed), {"answer-01": 600000, "proof-02": 900000, "proof-99": 750000})
         # A later round's set keeps them.
         later = {**loaded.sections, **variables, **changed, "round": 2, "evaluation": {**summary, "cost_by_problem": {}}}
         self.assertEqual({key: workflow.formula(text, later) for key, text in evaluation["set"].items()}, changed)
@@ -717,11 +717,11 @@ class EndToEndTests(unittest.TestCase):
     read in /work names this checkout's path."""
 
     SCRIPT_RUNS = {
-        # answer-01: round 1 mean 409,500 -> cap 1,228,500
+        # answer-01: round 1 mean 409,500 -> cap 614,250
         "answer-01": [{"weighted": 315000, "grade": 1, "judge_invalid": True},
                       {"weighted": 504000, "grade": 0}, {"weighted": 157500, "grade": 1},
                       {"weighted": 6300000, "grade": 1, "draft": True, "draft_grade": 1, "linger": 5}],
-        # proof-01: round 1 mean 708,750 -> cap 2,126,250
+        # proof-01: round 1 mean 708,750 -> cap 1,063,125
         "proof-01": [{"weighted": 630000, "grade": 2}, {"weighted": 787500, "grade": 3},
                      {"weighted": 9450000, "grade": 3, "draft": False, "linger": 5,
                       "no_answer_turns": 1},
@@ -845,7 +845,7 @@ class EndToEndTests(unittest.TestCase):
             for ident in self.SCRIPT_RUNS:
                 for copy in (1, 2):
                     item = run / "rounds" / folder / "evaluation" / f"problem_{ident}-c{copy}"
-                    cap = 50000000 if number == 1 else 3 * seed_cost[ident]
+                    cap = 50000000 if number == 1 else round(1.5 * seed_cost[ident])
                     launch = json.loads((item / "solver-001" / "launch.json").read_text(encoding="utf-8"))
                     self.assertEqual(launch["limits"]["problem_token_limit"], cap, item)
                     told = json.loads((item / "solver-001" / "work" / ".ANSWER.md.harness" / "state.json")

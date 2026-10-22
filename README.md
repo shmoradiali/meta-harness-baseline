@@ -70,7 +70,7 @@ MathArena does; `workflows/workflow.yaml` is its workflow:
   The goal: a higher expected performance at an expected cost of at most `cost_ratio` (1.2) times
   round 1's, the seed's.
 - The caps: round 1 runs within MathArena's limits, 12 hours and $100 (50,000,000 weighted tokens)
-  per run; from round 2 a problem's token cap is `cap_factor` (3) times the seed's mean cost on it,
+  per run; from round 2 a problem's token cap is `cap_factor` (1.5) times the seed's mean cost on it,
   as a whole number (`round()`). The harness is told its run's limits (`tell_limits`). The
   evaluator meters each model request as it ends, `codex exec` ones too (from the counter Codex
   saves after each response), and stops a run once its weighted tokens reach its cap, mid-turn if

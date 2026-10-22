@@ -180,7 +180,7 @@ flows:
       harness_to_evaluate: null
       k: 4
       draft_counts: true       # a run stopped at its cap or a limit is judged on its ANSWER.md
-      cap_factor: 3            # from round 2, a problem's token cap: cap_factor x its seed_cost
+      cap_factor: 1.5          # from round 2, a problem's token cap: cap_factor x its seed_cost
       cost_ratio: 1.2          # the goal's bound, which the proposer is told: an expected cost of at
                                # most cost_ratio x round 1's
       seed_cost: null          # set by round 1: {problem: the seed's mean weighted tokens on it}
