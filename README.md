@@ -76,11 +76,14 @@ MathArena does; `workflows/workflow.yaml` is its workflow:
   saves after each response), and stops a run once its weighted tokens reach its cap, mid-turn if
   need be; the run is judged on its `ANSWER.md` as it then stood (`draft_counts`); without one it
   scores 0.
-- The base model, the harness process, the judge and the proposer have no network and no hosted
-  web search: the references are public. For the base model the evaluator enforces it
+- The base model and the harness process have no network and no hosted web search (MathArena's
+  container had no internet), nor does the judge. For the base model the evaluator enforces it
   (`models.base_model.fixed_settings` pins `web_search = "disabled"` on every Codex process and
-  thread of a harness, and refuses a harness that asks otherwise). Only the researcher keeps the
-  web; `prompts/research.md` tells it to leave out of its library, and not to name, the problems'
+  thread of a harness, and refuses a harness that asks otherwise). The proposer has the web (web
+  search, WebFetch, a shell with network: the user's choice); the problems' source papers are
+  public, so its prompt's rule against answers, hints or facts about these problems is all that
+  keeps them out, and its call records show every search and fetch (the web UI's LLM ledger). The
+  researcher has the web too; `prompts/research.md` tells it to leave out of its library, and not to name, the problems'
   source papers, what was built from them, and benchmarks of research-level or proof problems with
   the papers on how they are built or graded (one would tell the proposer how such statements are
   made). Nothing checks it: review `papers/` (the PDFs' text too) before a search.
@@ -922,9 +925,10 @@ under `private/`: Records).
 | Researcher | nothing of this project | `papers/`, its working folder and its temp folder | web search; every host for its shell when the step has `network: true` |
 | Judge | the statement and the text in its prompt, and the folders its step's `reads` names (on this branch only its prompt: the problem, its reference and the returned text are in it, and it has no tools) | its workspace and its temp folder | web search as its `web_search` allows; every host for its shell when the step has `network: true` |
 
-On this branch nothing but the researcher has network or web search: the base model's
-`fixed_settings` pin `web_search = "disabled"`, the solver, proposal and judge steps have
-`network: false`, and the proposer's and the judge's `web_search` is `disabled`.
+On this branch only the proposer and the researcher have network and web search: the base
+model's `fixed_settings` pin `web_search = "disabled"`, the solver and judge steps have
+`network: false`, and the judge's `web_search` is `disabled`; the proposal step has
+`network: true` and the proposer's `web_search` is `live`.
 
 Hidden from every session: inside the repository, everything off the way to the folders the step
 may use (the runner's code but from the proposer, `ui/`, `tests/`, `workflows/` with the YAML,

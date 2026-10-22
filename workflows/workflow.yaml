@@ -44,11 +44,14 @@
 # told its run's limits (tell_limits), and a run stopped at its cap is judged on its ANSWER.md
 # (draft_counts). The goal: a higher expected_performance (the mean over problems of the mean run
 # score, matharena.ai's figure) at an expected_cost of at most cost_ratio x round 1's.
-# No network and no web search for the base model, the harness, the judge or the proposer: the
-# references are public. For the base model the evaluator enforces it: fixed_settings pins
-# web_search disabled on every Codex process and thread of a harness, and refuses a harness that
-# asks otherwise. Only the researcher keeps the web; prompts/research.md tells it to leave the
-# problems' source papers out of its library (unchecked: review papers/ before a search).
+# The proposer and the researcher have the web (web search, WebFetch, a shell with network: the
+# user's choice). No network and no web search for the base model and the harness (MathArena's
+# container had no internet) or the judge: for the base model the evaluator enforces it,
+# fixed_settings pins web_search disabled on every Codex process and thread of a harness, and
+# refuses a harness that asks otherwise. The problems' source papers are public: the proposer's
+# prompt forbids answers, hints or facts about these problems, and its call records show every
+# search and fetch; prompts/research.md tells the researcher to leave those papers out of its
+# library (unchecked: review papers/ before a search).
 # runner.codex_settings also leaves Codex's permissions, collaboration-mode and environment texts
 # and its sleep and request_user_input tools out of every Codex call (the researcher's too), so that
 # the base model's request carries the harness's message and tools, nothing else.
@@ -80,7 +83,7 @@ models:
     effort: max
     reasoning_summary: auto
     timeout_seconds: 0
-    web_search: disabled   # the references are public
+    web_search: live   # the user's choice (2026-10-17, again 2026-10-22)
     env:
       CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0'
       # Claude through the API: the endpoint (a CLIProxyAPI) and its request label, X-CLIProxy-Source:
@@ -262,7 +265,7 @@ steps:
     model: proposer
     tools: true
     ultracode: true
-    network: false     # no WebFetch, no shell network: the references are public
+    network: true      # WebFetch and a shell with network (the user's choice, 2026-10-17, again 2026-10-22)
     workspace: folders.run + "/workspace"
     reads:
     - folders.run + "/rounds"

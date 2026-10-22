@@ -952,7 +952,7 @@ class AccessTests(unittest.TestCase):
                                 outputs={}, step_name="proposal")
         place.folder.mkdir(parents=True)
         plan = steps.ask_plan(step, context, "proposal", place.folder, "proposer", loaded.models["proposer"])
-        self.assertFalse(plan.network)
+        self.assertTrue(plan.network)  # the web, as the user chose; the local references stay hidden
         cache = Path("~/.cache").expanduser().resolve()
         for hidden in (REFERENCES, CALIBRATION.parent, MANIFEST, DATA / "reference.json", ROOT / "runs" / "calibrate",
                        ROOT / "toolchain", Path("/home/jyonggang/meta-harness-backups")):
