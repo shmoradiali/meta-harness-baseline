@@ -85,7 +85,7 @@ The Overview's rounds strip, each round's head in the Rounds view, the Harnesses
 
 **The scoring reference.** A flow's variable `scoring_reference` names a JSON file, resolved against the workflow file's
 folder: the search flow's, else that of the first other flow that names one. The shipped workflow names
-`../datasets/matharena/reference.json` (MathArena's recorded runs of GPT-6.1 Sol (max) on the search's 50 problems;
+`../datasets/matharena/reference.json` (MathArena's recorded runs of GPT-6.1 Sol (max) on the search's 70 problems;
 `datasets/matharena/README.md` says how it is built) in its calibrate flow, as a search's `rounds/index.json` records every
 variable of the search flow and the proposer reads it. No step of a search reads it. `/api/rounds` carries it as `reference`
 (with `file`, the name as written, and `flow`, the flow that names it), and the Overview and the Rounds view show it as one

@@ -2,11 +2,11 @@
 # prompts, sessions, goals and recovery. The evaluator validates fixed model/effort/agent/fast
 # policy, isolates the process and meters real CLI usage; it does not run a hidden goal loop.
 # THE WORKFLOW of the matharena branch: the search for a general math-agent harness around
-# gpt-6.1-sol (max), trained on 50 of MathArena's most recent problems
-# (datasets/matharena/README.md): 25 of ArxivMath September 2026 (jobs/answer-NN.md, each asks for
-# a final answer) and 25 of BrokenArxiv September 2026 (jobs/proof-NN.md, each a statement to prove
+# gpt-6.1-sol (max), trained on 70 of MathArena's most recent problems
+# (datasets/matharena/README.md): 35 of ArxivMath September 2026 (jobs/answer-NN.md, each asks for
+# a final answer) and 35 of BrokenArxiv September 2026 (jobs/proof-NN.md, each a statement to prove
 # that MathArena altered so that it no longer holds; nothing a model reads says so), each run k = 4
-# times per round (200 runs; the user's cut of 2026-10-23 from 50 + 50, MANIFEST.json "cut"). Commands, from the repository folder, in a checkout whose path does
+# times per round (280 runs; the user's cut of 2026-10-23 from 50 + 50, MANIFEST.json "cut"). Commands, from the repository folder, in a checkout whose path does
 # not name the benchmark (every path a session is given holds it: README.md, Quick start):
 #   python3 datasets/matharena/build.py --pyarrow DIR   # once per checkout, before search: the
 #       # references the judge reads and the calibration items (git-ignored; DIR: a folder pyarrow
@@ -312,7 +312,7 @@ steps:
     kind: for_each
     items: assign(repeat(problems_in(folders.problems), k, "c"), "tier", "search", "harness", harness.folder)
     as: problem
-    parallel: 32          # the user's choice (2026-10-23), for speed; MathArena's concurrent_requests was 16
+    parallel: 50          # the user's choice (2026-10-23), for speed, lowered only on many "at capacity" refusals; MathArena's concurrent_requests was 16
     do:
     # Per run: the problem's kind and its weighted-token cap, the global limit in round 1 (the
     # seed), then cap_factor x the seed's mean on that problem, as a whole number.

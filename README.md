@@ -17,17 +17,17 @@ prompts. The candidate Python program owns the base model's prompts and orchestr
 `runner/run.py` reads the workflow and evaluates that candidate.
 
 **This branch, `matharena`,** searches for a general math-agent harness around gpt-6.1-sol
-(reasoning effort max). It trains on 100 of MathArena's most recent problems and grades them as
+(reasoning effort max). It trains on 70 of MathArena's most recent problems and grades them as
 MathArena does; `workflows/workflow.yaml` is its workflow:
 
-- The problems ([datasets/matharena/README.md](datasets/matharena/README.md)): 25 of MathArena's
-  ArxivMath set of September 2026 (`jobs/answer-NN.md`, each asks for one final answer) and 25 of
+- The problems ([datasets/matharena/README.md](datasets/matharena/README.md)): 35 of MathArena's
+  ArxivMath set of September 2026 (`jobs/answer-NN.md`, each asks for one final answer) and 35 of
   its BrokenArxiv set (`jobs/proof-NN.md`, each a theorem MathArena altered so that it no longer
   holds, to be proved), under neutral ids; each file is exactly the text MathArena's model received
   before its time-limit block. They are what is left of a fixed-rule sample of 50 + 50 after the
-  user's cut of 2026-10-23 of round 1 to about 200M weighted tokens, widened to 50 problems
-  (MANIFEST.json, `cut`; the cut problems are in `jobs-cut/`). A round runs every problem k = 4
-  times (200 runs), 32 at once.
+  user's cut of 2026-10-23 of round 1 to about 200M weighted tokens, widened to 50 problems and
+  then expanded to 70, so that a round costs about 200M (MANIFEST.json, `cut`; the cut problems are
+  in `jobs-cut/`). A round runs every problem k = 4 times (280 runs), 50 at once.
 - Nothing the proposer, a harness or the base model reads should name the benchmark or quote its
   figures: the prompts, [jobs/README.md](jobs/README.md), the seed and the runner are generic, and
   the provenance is in `datasets/matharena/`, `toolchain/` and this README, which no session reads.
@@ -295,7 +295,7 @@ The root holds nine files and these folders:
 | `datasets/`, `papers-evolution/` | on this branch `datasets/matharena/`: its README, build script, manifest and scoring reference (`reference.json`, MathArena's figures, which the web UI shows), tracked, and what only the judge side reads, built locally and git-ignored: `references/<id>/` (each problem as the judge quotes it and its reference) and `calibration/items.json` (MathArena's recorded runs with their points); the harness-evolution library (git-ignored). Other branches' data sets (v3's `datasets/v3/`, cost-opt's `datasets/costopt/`) stay git-ignored in their checkouts |
 | `seeds/` | the standalone starting harnesses: `seeds/goal/` (the cost-opt and v3 seed) and `seeds/baseline/` (this branch's; see The seed harness) |
 | `toolchain/` | on this branch: `install.sh`, which builds the base model's toolchain in `~/.local/share/mh-toolchain`, and its README (what it holds, and how it differs from MathArena's harness image) |
-| `jobs/` | the problems, one file each: on this branch the 50 problems, tracked (`answer-NN.md`, `proof-NN.md` and the generic [jobs/README.md](jobs/README.md) the proposer reads); the 50 the cut of 2026-10-23 removed are in `jobs-cut/`, which no session reads |
+| `jobs/` | the problems, one file each: on this branch the 70 problems, tracked (`answer-NN.md`, `proof-NN.md` and the generic [jobs/README.md](jobs/README.md) the proposer reads); the 30 the cut of 2026-10-23 removed are in `jobs-cut/`, which no session reads |
 | `answers/` | reference answers for workflows that grant them to the proposer (unused on this branch: the judge's are in `datasets/matharena/references/`) |
 | `papers/` | the research library: `index.md` and the papers it keeps |
 | `runs/` | the records of runs: one folder per search run, named by you (`runs/tcs2/`; `folders.run` names the current one), `runs/research/` (one folder per research session) and on this branch `runs/calibrate/` (one folder per calibration). See Runs below |
@@ -1400,7 +1400,7 @@ step's `optional`: a call that failed for good is an empty text and its flow goe
 metering of `codex exec` in `tests/test_cli_observer.py` and
 `tests/test_cli_episode.py` (session files written as a running Codex writes them: the token limit
 stops a turn midway, a resumed or forked thread counts from its own first response) and
-`tests/test_shipped_workflow.py` (a clean `run.py check` with 50 problems and 200 runs a round,
+`tests/test_shipped_workflow.py` (a clean `run.py check` with 70 problems and 280 runs a round,
 the base model's fixed settings and the seed's commands against them, what the proposer's prompt
 says of the evaluator's rules (every fixed setting with its value, where children's output goes, the draft
 limit), MathArena's judge prompts byte for byte and two of its recorded judge prompts rendered
