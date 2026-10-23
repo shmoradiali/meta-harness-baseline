@@ -33,17 +33,21 @@ function axis(value, whole = true) {
   return { max: 4 * step, ticks: [0, step, 2 * step, 3 * step, 4 * step] };
 }
 
-function tipBox() {
-  let box = document.querySelector('.chart-tip');
+// The tip of a chart. A chart in a drawer is in an open modal dialog, which the browser paints in its
+// top layer above everything else: its tip must be inside that dialog too, or it stays hidden behind it.
+function tipBox(anchor) {
+  const host = (anchor && anchor.closest && anchor.closest('dialog[open]')) || document.body;
+  let box = host.querySelector(':scope > .chart-tip');
   if (!box) {
     box = h('div', { class: 'chart-tip', role: 'status', hidden: true });
-    document.body.append(box);
+    host.append(box);
   }
   return box;
 }
 
 function showTip(event, title, series, values, format, anchor, summed = true) {
-  const box = tipBox();
+  hideTip();
+  const box = tipBox(anchor);
   const total = series.reduce((sum, item) => sum + (values[item.key] || 0), 0);
   replace(
     box,
@@ -68,7 +72,7 @@ function showTip(event, title, series, values, format, anchor, summed = true) {
 }
 
 function hideTip() {
-  tipBox().hidden = true;
+  document.querySelectorAll('.chart-tip').forEach((box) => { box.hidden = true; });
 }
 
 function interactive(mark, title, series, values, format, summed = true) {
