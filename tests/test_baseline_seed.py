@@ -394,13 +394,14 @@ class BaselineSeedTests(unittest.TestCase):
 
     def test_the_recoveries_in_a_row_follow_what_the_problem_asks_for(self):
         # A problem that asks for its final answer in \boxed{} gets 3, any other (a proof) 10: the
-        # rule separates the 100 problems as their names do.
+        # rule separates the sample's 100 problems (jobs/ and the cut's jobs-cut/) as their names do.
         limit = self.harness.recovery_limit
-        for path in sorted((ROOT / "jobs").glob("*-*.md")):
+        paths = sorted((ROOT / "jobs").glob("*-*.md")) + sorted((ROOT / "jobs-cut").glob("*-*.md"))
+        for path in paths:
             with self.subTest(problem=path.name):
                 expected = {"answer": 3, "proof": 10}[path.name.split("-")[0]]
                 self.assertEqual(limit(path.read_bytes().decode("utf-8")), expected)
-        self.assertEqual(len(list((ROOT / "jobs").glob("*-*.md"))), 100)
+        self.assertEqual(len(paths), 100)
         self.assertEqual((limit(QUESTION), limit(ANSWER_QUESTION)), (10, 3))
         self.assertEqual(limit("Find $x$ and put it in $\\boxed{x}$."), 3)
         self.assertEqual(limit("Prove that the boxed region is convex."), 10)

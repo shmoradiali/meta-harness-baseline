@@ -194,7 +194,27 @@ PROTOCOL = {
     "score": "a run: points / maximum points (answer-NN: 0 or 1; proof-NN: 0, 1/3, 2/3 or 1); a "
              "problem: the mean over its runs; expected performance: the mean over the problems",
 }
-LABEL = f"MathArena: {MODEL_NAME}, its recorded runs on these 100 problems"
+# The search's problems since 2026-10-23, when the user cut round 1 of runs/search-20261022 to
+# about 200M weighted tokens (then widened it to 50 problems): 25 answer and 25 proof problems of
+# the 100 sampled. jobs/ and reference.json's figures hold these; the judge's references, the
+# calibration and MANIFEST.json's problems keep the whole sample. How they were chosen is
+# MANIFEST.json's "cut" (CUT_RULE).
+CUT = (
+    "answer-01", "answer-02", "answer-03", "answer-05", "answer-09", "answer-11", "answer-14",
+    "answer-17", "answer-18", "answer-19", "answer-21", "answer-23", "answer-24", "answer-25",
+    "answer-27", "answer-28", "answer-30", "answer-31", "answer-33", "answer-34", "answer-35",
+    "answer-39", "answer-43", "answer-46", "answer-47", "proof-01", "proof-02", "proof-09",
+    "proof-10", "proof-12", "proof-15", "proof-17", "proof-18", "proof-22", "proof-23", "proof-25",
+    "proof-28", "proof-29", "proof-31", "proof-33", "proof-34", "proof-35", "proof-37", "proof-40",
+    "proof-41", "proof-43", "proof-47", "proof-50", "proof-51", "proof-52",
+)
+CUT_RULE = ("per kind, the problems whose 4 runs in round 1 had all finished first, then those "
+            "partly finished, then those started, then the rest, each group in the sample's "
+            "order (sha256(\"" + "mh-sample-v1:" + "\" + <set>-NN) in hex); the first 25 answer "
+            "and the first 25 proof problems are kept (2026-10-23: the user's cut of round 1 to "
+            "about 200M weighted tokens, widened to 50 problems; the cut problems' files are in "
+            "jobs-cut/)")
+LABEL = f"MathArena: {MODEL_NAME}, its recorded runs on these {len(CUT)} problems"
 # matharena.ai's homepage on 2026-10-21 (all non-deprecated competitions; recomputed from the
 # Hugging Face outputs of its seven sets: 0.839572 and $0.742718).
 SITE = {"expected_performance": 0.8396, "expected_cost_usd": 0.7427, "questions": 374,
@@ -551,7 +571,6 @@ def build(tables):
     joint = hashlib.sha256()
     for ident in sorted(references):
         joint.update(f"{ident}\t{sha256(references[ident][1].encode('utf-8'))}\n".encode("utf-8"))
-    runs = sum(count for _, _, count in per_problem.values())
     manifest = {
         "name": f"MathArena ArxivMath and BrokenArxiv, September 2026: {KEEP} + {KEEP} problems, "
                 f"with {MODEL_NAME}'s recorded runs",
@@ -569,6 +588,7 @@ def build(tables):
                     f"sha256(\"{SALT}\" + id) in hex, ascending: the first {KEEP} are kept",
             "kept": kept_ids, "dropped": dropped_ids,
         },
+        "cut": {"rule": CUT_RULE, "date": "2026-10-23", "kept": list(CUT)},
         "ids": "answer-NN = arxivmath-0926-NN, proof-NN = brokenarxiv-0926-NN (NN = MathArena's "
                "problem_idx: numbers can be missing)",
         "message": {
@@ -621,12 +641,17 @@ def build(tables):
             "same_paper_as: an answer and a proof problem from the same paper; both are kept, "
             "as MathArena scores both.",
             "baseline: MathArena's recorded runs of " + MODEL + "; mean_weighted_tokens = "
-            "mean cost * 5e5. reference.json has the figures over all 100 problems.",
+            "mean cost * 5e5. reference.json has the figures over the " + str(len(CUT)) + " "
+            "problems of jobs/ (cut).",
             "matharena.ai marks " + MODEL_NAME + " with \"Model was released after "
             "competition release\": the papers behind these problems may be in its training "
             "data.",
         ],
     }
+    # The search's problems (CUT): jobs/ and reference.json's figures. Only here, after the
+    # calibration took its sample over the whole sample.
+    jobs = {ident: text for ident, text in jobs.items() if ident in CUT}
+    runs = sum(per_problem[ident][2] for ident in jobs)
     scores = {prefix: [per_problem[ident][0] for ident in jobs if ident.startswith(prefix + "-")]
               for prefix in FAMILIES}
     performance = mean([value for values in scores.values() for value in values])
@@ -649,7 +674,8 @@ def build(tables):
         "site": SITE,
         "per_problem": {ident: {"score": round(score, 6), "cost_usd": round(spent, 6),
                                 "runs": count}
-                        for ident, (score, spent, count) in sorted(per_problem.items())},
+                        for ident, (score, spent, count) in sorted(per_problem.items())
+                        if ident in jobs},
     }
     return {"jobs": dict(sorted(jobs.items())), "references": references,
             "calibration": calibration, "manifest": as_json(manifest),

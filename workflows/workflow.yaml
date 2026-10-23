@@ -2,11 +2,11 @@
 # prompts, sessions, goals and recovery. The evaluator validates fixed model/effort/agent/fast
 # policy, isolates the process and meters real CLI usage; it does not run a hidden goal loop.
 # THE WORKFLOW of the matharena branch: the search for a general math-agent harness around
-# gpt-6.1-sol (max), trained on 100 of MathArena's most recent problems
-# (datasets/matharena/README.md): 50 of ArxivMath September 2026 (jobs/answer-NN.md, each asks for
-# a final answer) and 50 of BrokenArxiv September 2026 (jobs/proof-NN.md, each a statement to prove
+# gpt-6.1-sol (max), trained on 50 of MathArena's most recent problems
+# (datasets/matharena/README.md): 25 of ArxivMath September 2026 (jobs/answer-NN.md, each asks for
+# a final answer) and 25 of BrokenArxiv September 2026 (jobs/proof-NN.md, each a statement to prove
 # that MathArena altered so that it no longer holds; nothing a model reads says so), each run k = 4
-# times per round (400 runs). Commands, from the repository folder, in a checkout whose path does
+# times per round (200 runs; the user's cut of 2026-10-23 from 50 + 50, MANIFEST.json "cut"). Commands, from the repository folder, in a checkout whose path does
 # not name the benchmark (every path a session is given holds it: README.md, Quick start):
 #   python3 datasets/matharena/build.py --pyarrow DIR   # once per checkout, before search: the
 #       # references the judge reads and the calibration items (git-ignored; DIR: a folder pyarrow

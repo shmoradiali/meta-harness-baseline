@@ -1,5 +1,5 @@
 """The matharena branch's shipped workflow file, prompts and data, offline: a clean `run.py check`
-with 100 problems and 400 runs a round; the base model's fixed settings, and the seed against them;
+with 50 problems and 200 runs a round; the base model's fixed settings, and the seed against them;
 what the proposer's prompt says of the rules the evaluator enforces; the judge (MathArena's prompts
 byte for byte, rendered as MathArena rendered them, its parse and its attempts); the verdict, result
 and summary formulas (fractional scores, categories, the fixed reasons); the audit of the proof
@@ -87,7 +87,7 @@ def covered(path, hidden):
 
 
 class ShippedCheckTests(unittest.TestCase):
-    def test_run_py_check_is_clean_with_100_problems_and_400_runs_a_round(self):
+    def test_run_py_check_is_clean_with_50_problems_and_200_runs_a_round(self):
         loaded, notes = workflow.load(SHIPPED)
         result = engine.check(loaded, list(notes) + list(workflow.check(loaded)))
         self.assertTrue(result["ok"], result.get("error"))
@@ -102,9 +102,9 @@ class ShippedCheckTests(unittest.TestCase):
                     or (where == "models.base_model.cgroup_limits" and shutil.which("systemd-run") is None)
                     or (where == "steps.calibration.items" and not CALIBRATION.is_file()))
         self.assertEqual([w["text"] for w in result["warnings"] if not machine(w)], [])
-        self.assertEqual(result["problems"]["count"], 100)
+        self.assertEqual(result["problems"]["count"], 50)
         calls = {entry["step"]: entry for entry in result["calls"]["per_round"]}
-        self.assertEqual(calls["evaluation.solver"]["count"], 400)  # 100 problems x k = 4
+        self.assertEqual(calls["evaluation.solver"]["count"], 200)  # 50 problems (the cut) x k = 4
         self.assertEqual((calls["evaluation.judge"]["per_item"], calls["evaluation.judge"]["model"]), (3, "judge"))
         search = loaded.flows["search"]["variables"]
         self.assertEqual((search["k"], search["rounds"], search["draft_counts"], search["cap_factor"],
@@ -630,7 +630,8 @@ class CalibrateTests(unittest.TestCase):
         items = json.loads(CALIBRATION.read_text(encoding="utf-8"))["items"]
         rule = json.loads(MANIFEST.read_text(encoding="utf-8")).get("calibration") or {}
         tags = rule.get("tags") or {}
-        problems = {p["id"] for p in workflow.problems_in(ROOT / "jobs")}
+        # The sample's problems (MANIFEST.json): the calibration keeps all of them, jobs/ the cut.
+        problems = {p["id"] for p in json.loads(MANIFEST.read_text(encoding="utf-8"))["problems"]}
         searched = [item for item in items if item.get("model", SEARCHED) == SEARCHED]
         self.assertEqual(len(searched), 200)
         if "runs" in rule:
@@ -1048,10 +1049,12 @@ class DataTests(unittest.TestCase):
         self.problems = {p["id"]: p for p in self.manifest["problems"]}
 
     def test_the_problem_files_are_the_manifests(self):
+        # jobs/ holds the cut (MANIFEST.json "cut": 25 + 25 of the sample's 50 + 50 problems).
         found = workflow.problems_in(ROOT / "jobs")
-        self.assertEqual(sorted(p["id"] for p in found), sorted(self.problems))
-        self.assertEqual(len(found), 100)
-        self.assertEqual(sum(ident.startswith("proof-") for ident in self.problems), 50)
+        kept = self.manifest["cut"]["kept"]
+        self.assertEqual(sorted(p["id"] for p in found), sorted(kept))
+        self.assertEqual((len(found), len(self.problems)), (50, 100))
+        self.assertEqual(sum(ident.startswith("proof-") for ident in kept), 25)
         for problem in found:
             with self.subTest(problem=problem["id"]):
                 self.assertEqual(problem["sha256"], self.problems[problem["id"]]["jobs_sha256"])
