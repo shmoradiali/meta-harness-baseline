@@ -62,6 +62,7 @@ node_modules/
 !/ui/tests/test_demo.py
 !/ui/tests/test_figures.py
 !/ui/tests/test_hosts.py
+!/ui/tests/test_cli_calls.py
 !/ui/tests/js/figures.mjs
 
 # --- Run-related folders: contents ignored, the empty folder kept ---------------------------------

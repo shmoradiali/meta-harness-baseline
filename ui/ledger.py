@@ -62,6 +62,7 @@ CALL_FILES = (
     "warnings.json",
     "stdout.jsonl",
     "goal.json",
+    "observer.json",
 )
 # What a call folder is called: call-NNN (the first version's proposal-NNN and attempt-K too), and
 # failed-NN for a failed attempt of a call that runtime tried again, inside the call's folder.
@@ -2484,7 +2485,13 @@ def _call_fields(key, files, abandoned):
     # runtime.execute writes process.json as soon as the CLI exits, and the files that say how the
     # call went (usage.json, then response.txt or error.json) only after it has read the whole
     # event stream. Until one of the last two exists the call is still being finished, not failed.
-    if not files["process.json"] or not (files["error.json"] or files["response.txt"]):
+    # A Codex process of a codex-cli-v1 harness (cli-inputs/) has neither when its turn failed:
+    # its observer's observer.json, written last, says it has ended, and its exit code how.
+    cli_ended = bool(files["process.json"] and files["observer.json"]) and os.path.isdir(
+        os.path.join(key, "cli-inputs"))
+    if cli_ended and not (files["error.json"] or files["response.txt"]):
+        status = "ok" if isinstance(process, dict) and process.get("returncode") == 0 else "error"
+    elif not files["process.json"] or not (files["error.json"] or files["response.txt"]):
         status = "running"
     elif stopped(error) or limited:
         status = "interrupted"
@@ -2723,9 +2730,17 @@ def _has(folder, *names, every=False):
     return all(found) if every else any(found)
 
 
+def _made(folder):
+    """Whether a call folder holds a whole call: request.json with prompt.txt (a call the runner
+    made from a prompt) or with cli-inputs/ (a Codex process a codex-cli-v1 harness started, whose
+    input the runner keeps in cli-inputs/ and which has no prompt.txt)."""
+    return _has(folder, "request.json") and (
+        _has(folder, "prompt.txt") or os.path.isdir(os.path.join(folder, "cli-inputs")))
+
+
 def _call_folders(root, depth=7):
-    """The call folders below `root`: the folders named like a call that hold prompt.txt and
-    request.json (or that may not be opened, so that nobody knows: _closed says so). Below a call
+    """The call folders below `root`: the folders named like a call that hold a whole call (_made)
+    (or that may not be opened, so that nobody knows: _closed says so). Below a call
     only its failed-NN folders are looked at, and a failed attempt counts once it holds the CLI's
     stream (described_by); working folders are not entered."""
     found, todo = [], [(str(root), 0, False)]
@@ -2733,7 +2748,7 @@ def _call_folders(root, depth=7):
         folder, level, inside = todo.pop()
         name = os.path.basename(folder)
         call = bool(CALL_NAME.fullmatch(name)) and (
-            _has(folder, "prompt.txt", "request.json", every=True)
+            _made(folder)
             or (inside and FAILED.fullmatch(name) and _has(folder, "stdout.jsonl"))
             or not os.access(folder, os.R_OK | os.X_OK)
         )
@@ -3263,7 +3278,7 @@ def chain(folder, prefix="", settle=False):
         context = {"call": _number_at_end(name), "sub": name, "records": prefix.partition(":")[0]}
         inner = [os.path.join(path, other) for other in _attempts(path, "failed-")]
         for place in [path] + [other for other in inner if _has(other, "stdout.jsonl")]:
-            if place == path and not _has(path, "prompt.txt", "request.json", every=True):
+            if place == path and not _made(path):
                 continue  # A folder still being made.
             label = os.path.relpath(place, folder).replace(os.sep, "/")
             row = _guarded(place, prefix + label, dict(context, sub=label), False, None)
