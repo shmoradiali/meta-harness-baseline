@@ -312,7 +312,7 @@ steps:
     kind: for_each
     items: assign(repeat(problems_in(folders.problems), k, "c"), "tier", "search", "harness", harness.folder)
     as: problem
-    parallel: 16          # MathArena's concurrent_requests for gpt-6.1-sol
+    parallel: 32          # the user's choice (2026-10-23), for speed; MathArena's concurrent_requests was 16
     do:
     # Per run: the problem's kind and its weighted-token cap, the global limit in round 1 (the
     # seed), then cap_factor x the seed's mean on that problem, as a whole number.
