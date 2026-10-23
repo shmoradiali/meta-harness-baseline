@@ -2738,11 +2738,31 @@ def _made(folder):
         _has(folder, "prompt.txt") or os.path.isdir(os.path.join(folder, "cli-inputs")))
 
 
-def _call_folders(root, depth=7):
+_SETTLED = {}  # folder -> (its marker's (inode, size, mtime_ns), the call folders below it)
+
+
+def _marker(folder):
+    """The marker of a finished step or item whose folder this is: <folder>.json, which the engine
+    writes once all its work is done, or for a folder under the run's private/ the marker of the
+    same folder outside it; None while it is not finished."""
+    for candidate in (folder + ".json",
+                      folder.replace(os.sep + "private" + os.sep, os.sep, 1) + ".json"):
+        try:
+            info = os.stat(candidate)
+            return info.st_ino, info.st_size, info.st_mtime_ns
+        except OSError:
+            continue
+    return None
+
+
+def _call_folders(root, depth=7, settled=True):
     """The call folders below `root`: the folders named like a call that hold a whole call (_made)
     (or that may not be opened, so that nobody knows: _closed says so). Below a call
     only its failed-NN folders are looked at, and a failed attempt counts once it holds the CLI's
-    stream (described_by); working folders are not entered."""
+    stream (described_by); working folders are not entered. Below a finished step or item
+    (_marker) nothing changes any more: its call folders are listed once and then remembered
+    (settled), as listing thousands of folders again on every page load is slow on a network
+    file system."""
     found, todo = [], [(str(root), 0, False)]
     while todo:
         folder, level, inside = todo.pop()
@@ -2754,6 +2774,13 @@ def _call_folders(root, depth=7):
         )
         if call:
             found.append(folder)
+        elif settled and level and level < depth and (mark := _marker(folder)):
+            kept = _SETTLED.get(folder)
+            if not kept or kept[0] != mark:
+                kept = (mark, _call_folders(folder, depth - level, settled=False))
+                _SETTLED[folder] = kept
+            found.extend(kept[1])
+            continue
         for child in _directories(folder) if level < depth else ():
             if ENTERED.fullmatch(child) and not SKIPPED.fullmatch(child):
                 if not call or FAILED.fullmatch(child):

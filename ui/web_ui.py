@@ -30,6 +30,7 @@ import os
 import signal
 import socket
 import sys
+import threading
 import time
 import urllib.request
 import webbrowser
@@ -292,6 +293,8 @@ def main(argv=None):
         else "Jobs started from the UI run in the background and keep running when it exits.",
         *over_ssh(url),
     )
+    # The first scan of a large run's records is slow on a network file system: start it now.
+    threading.Thread(target=app.warm, name="warm-records", daemon=True).start()
     resumed = app.jobs.running()
     if resumed:
         titles = ", ".join(job["title"] for job in resumed)

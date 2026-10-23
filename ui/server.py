@@ -364,6 +364,8 @@ def where(error):
 # A rejected request's body up to this size is read off the connection before it is closed.
 DRAIN_BYTES = 1_000_000
 DRAIN_SECONDS = 1.0
+# One scan of a workflow file's records answers the page's requests for this long (App.records).
+RECORDS_SECONDS = 10.0
 # The same unexpected error is said again in the terminal after this long at the earliest.
 REPORT_AGAIN_SECONDS = 600
 _reported = {}  # what went wrong where -> when the terminal last said so
@@ -403,6 +405,7 @@ class App:
         self.probes = {}
         self.tool_versions = None
         self.index = {}
+        self.records_kept = {}  # (workflow file, its text) -> (when, records()'s answer): see RECORDS_SECONDS
         self.roots = {str(ROOT.resolve()), str(STATE_DIR.resolve())}
         self.files = set()
         self.port = None
@@ -1338,9 +1341,31 @@ class App:
         modules = re.findall(r"No module named '?([\w.]+)", recent)
         return hint.format(python=python, module=f" ({modules[-1]})" if modules else "")
 
-    def records(self, context):
+    def warm(self):
+        """Read the last workflow file's records once, in the background when the UI starts: the first
+        scan reads every call's files, which takes a while on a network file system."""
+        try:
+            last = self.prefs.get("last_config")
+            if last:
+                self.records(self.context(last))
+        except Exception:  # noqa: BLE001 -- a warm-up that fails leaves the first page to do it.
+            pass
+
+    def records(self, context, fresh=False):
         """Every call the ledger lists for a workflow file (the search's calls, then the research sessions'),
-        with "running" settled against what runs now."""
+        with "running" settled against what runs now. A page asks for several views at once: one scan
+        answers every request of the next RECORDS_SECONDS, unless fresh."""
+        key = (context["path"], context["text"])
+        with self.lock:
+            kept = self.records_kept.get(key)
+        if not fresh and kept and time.monotonic() - kept[0] < RECORDS_SECONDS:
+            return kept[1]
+        answer = self._records(context)
+        with self.lock:
+            self.records_kept = {key: (time.monotonic(), answer)}
+        return answer
+
+    def _records(self, context):
         paths = context["paths"]
         live = self.live(context) or scan.lock_held(os.path.join(paths["run"], scan.LOCK_FILE))
         books = ledger.price_books({}, context["text"])
@@ -1384,7 +1409,7 @@ class App:
         with self.lock:
             found = None if fresh else (self.index.get(context["path"]) or {}).get(identifier)
         if not found:
-            self.records(context)
+            self.records(context, fresh=True)
             with self.lock:
                 found = (self.index.get(context["path"]) or {}).get(identifier)
         if not found:

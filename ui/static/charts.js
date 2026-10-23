@@ -236,6 +236,34 @@ export function stackedColumns({ title, subtitle, columns, series, format = fmt.
 // parts of one whole, such as an episode's memory by role). points: [{t (epoch seconds), [series key]:
 // number}], oldest first, at most a few hundred (the server downsamples). Hover or keyboard focus on a time
 // lists every series at that sample; the Table switch shows the same numbers.
+// The time axis: ticks on whole steps of local time (10 or 15 minutes up to a day), at most eight, hours
+// on multiples of the step (00:00, 03:00, ...); a midnight tick shows its date.
+function timeTicks(first, last) {
+  const steps = [600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400];
+  const span = last - first;
+  const step = steps.find((item) => span / item <= 8) || 86400 * Math.ceil(span / (8 * 86400));
+  const start = new Date(first * 1000);
+  if (step >= 3600) start.setMinutes(0, 0, 0);
+  else start.setMinutes(Math.floor(start.getMinutes() / (step / 60)) * (step / 60), 0, 0);
+  let t = start.getTime() / 1000;
+  while (t < first) t += Math.min(step, 3600);
+  if (step >= 3600 && step < 86400) {
+    for (let guard = 0; guard < 24 && new Date(t * 1000).getHours() % (step / 3600) !== 0; guard += 1) t += 3600;
+  } else if (step >= 86400) {
+    for (let guard = 0; guard < 24 && new Date(t * 1000).getHours() !== 0; guard += 1) t += 3600;
+  }
+  const two = (value) => String(value).padStart(2, '0');
+  const ticks = [];
+  // Stepping the local clock (not adding seconds) keeps the hours whole across a daylight-saving change.
+  for (const date = new Date(t * 1000); date.getTime() / 1000 <= last && ticks.length < 12;) {
+    const midnight = date.getHours() === 0 && date.getMinutes() === 0;
+    ticks.push({ t: date.getTime() / 1000, label: midnight ? `${date.getMonth() + 1}-${two(date.getDate())}` : `${two(date.getHours())}:${two(date.getMinutes())}` });
+    if (step >= 3600) date.setHours(date.getHours() + step / 3600);
+    else date.setMinutes(date.getMinutes() + step / 60);
+  }
+  return ticks;
+}
+
 export function timeChart({ title, subtitle, series, points, format = fmt.compact, stacked = false, firstHeader = 'Time', whole = false, max: fixed = null }) {
   const rows = Array.isArray(points) ? points.filter((point) => Number.isFinite(point.t)) : [];
   const label = (t) => fmt.time(t);
@@ -262,8 +290,16 @@ export function timeChart({ title, subtitle, series, points, format = fmt.compac
       svg.append(s('line', { class: tick === 0 ? 'baseline' : 'gridline', x1: left, x2: width - right, y1: at, y2: at }));
       if (tick < ticks.length) svg.append(s('text', { class: 'axis-text', x: left - 8, y: at + 4, 'text-anchor': 'end' }, format(ticks[tick])));
     }
-    svg.append(s('text', { class: 'axis-text', x: left, y: height - 6, 'text-anchor': 'start' }, label(first)));
-    svg.append(s('text', { class: 'axis-text', x: width - right, y: height - 6, 'text-anchor': 'end' }, label(rows[rows.length - 1].t)));
+    const times = timeTicks(first, rows[rows.length - 1].t);
+    times.forEach((tick) => {
+      const at = x(tick.t);
+      svg.append(s('line', { class: 'gridline', x1: at, x2: at, y1: top, y2: top + plotHeight }));
+      svg.append(s('text', { class: 'axis-text', x: at, y: height - 6, 'text-anchor': 'middle' }, tick.label));
+    });
+    if (!times.length) {
+      svg.append(s('text', { class: 'axis-text', x: left, y: height - 6, 'text-anchor': 'start' }, label(first)));
+      svg.append(s('text', { class: 'axis-text', x: width - right, y: height - 6, 'text-anchor': 'end' }, label(rows[rows.length - 1].t)));
+    }
     if (stacked) {
       const base = rows.map(() => 0);
       series.forEach((item) => {
@@ -280,14 +316,66 @@ export function timeChart({ title, subtitle, series, points, format = fmt.compac
         if (path.length > 1) svg.append(s('path', { d: 'M' + path.join('L'), fill: 'none', stroke: item.color, 'stroke-width': '2', 'stroke-linejoin': 'round', 'stroke-linecap': 'round', class: 'mark' }));
       });
     }
-    // One hit band per sample: hover or focus lists the values at that time.
-    rows.forEach((row, index) => {
-      const from = index ? (x(rows[index - 1].t) + x(row.t)) / 2 : left;
-      const to = index < rows.length - 1 ? (x(row.t) + x(rows[index + 1].t)) / 2 : width - right;
-      const hit = s('rect', { x: from, y: top, width: Math.max(to - from, 0.5), height: plotHeight, fill: 'transparent', class: 'mark' });
-      interactive(hit, fmt.full(row.t), series, row, format, stacked);
-      svg.append(hit);
+    // One layer over the plot: hover shows the sample nearest the pointer (a guide line, a dot on each
+    // line, and the time with every value in the tip); with keyboard focus the arrow keys move along.
+    const guide = s('line', { class: 'gridline', x1: left, x2: left, y1: top, y2: top + plotHeight, visibility: 'hidden', 'stroke-dasharray': '3 3' });
+    const dots = series.map((item) => s('circle', { r: 3.5, fill: item.color, stroke: 'var(--surface)', 'stroke-width': '1.5', visibility: 'hidden' }));
+    svg.append(guide, ...dots);
+    const layer = s('rect', { x: left, y: top, width: plotWidth, height: plotHeight, fill: 'transparent', class: 'mark', tabindex: '0', role: 'img',
+      'aria-label': `${title}: ${rows.length} samples from ${fmt.full(first)} to ${fmt.full(rows[rows.length - 1].t)}; arrow keys move through them` });
+    let current = rows.length - 1;
+    const nearest = (t) => {
+      let low = 0;
+      let high = rows.length - 1;
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if (rows[middle].t < t) low = middle + 1;
+        else high = middle;
+      }
+      return low > 0 && t - rows[low - 1].t < rows[low].t - t ? low - 1 : low;
+    };
+    const show = (index, event) => {
+      current = Math.max(0, Math.min(rows.length - 1, index));
+      const row = rows[current];
+      const at = x(row.t).toFixed(1);
+      guide.setAttribute('x1', at);
+      guide.setAttribute('x2', at);
+      guide.setAttribute('visibility', 'visible');
+      let level = 0;
+      series.forEach((item, position) => {
+        const value = row[item.key];
+        if (!Number.isFinite(value)) {
+          dots[position].setAttribute('visibility', 'hidden');
+          return;
+        }
+        level = stacked ? level + value : value;
+        dots[position].setAttribute('cx', at);
+        dots[position].setAttribute('cy', y(level).toFixed(1));
+        dots[position].setAttribute('visibility', 'visible');
+      });
+      showTip(event, fmt.full(row.t), series, row, format, layer, stacked);
+    };
+    const hide = () => {
+      guide.setAttribute('visibility', 'hidden');
+      dots.forEach((dot) => dot.setAttribute('visibility', 'hidden'));
+      hideTip();
+    };
+    layer.addEventListener('pointermove', (event) => {
+      const matrix = svg.getScreenCTM && svg.getScreenCTM();
+      if (!matrix) return;
+      const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+      show(nearest(first + ((point.x - left) / plotWidth) * span), event);
     });
+    layer.addEventListener('pointerleave', hide);
+    layer.addEventListener('focus', () => show(current, null));
+    layer.addEventListener('blur', hide);
+    layer.addEventListener('keydown', (event) => {
+      const moves = { ArrowLeft: -1, ArrowRight: 1, Home: -rows.length, End: rows.length };
+      if (!(event.key in moves)) return;
+      event.preventDefault();
+      show(current + moves[event.key], null);
+    });
+    svg.append(layer);
     return svg;
   };
   return frame({
