@@ -4,7 +4,8 @@
 It runs harness.py (beside this file) on a problem against the real Codex CLI and a local mock
 Responses server: a custom provider at http://127.0.0.1:<port>/v1 with a dummy key, one canned
 answer, a private CODEX_HOME, and (unless --no-isolation) a network namespace of its own
-(`bwrap --unshare-net`). It records every request and checks the first one: the one-line
+(`bwrap --unshare-net`). As the evaluator lays a run out, the harness works in work/ and gets its
+problem and output in io/ beside it. It records every request and checks the first one: the one-line
 instructions, exactly one user message equal to the harness's message, the tools exec_command and
 write_stdin, reasoning {effort, summary auto}, no text.verbosity, parallel_tool_calls true.
 
@@ -121,7 +122,8 @@ def launch(config, argv, note):
         model = {**loaded.models[config["model_name"]], "name": config["model_name"],
                  "model_provider": "openai"}
         try:
-            cli_policy.FixedPolicy(model).validate_argv(list(argv), cwd, Path(config["work"]))
+            cli_policy.FixedPolicy(model).validate_argv(list(argv), cwd, Path(config["work"]),
+                                                        io=Path(config["io"]))
             note["policy"] = "accepted"
         except ValueError as error:
             note["policy"] = f"refused: {error}"
@@ -129,7 +131,8 @@ def launch(config, argv, note):
         # What CliEpisode.command reads, without the namespace of a work_mount (the request is the
         # same: the model is told no folder).
         episode.__dict__.update(
-            model=model, work=Path(config["work"]), temp=Path(config["temp"]), network=False,
+            model=model, work=Path(config["work"]), io=Path(config["io"]),
+            temp=Path(config["temp"]), network=False,
             parallel=1, sandbox=False, policy=cli_policy.FixedPolicy(model, 1),
             home=Path(config["home"]), work_mount=None, bwrap=None,
             cli_environment=SimpleNamespace(command=[config["codex"]], provider="openai"))
@@ -203,12 +206,14 @@ def main(argv=None):
     server = serve(log)
     with tempfile.TemporaryDirectory(prefix="request-probe-") as folder:
         folder = Path(folder).resolve()
-        work, home, temp = folder / "work", folder / "codex-home", folder / "tmp"
-        for path in (work, home, temp):
+        work, io, home, temp = (folder / "work", folder / "io", folder / "codex-home",
+                                folder / "tmp")
+        for path in (work, io, home, temp):
             path.mkdir()
-        problem = work / "problem.md"
+        problem = io / "problem.md"
         problem.write_bytes(Path(args.problem).read_bytes() if args.problem else PROBLEM.encode())
-        config = {"codex": codex, "home": str(home), "work": str(work), "temp": str(temp),
+        config = {"codex": codex, "home": str(home), "work": str(work), "io": str(io),
+                  "temp": str(temp),
                   "record": str(folder / "commands.jsonl"), "model_name": args.base_model,
                   "runner": args.runner and str(Path(args.runner).resolve()),
                   "workflow": args.workflow and str(Path(args.workflow).resolve()),
@@ -224,12 +229,17 @@ def main(argv=None):
                            f'--wrap "$@"\n', encoding="utf-8")
         wrapper.chmod(0o755)
         os.environ["MH_PROBE_CONFIG"] = str(folder / "config.json")
-        output = work / "ANSWER.md"
-        code = harness.main(["--problem", str(problem), "--output", str(output),
-                             "--model", args.model, "--reasoning-effort", args.reasoning_effort,
-                             "--codex", str(wrapper)])
+        output = io / "ANSWER.md"
+        before = os.getcwd()
+        os.chdir(work)  # the harness starts in its working folder, as the evaluator starts it
+        try:
+            code = harness.main(["--problem", str(problem), "--output", str(output),
+                                 "--model", args.model, "--reasoning-effort", args.reasoning_effort,
+                                 "--codex", str(wrapper)])
+        finally:
+            os.chdir(before)
         server.shutdown()
-        kept = work / ".ANSWER.md.harness"
+        kept = io / ".ANSWER.md.harness"
 
         def text(path):
             return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""

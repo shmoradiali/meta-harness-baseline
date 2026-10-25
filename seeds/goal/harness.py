@@ -245,7 +245,9 @@ class Goal:
         self.output = Path(args.output).resolve()
         self.output.parent.mkdir(parents=True, exist_ok=True)
         self.path = self.output.with_name(self.output.name + ".state.json")
-        self.workspace = self.output.with_name(self.output.name + ".work")
+        # The model's working directory, in the harness's own (the evaluator's work folder; the
+        # output's folder is the harness's alone).
+        self.workspace = Path.cwd() / (self.output.name + ".work")
         self.workspace.mkdir(exist_ok=True)
         self.problem = Path(args.problem).resolve().read_text(encoding="utf-8").strip()
         if not self.problem:

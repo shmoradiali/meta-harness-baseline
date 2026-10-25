@@ -726,6 +726,14 @@ def run_harness(step, context):
     provides transport, isolation and accounting. Historical callbacks retain their separate
     compatibility path. A finished try is reused; unfinished work can be restarted from its
     retained folder so the candidate can recover its own checkpoint.
+
+    runner.restart_on_model_failure (on unless the file says otherwise): a codex-cli-v1 try that a
+    failed model request stopped (status "model_failure", cli_episode.CliEpisode.model_failed) is
+    followed by a new try from scratch (solver-NNN: fresh work and harness-only folders, Codex
+    home, limits; nothing carried over), up to runner.max_model_failure_restarts times; past them
+    the step's status is "discarded". The stopped tries stay beside it for audit, and the outputs
+    count them (restarts, model_failures, restart_reasons) and what they spent (wasted_tokens,
+    wasted_seconds), which no score, cost or cap counts.
     """
     workflow = context.workflow
     scope = context.scope(step)
@@ -757,6 +765,13 @@ def run_harness(step, context):
                                    or Path(draft_name).is_absolute()
                                    or ".." in Path(draft_name).parts):
         raise Blocked(f"draft: {step.get('draft')} is not a file name in the working folder")
+    grace_message = None
+    if step.get("cap_grace_message") is not None:
+        grace_message = formula(step["cap_grace_message"], scope)
+        if not isinstance(grace_message, str):
+            raise Blocked(f"cap_grace_message: {step.get('cap_grace_message')} is not a text")
+    restarts = (int(engine.runner_value(workflow, "max_model_failure_restarts"))
+                if engine.runner_value(workflow, "restart_on_model_failure") is True else None)
     api = step.get("api", "auto")
     from cli_episode import is_cli_harness
     direct = is_cli_harness(harness / "harness.py")
@@ -770,40 +785,70 @@ def run_harness(step, context):
     records = context.records
     sandbox_root = records / "sandbox"
     parent, name = context.place.folder, own_name(step, context)
-    folder, state = harness_try(parent, name, sandbox_root, context)
-    if state == "finished":
-        record = read_json_file(folder / "result.json")
-        found = record.get("profile") if isinstance(record, dict) else None
-        if isinstance(record, dict) and ("profile" not in record or (
-                isinstance(found, dict) and found.get("ok") and "weighted_real" not in found)):
-            # The run ended before its token profile was added (the process was killed between
-            # the two writes of result.json), or an older runner profiled it (no weighted_real,
-            # which the workflow's formulas read): profile it now (it never raises).
-            record["profile"] = tokenprofile.profile_episode(folder)
-            try:
-                runtime.write_json(folder / "result.json", record)
-            except OSError:
-                pass
-    else:
-        record = runtime.run_harness(
-            harness / "harness.py",  # the episode copies its folder (the bundle) and runs it
-            problem,
-            models,
-            limits,
-            folder,
-            sandbox_root=sandbox_root,
-            sandbox=bool(engine.runner_value(workflow, "sandbox")),
-            goal_texts=goal_texts,
-            call_texts=call_texts,
-            cancel_event=context.cancel_event,
-            deny_read=base_model_hidden(context),
-            resume=state == "resume",
-            api=api,
-            network=step.get("network") is True,
-            tell_limits=step.get("tell_limits") is True,
-            **({"carry": carry} if carry else {}),
-        )
+    while True:
+        folder, state = harness_try(parent, name, sandbox_root, context, restarts)
+        if state == "finished":
+            record = read_json_file(folder / "result.json")
+            found = record.get("profile") if isinstance(record, dict) else None
+            if isinstance(record, dict) and ("profile" not in record or (
+                    isinstance(found, dict) and found.get("ok") and "weighted_real" not in found)):
+                # The run ended before its token profile was added (the process was killed
+                # between the two writes of result.json), or an older runner profiled it (no
+                # weighted_real, which the workflow's formulas read): profile it now (it never
+                # raises).
+                record["profile"] = tokenprofile.profile_episode(folder)
+                try:
+                    runtime.write_json(folder / "result.json", record)
+                except OSError:
+                    pass
+        else:
+            record = runtime.run_harness(
+                harness / "harness.py",  # the episode copies its folder (the bundle) and runs it
+                problem,
+                models,
+                limits,
+                folder,
+                sandbox_root=sandbox_root,
+                sandbox=bool(engine.runner_value(workflow, "sandbox")),
+                goal_texts=goal_texts,
+                call_texts=call_texts,
+                cancel_event=context.cancel_event,
+                deny_read=base_model_hidden(context),
+                resume=state == "resume",
+                api=api,
+                network=step.get("network") is True,
+                tell_limits=step.get("tell_limits") is True,
+                cap_grace_message=grace_message,
+                restart_on_model_failure=restarts is not None,
+                **({"carry": carry} if carry else {}),
+            )
+        if state == "finished" or record.get("status") != "model_failure":
+            break
+        # A failed model request stopped this try: the next starts from scratch (harness_try),
+        # unless the run is pausing or cancelled meanwhile (Continue then starts it).
+        runtime.note(f"  {context.item_id}/{folder.name}: {record.get('error')}")
+        if runtime.INTERRUPT.is_set():
+            reason = runtime.INTERRUPT.reason() or {}
+            raise runtime.Interruption(reason.get("kind", "stopped"), reason.get("detail", ""))
+        if context.cancel_event is not None and context.cancel_event.is_set():
+            raise Blocked(f"the harness run in {folder} was stopped by a model failure and the "
+                          "evaluation was cancelled; Continue starts a new try")
+    # The tries a failed model request stopped (this one too, when no restart was left).
+    stopped = []
+    for earlier in numbered(parent, name):
+        found = read_json_file(earlier / "result.json")
+        if isinstance(found, dict) and found.get("status") == "model_failure":
+            stopped.append((earlier, found))
+    restart_reasons = [{"try": earlier.name, "error": found.get("error"),
+                        "tokens_weighted": (found.get("tokens") or {}).get("weighted", 0),
+                        "seconds": found.get("seconds", 0)} for earlier, found in stopped]
     status = record.get("status")
+    if status == "model_failure":
+        # No restart left (or runner.restart_on_model_failure was turned off meanwhile): the run
+        # failed for a reason that is not the harness's, and is discarded.
+        record = {**record, "status": "discarded",
+                  "error": f"model failure, no restart left ({len(stopped)} tries): {record.get('error')}"}
+        status = "discarded"
     if status == "paused":
         pause = record.get("pause") or {}
         raise runtime.Interruption(pause.get("kind", "stopped"), pause.get("detail", ""))
@@ -821,9 +866,12 @@ def run_harness(step, context):
         with open(folder / "proof.md", encoding="utf-8", newline=None) as stream:
             output = stream.read()  # line ends made LF
     draft = ""
-    if draft_name and status != "ok":  # the file as the run left it (kept in work/)
-        path = folder / "work" / draft_name
-        inside = (folder / "work").resolve() in path.resolve().parents
+    if draft_name and status != "ok":
+        # The file as the run left it: in the harness-only folder, kept in io/ (a codex-cli-v1
+        # run's output is there), else in the working folder, kept in work/.
+        base = folder / ("io" if (folder / "io").is_dir() else "work")
+        path = base / draft_name
+        inside = base.resolve() in path.resolve().parents
         if inside and path.is_file() and not path.is_symlink():
             if path.stat().st_size > DRAFT_MAX_BYTES:
                 context.warn_once(("draft", str(path)), f"{context.item_id}/{folder.name}: "
@@ -853,13 +901,25 @@ def run_harness(step, context):
         # the run's token profile (tokenprofile.py: weighted_real, weighted_all, its parts as
         # shares, ...); a run recorded without one (an older runner) has {"ok": false}
         "profile": record.get("profile") or {"ok": False, "error": "no profile"},
+        # the token cap's grace (cli_episode.CliEpisode.result_extras), or None: none was reached
+        "grace": record.get("grace"),
+        # runner.restart_on_model_failure: the tries a failed model request stopped, how many of
+        # them a new try followed, why each stopped, and what they spent (in no score or cap)
+        "model_failures": len(stopped),
+        "restarts": len(stopped) - (1 if record.get("model_failure") else 0),
+        "restart_reasons": restart_reasons,
+        "wasted_tokens": round(sum(reason["tokens_weighted"] or 0 for reason in restart_reasons), 1),
+        "wasted_seconds": round(sum(reason["seconds"] or 0 for reason in restart_reasons), 3),
     }
 
 
-def harness_try(parent, name, sandbox_root, context):
+def harness_try(parent, name, sandbox_root, context, restarts=None):
     """The try folder of a run_harness step (SPEC_v2 5.5.2 point 1) and what to do with it:
-    "finished" (its result.json says ok, limit or candidate_error), "resume" (unfinished, and its
-    work folder is still in the sandbox) or "new"."""
+    "finished" (its result.json says ok, limit, candidate_error or discarded), "resume"
+    (unfinished, and its work folder is still in the sandbox) or "new". A try that a failed model
+    request stopped (model_failure) is followed by a new one while no more than `restarts` tries
+    have been so stopped (runner.max_model_failure_restarts; None: runner.restart_on_model_failure
+    is off), else it is "finished"."""
     tries = numbered(parent, name)
     if tries:
         latest = tries[-1]
@@ -867,6 +927,14 @@ def harness_try(parent, name, sandbox_root, context):
         if isinstance(result, dict) and result.get("status") in ("ok", "limit", "candidate_error",
                                                                   "discarded"):
             return latest, "finished"
+        if isinstance(result, dict) and result.get("status") == "model_failure":
+            stopped = sum(1 for earlier in tries
+                          if (read_json_file(earlier / "result.json") or {}).get("status") == "model_failure")
+            if restarts is None or stopped > restarts:
+                return latest, "finished"
+            folder = next_folder(parent, name)
+            folder.mkdir(parents=True)
+            return folder, "new"
         state = read_json_file(latest / runtime.STATE_FILE)
         if result is None and isinstance(state, dict) and state.get("status") in ("running", "paused"):
             if runtime.work_folder(state, sandbox_root) is not None:

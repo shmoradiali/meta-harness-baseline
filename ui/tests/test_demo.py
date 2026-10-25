@@ -130,7 +130,8 @@ class DemoTests(unittest.TestCase):
             for key in ("expected_performance", "performance_answer", "performance_proof", "expected_cost",
                         "expected_cost_usd"):
                 self.assertIsInstance(summary[key], (int, float), key)
-        self.assertEqual(set(index["rounds"][0]["set"]["seed_cost"]), {"answer-01", "answer-02", "proof-01", "proof-02"})
+        # Every round has the same cap (the limit): no round sets the next ones' caps.
+        self.assertNotIn("seed_cost", index["rounds"][0].get("set") or {})
         # Round 2's harness is the proposer's: round 1's with the draft request in its instructions.
         harness = (self.base / "run" / "rounds" / "02" / "harness" / "harness.py").read_text(encoding="utf-8")
         self.assertIn("Keep your best answer so far in ANSWER.md", harness)

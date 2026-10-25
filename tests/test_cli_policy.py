@@ -253,8 +253,9 @@ class ArgvTests(PolicyCase):
                      ["app-server", "--listen", "ws://127.0.0.1:8080"],
                      ["app-server", "--code-mode-host", "http://remote"],
                      ["exec", "--ephemeral", "-"], ["exec", "-p", "custom", "-"],
-                     ["exec", "--ignore-user-config", "-"],
+                     ["app-server", "--ignore-user-config"], ["exec", "--ignore-user-config=1", "-"],
                      ["exec", "--profile=custom", "-"], ["exec", "--oss", "-"],
+                     ["exec", "--dangerously-bypass-hook-trust", "-"],
                      ["exec", "--dangerously-bypass-approvals-and-sandbox", "-"],
                      ["exec", "--sandbox=workspace-write", "-"],
                      ["exec", "--add-dir", "/", "-"], ["exec", "--worktree", "-"],
@@ -275,6 +276,82 @@ class ArgvTests(PolicyCase):
                 self.argv(*args)
         with self.assertRaises(ValueError):
             self.policy.validate_argv(["exec", "-"], self.root, self.work)
+
+    def test_a_minimal_context_command_is_accepted(self):
+        # A benchmark's minimal-context Codex command: --ignore-user-config (exec only: the
+        # launcher then gives the private home's settings as -c flags, cli_episode.home_flags),
+        # --ignore-rules and --strict-config, its six switches off and code mode's host on.
+        args = ["exec", "--json", "--ignore-user-config", "--ignore-rules", "--strict-config"]
+        for key in ("include_apps_instructions", "skills.bundled.enabled", "memories.use_memories",
+                    "memories.generate_memories", "orchestrator.skills.enabled",
+                    "orchestrator.mcp.enabled", "skills.include_instructions"):
+            args += ["-c", f"{key}=false"]
+        args += ["--enable", "code_mode_host", "--enable", "shell_tool", "--cd", ".", "--", "-"]
+        self.assertEqual(self.argv(*args), args)
+        self.policy.validate_argv(["exec", "resume", "--ignore-user-config", "uuid-1", "-"],
+                                  self.work, self.work)
+
+    def test_the_minimal_contexts_switches_may_only_be_turned_off(self):
+        for key in ("include_apps_instructions", "skills.bundled.enabled", "memories.use_memories",
+                    "memories.generate_memories", "orchestrator.skills.enabled",
+                    "orchestrator.mcp.enabled"):
+            with self.subTest(key=key):
+                self.argv("exec", "-c", f"{key}=false", "-")
+                self.rpc("thread/start", config={key: False})
+                for value in ("true", '"no"', "0"):
+                    with self.assertRaises(ValueError):
+                        self.argv("exec", "-c", f"{key}={value}", "-")
+                with self.assertRaises(ValueError):
+                    self.rpc("thread/start", config={key: True})
+        # A whole table with them off passes; one that turns one on does not.
+        self.argv("exec", "-c", "memories={use_memories=false,generate_memories=false}",
+                  "-c", "orchestrator={skills={enabled=false},mcp={enabled=false}}", "-")
+        with self.assertRaises(ValueError):
+            self.argv("exec", "-c", "orchestrator={mcp={enabled=true}}", "-")
+        with self.assertRaises(ValueError):
+            self.argv("exec", "-c", "memories.other=false", "-")  # only the two named keys
+
+    def test_code_modes_host_is_the_harnesss_choice_but_a_remote_host_is_not(self):
+        # On by default in Codex 0.160.0, and nothing without code mode (cli_policy.SAFE_FEATURES).
+        for args in (["exec", "--enable", "code_mode_host", "-"], ["exec", "--disable", "code_mode_host", "-"],
+                     ["exec", "-c", "features.code_mode_host=true", "-"],
+                     ["exec", "--enable", "code_mode", "--enable", "code_mode_host", "-"]):
+            with self.subTest(args=args):
+                self.assertEqual(self.argv(*args), args)
+        self.rpc("thread/start", config={"features": {"code_mode_host": True}})
+        for args in (["app-server", "--code-mode-host", "http://127.0.0.1:9"],
+                     ["exec", "-c", 'features.code_mode_host="http://remote"', "-"],
+                     ["exec", "--enable", "code_mode_only", "-"]):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                self.argv(*args)
+
+    def test_files_may_lie_in_the_harness_only_folder_but_the_working_directory_may_not(self):
+        io = self.root / "io"
+        io.mkdir()
+        (io / "escape").symlink_to(self.root.parent, target_is_directory=True)
+
+        def argv(*arguments):
+            return self.policy.validate_argv(list(arguments), self.work, self.work, io=io)
+        for value in (str(io / "instructions.md"), "../io/catalog.json"):
+            with self.subTest(value=value):
+                argv("exec", "-c", f"model_instructions_file={json.dumps(value)}",
+                     "-c", f"model_catalog_json={json.dumps(value)}",
+                     "-c", f"experimental_compact_prompt_file={json.dumps(value)}", "-")
+                argv("exec", "-o", value, "-i", value, "--output-schema", value, "-")
+        self.rpc("turn/start", input=[{"type": "localImage", "path": str(io / "image.png")}])
+        self.rpc("thread/start", config={"model_instructions_file": str(io / "instructions.md")})
+        for args in (["exec", "-C", str(io), "-"], ["exec", "--cd", "../io", "-"],
+                     ["exec", "-c", 'model_catalog_json="../io/escape/secret"', "-"],
+                     ["exec", "-o", str(self.root / "elsewhere.md"), "-"]):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                argv(*args)
+        with self.assertRaises(ValueError):
+            self.rpc("thread/start", cwd=str(io))
+        # Without an io folder, files stay in the work folder (the earlier contract).
+        with self.assertRaises(ValueError):
+            FixedPolicy({"model": "gpt-6.1-sol", "effort": "max"}).validate_argv(
+                ["exec", "-c", f"model_instructions_file={json.dumps(str(io / 'x.md'))}", "-"],
+                self.work, self.work)
 
     def test_instruction_files_inside_work_are_allowed(self):
         self.argv("exec", "-c", 'model_instructions_file="instructions.md"', "-")

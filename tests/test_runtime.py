@@ -236,6 +236,7 @@ LIMITS = {
     "problem_timeout_seconds": 60,
     "problem_token_limit": 0,
     "max_parallel_calls": 2,
+    "cap_grace_seconds": 0,  # a codex-cli-v1 run's grace at its token cap: none
 }
 
 

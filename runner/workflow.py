@@ -188,7 +188,7 @@ KIND_KEYS = {
     "run_harness": {"harness": REQUIRED, "problem": REQUIRED, "models": REQUIRED,
                     "api": "auto", "network": False, "tell_limits": False,
                     "limits": REQUIRED, "goal_session": None, "continue_prompt": None,
-                    "lost_prompt": None, "draft": None, "carry": {}},
+                    "lost_prompt": None, "draft": None, "carry": {}, "cap_grace_message": None},
     "ask": {"model": REQUIRED, "prompt": REQUIRED, "values": {}, "tools": False, "ultracode": False,
             "network": False, "workspace": None, "reads": [], "writes": [], "move_aside": [],
             "must_exist": [], "keep": [], "schema": None, "valid": None, "attempts": 1,
@@ -211,6 +211,7 @@ WORKED_OUT = {
     "copy": "nothing is copied",
     "goal_session": "none (llm(..., goal=True) then pauses the step)",
     "draft": "none (the output draft is empty)",
+    "cap_grace_message": "none (the limit file's message is empty)",
     "retry_prompt": "none",
     "retry_previous": "none",
     "schema": "none",
@@ -275,8 +276,14 @@ INCOMPLETE_FILLED = ("missing",)
 # temp folder (steps.with_environment).
 ENVIRONMENT_FILLED = ("temp",)
 # The limits of one harness run (a run_harness step's `limits`); 0 = none. There is no limit on
-# the number of calls (the user's decision of 2026-10-07).
-LIMIT_KEYS = {"problem_timeout_seconds": 0, "problem_token_limit": 0, "max_parallel_calls": 2}
+# the number of calls (the user's decision of 2026-10-07). cap_grace_seconds: a codex-cli-v1
+# harness at its token cap gets that long (at most its time left) to give its answer, told by the
+# limit file (MH_LIMIT_FILE) with the step's cap_grace_message (cli_episode.CliEpisode.reach_cap).
+LIMIT_KEYS = {"problem_timeout_seconds": 0, "problem_token_limit": 0, "max_parallel_calls": 2,
+              "cap_grace_seconds": 0}
+# What the runner fills in a run_harness step's cap_grace_message (a benchmark's names): the grace
+# in minutes and its deadline (UTC).
+GRACE_FILLED = ("cost_limit_grace_minutes", "cost_limit_deadline_at")
 RUNNER_KEYS = {
     "sandbox": True,
     # true: a codex-cli-v1 harness's Codex CLI in an outer `codex sandbox` too (no model shell)
@@ -285,6 +292,12 @@ RUNNER_KEYS = {
                 "silent_start_seconds": 120, "pause_grace_seconds": 90},
     "goal_sessions": {"objective_max_chars": 3900, "idle_restart_seconds": 120},
     "copy_limit_mb": 20,
+    # A codex-cli-v1 run whose model request fails (the provider's or the network's failure, a
+    # Codex reconnect included) is stopped at once and run again from scratch, up to
+    # max_model_failure_restarts times, then discarded (steps.run_harness); false: the harness
+    # sees the failure and handles it.
+    "restart_on_model_failure": True,
+    "max_model_failure_restarts": 5,
     "claude_env": {},
     "codex_settings": {},
     # for the models with sub_agents: true (run.py adds agents.default_subagent_reasoning_effort)
@@ -299,7 +312,8 @@ OUTPUTS = {
     "copy": ("folder", "from", "files"),
     "run_harness": ("status", "output", "calls", "seconds", "paused_seconds", "waits", "tokens",
                     "memory_peak_mb", "memory", "usage", "limit", "limit_value", "used", "error",
-                    "folder", "draft", "profile"),
+                    "folder", "draft", "profile", "grace", "model_failures", "restarts",
+                    "restart_reasons", "wasted_tokens", "wasted_seconds"),
     "ask": ("text", "attempts", "failed_attempts", "workspace", "folder", "calls", "session",
             "model", "effort"),
     "choose": ("round", "folder", "files", "ranking"),
@@ -312,7 +326,7 @@ OPEN_ITEM_CALLS = ("repeat(", "assign(")
 # The fields of a step that hold formulas (README.md, "Formulas"); lists and mappings of them too.
 FORMULA_FIELDS = ("if", "items", "from", "harness", "problem", "limits", "workspace", "folder",
                   "prompt", "continue_prompt", "lost_prompt", "incomplete_prompt",
-                  "environment_prompt", "schema", "retry_prompt", "draft")
+                  "environment_prompt", "schema", "retry_prompt", "draft", "cap_grace_message")
 FORMULA_LISTS = ("reads", "writes", "must_exist")
 FORMULA_MAPS = ("values", "let", "set", "compute", "save", "index", "carry")
 # An ask step's formulas that are worked out on each answer, with `reply` (its text) besides the
@@ -1260,6 +1274,13 @@ def check_runner(workflow, warn):
     if "copy_limit_mb" in runner and not (is_number(runner["copy_limit_mb"])
                                           and runner["copy_limit_mb"] >= 0):
         warn("runner.copy_limit_mb must be a number of MB >= 0", "runner.copy_limit_mb")
+    if not isinstance(runner.get("restart_on_model_failure", True), bool):
+        warn("runner.restart_on_model_failure must be true or false: taken as false",
+             "runner.restart_on_model_failure")
+    restarts = runner.get("max_model_failure_restarts", 5)
+    if not (isinstance(restarts, int) and not isinstance(restarts, bool) and restarts >= 0):
+        warn("runner.max_model_failure_restarts must be a whole number >= 0",
+             "runner.max_model_failure_restarts")
     claude_env = runner.get("claude_env", {})
     if not isinstance(claude_env, dict) or not all(isinstance(k, str) and isinstance(v, str)
                                                    for k, v in claude_env.items()):
@@ -1681,6 +1702,15 @@ def check_run_harness(workflow, warn, where, step):
     if step.get("draft") is not None and not isinstance(step["draft"], str):
         warn(f"{where}.draft must be a formula giving a file name in the working folder, e.g. "
              "'\"ANSWER.md\"'", f"{where}.draft")
+    # cap_grace_message: the text of the limit file at the token cap; the runner fills only
+    # GRACE_FILLED.
+    name = text_name(step.get("cap_grace_message"))
+    text = workflow.texts.get(name) if name else None
+    for word in placeholders(text if isinstance(text, str) else ""):
+        if word not in GRACE_FILLED:
+            warn(f"texts.{name} has {{{word}}}: the runner fills only "
+                 f"{', '.join('{' + w + '}' for w in GRACE_FILLED)} (it is sent as written)",
+                 f"{where}.cap_grace_message")
     limits = static_value(workflow, step.get("limits"))
     if limits is not None and not isinstance(limits, dict):
         warn(f"{where}.limits must be a mapping of {', '.join(LIMIT_KEYS)}, not {kind_of(limits)}"

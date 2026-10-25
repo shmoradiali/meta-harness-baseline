@@ -1,9 +1,11 @@
 """The baseline seed (seeds/baseline/harness.py) speaks real subprocess stdio to a deterministic fake
 `codex exec --json` that prints Codex 0.160.0's events: the message it sends, the flags it gives
-(and that the launcher's policy accepts), the answer it takes and when it publishes it, its
-recoveries in a row and its fresh sessions, the provider failures it waits out, its checkpoint and
-what it publishes. No model call. seeds/baseline/request_probe.py checks the same seed against the
-real Codex CLI and a mock server."""
+(MathArena's minimal-context command, which the launcher's policy accepts), where Codex works (the
+harness's working folder) and where the harness keeps its files (beside the output, in a folder of
+its own), the answer it takes and when it publishes it, its failed attempts in a row and when it
+gives up, the token cap's grace, its checkpoint and what it publishes. No model call.
+seeds/baseline/request_probe.py checks the same seed against the real Codex CLI and a mock
+server."""
 import ast
 import contextlib
 from datetime import datetime, timedelta
@@ -77,6 +79,9 @@ OTHER_WORDS = [
 # own settings).
 MODEL = {"backend": "codex", "model": "gpt-6.1-sol", "effort": "max", "fast": False,
          "sub_agents": False, "agent_threads": 1, "fixed_settings": {"web_search": "disabled"}}
+# The flags and switches of MathArena's minimal-context Codex command (harness_wrapper's codex_cli
+# adapter) that the seed gives besides its own.
+MINIMAL = ["--ignore-user-config", "--ignore-rules", "--strict-config"]
 DISABLED = ["apps", "auth_elicitation", "computer_use", "goals", "hooks", "image_generation",
             "in_app_updates", "mentions_v2", "multi_agent", "multi_agent_v2", "personality",
             "plugin_sharing", "plugins", "recommended_plugins", "remote_plugin", "shell_snapshot",
@@ -95,8 +100,10 @@ DISABLED = ["apps", "auth_elicitation", "computer_use", "goals", "hooks", "image
 # turn event, as Codex ends an interrupted turn): true right after turn.started, "end" after
 # turn.completed; `watch` waits after turn.completed (up to 20 s) until the harness's ANSWER.md is
 # there and records it in seen-N.json; `stderr` is printed as it exits; `unsaved` keeps no rollout
-# of its new session, so that resuming it fails as Codex does. Records calls.jsonl (argv, cwd, the
-# ANSWER.md it found at its start) and stdin-N.bin.
+# of its new session, so that resuming it fails as Codex does; `cap` plays the evaluator at the
+# token cap: it writes the limit file (MH_LIMIT_FILE) with that message, then ends as a stopped
+# Codex does (exit 1, no turn event). Records calls.jsonl (argv, cwd, the ANSWER.md it found at its
+# start) and stdin-N.bin.
 FAKE = r'''
 import json, os, pathlib, signal, sys, time, uuid
 root = pathlib.Path(os.environ["FAKE_ROOT"])
@@ -108,7 +115,7 @@ run = db["runs"]
 def save(): dbpath.write_text(json.dumps(db), encoding="utf-8")
 save()
 argv = sys.argv[1:]
-output = pathlib.Path("ANSWER.md")  # the harness's output, in the folder Codex starts in
+output = pathlib.Path(os.environ["FAKE_OUTPUT"])  # the harness's output, in its own folder
 def found(): return output.read_text(encoding="utf-8") if output.exists() else None
 (root / ("stdin-%d.bin" % run)).write_bytes(sys.stdin.buffer.read())  # `-`: the whole of stdin
 with (root / "calls.jsonl").open("a", encoding="utf-8") as f:
@@ -145,6 +152,15 @@ emit({"type": "thread.started", "thread_id": session})
 emit({"type": "turn.started"})
 if spec.get("hang") is True:
     hang()
+if spec.get("cap"):
+    limit = pathlib.Path(os.environ["MH_LIMIT_FILE"])
+    limit.write_text(json.dumps({"limit": "tokens", "limit_value": 50, "used": 60,
+                                 "grace_seconds": 300, "deadline": "2030-01-01T00:05:00+00:00",
+                                 "message": spec["cap"]}), encoding="utf-8")
+    for kind, text in spec.get("items", []):
+        if kind == "message":
+            emit({"type": "item.completed", "item": {"id": "item_0", "type": "agent_message", "text": text}})
+    end(1)
 number = 0
 def item(kind, **fields):
     global number
@@ -204,12 +220,16 @@ class BaselineSeedTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.work = Path(folder.name).resolve()
-        # The harness as the evaluator runs it: a copy of the seed folder elsewhere.
+        # The harness as the evaluator runs it: a copy of the seed folder elsewhere, started in the
+        # model's working folder (cwd), its problem and output in a folder of its own (out).
         self.bundle = self.work / "bundle"
         shutil.copytree(SEED, self.bundle, ignore=shutil.ignore_patterns("__pycache__"))
         self.copied = self.bundle / "harness.py"
-        self.out = self.work / "run"
+        self.out = self.work / "io"
         self.out.mkdir()
+        self.cwd = self.work / "work"
+        self.cwd.mkdir()
+        self.limit = self.out / "limit.json"
         self.problem = self.out / "problem.md"
         self.problem.write_bytes(QUESTION.encode("utf-8"))
         self.output = self.out / "ANSWER.md"
@@ -246,7 +266,9 @@ class BaselineSeedTests(unittest.TestCase):
         previous = signal.signal(signal.SIGALRM, expired)
         signal.alarm(90)
         try:
-            with mock.patch.dict(os.environ, {"FAKE_ROOT": str(self.work), **(environment or {})}), \
+            with mock.patch.dict(os.environ, {"FAKE_ROOT": str(self.work), **self.told(),
+                                              **(environment or {})}), \
+                    contextlib.chdir(self.cwd), \
                     mock.patch.object(self.harness.time, "sleep", side_effect=wait), \
                     mock.patch.object(self.harness.time, "monotonic",
                                       side_effect=lambda: real_clock() + sum(sleeps)), \
@@ -256,6 +278,11 @@ class BaselineSeedTests(unittest.TestCase):
             signal.alarm(0)
             signal.signal(signal.SIGALRM, previous)
         return result, sleeps
+
+    def told(self):
+        """What the evaluator gives the harness besides its arguments: the limit file's path, and
+        the fake's own (the output it looks for)."""
+        return {"MH_LIMIT_FILE": str(self.limit), "FAKE_OUTPUT": str(self.output)}
 
     def calls(self):
         path = self.work / "calls.jsonl"
@@ -270,28 +297,31 @@ class BaselineSeedTests(unittest.TestCase):
         return json.loads((self.kept / "state.json").read_text(encoding="utf-8"))
 
     def clear(self):
-        for path in (self.kept, self.output, self.work / "db.json", self.work / "calls.jsonl",
+        for path in (self.kept, self.output, self.limit, self.work / "db.json", self.work / "calls.jsonl",
                      *self.work.glob("stdin-*"), *self.work.glob("interrupted-*"),
                      *self.work.glob("seen-*")):
             shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
 
     def expected_argv(self, session=None):
         """The seed's argv after `codex`: one exec, or a resume of the session."""
-        flags = ["--json", "--model", "gpt-6.1-sol"]
+        flags = ["--json", "--model", "gpt-6.1-sol", *MINIMAL]
         for setting in ('model_reasoning_effort="max"', 'web_search="disabled"',
                         f'model_instructions_file={json.dumps(str(self.kept / "instructions.md"))}',
                         f'model_catalog_json={json.dumps(str(self.kept / "catalog.json"))}',
                         "model_context_window=1050000", "project_doc_max_bytes=0",
                         "project_doc_fallback_filenames=[]", 'personality="none"', "mcp_servers={}",
                         "agents.enabled=false", "tools.update_plan.enabled=false",
-                        "skills.include_instructions=false",
+                        "skills.include_instructions=false", "skills.bundled.enabled=false",
                         "include_permissions_instructions=false",
+                        "include_apps_instructions=false",
                         "include_collaboration_mode_instructions=false",
                         "include_environment_context=false",
+                        "memories.use_memories=false", "memories.generate_memories=false",
+                        "orchestrator.skills.enabled=false", "orchestrator.mcp.enabled=false",
                         "tools.experimental_request_user_input.enabled=false",
                         "allow_login_shell=false"):
             flags += ["-c", setting]
-        flags += ["--enable", "shell_tool", "--enable", "unified_exec"]
+        flags += ["--enable", "code_mode_host", "--enable", "shell_tool", "--enable", "unified_exec"]
         for feature in DISABLED:
             flags += ["--disable", feature]
         flags.append("--skip-git-repo-check")
@@ -300,16 +330,18 @@ class BaselineSeedTests(unittest.TestCase):
         return ["exec", *flags, "--cd", ".", "--", "-"]
 
     def assert_protocol(self):
-        """What every call sends: the fixed flags, from the output's folder, and only what the
-        launcher's policy accepts (every path in the output's folder)."""
+        """What every call sends: the fixed flags, from the harness's working folder (the model's),
+        and only what the launcher's policy accepts (Codex's files in the harness's own folder)."""
         sessions = [None]
         for call in self.calls():
             argv = call["argv"]
-            self.assertEqual(call["cwd"], str(self.out))
+            self.assertEqual(call["cwd"], str(self.cwd))
             session = argv[argv.index("--") - 1] if argv[1] == "resume" else None
             self.assertEqual(argv, self.expected_argv(session))
             policy = FixedPolicy(MODEL)  # one per Codex process, as the launcher builds it
-            self.assertEqual(policy.validate_argv(argv, Path(call["cwd"]), self.out), argv)
+            self.assertEqual(policy.validate_argv(argv, Path(call["cwd"]), self.cwd, io=self.out), argv)
+            with self.assertRaises(ValueError):  # not in the working folder alone
+                FixedPolicy(MODEL).validate_argv(argv, Path(call["cwd"]), self.cwd)
             self.assertEqual((policy.command, policy.subcommand, policy.session_id),
                              ("exec", "resume" if session else None, session))
             self.assertFalse(policy.agent_settings()["agents.enabled"])
@@ -318,6 +350,7 @@ class BaselineSeedTests(unittest.TestCase):
                          INSTRUCTIONS + "\n")
         self.assertEqual((self.kept / "catalog.json").read_bytes(),
                          (SEED / "catalog.json").read_bytes())
+        self.assertEqual(sorted(path.name for path in self.cwd.iterdir()), [])  # nothing of the seed
 
     def assert_message(self, message, seconds=43200, problem=QUESTION):
         """problem.md's bytes, then the time-limit block from the run's start."""
@@ -362,11 +395,12 @@ class BaselineSeedTests(unittest.TestCase):
         readme = (SEED / "README.md").read_text(encoding="utf-8")
         for word in ("--problem", "--output", "--model", "--reasoning-effort", "standard library",
                      "60 seconds", "3 in a row", "10 in a row", "\\boxed{}", "progress",
-                     "fresh session", "never gives up", CONTINUE, INSTRUCTIONS, "catalog.json",
-                     "request_probe.py", "exits 1", "MH_TIME_LIMIT_SECONDS", "PROVIDER_FAILURE",
+                     "gives up", CONTINUE, INSTRUCTIONS, "catalog.json", "MH_LIMIT_FILE",
+                     "request_probe.py", "exits 1", "MH_TIME_LIMIT_SECONDS", "--ignore-user-config",
+                     "--strict-config", "code_mode_host", "1,050,000", "max_context_window",
                      "outcome", "before Codex exits", "active_seconds", "recovery_limit",
                      "sessions", "include_environment_context", "once a minute",
-                     "model_auto_compact_token_limit"):
+                     "model_auto_compact_token_limit", "working folder", "grace"):
             self.assertIn(word, readme)
         self.assertEqual((self.harness.INSTRUCTIONS, self.harness.CONTINUE), (INSTRUCTIONS, CONTINUE))
         self.assertEqual((self.harness.RETRY_SECONDS, self.harness.ANSWER_RECOVERIES,
@@ -383,7 +417,8 @@ class BaselineSeedTests(unittest.TestCase):
             "supports_reasoning_summary_parameter": True, "default_reasoning_summary": "auto",
             "support_verbosity": False, "default_verbosity": None, "apply_patch_tool_type": None,
             "truncation_policy": {"mode": "bytes", "limit": 10000}, "context_window": 272000,
-            "max_context_window": 272000, "effective_context_window_percent": 95,
+            # 1,050,000 (model_context_window) takes effect: Codex clamps it to this, then uses 95 %.
+            "max_context_window": 1050000, "effective_context_window_percent": 95,
             "experimental_supported_tools": [], "use_responses_lite": False,
             "supports_search_tool": False, "include_skills_usage_instructions": False,
             "include_plugin_usage_instructions": False, "include_apps_usage_instructions": False,
@@ -432,42 +467,43 @@ class BaselineSeedTests(unittest.TestCase):
             return [*before, {"type": "error", "message": text},
                     {"type": "turn.failed", "error": {"message": text}}]
 
-        for text in PROVIDER_WORDS:
+        # Every failed turn is "failed", the provider's or not, with Codex's last word on it.
+        for text in PROVIDER_WORDS + OTHER_WORDS:
             with self.subTest(text=text):
-                self.assertEqual(came_to(failed(text)), ("provider", text))
-        for text in OTHER_WORDS:
-            with self.subTest(text=text):
-                self.assertEqual(came_to(failed(text)), ("error", text))
-        # Codex's retries before its last word on the turn do not decide (it retries a 401 too),
-        # nor before a turn that completed: then no answer is the model's failure.
+                self.assertEqual(came_to(failed(text)), ("failed", text))
         retried = {"type": "error", "message": "Reconnecting... 1/5 (stream disconnected before "
                                                "completion: idle timeout waiting for websocket)"}
-        self.assertEqual(came_to(failed(OTHER_WORDS[1], retried)), ("error", OTHER_WORDS[1]))
+        self.assertEqual(came_to(failed(OTHER_WORDS[1], retried)), ("failed", OTHER_WORDS[1]))
+        # A turn that completed with no error after it but without an answer: "empty", whatever
+        # came before (Codex's retries), as a benchmark's Codex harness saves an empty completion.
+        self.assertEqual(came_to([retried, {"type": "error", "message": "x"}, {"type": "item.completed",
+                                  "item": {"id": "i", "type": "agent_message", "text": "Hm."}},
+                                  {"type": "item.started", "item": {"id": "c",
+                                   "type": "command_execution", "command": "ls"}},
+                                  {"type": "turn.completed"}], code=0), ("failed", "x"))
+        self.assertEqual(came_to([{"type": "turn.completed"}], code=0), ("empty", None))
+        # Errors no answer came after, or a nonzero exit, fail it.
         self.assertEqual(came_to([retried, {"type": "turn.completed"}], code=0),
-                         ("no_answer", None))
-        self.assertEqual(came_to([retried, {"type": "turn.completed"}]), ("no_answer", None))
+                         ("failed", retried["message"]))
+        self.assertEqual(came_to([{"type": "turn.completed"}]), ("failed", None))
         # A process that ended with no turn event: its errors, then its stderr's error lines (not
-        # its warnings or tool log; paths left out, as a folder may be named so).
-        self.assertEqual(came_to([retried]), ("provider", retried["message"]))
+        # its warnings or tool log).
+        self.assertEqual(came_to([retried]), ("failed", retried["message"]))
         for stderr, expected in [
             ("WARNING: failed to clean up stale arg0 temp dirs\n"
              "Error: stream disconnected before completion: x\n",
-             ("provider", "Error: stream disconnected before completion: x")),
+             ("failed", "Error: stream disconnected before completion: x")),
             ("2026-10-21T14:45:50.403Z ERROR codex_api: unexpected status 502 Bad Gateway\n",
-             ("provider", "2026-10-21T14:45:50.403Z ERROR codex_api: unexpected status 502 Bad "
-                          "Gateway")),
-            ("ERROR codex_core::tools::router: connection failed\n", ("exit", None)),
-            ("WARNING: rate limit exceeded\n", ("exit", None)),
-            ("Error: cannot read /work/overloaded/notes.md\n",
-             ("error", "Error: cannot read /work/overloaded/notes.md")),
-            ("Error: thread/resume failed: no rollout found for thread id t\n",
-             ("error", "Error: thread/resume failed: no rollout found for thread id t")),
-            ("", ("exit", None)),
+             ("failed", "2026-10-21T14:45:50.403Z ERROR codex_api: unexpected status 502 Bad "
+                        "Gateway")),
+            ("ERROR codex_core::tools::router: connection failed\n", ("failed", None)),
+            ("WARNING: rate limit exceeded\n", ("failed", None)),
+            ("", ("failed", None)),
         ]:
             with self.subTest(stderr=stderr):
                 self.assertEqual(came_to([], stderr=stderr), expected)
         self.assertEqual(came_to([], code=0, stderr="Error: stream disconnected"),
-                         ("no_answer", None))  # stderr counts with a nonzero exit only
+                         ("failed", None))  # exit 0 with no completed turn: stderr not read
         # An answer: answered with exit 0 and no error after it; else what came after it.
         answered = [{"type": "item.completed", "item": {"id": "item_0", "type": "reasoning",
                                                         "text": "**Working**"}},
@@ -477,10 +513,10 @@ class BaselineSeedTests(unittest.TestCase):
                                                         "text": "\\boxed{2}"}},
                     {"type": "turn.completed"}]
         self.assertEqual(came_to(answered, code=0), ("answered", None))
-        self.assertEqual(came_to(answered), ("exit", None))
+        self.assertEqual(came_to(answered), ("failed", None))
         self.assertEqual(came_to(answered, stderr="Error: Connection reset by peer"),
-                         ("provider", "Error: Connection reset by peer"))
-        self.assertEqual(came_to([*answered, retried], code=0), ("provider", retried["message"]))
+                         ("failed", "Error: Connection reset by peer"))
+        self.assertEqual(came_to([*answered, retried], code=0), ("failed", retried["message"]))
         turn = self.harness.Turn()
         for event in answered:
             turn.read(event)
@@ -519,8 +555,8 @@ class BaselineSeedTests(unittest.TestCase):
         self.plan(answer(BOXED))
         path = str(self.binary.parent) + os.pathsep + os.environ.get("PATH", "")
         command = [sys.executable, "-I", "-B", "-X", "utf8", str(self.copied), *self.argv[:8]]
-        environment = dict(os.environ, FAKE_ROOT=str(self.work), PYTHONPATH="", PATH=path)
-        result = subprocess.run(command, cwd=self.work, capture_output=True, timeout=60,
+        environment = dict(os.environ, FAKE_ROOT=str(self.work), PYTHONPATH="", PATH=path, **self.told())
+        result = subprocess.run(command, cwd=self.cwd, capture_output=True, timeout=60,
                                 env=environment)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, b"")  # Codex's events never reach the harness's stdout
@@ -567,10 +603,10 @@ class BaselineSeedTests(unittest.TestCase):
         self.assertEqual((state["answer"], state["published"], state["recoveries"]),
                          (BOXED, BOXED, 1))
         self.assertEqual([(a["outcome"], a["answered"]) for a in state["attempts"]],
-                         [("exit", False), ("answered", True)])
+                         [("failed", False), ("answered", True)])
         # While the attempts after it fail (here past the time limit, which the evaluator enforces),
-        # the run has no answer of its own; its output is still that last answer, and a run stopped
-        # meanwhile is judged on it.
+        # the run has no answer of its own; its output is still that last answer (the evaluator
+        # judges none that a stopped run left).
         self.clear()
         failure = {"items": [], "fail": CONTEXT}
         self.plan({**answer("\\boxed{1}"), "exit": 1}, *[failure] * 4)
@@ -596,160 +632,119 @@ class BaselineSeedTests(unittest.TestCase):
         self.assertEqual(self.stdins()[1], CONTINUE)
         self.assertEqual(self.output.read_bytes(), BOXED.encode("utf-8"))
         self.assertEqual([(a["kind"], a["outcome"]) for a in self.state()["attempts"]],
-                         [("start", "exit"), ("restart", "answered")])
+                         [("start", "failed"), ("restart", "answered")])
         self.assertEqual(self.state()["recoveries"], 1)
 
-    # --- recovery -------------------------------------------------------------------------------------
-    def test_no_answer_is_resumed_after_60_seconds_with_the_exact_sentence(self):
-        # The turn ends with a tool call and no message after it, with commentary only, or with no
-        # message; then the third recovery answers. Each of these turns completed (the model made
-        # progress), so the recoveries in a row start afresh after each.
-        self.plan({"items": [["message", "\\boxed{3}"], ["command", "ls"]]},
-                  {"items": [["reasoning", "**Thinking**"]]},
-                  {"items": [["message", "<think>nothing</think>"]]},
-                  answer(BOXED))
-        self.assertEqual(self.run_seed(), (0, [60, 60, 60]))
-        self.assertEqual(self.output.read_bytes(), BOXED.encode("utf-8"))
-        message = self.state()["message"]
-        self.assertEqual(self.stdins(), [message, CONTINUE, CONTINUE, CONTINUE])
+    # --- failed attempts --------------------------------------------------------------------------
+    def test_a_turn_without_a_final_message_ends_the_run(self):
+        # As a benchmark's Codex harness takes it: a turn that completes, with no error after, but
+        # whose last message is followed by a tool call, or that has commentary only, or no message
+        # (or only thinking), has an empty answer: the run ends without one, with no other call.
+        for plan in ({"items": [["message", "\\boxed{3}"], ["command", "ls"]]},
+                     {"items": [["reasoning", "**Thinking**"]]},
+                     {"items": [["message", "<think>nothing</think>"]]}):
+            with self.subTest(plan=plan):
+                self.clear()
+                self.plan(plan, answer(BOXED))
+                self.assertEqual(self.run_seed(), (1, []))
+                self.assertFalse(self.output.exists())
+                state = self.state()
+                self.assertEqual((state["status"], state["failure"]),
+                                 ("failed", "the turn completed without a final message"))
+                self.assertEqual([(a["kind"], a["outcome"], a["progress"]) for a in state["attempts"]],
+                                 [("start", "empty", True)])
+                self.assertEqual(len(self.calls()), 1)
+                # A restart of a failed run makes no call either.
+                self.assertEqual(self.run_seed(), (1, []))
+                self.assertEqual(len(self.calls()), 1)
+
+    def test_a_failed_attempt_is_resumed_after_60_seconds_with_the_exact_sentence(self):
+        # turn.failed for a reason that is not the provider's (Codex exits 1), a nonzero exit
+        # after an answer, a warning that no answer came after, or a turn Codex gave up on for the
+        # provider's sake: each is resumed in the session with the sentence, 60 seconds later.
         session = "00000000-0000-0000-0000-000000000001"
-        self.assertEqual([c["argv"][-3] for c in self.calls()], [".", session, session, session])
-        self.assertEqual([(a["kind"], a["answered"], a["outcome"])
-                          for a in self.state()["attempts"]],
-                         [("start", False, "no_answer"), ("recovery", False, "no_answer"),
-                          ("recovery", False, "no_answer"), ("recovery", True, "answered")])
-        self.assertEqual([a["progress"] for a in self.state()["attempts"]], [True] * 4)
-        self.assertEqual(self.state()["recoveries"], 1)
-        self.assert_protocol()
+        for failure in ({"items": [["reasoning", "**Working**"]], "fail": CONTEXT},
+                        {**answer(BOXED), "exit": 1},
+                        {"items": [["warning", "Heads up"]]},
+                        {"items": [], "fail": CAPACITY}):
+            with self.subTest(failure=failure):
+                self.clear()
+                self.plan(failure, answer("\\boxed{1024}"))
+                self.assertEqual(self.run_seed(), (0, [60]))
+                self.assertEqual(self.output.read_text(encoding="utf-8"), "\\boxed{1024}")
+                message = self.state()["message"]
+                self.assertEqual(self.stdins(), [message, CONTINUE])
+                self.assertEqual([c["argv"][-3] for c in self.calls()], [".", session])
+                state = self.state()
+                self.assertEqual(state["recoveries"], 1)
+                self.assertEqual([(a["kind"], a["outcome"]) for a in state["attempts"]],
+                                 [("start", "failed"), ("recovery", "answered")])
+                self.assert_protocol()
 
-    def test_with_no_recovery_left_the_problem_starts_again_in_a_fresh_session(self):
+    def test_with_no_recovery_left_the_harness_gives_up(self):
         # Every resume fails at once (here: the session's context is full), with no progress: an
-        # answer problem gets 3 recoveries in a row, then a new exec with the first message, which
-        # answers; a proof gets 10.
+        # answer problem's 3 failed attempts in a row are resumed, a proof's 10; the next failure
+        # ends the run without an answer (a benchmark's harness leaves such a run to be done
+        # again), with no fresh session; a restart of it makes no call.
         stuck = {"items": [], "fail": CONTEXT}
         for problem, limit in ((ANSWER_QUESTION, 3), (QUESTION, 10)):
             with self.subTest(limit=limit):
                 self.clear()
                 self.problem.write_bytes(problem.encode("utf-8"))
                 self.plan(*[stuck] * (limit + 1), answer(BOXED))
-                self.assertEqual(self.run_seed(), (0, [60] * (limit + 1)))
-                self.assertEqual(self.output.read_bytes(), BOXED.encode("utf-8"))
+                self.assertEqual(self.run_seed(), (1, [60] * limit))
+                self.assertFalse(self.output.exists())
                 state = self.state()
                 self.assert_message(state["message"], problem=problem)
-                self.assertEqual(self.stdins(), [state["message"], *[CONTINUE] * limit,
-                                                 state["message"]])
-                self.assertEqual([c["argv"][1] for c in self.calls()],
-                                 ["--json", *["resume"] * limit, "--json"])
-                first, fresh = (f"00000000-0000-0000-0000-{n:012x}" for n in (1, limit + 2))
-                self.assertEqual([a["kind"] for a in state["attempts"]],
-                                 ["start", *["recovery"] * limit, "fresh"])
-                self.assertEqual([a["progress"] for a in state["attempts"]],
-                                 [False] * (limit + 1) + [True])
-                self.assertEqual((state["recovery_limit"], state["recoveries"], state["session_id"],
-                                  state["sessions"]), (limit, 0, fresh, [first, fresh]))
+                self.assertEqual(self.stdins(), [state["message"], *[CONTINUE] * limit])
+                self.assertEqual([a["kind"] for a in state["attempts"]], ["start", *["recovery"] * limit])
+                self.assertEqual((state["status"], state["recovery_limit"], state["recoveries"],
+                                  len(state["sessions"])), ("failed", limit, limit, 1))
+                self.assertIn(f"{limit + 1} failed attempts in a row", state["failure"])
+                self.assertEqual(self.run_seed(), (1, []))
+                self.assertEqual(len(self.calls()), limit + 1)
                 self.assert_protocol()
 
-    def test_progress_starts_the_recoveries_in_a_row_afresh(self):
+    def test_progress_starts_the_failed_attempts_in_a_row_afresh(self):
         # An answer problem (3 in a row). A failure after the model worked (an item) starts the
-        # count afresh, a provider failure in which it did too; one with no progress neither counts
-        # nor resets it. Without the resets the fourth failure would end the session.
+        # count afresh, a provider failure in which it did too; one with no progress counts,
+        # whatever its cause (the provider's included), as a benchmark's Codex harness counts.
         self.problem.write_bytes(ANSWER_QUESTION.encode("utf-8"))
         stuck = {"items": [], "fail": CONTEXT}
         worked = {"items": [["reasoning", "**Working**"]], "fail": CONTEXT}
         busy = {"items": [], "fail": CAPACITY}
         busy_worked = {"items": [["reasoning", "**Working**"]], "fail": CAPACITY}
-        self.plan(stuck, stuck, worked, stuck, busy, stuck, busy_worked, stuck, stuck, stuck, stuck,
-                  answer(BOXED))
-        self.assertEqual(self.run_seed(), (0, [60] * 11))
+        self.plan(stuck, stuck, worked, stuck, busy_worked, stuck, busy, answer(BOXED))
+        self.assertEqual(self.run_seed(), (0, [60] * 7))
         state = self.state()
         self.assertEqual([(a["kind"], a["outcome"], a["progress"]) for a in state["attempts"]],
-                         [("start", "error", False), ("recovery", "error", False),
-                          ("recovery", "error", True), ("recovery", "error", False),
-                          ("recovery", "provider", False), ("retry", "error", False),
-                          ("recovery", "provider", True), ("retry", "error", False),
-                          ("recovery", "error", False), ("recovery", "error", False),
-                          ("recovery", "error", False), ("fresh", "answered", True)])
-        self.assertEqual(self.stdins()[-1], state["message"])
-        self.assertEqual(len(state["sessions"]), 2)
+                         [("start", "failed", False), ("recovery", "failed", False),
+                          ("recovery", "failed", True), ("recovery", "failed", False),
+                          ("recovery", "failed", True), ("recovery", "failed", False),
+                          ("recovery", "failed", False), ("recovery", "answered", True)])
+        self.assertEqual(state["recoveries"], 3)
+        self.assertEqual(len(state["sessions"]), 1)
         self.assert_protocol()
+        # Without the resets the fourth failure ends the run; a provider failure counts too.
+        self.clear()
+        self.plan(stuck, busy, stuck, busy, answer(BOXED))
+        self.assertEqual(self.run_seed(), (1, [60] * 3))
+        self.assertEqual(self.state()["status"], "failed")
 
-    def test_a_persistent_failure_goes_on_in_fresh_sessions_past_the_time_limit(self):
-        # No limit on fresh sessions, and none on time: a failure that never lets the model work
-        # goes on, 60 seconds apart, past the time limit (MH_TIME_LIMIT_SECONDS) until the
-        # evaluator stops the run (here: a stop during the twelfth wait, after 11 minutes of a
-        # 10-minute limit, right after the third session ran out). The restart has no session:
-        # it sends the first message, and answers.
-        self.problem.write_bytes(ANSWER_QUESTION.encode("utf-8"))
-        self.plan(*[{"items": [], "fail": CONTEXT}] * 12, answer(BOXED))
-        limit = {"MH_TIME_LIMIT_SECONDS": "600"}
-        self.assertEqual(self.run_seed(limit, pause_at=12), (130, [60] * 12))
-        self.assertFalse(self.output.exists())
-        state = self.state()
-        self.assertEqual([a["kind"] for a in state["attempts"]],
-                         ["start", *["recovery"] * 3, "fresh", *["recovery"] * 3, "fresh",
-                          *["recovery"] * 3])
-        message = state["message"]
-        self.assertEqual(self.stdins(), [message, *[CONTINUE] * 3] * 3)
-        self.assertEqual((state["status"], state["session_id"], state["recoveries"],
-                          len(state["sessions"])), ("running", None, 0, 3))
-        self.assertGreater(state["active_seconds"], 600)
-        self.assertEqual(self.run_seed(limit), (0, []))
-        self.assertEqual(self.stdins()[-1], message)
-        self.assertEqual(self.output.read_bytes(), BOXED.encode("utf-8"))
-        state = self.state()
-        self.assertEqual((state["attempts"][-1]["kind"], len(state["sessions"])), ("restart", 4))
-        self.assert_protocol()
-
-    def test_a_failed_turn_or_a_nonzero_exit_is_a_failed_attempt(self):
-        # turn.failed for a reason that is not the provider's (Codex exits 1), or an answer and
-        # still a nonzero exit (Codex exits 1 after an error it did not retry): a recovery.
-        for failure, came_to in (({"items": [["reasoning", "**Working**"]], "fail": CONTEXT},
-                                  "error"),
-                                 ({**answer(BOXED), "exit": 1}, "exit")):
-            with self.subTest(failure=failure):
-                self.clear()
-                self.plan(failure, answer("\\boxed{1024}"))
-                self.assertEqual(self.run_seed(), (0, [60]))
-                self.assertEqual(self.output.read_text(encoding="utf-8"), "\\boxed{1024}")
-                self.assertEqual(self.stdins()[1], CONTINUE)
-                state = self.state()
-                self.assertEqual(state["recoveries"], 1)
-                self.assertEqual([(a["kind"], a["outcome"]) for a in state["attempts"]],
-                                 [("start", came_to), ("recovery", "answered")])
-                self.assert_protocol()
-
-    def test_provider_failures_are_waited_out_without_a_recovery(self):
-        # As in a real run: the model at capacity at once, then after it had worked a while, also
-        # HTTP 503 and a process that ended in Codex's retries; then the answer. More than 3
-        # failures, no recovery used, each resumed with the sentence 60 seconds later.
+    def test_what_codex_said_is_kept_for_each_failed_attempt(self):
+        # Codex's last word on the turn, else its errors, else its stderr's error lines.
         busy = {"items": [], "fail": CAPACITY}
         unavailable = {"items": [], "fail": PROVIDER_WORDS[3]}
-        worked = {"items": [["reasoning", "**Working**"], ["command", "ls"]], "fail": CAPACITY}
         dropped = {"items": [], "die": "Reconnecting... 3/5 (stream disconnected before "
                                        "completion: idle timeout waiting for websocket)"}
-        self.plan(busy, unavailable, worked, dropped, answer(BOXED))
-        self.assertEqual(self.run_seed(), (0, [60, 60, 60, 60]))
-        self.assertEqual(self.output.read_bytes(), BOXED.encode("utf-8"))
-        state = self.state()
-        self.assertEqual((state["status"], state["recoveries"]), ("complete", 0))
-        self.assertEqual([(a["kind"], a["outcome"], a.get("error"), a["model_items"])
-                          for a in state["attempts"]],
-                         [("start", "provider", CAPACITY, 0),
-                          ("retry", "provider", PROVIDER_WORDS[3], 0),
-                          ("retry", "provider", CAPACITY, 2),
-                          ("retry", "provider", dropped["die"], 0),
-                          ("retry", "answered", None, 2)])
-        self.assertEqual(self.stdins(), [state["message"], *[CONTINUE] * 4])
-        session = "00000000-0000-0000-0000-000000000001"
-        self.assertEqual([c["argv"][-3] for c in self.calls()], [".", *[session] * 4])
-        self.assert_protocol()
-        # The wait stays 60 seconds while the provider keeps failing at once.
-        self.clear()
-        self.plan(*[busy] * 7, answer(BOXED))
-        self.assertEqual(self.run_seed(), (0, [60] * 7))
-        self.assertEqual(self.state()["recoveries"], 0)
+        crashed = {"items": [], "exit": 1, "stderr": "Error: the fake crashed"}
+        self.plan(busy, unavailable, dropped, crashed, answer(BOXED))
+        self.assertEqual(self.run_seed(), (0, [60] * 4))
+        self.assertEqual([(a["outcome"], a.get("error")) for a in self.state()["attempts"]],
+                         [("failed", CAPACITY), ("failed", PROVIDER_WORDS[3]), ("failed", dropped["die"]),
+                          ("failed", "Error: the fake crashed"), ("answered", None)])
 
-    def test_provider_failures_are_waited_out_past_the_time_limit(self):
+    def test_provider_failures_are_resumed_past_the_time_limit(self):
         # The harness does not stop at its own reading of the time limit (MH_TIME_LIMIT_SECONDS,
         # the time block's, of the run's active time): the evaluator stops the run. Here 7 minutes
         # of waits for a 5-minute limit, with a pause during the second wait: the active time
@@ -765,9 +760,9 @@ class BaselineSeedTests(unittest.TestCase):
                                                 + timedelta(seconds=300)).isoformat())
         self.assertIn(f"Your deadline is {state['deadline_at']}.", state["message"])
         self.assertEqual((state["status"], state["recoveries"], state.get("failure")),
-                         ("complete", 0, None))
+                         ("complete", 8, None))
         self.assertEqual([a["kind"] for a in state["attempts"]],
-                         ["start", "retry", "restart", *["retry"] * 6])
+                         ["start", "recovery", "restart", *["recovery"] * 6])
         self.assertGreaterEqual(state["active_seconds"], 420)
         self.assertLess(state["active_seconds"], 480)
         self.assertEqual(len(self.calls()), 9)
@@ -776,12 +771,12 @@ class BaselineSeedTests(unittest.TestCase):
         # The active time counts as the evaluator's time limit does: not a pause. A pause during
         # the wait after a provider failure that lasts 20 hours (the checkpoint's times dated back
         # by them: the time block's deadline has passed); the restart's resumed turn fails for the
-        # provider's sake again: waited out, then answered.
+        # provider's sake again (a restart uses no failed attempt), and the next one answers.
         busy = {"items": [], "fail": CAPACITY}
         self.plan(busy, busy, answer(BOXED))
         self.assertEqual(self.run_seed(pause_at=1), (130, [60]))
         state = self.state()
-        self.assertEqual((state["status"], state["attempts"][-1]["outcome"]), ("running", "provider"))
+        self.assertEqual((state["status"], state["attempts"][-1]["outcome"]), ("running", "failed"))
         for record, keys in ((state, ("started_at", "deadline_at")),
                              *((attempt, ("started_at", "ended_at")) for attempt in state["attempts"])):
             for key in keys:
@@ -796,9 +791,9 @@ class BaselineSeedTests(unittest.TestCase):
         self.assertEqual(self.output.read_bytes(), BOXED.encode("utf-8"))
         state = self.state()
         self.assertEqual((state["status"], state["recoveries"], state.get("failure")),
-                         ("complete", 0, None))
+                         ("complete", 2, None))
         self.assertEqual([(a["kind"], a["outcome"]) for a in state["attempts"]],
-                         [("start", "provider"), ("restart", "provider"), ("retry", "answered")])
+                         [("start", "failed"), ("restart", "failed"), ("recovery", "answered")])
         self.assertEqual(self.stdins()[1:], [CONTINUE, CONTINUE])
         # Its attempts and its waits (the one a pause cut short is lost), not the pause.
         self.assertGreaterEqual(state["active_seconds"], 60)
@@ -814,7 +809,7 @@ class BaselineSeedTests(unittest.TestCase):
         self.assertEqual([c["argv"][1] for c in self.calls()], ["--json", "--json"])
         # A session Codex never saved (its resume finds no rollout): the next attempt starts afresh.
         self.clear()
-        self.plan({"items": [], "unsaved": True}, answer(BOXED), answer("\\boxed{2}"))
+        self.plan({"items": [], "unsaved": True, "exit": 1}, answer(BOXED), answer("\\boxed{2}"))
         self.assertEqual(self.run_seed(), (0, [60, 60]))
         message = self.state()["message"]
         self.assertEqual(self.stdins(), [message, CONTINUE, message])
@@ -824,11 +819,80 @@ class BaselineSeedTests(unittest.TestCase):
         self.assertEqual(self.output.read_text(encoding="utf-8"), "\\boxed{2}")
         self.assert_protocol()
 
+    # --- the token cap's grace ----------------------------------------------------------------------
+    GRACE = ("You have hit the cost budget. You must produce your final answer within the next 5 "
+             "minutes or you will not receive any positive score.\n")
+
+    def test_at_the_cap_the_session_is_resumed_with_the_limit_files_message(self):
+        # The evaluator stops the call at the cap and writes the limit file: at once (no wait),
+        # the session is resumed with its message, and that turn's answer is the run's.
+        self.plan({"items": [["reasoning", "**Working**"]], "cap": self.GRACE}, answer(BOXED))
+        self.assertEqual(self.run_seed(), (0, []))
+        self.assertEqual(self.output.read_bytes(), BOXED.encode("utf-8"))
+        state = self.state()
+        self.assertEqual(self.stdins(), [state["message"], self.GRACE])
+        self.assertEqual([c["argv"][1] for c in self.calls()], ["--json", "resume"])
+        self.assertEqual([(a["kind"], a["outcome"]) for a in state["attempts"]],
+                         [("start", "failed"), ("grace", "answered")])
+        self.assertEqual((state["status"], state["recoveries"]), ("complete", 0))
+        self.assertIsNotNone(state["grace"]["started_at"])
+        self.assert_protocol()
+
+    def test_the_grace_follows_any_call_that_ends_once_the_limit_file_is_there(self):
+        # A turn that completed with its answer while the cap was reached (its last request's
+        # report): the grace's turn gives the run's answer, as a benchmark's harness takes it.
+        self.plan({**answer("\\boxed{1}"), "watch": True, "cap": self.GRACE}, answer(BOXED))
+        self.assertEqual(self.run_seed(), (0, []))
+        self.assertEqual(self.output.read_bytes(), BOXED.encode("utf-8"))
+        self.assertEqual(self.stdins()[1], self.GRACE)
+
+    def test_the_grace_without_an_answer_ends_the_run(self):
+        # The grace's turn completes without a final message, or the cap came before Codex opened
+        # a session (nothing to resume): no answer, exit 1 (the evaluator scores the run 0).
+        self.plan({"items": [["reasoning", "**Working**"]], "cap": self.GRACE},
+                  {"items": [["command", "ls"]]})
+        self.assertEqual(self.run_seed(), (1, []))
+        self.assertEqual(self.state()["failure"], "the turn completed without a final message")
+        self.clear()
+        self.plan(answer(BOXED))
+        self.limit.write_text(json.dumps({"message": self.GRACE}), encoding="utf-8")
+        self.assertEqual(self.run_seed(), (1, []))
+        self.assertEqual(self.state()["failure"], "the token cap was reached before Codex opened a session")
+        self.assertEqual(self.calls(), [])
+
+    def test_a_failed_grace_turn_is_resumed_and_a_restart_goes_on_in_the_grace(self):
+        # The grace's turn fails: resumed with the sentence 60 seconds later, as any (the
+        # evaluator's deadline still holds). A pause in the grace: the restart resumes the session
+        # with the limit file's message again (its deadline the evaluator's new one).
+        self.plan({"items": [["reasoning", "**Working**"]], "cap": self.GRACE},
+                  {"items": [], "fail": CONTEXT}, {"hang": True}, answer(BOXED))
+        self.assertEqual(self.run_seed(pause_at=1), (130, [60]))
+        state = self.state()
+        self.assertEqual([a["kind"] for a in state["attempts"]], ["start", "grace"])
+        later = self.GRACE.replace("5 minutes", "3 minutes")
+        self.limit.write_text(json.dumps({"message": later}), encoding="utf-8")
+        process = subprocess.Popen([sys.executable, "-I", str(self.copied), *self.argv], cwd=self.cwd,
+                                   env=dict(os.environ, FAKE_ROOT=str(self.work), PYTHONPATH="", **self.told()),
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(lambda: process.kill() if process.poll() is None else None)
+        deadline = time.monotonic() + 20
+        while len(self.calls()) < 3 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        process.send_signal(signal.SIGTERM)
+        self.assertEqual(process.communicate(timeout=60)[0], b"")
+        self.assertEqual(self.run_seed(), (0, []))
+        self.assertEqual(self.stdins()[1:], [self.GRACE, later, later])
+        self.assertEqual([(a["kind"], a["outcome"]) for a in self.state()["attempts"]],
+                         [("start", "failed"), ("grace", "failed"), ("restart", "stopped"),
+                          ("restart", "answered")])
+        self.assertEqual(self.output.read_bytes(), BOXED.encode("utf-8"))
+
     # --- pause, restart and the checkpoint ---------------------------------------------------------
     def test_a_pause_keeps_the_session_and_the_restart_resumes_it_without_a_recovery(self):
         self.plan({"hang": True}, answer(BOXED))
-        process = subprocess.Popen([sys.executable, "-I", str(self.copied), *self.argv],
-                                   env=dict(os.environ, FAKE_ROOT=str(self.work), PYTHONPATH=""),
+        process = subprocess.Popen([sys.executable, "-I", str(self.copied), *self.argv], cwd=self.cwd,
+                                   env=dict(os.environ, FAKE_ROOT=str(self.work), PYTHONPATH="",
+                                            **self.told()),
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.addCleanup(lambda: process.kill() if process.poll() is None else None)
         deadline = time.monotonic() + 20
@@ -863,8 +927,9 @@ class BaselineSeedTests(unittest.TestCase):
     def test_a_pause_after_the_answer_keeps_it_and_the_restart_needs_no_call(self):
         # Codex has reported the answer but not exited yet when the pause comes.
         self.plan({**answer(BOXED), "hang": "end"})
-        process = subprocess.Popen([sys.executable, "-I", str(self.copied), *self.argv],
-                                   env=dict(os.environ, FAKE_ROOT=str(self.work), PYTHONPATH=""),
+        process = subprocess.Popen([sys.executable, "-I", str(self.copied), *self.argv], cwd=self.cwd,
+                                   env=dict(os.environ, FAKE_ROOT=str(self.work), PYTHONPATH="",
+                                            **self.told()),
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.addCleanup(lambda: process.kill() if process.poll() is None else None)
         deadline = time.monotonic() + 20

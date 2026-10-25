@@ -5687,6 +5687,7 @@ class Episode:
                 }
         self.names = list(self.models)
         # There is no limit on the number of llm() calls (the harness decides how many it needs).
+        self.limits = dict(limits)
         self.timeout = limits.get("problem_timeout_seconds", 0)
         self.token_limit = limits.get("problem_token_limit", 0)
         self.parallel = parallel_calls(limits)  # None: no cap
@@ -5714,6 +5715,9 @@ class Episode:
         self.outbox = queue.Queue()
         self.stop = threading.Event()
         self.process = self.episode = self.work = None
+        # A codex-cli-v1 episode's harness-only folder beside the work folder (cli_episode.CliEpisode:
+        # its problem, its output, its checkpoint), which the records keep as io/; None: none.
+        self.io = None
         self.threads = []
         self.waiting = deque()  # Requests that wait for a free slot
         self.running = {}  # first attempt's number -> (child id, thread), until its reply
@@ -5832,6 +5836,7 @@ class Episode:
             }
             if pause is not None:
                 state["pause"] = pause
+            state.update(self.state_extras())
             try:
                 write_json(self.directory / STATE_FILE, state)
             except OSError as error:
@@ -5886,6 +5891,10 @@ class Episode:
                 "calls were reused, goal sessions went on in their threads, and a plain call that "
                 "was running went on in its session"
             )
+
+    def state_extras(self):
+        """What an episode type adds to state.json (cli_episode.CliEpisode: its cap's grace)."""
+        return {}
 
     def recount(self, entry):
         """Resume: what a call of the earlier run has spent. The journal says, but it is saved only
@@ -5966,12 +5975,13 @@ class Episode:
                 and self.limit_hit is None
                 and self.outcome is None
             ):
-                self.limit_hit = {
-                    "limit": "tokens",
-                    "limit_value": self.token_limit,
-                    "used": total,
-                }
-                self.stop.set()
+                self.reach_cap(total)
+
+    def reach_cap(self, total):
+        """The weighted tokens reached problem_token_limit (add_usage, under state_lock): the episode
+        stops at once (cli_episode.CliEpisode may grant a grace instead)."""
+        self.limit_hit = {"limit": "tokens", "limit_value": self.token_limit, "used": total}
+        self.stop.set()
 
     # --- Starting ---
 
@@ -5998,13 +6008,18 @@ class Episode:
         # folders are denied to them), next to the working folder: it goes with the episode.
         self.temp = self.episode / "tmp"
         self.temp.mkdir(exist_ok=True)
-        (self.work / "problem.md").write_text(self.problem, encoding="utf-8", newline="")
+        self.write_problem()
         # llm.models, and llm.options: what each base model offers llm(..., codex=...)
         offers = {name: offered_options(model) for name, model in self.models.items()}
         settings = json.dumps({"models": self.names, "options": offers})
         boot = self.episode / "boot.py"
         boot.write_text(BOOT.replace("__SETTINGS__", repr(settings)), encoding="utf-8")
         self.save_state()
+
+    def write_problem(self):
+        """problem.md, which a legacy harness reads in its working folder (cli_episode.CliEpisode
+        writes it in its harness-only folder instead)."""
+        (self.work / "problem.md").write_text(self.problem, encoding="utf-8", newline="")
 
     def launch(self):
         boot, harness = self.episode / "boot.py", self.episode / "bundle" / self.source.name
@@ -6903,6 +6918,20 @@ class Episode:
                     )
             except OSError as problem:
                 self.warnings.append(f"Work folder not copied ({problem}); kept {self.episode}")
+        if copied and self.io is not None and self.io.is_dir():
+            # The harness-only folder (its problem, output and checkpoint), as the work folder.
+            try:
+                skipped = copy_files(self.io, self.directory / "io")
+                if skipped:
+                    limit = f"{COPY_LIMIT / 1024 / 1024:g} MB"
+                    self.warnings.append(
+                        "Harness files not kept, deleted with the harness's temporary folder (over "
+                        f"runner.copy_limit_mb = {limit}; links and special files are never "
+                        f"kept): {skipped_words(self.io, skipped)}"
+                    )
+            except OSError as problem:
+                copied = False
+                self.warnings.append(f"Harness folder not copied ({problem}); kept {self.episode}")
         carried = {}
         if (self.carry_folders and status in ("ok", "limit", "candidate_error")
                 and self.work is not None and self.work.is_dir()):
@@ -6921,6 +6950,7 @@ class Episode:
         result = {"status": status, **({"error": error} if error else {})}
         if status == "limit":
             result.update(self.limit_hit)
+        result.update(self.result_extras(status))
         result.update(
             calls=len(self.journal),
             # The episode's active time: without the waits for failed calls (paused_seconds).
@@ -6954,6 +6984,10 @@ class Episode:
             shutil.rmtree(self.episode, ignore_errors=True)
         return result
 
+    def result_extras(self, status):
+        """What an episode type adds to result.json (cli_episode.CliEpisode: its cap's grace)."""
+        return {}
+
     def profile(self):
         """The token profile of the episode so far (tokenprofile.profile_episode: its files in
         the episode's folder) and its summary; {"ok": false, "error"} when it failed. Never
@@ -6982,6 +7016,8 @@ def run_harness(
     api="auto",
     network=False,
     tell_limits=False,
+    cap_grace_message=None,
+    restart_on_model_failure=False,
 ):
     """Run a frozen harness in a sandboxed child process, with trusted accounting.
 
@@ -7013,7 +7049,12 @@ def run_harness(
     codex-cli-v1 harness process and its base model's commands reach the network; a legacy
     episode ignores it. tell_limits (the step's `tell_limits`): a codex-cli-v1 harness process
     gets its limits in MH_TOKEN_LIMIT, MH_TIME_LIMIT_SECONDS and MH_TOKEN_WEIGHTS
-    (cli_episode.CliEpisode.launch); a legacy harness has llm.budget() instead.
+    (cli_episode.CliEpisode.launch); a legacy harness has llm.budget() instead. limits'
+    cap_grace_seconds and cap_grace_message (the step's): a codex-cli-v1 harness at its token cap
+    gets that long to give its answer (cli_episode.CliEpisode.reach_cap). restart_on_model_failure
+    (runner.restart_on_model_failure): a codex-cli-v1 episode stops at its first failed model
+    request and ends "model_failure" (cli_episode.CliEpisode.model_failed); the step starts it
+    again from scratch (steps.run_harness).
 
     When INTERRUPT is set the episode saves its state in directory/state.json and returns status
     "paused" (no result.json); resume=True continues such an episode (or one whose process was
@@ -7043,5 +7084,7 @@ def run_harness(
         carry=carry,
         network=network,
         tell_limits=tell_limits,
+        cap_grace_message=cap_grace_message,
+        restart_on_model_failure=restart_on_model_failure,
     )
     return episode.run()

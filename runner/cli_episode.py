@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 import runtime
@@ -32,6 +33,37 @@ METER_SECONDS = 1  # how often a running exec process's rollouts are read for it
 SYSTEM_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 # models.<base>.work_mount: the model's HOME, a folder in the work folder (made before each launch).
 HARNESS_HOME = '.harness-home'
+# The episode's harness-only folder, beside the work folder: the problem, the output and whatever
+# the harness keeps there (its checkpoint, the files it gives Codex). The harness process reads and
+# writes it; no permission profile of the model's commands grants it (base_entries), and the
+# records keep it as io/, as they keep work/.
+IO_FOLDER = 'io'
+# The file in that folder that tells the harness its token cap's grace began (MH_LIMIT_FILE):
+# {limit, limit_value, used, grace_seconds, deadline, message} (CliEpisode.reach_cap).
+LIMIT_FILE = 'limit.json'
+# What cap_grace_message's placeholders become (a benchmark's names): the grace in minutes (as that
+# benchmark writes them, f"{seconds / 60:g}") and its deadline (UTC, ISO, to the second).
+GRACE_PLACEHOLDERS = ('{cost_limit_grace_minutes}', '{cost_limit_deadline_at}')
+# The observer's stop record of a call that the token cap stopped (cap_stop), which a run that goes
+# on in its grace accepts as it accepts a recorded pause's (uncertainty).
+CAP_STOP = {'kind': 'token_cap', 'detail': 'stopped at the token cap; the grace began'}
+# runner.restart_on_model_failure: a model request that failed for the provider's or the
+# network's sake, in Codex's words (exec's events carry no codes) or its codes (codexErrorInfo,
+# PROVIDER_ERRORS below, in app-server's errors): the model at capacity or the service busy, a rate
+# limit, HTTP 429 or 5xx, a dropped or failed stream or connection, a timeout, and every one of
+# Codex's own reconnects ("Reconnecting... 1/5"), a compaction request's included. The first one
+# stops the run, which the step starts again from scratch (CliEpisode.model_failed). Not the
+# account's (a usage limit, a signed-out CLI: account_failure pauses the whole run), and not a
+# failure the request itself causes (its context window exceeded, a bad request, a setting the
+# provider refuses): that stays the harness's to handle, as a harness could otherwise make its
+# runs vanish from the averages by failing on purpose. Paths are left out before it is matched.
+MODEL_FAILURE = re.compile(
+    r"reconnecting|at capacity|capacity unavailable|overloaded|high demand|rate limit|retry limit|"
+    r"too many requests|internal server error|bad gateway|service unavailable|gateway timeout|"
+    r"status:? (?:429|5\d\d)\b|stream disconnected|stream closed|server response|"
+    r"connection (?:failed|refused|reset|closed|lost)|error sending request|timed? ?out|"
+    r"responseStreamDisconnected|responseStreamConnectionFailed|httpConnectionFailed|"
+    r"internalServerError|serverOverloaded|responseTooManyFailedAttempts", re.IGNORECASE)
 # models.<base>.work_mount: where the namespace shows the episode's private Codex home, which is
 # CODEX_HOME there. Codex lets the model's commands read a folder of it (its helper programs), so
 # at its host path the commands would see the folders that lead to it (the run's, the repository's).
@@ -145,6 +177,11 @@ os._exit(0)
 '''
 
 
+def stamp():
+    """Now, UTC, ISO, to the second (a grace's start and deadline, a model failure's time)."""
+    return datetime.now(timezone.utc).isoformat(timespec='seconds')
+
+
 def safe_read(path: Path, root: Path, maximum=4_000_000) -> bytes:
     """Never let candidate symlinks trick the trusted controller into reading another file."""
     path, root = Path(os.path.abspath(path)), root.resolve()
@@ -215,6 +252,17 @@ def error_words(directory, code):
 
 def connection_failure(directory, code):
     return bool(runtime.UNAVAILABLE.search('\n'.join(error_words(directory,code))))
+
+
+def model_failure_words(words):
+    """The first of Codex's error words that tells of a failed model request (MODEL_FAILURE, its
+    paths left out), cut to 300 characters; None when none does, or when they are the account's."""
+    if account_failure(words):
+        return None
+    for text in words:
+        if MODEL_FAILURE.search(runtime.PATH_WORD.sub(' ', text)):
+            return text[:300]
+    return None
 
 
 def scope_properties(limits):
@@ -350,9 +398,10 @@ def is_cli_harness(source):
 
 
 class CliEpisode(runtime.Episode):
-    # models.<base>.cgroup_limits and the systemd-run that applies them (__init__); None for an
-    # episode made without __init__ (seeds/baseline/request_probe.py builds one for command()).
-    cgroup_limits = systemd_run = None
+    # models.<base>.cgroup_limits and the systemd-run that applies them (__init__), and the
+    # harness-only folder (write_problem); None for an episode made without __init__
+    # (seeds/baseline/request_probe.py builds one for command()).
+    cgroup_limits = systemd_run = io = None
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -366,6 +415,22 @@ class CliEpisode(runtime.Episode):
         self.network = kwargs.get('network') is True
         # The step's `tell_limits`: the harness process gets its limits (told_limits).
         self.tell_limits = kwargs.get('tell_limits') is True
+        # The token cap's grace (limits.cap_grace_seconds and the step's cap_grace_message;
+        # reach_cap): 0, none. `grace` is its record once the cap was reached ({limit,
+        # limit_value, tokens_at_cap, reached_at, seconds, deadline, spent_seconds}); grace_until
+        # its end (monotonic) and grace_clock its start, in this launch; grace_spent what earlier
+        # launches used of it; the calls numbered up to grace_calls ran at the cap (stopped).
+        try: self.cap_grace_seconds = max(float(self.limits.get('cap_grace_seconds') or 0), 0.0)
+        except (TypeError, ValueError): self.cap_grace_seconds = 0.0
+        self.cap_grace_message = str(kwargs.get('cap_grace_message') or '')
+        self.grace = self.grace_until = self.grace_clock = None
+        self.grace_spent = 0.0
+        self.grace_calls = 0
+        # runner.restart_on_model_failure: the first failed model request stops the run
+        # (model_failed), which then ends "model_failure"; its record ({call, at, error}).
+        self.restart_on_model_failure = kwargs.get('restart_on_model_failure') is True
+        self.model_failure = None
+        self.cli_stopping = set()  # calls the evaluator stops: their errors are not the model's
         self.cli_environment=cli_environment.resolve(self.model)
         # models.<base>.work_mount (/work): every Codex CLI process runs in a mount namespace where
         # the work folder is that path and the temp folder is /tmp (mounted_command).
@@ -452,15 +517,31 @@ class CliEpisode(runtime.Episode):
         (binary / 'codex').chmod(0o755)
         parameters = self.policy.public_parameters()
         runtime.write_json(self.directory / 'fixed-model.json', parameters)
-        output = self.work / 'ANSWER.md'
+        # The problem and the output are in the harness-only folder (write_problem), which the
+        # model's commands cannot reach; the work folder starts with nothing of the evaluator's
+        # but the model's HOME (cli_call).
+        output = self.io / 'ANSWER.md'
         # A previous finished file is not evidence that this invocation has finished.
         if output.is_file() or output.is_symlink(): output.unlink()
+        # The limit file is the evaluator's alone: there only while the cap's grace runs (launch).
+        if self.grace is None:
+            limit = self.io / LIMIT_FILE
+            if limit.is_file() or limit.is_symlink(): limit.unlink()
         # Exactly four arguments: sub-agents and thread counts are the harness's own choice.
-        arguments = ['--problem', str(self.work / 'problem.md'), '--output', str(output),
+        arguments = ['--problem', str(self.io / 'problem.md'), '--output', str(output),
                      '--model', parameters['model'], '--reasoning-effort', parameters['reasoning_effort']]
         settings = {'source': str(self.episode / 'bundle' / self.source.name),
                     'argv': arguments, 'output': str(output)}
         (self.episode / 'boot.py').write_text(BOOT.replace('__SETTINGS__', repr(json.dumps(settings))), encoding='utf-8')
+
+    def write_problem(self):
+        """problem.md in the harness-only folder (IO_FOLDER), made now; a resumed episode's is its
+        own still (it lies in the episode's folder, as the work folder does)."""
+        self.io = self.episode / IO_FOLDER
+        if self.io.is_symlink():
+            raise ValueError('The harness-only folder must not be a symlink')
+        self.io.mkdir(exist_ok=True)
+        (self.io / 'problem.md').write_text(self.problem, encoding='utf-8', newline='')
 
     def launch(self):
         # Keep Episode's resource tracking and controller protocol; only its boot/environment
@@ -476,7 +557,7 @@ class CliEpisode(runtime.Episode):
         if self.sandbox:
             executable = self.sandbox_command[0]
             access = runtime.Access(read=(source.parent, boot, self.episode/'cli-bin', self.response_root, *tools),
-                                    write=(self.work, self.request_root), temp=self.temp,
+                                    write=(self.work, self.io, self.request_root), temp=self.temp,
                                     network=self.network)
             profile = runtime.profile_arguments('mh_harness',runtime.profile_entries(access,executable=executable),
                                                 self.network)
@@ -492,6 +573,8 @@ class CliEpisode(runtime.Episode):
         self.launched_at = time.monotonic()
         self.save_due = self.launched_at + runtime.STATE_EVERY
         self.first_launch = self.first_launch or time.time()
+        if self.grace is not None:
+            with self.state_lock: self.begin_grace()  # a resumed run goes on in its cap's grace
         environment = runtime.child_environment()
         # The native sandbox launcher itself must not load the user's full config.
         # BOOT removes this path again before executing candidate Python.
@@ -500,6 +583,7 @@ class CliEpisode(runtime.Episode):
         environment.update(PATH=os.pathsep.join([str(self.episode/'cli-bin'),*bins,environment.get('PATH','')]),
             TMPDIR=str(self.temp),MH_CLI_REQUESTS=str(self.request_root),MH_CLI_RESPONSES=str(self.response_root),
             **(self.told_limits() if self.tell_limits else {}),
+            **({'MH_LIMIT_FILE':str(self.io/LIMIT_FILE)} if self.cap_grace_seconds else {}),
             **runtime.process_tags(episode=self.directory,call=self.harness_tag))
         self.process = subprocess.Popen(command,cwd=self.work,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,start_new_session=os.name!='nt',env=environment)
@@ -518,7 +602,8 @@ class CliEpisode(runtime.Episode):
         evaluator stops the run (a whole number, rounded down; 0: none); MH_TIME_LIMIT_SECONDS:
         problem_timeout_seconds, active time (0: none); MH_TOKEN_WEIGHTS: what one token of each
         kind counts in them (JSON; reasoning tokens are output). The Codex CLI never gets them
-        (cli_call gives it an environment of its own)."""
+        (cli_call gives it an environment of its own). (MH_LIMIT_FILE, the cap's grace, comes with
+        cap_grace_seconds, whatever tell_limits says: launch.)"""
         weights=runtime.token_weights(self.model)
         return {'MH_TOKEN_LIMIT':str(int(self.token_limit or 0)),
                 'MH_TIME_LIMIT_SECONDS':str(int(self.timeout or 0)),
@@ -585,7 +670,7 @@ class CliEpisode(runtime.Episode):
         try:
             request=json.loads(safe_read(input_folder/'request.json',self.request_root))
             policy=FixedPolicy(self.model,self.parallel or 1)
-            argv=policy.validate_argv(request['argv'],Path(request['cwd']),self.work)
+            argv=policy.validate_argv(request['argv'],Path(request['cwd']),self.work,io=self.io)
             cwd=policy._cwd
             transport=policy.command
             with self.state_lock:
@@ -686,6 +771,9 @@ class CliEpisode(runtime.Episode):
                             if observer.mismatch: raise ValueError(observer.mismatch)
                             account=account_failure(actual_error_words(message))
                             if account: runtime.INTERRUPT.request('usage_limit',account)
+                            elif self.restart_on_model_failure:
+                                failed=model_failure_words(actual_error_words(message))
+                                if failed: self.model_failed(number,failed)
                             if transport=='app-server' and 'id' in message and 'method' not in message:
                                 with rpc_lock: sent=pending.pop(str(message['id']),None)
                                 if sent:
@@ -721,12 +809,20 @@ class CliEpisode(runtime.Episode):
                         self.warnings.append(f"{entry['dir']}: live usage metering stopped "
                                              f"({type(exc).__name__}: {exc})")
                 if self.stop.wait(.05) or runtime.INTERRUPT.is_set() or (input_folder/'cancel').exists():
+                    self.cli_stopping.add(number)
                     self.pause_stop(number);cancelled=True;runtime.stop_process(process);break
+                if self.capped(number):  # it ran when the token cap was reached: its grace began
+                    self.cli_stopping.add(number)
+                    self.cap_stop(number);cancelled=True;runtime.stop_process(process);break
             code=process.wait()
             for t in read_threads: t.join(timeout=5)
             if errors: raise ValueError('; '.join(errors))
             account=account_failure(error_words(directory,code))
             if account: runtime.INTERRUPT.request('usage_limit',account)
+            elif self.restart_on_model_failure and not cancelled:
+                # Also what only its exit and its stderr's error lines tell (exec at startup).
+                failed=model_failure_words(error_words(directory,code))
+                if failed: self.model_failed(number,failed)
             self.pause_stop(number)  # also one that ended by itself while the run pauses
             runtime.end_of_call(environment.get('MH_CALL'),directory,process=process,folders=(self.work,))
             self.copy_outputs(outputs)
@@ -738,9 +834,10 @@ class CliEpisode(runtime.Episode):
             else:
                 self.add_usage(number,result)
             stopped=entry.get('stopped_by_pause')
-            if stopped:  # stopped, not failed (as a paused goal session's error.json says)
-                runtime.stopped_record(directory,stopped['kind'],stopped['detail'])
-            self.end_call(entry,'paused' if stopped else 'done' if code==0 else 'failed')
+            capped=entry.get('stopped_by_cap')
+            if stopped or capped:  # stopped, not failed (as a paused goal session's error.json says)
+                runtime.stopped_record(directory,(stopped or capped)['kind'],(stopped or capped)['detail'])
+            self.end_call(entry,'paused' if stopped else 'stopped' if capped else 'done' if code==0 else 'failed')
             runtime.write_json(directory/'process.json',{'returncode':code,'exit_code':code})
             # The candidate owns retries. Delay the next launch after an observed connection
             # failure so fast retry loops cannot hammer the server; account this wait separately.
@@ -809,10 +906,12 @@ class CliEpisode(runtime.Episode):
         extras=[]
         if transport is None:
             parsed=FixedPolicy(self.model,self.parallel or 1)
-            parsed.validate_argv(argv,cwd,self.work)
+            parsed.validate_argv(argv,cwd,self.work,io=getattr(self,'io',None))
             transport=parsed.command
+        home=[]
         if transport=='exec':
             given=argv[:argv.index('--')] if '--' in argv else argv
+            if '--ignore-user-config' in given: home=self.home_flags()
             for flag in ('--ignore-rules','--skip-git-repo-check','--json'):
                 # Even a same-spelled prompt after -- does not count as a CLI flag. One the
                 # candidate gives itself is not given again: Codex 0.160.0 refuses a repeated
@@ -828,8 +927,8 @@ class CliEpisode(runtime.Episode):
         # (also those it gave before the subcommand).
         boundary=argv.index('--') if '--' in argv else len(argv)
         head,moved,tail=split_at_subcommand(self.pinned_cwd(argv[:boundary],self.mounted(cwd)))
-        command=[*self.cli_environment.command,*head,*defaults,*moved,*tail,*fixed,*isolation,*extras,
-                 *argv[boundary:]]
+        command=[*self.cli_environment.command,*head,*home,*defaults,*moved,*tail,*fixed,*isolation,
+                 *extras,*argv[boundary:]]
         # No outer `codex sandbox` around the CLI: macOS refuses a nested sandbox_apply, so inside
         # one every shell command of the model fails (exit 71, round 1 of cost-opt-top10-20261014).
         # The model's commands get Codex's own sandbox, the inner profile (isolation; `permissions`
@@ -849,6 +948,18 @@ class CliEpisode(runtime.Episode):
         if self.cgroup_limits is not None:
             command=self.limited_command(command)
         return command,settings
+
+    def home_flags(self):
+        """A harness's --ignore-user-config: what the private Codex home's config.toml holds (the
+        provider and its definition, the base URL, the login's store and method, the folders'
+        trust: cli_environment.Environment.install_home), as -c flags before every other, where
+        config.toml would stand, so that leaving the file out changes nothing (the login is in
+        auth.json, which Codex still reads; offline checks, 2026-10-25)."""
+        found=getattr(self.cli_environment,'home_config',None)
+        flags=[]
+        for key,value in (found(self.home) if found and self.home is not None else {}).items():
+            flags+=['-c',f'{runtime.toml_key(key)}={runtime.toml_value(value)}']
+        return flags
 
     def limited_command(self, command):
         """models.<base>.cgroup_limits: `command` (the Codex CLI process, or under work_mount the
@@ -971,7 +1082,7 @@ class CliEpisode(runtime.Episode):
         content is what `check` accepts (a model catalog: FixedPolicy.check_catalog)."""
         source=Path(value)
         if not source.is_absolute(): source=cwd/source
-        data=safe_read(source,self.work,64_000_000)
+        data=safe_read(source,self.file_root(source),64_000_000)
         if check is not None: check(data)
         import hashlib
         name=hashlib.sha256(data).hexdigest()+source.suffix
@@ -1030,12 +1141,20 @@ class CliEpisode(runtime.Episode):
         if 'params' in message: message['params']=params
         return message
 
+    def file_root(self,path):
+        """The folder a file the harness gives Codex lies in (FixedPolicy._file): the
+        harness-only folder when it is there, else the work folder."""
+        path=Path(os.path.abspath(path))
+        if self.io is not None and (self.io==path or self.io in path.parents): return self.io
+        return self.work
+
     def copy_outputs(self,outputs):
         for source,target in outputs:
             if not source.is_file(): continue
-            relative=Path(os.path.abspath(target)).relative_to(self.work)
+            root=self.file_root(target)
+            relative=Path(os.path.abspath(target)).relative_to(root)
             # Walk by directory descriptors; a concurrent symlink cannot redirect a write.
-            fd=os.open(self.work,os.O_RDONLY|os.O_DIRECTORY)
+            fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY)
             try:
                 for part in relative.parts[:-1]:
                     child=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
@@ -1220,6 +1339,8 @@ class CliEpisode(runtime.Episode):
         it is, "pause" when a pause this episode did not record stopped a call that is otherwise
         certified (nothing in its records says so: the profile would count it), else None."""
         paused=[(p.get('kind'),p.get('detail'),p.get('at')) for p in self.resumed]
+        if self.grace is not None:  # the calls that ran at the token cap (cap_stop)
+            paused.append((CAP_STOP['kind'],CAP_STOP['detail'],self.grace.get('reached_at')))
         found=None
         for entry in self.journal.values():
             try: observed=json.loads((self.directory/entry['dir']/'observer.json').read_text())
@@ -1245,6 +1366,164 @@ class CliEpisode(runtime.Episode):
                 # run with both is judged and, if it passes, discarded either way.
                 if observed.get('partial') is not False or found is None:
                     found='evaluator' if observed.get('partial') is not False else 'pause'
+        return found
+
+    # --- The token cap's grace, and a failed model request ---
+
+    def reach_cap(self, total):
+        """The weighted tokens reached the cap (Episode.add_usage, under state_lock). Without a
+        grace (cap_grace_seconds 0) the run stops at once, as it always did. With one, the first
+        time: the Codex calls that run now are stopped (capped, cap_stop: as a pause stops them),
+        the harness is not, and it gets the grace, at most its time left, to give its answer
+        (begin_grace: the limit file at MH_LIMIT_FILE). Its calls in that time are metered and
+        recorded as any, and none is stopped at the cap again; at the deadline everything stops
+        (limit_ending). With no time left the time limit ends the run."""
+        if not self.cap_grace_seconds:
+            return super().reach_cap(total)
+        if self.grace is not None:
+            return
+        seconds=self.grace_seconds()
+        if seconds<=0:
+            self.limit_hit={'limit':'time','limit_value':self.timeout,'used':round(self.active_seconds(),1)}
+            self.stop.set()
+            return
+        self.grace={'limit':'tokens','limit_value':self.token_limit,'tokens_at_cap':total,
+                    'reached_at':stamp(),'seconds':round(seconds,3),'deadline':None}
+        self.grace_calls=self.last_number
+        self.begin_grace()
+
+    def grace_seconds(self):
+        """The grace a run gets now: cap_grace_seconds, at most its time left (a benchmark's rule)."""
+        seconds=self.cap_grace_seconds
+        if self.timeout: seconds=min(seconds,self.timeout-self.active_seconds())
+        return seconds
+
+    def grace_used(self):
+        """The seconds of the grace used so far, this launch's and the earlier ones'."""
+        return self.grace_spent+(time.monotonic()-self.grace_clock if self.grace_clock is not None else 0.0)
+
+    def begin_grace(self):
+        """The grace's clock in this launch (reach_cap, or the launch of a run that a pause stopped
+        in its grace): what is left of the grace from now (at most the time left), its deadline
+        (UTC, to the second), the limit file written with them and cap_grace_message filled in
+        (GRACE_PLACEHOLDERS), and state.json saved. Under state_lock."""
+        left=float(self.grace['seconds'])-self.grace_spent
+        if self.timeout: left=min(left,self.timeout-self.active_seconds())
+        left=max(left,0.0)
+        self.grace_clock=time.monotonic()
+        self.grace_until=self.grace_clock+left
+        deadline=(datetime.now(timezone.utc)+timedelta(seconds=left)).isoformat(timespec='seconds')
+        self.grace['deadline']=deadline
+        message=self.cap_grace_message.replace(GRACE_PLACEHOLDERS[0],f'{left / 60:g}').replace(
+            GRACE_PLACEHOLDERS[1],deadline)
+        try:
+            runtime.write_json(self.io/LIMIT_FILE,{'limit':'tokens','limit_value':self.token_limit,
+                'used':self.grace['tokens_at_cap'],'grace_seconds':round(left,3),
+                'deadline':deadline,'message':message})
+        except OSError as error:
+            self.warnings.append(f'The limit file could not be written ({error}): the harness was '
+                                 'not told of its grace')
+        self.save_state()
+
+    def capped(self, number):
+        """Whether CLI call `number` ran when the token cap was reached (its grace began then)."""
+        return self.grace is not None and number<=self.grace_calls
+
+    def cap_stop(self, number):
+        """The token cap stops CLI call `number`: its observer (whose records up to the stop are
+        certified, as a pause's: uncertainty accepts CAP_STOP) and its journal entry
+        ("stopped_by_cap") say so."""
+        stop={**CAP_STOP,'at':self.grace['reached_at']}
+        with self.cli_lock: observer=self.cli_observers.get(number)
+        if observer is not None: observer.stopping(stop)
+        with self.state_lock:
+            entry=self.journal.get(number)
+            if entry is not None: entry.setdefault('stopped_by_cap',stop)
+
+    def model_failed(self, number, text):
+        """runner.restart_on_model_failure: CLI call `number` reported a failed model request (its
+        words: MODEL_FAILURE). The first one stops the run at once, every call and the harness (as
+        a limit stops them), and it ends "model_failure" (limit_ending, ending), which the step
+        starts again from scratch (steps.run_harness). Not once the harness has its result or a
+        limit was reached, nor while the run pauses, nor for a call the evaluator stops itself
+        (what a stopped Codex says is not the model's failure)."""
+        with self.state_lock:
+            if (self.model_failure is not None or self.outcome is not None or self.limit_hit is not None
+                    or number in self.cli_stopping or runtime.INTERRUPT.is_set()):
+                return
+            self.model_failure={'call':f'call-{number:03d}','at':stamp(),'error':text}
+            self.stop.set()
+            self.save_state()
+
+    def failure_words(self):
+        failure=self.model_failure
+        return (f"A model request failed ({failure['call']}): {failure['error']}; the run starts "
+                "again from scratch")
+
+    def limit_ending(self):
+        # A failed model request (model_failed), then the end of the cap's grace (reach_cap).
+        if self.model_failure is not None and self.outcome is None:
+            return 'model_failure',self.failure_words()
+        if (self.grace is not None and self.limit_hit is None and self.outcome is None
+                and self.grace_until is not None and time.monotonic()>=self.grace_until):
+            self.limit_hit={'limit':'tokens','limit_value':self.token_limit,
+                            'used':round(sum(self.spent.values()),1)}
+        return super().limit_ending()
+
+    def restore(self):
+        """Episode.restore, and the cap's grace of a run a pause stopped in it: the time it had
+        used of it carries over (begin_grace gives the rest at the next launch), and it ends at
+        its cap when none is left. A run that reached its cap while the pause stopped it (the last
+        reports came then) gets its grace from the next launch."""
+        super().restore()
+        if not self.cap_grace_seconds:
+            return
+        try:
+            saved=runtime.read_json(self.directory/runtime.STATE_FILE).get('grace')
+        except (OSError,ValueError,AttributeError):
+            saved=None
+        hit=self.limit_hit if isinstance(self.limit_hit,dict) and self.limit_hit.get('limit')=='tokens' else None
+        if isinstance(saved,dict) and saved.get('reached_at'):
+            self.grace={key:saved.get(key) for key in ('limit','limit_value','tokens_at_cap',
+                                                       'reached_at','seconds','deadline')}
+            try: self.grace_spent=float(saved.get('spent_seconds') or 0)
+            except (TypeError,ValueError): self.grace_spent=0.0
+            self.grace_calls=self.last_number
+            self.limit_hit=None
+            if self.grace_spent>=float(self.grace.get('seconds') or 0):
+                self.limit_hit=hit or {'limit':'tokens','limit_value':self.token_limit,
+                                       'used':round(sum(self.spent.values()),1)}
+        elif hit is not None:
+            self.limit_hit=None
+            seconds=self.grace_seconds()
+            if seconds<=0:
+                self.limit_hit={'limit':'time','limit_value':self.timeout,'used':round(self.active_seconds(),1)}
+                return
+            self.grace={'limit':'tokens','limit_value':self.token_limit,'tokens_at_cap':hit['used'],
+                        'reached_at':stamp(),'seconds':round(seconds,3),'deadline':None}
+            self.grace_calls=self.last_number
+
+    def state_extras(self):
+        found={}
+        if self.grace is not None:
+            found['grace']={**{k:v for k,v in self.grace.items() if k!='ended'},
+                            'spent_seconds':round(self.grace_used(),3)}
+        if self.model_failure is not None:
+            found['model_failure']=dict(self.model_failure)
+        return found
+
+    def result_extras(self, status):
+        """result.json's "grace" (the cap's: its record, the seconds used of it and its outcome:
+        answered, deadline, failed, time_limit, or the run's own status) and "model_failure"."""
+        found={}
+        if self.grace is not None:
+            hit=self.limit_hit or {}
+            outcome=('answered' if status=='ok' else 'time_limit' if status=='limit' and hit.get('limit')=='time'
+                     else self.grace.get('ended') or ('deadline' if status=='limit' else status))
+            found['grace']={**{k:v for k,v in self.grace.items() if k!='ended'},
+                            'spent_seconds':round(self.grace_used(),3),'outcome':outcome}
+        if self.model_failure is not None:
+            found['model_failure']=dict(self.model_failure)
         return found
 
     def pause_stop(self, number):
@@ -1283,9 +1562,14 @@ class CliEpisode(runtime.Episode):
         super().save_state(status,pause)
 
     def ending(self):
+        # A failed model request stopped the run (runner.restart_on_model_failure): the step
+        # starts it again from scratch, whatever else came of it.
+        if self.model_failure is not None:
+            return 'model_failure',self.failure_words()
         # Unlike a callback result, candidate completion can race an independently
-        # observed CLI's last usage notification. Recheck after shutdown has joined it.
-        if self.token_limit and self.limit_hit is None:
+        # observed CLI's last usage notification. Recheck after shutdown has joined it. (A run in
+        # its cap's grace is past the cap already: reach_cap.)
+        if self.token_limit and self.limit_hit is None and self.grace is None:
             total=round(sum(self.spent.values()),1)
             if total>=self.token_limit:
                 self.limit_hit={'limit':'tokens','limit_value':self.token_limit,'used':total}
@@ -1294,6 +1578,19 @@ class CliEpisode(runtime.Episode):
             return 'limit',f'Whole-problem {words} limit exceeded'
         if runtime.INTERRUPT.is_set():
             return 'paused',(runtime.INTERRUPT.reason() or {}).get('detail','')
+        status,error=self.harness_ending()
+        if self.grace is not None and (status=='candidate_error' or (
+                status=='discarded' and str(error).startswith('provider:'))):
+            # The cap's grace ended without an answer (the harness failed or gave none, or its
+            # last turn failed for the provider's sake): the run is at its cap, as at the deadline.
+            self.grace['ended']='failed'
+            self.limit_hit={'limit':'tokens','limit_value':self.token_limit,
+                            'used':round(sum(self.spent.values()),1)}
+            return 'limit',f'Whole-problem token limit exceeded; its grace ended without an answer ({error})'
+        return status,error
+
+    def harness_ending(self):
+        """How the run ended when the harness ended it (ending: no limit, pause or model failure)."""
         if self.cli_errors: return 'candidate_error','; '.join(self.cli_errors)
         # A run that fails for a reason that is not the harness's is discarded (the user's rule,
         # 2026-10-16): left out of every average, counted apart; it scores nothing and costs

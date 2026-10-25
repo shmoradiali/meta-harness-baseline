@@ -60,7 +60,7 @@ once round N's evaluation is over, before round N + 1's Propose. Any other YAML 
 | LLM ledger | Every model call: the exact prompt, requested settings, the full event stream including what tools returned to the model, the reply, its tokens by kind (fresh input, cached input, cache write, visible output, reasoning) and weighted tokens, time; goal sessions with their thread, turns and goal status changes. Filter, chart, export. |
 | Library | `papers/`: `index.md` rendered, the papers with Open, the research session it came from. The proposer reads it read-only. Below it the archived libraries (`archive/papers/`), each with **Restore**. |
 | Problems | The problem folder (`jobs/`: one file per problem, `.md`, `.txt`, `.tex` or no extension) and the reference answers of `folders.answers` (`<id>.md`, `.txt`, `.tex`, or a folder `<id>/`, shown read-only: the shipped judge's formulas read `datasets/matharena/references/<id>/problem.md` and `reference.md`): add, edit, rename, delete. |
-| Settings | The workflow file as a **Form** (one card per folder group, model, flow and step, each headed by the YAML's own comment), its **Texts** (placeholders as chips, the final line break as a switch, a preview rendered by the runner), the raw **YAML**, and the **Commands** for this file. Saving keeps every byte it does not change. |
+| Settings | The workflow file as a **Form** (one card per folder group, model, flow and step, each headed by the YAML's own comment), its **Texts** (placeholders as chips, the final line break as a switch, a preview rendered by the runner), the raw **YAML**, and the **Commands** for this file. Saving keeps every byte it does not change. The `runner` card has the switch `restart_on_model_failure` (on in the shipped file: a run whose model request fails for the provider's or the network's sake is run again from scratch) and `max_model_failure_restarts`, each explained by its comment. |
 | System | Interpreter choice and setup, installed CLIs, the offline test suites, background jobs (a search that paused by itself shows as *paused*; jobs older than 7 days are folded away), and the **leftover processes** of the runs: see [Leftover processes](#leftover-processes). |
 | Guide | How this workflow works (drawn from the file), what leaves the computer, the file layout. |
 
@@ -85,7 +85,7 @@ The Overview's rounds strip, each round's head in the Rounds view, the Harnesses
 
 **The scoring reference.** A flow's variable `scoring_reference` names a JSON file, resolved against the workflow file's
 folder: the search flow's, else that of the first other flow that names one. The shipped workflow names
-`../datasets/matharena/reference.json` (MathArena's recorded runs of GPT-6.1 Sol (max) on the search's 70 problems;
+`../datasets/matharena/reference.json` (MathArena's recorded runs of GPT-6.1 Sol (max) on the search's 50 problems;
 `datasets/matharena/README.md` says how it is built) in its calibrate flow, as a search's `rounds/index.json` records every
 variable of the search flow and the proposer reads it. No step of a search reads it. `/api/rounds` carries it as `reference`
 (with `file`, the name as written, and `flow`, the flow that names it), and the Overview and the Rounds view show it as one

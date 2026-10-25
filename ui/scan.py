@@ -1672,6 +1672,8 @@ def _solver_entry(base, records, held=False):
         "started": (saved or {}).get("launched_at") or _mtime(os.path.join(base, "launch.json")),
         "calls": _sessions(base, records, calls, held),
         "work": _work_files(os.path.join(base, "work")),
+        # A codex-cli-v1 run's harness-only folder (its problem, output, checkpoint, limit file).
+        "io": _work_files(os.path.join(base, "io")),
         "tokens": done["tokens"] if isinstance(done.get("tokens"), dict) else None,
         "memory": memory,
         "log": log,

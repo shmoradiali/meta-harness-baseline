@@ -33,17 +33,32 @@ BOOL_SETTINGS = {"hide_agent_reasoning", "show_raw_agent_reasoning", "allow_logi
                  "include_permissions_instructions", "include_collaboration_mode_instructions",
                  "include_environment_context"}
 # model_catalog_json: a static model catalog (the model's tools, reasoning, truncation, context)
-# that Codex then never fetches; like the others, a file in the work folder, snapshotted.
+# that Codex then never fetches; like the others, a file in the work folder or the harness-only
+# folder (FixedPolicy._file), snapshotted.
 FILE_SETTINGS = {"model_instructions_file", "experimental_compact_prompt_file", "model_catalog_json"}
+# Codex's texts and stores that a benchmark's minimal-context command turns off: a harness may
+# turn them off too, never on. skills.include_instructions and include_apps_instructions the
+# launcher also pins off (cli_episode security_settings); Codex 0.160.0 knows every one of them
+# (it accepts them under --strict-config, 2026-10-25).
+FALSE_ONLY_SETTINGS = {"skills.include_instructions", "include_apps_instructions",
+                       "skills.bundled.enabled", "memories.use_memories",
+                       "memories.generate_memories", "orchestrator.skills.enabled",
+                       "orchestrator.mcp.enabled"}
 # Features the harness may turn on or off (`--enable`, `--disable`, `-c features.<name>=`). The
 # second group is what else a benchmark's Codex command disables, all known to Codex 0.160.0
 # (`codex features list`), and the sleep tool; Codex's defaults apply where a harness sets nothing.
 # shell_snapshot sources a login-shell snapshot into the model's commands. standalone_web_search
 # adds no tool while web_search stays fixed off (models.<name>.fixed_settings), and
 # browser_use_external and browser_use_full_cdp_access only qualify browser_use, which stays off.
+# code_mode_host (on by default in Codex 0.160.0) runs code mode's JavaScript in a host process of
+# its own (codex-code-mode-host): with code_mode off it changes nothing (the same request, no host
+# process); with code_mode on, that JavaScript has no file system, process or network of its own
+# and reaches the shell only through Codex's tools, under the permission profile; off, code mode
+# is unavailable (offline checks against a mock server, 2026-10-25). A remote host
+# (app-server --code-mode-host URL) stays refused.
 SAFE_FEATURES = {"goals", "undo", "apply_patch_freeform", "request_permissions_tool",
                  "default_mode_request_user_input", "enable_request_compression",
-                 "shell_tool", "unified_exec", "code_mode",
+                 "shell_tool", "unified_exec", "code_mode", "code_mode_host",
                  "auth_elicitation", "in_app_updates", "mentions_v2", "personality",
                  "plugin_sharing", "recommended_plugins", "shell_snapshot", "skill_search",
                  "tool_call_mcp_elicitation", "workspace_dependencies", "browser_use_external",
@@ -171,6 +186,7 @@ class FixedPolicy:
     """
 
     def __init__(self, model: dict, max_parallel_calls: int = 1):
+        self._io = None  # the episode's harness-only folder (validate_argv), where files may lie too
         self.model = copy.deepcopy(model)
         self.model_name = model.get("model", "gpt-6.1-sol")
         self.effort = model.get("effort", model.get("reasoning_effort", "max"))
@@ -244,6 +260,22 @@ class FixedPolicy:
             raise ValueError(f"Path is outside the episode work directory: {value}")
         return str(target)
 
+    def _file(self, value, *, cwd=None, work=None):
+        """A file the harness gives Codex (a file setting, -o, -i, --output-schema, a turn's local
+        image): in the work folder, or in the episode's harness-only folder (validate_argv's
+        `io`), which the model's commands cannot reach. Codex's working directory stays in the
+        work folder (_path)."""
+        try:
+            return self._path(value, cwd=cwd, work=work)
+        except ValueError:
+            if self._io is None:
+                raise
+        try:
+            return self._path(value, cwd=cwd, work=self._io)
+        except ValueError:
+            raise ValueError(f"Path is outside the episode work directory and its harness-only "
+                             f"folder: {value}") from None
+
     def _setting(self, name, value, *, cwd=None, work=None):
         if name in self.fixed_settings:
             self._fixed(name, value, self.fixed_settings[name])
@@ -291,13 +323,13 @@ class FixedPolicy:
         elif name in ("notify", "mcp_servers", "hooks") and value in ([], {}):
             # Empty hooks cannot execute anything in the trusted CLI process.
             pass
-        elif name == "skills.include_instructions":
+        elif name in FALSE_ONLY_SETTINGS:
             self._fixed(name, value, False)
         elif name == "web_search":
             if value not in ("disabled", "cached", "live"):
                 raise ValueError("web_search must be disabled, cached, or live")
         elif name in FILE_SETTINGS:
-            self._path(value, cwd=cwd, work=work)
+            self._file(value, cwd=cwd, work=work)
         elif name == "project_doc_fallback_filenames":
             if not isinstance(value, list) or not all(
                 isinstance(x, str) and x not in ("", ".", "..") and "/" not in x and "\\" not in x
@@ -319,15 +351,18 @@ class FixedPolicy:
         for name, value in _leaves(config):
             self._setting(name, value, cwd=cwd, work=work)
 
-    def validate_argv(self, argv: list[str], cwd: Path, work: Path):
+    def validate_argv(self, argv: list[str], cwd: Path, work: Path, io: Path | None = None):
         """Accept arguments after the executable, returning a defensive copy.
 
         Explicit fixed settings may repeat the configured value, but may not change it.
         Protected CLI options are rejected, never silently rewritten. All unrecognized
         options fail closed; prompts after -- are ordinary data, not parsed as settings.
+        `io`: the episode's harness-only folder, where the files given to Codex may lie too
+        (_file); the working directory must lie in `work`.
         """
         if not isinstance(argv, list) or not all(isinstance(x, str) and "\x00" not in x for x in argv):
             raise ValueError("Codex argv must be a list of strings without NUL bytes")
+        self._io = Path(io).resolve() if io is not None else None
         root, here = Path(work).resolve(), Path(cwd).resolve()
         self._path(str(here), cwd=here, work=root)
         tokens = list(argv)
@@ -359,8 +394,11 @@ class FixedPolicy:
                 name, value, equals = token[:2], token[2:].removeprefix("="), "="
             else:
                 name, equals, value = token.partition("=")
-            boolean_flags = {"--json", "--skip-git-repo-check",
-                             "--ignore-rules", "--strict-config", "--stdio"}
+            # --ignore-user-config (exec only): Codex leaves out the private home's config.toml,
+            # whose settings (the provider, the login's store, the folders' trust) the launcher
+            # then gives as -c flags (cli_episode.CliEpisode.home_flags); the login stays.
+            boolean_flags = {"--json", "--skip-git-repo-check", "--ignore-rules",
+                             "--strict-config", "--stdio", "--ignore-user-config"}
             if name in VALUE_FLAGS:
                 if not equals:
                     i += 1
@@ -390,6 +428,9 @@ class FixedPolicy:
             i += 1
         if command is None:
             raise ValueError("Missing exec or app-server command")
+        given = tokens[:tokens.index("--")] if "--" in tokens else tokens
+        if command != "exec" and "--ignore-user-config" in given:
+            raise ValueError("--ignore-user-config is an option of codex exec only")
         if command == "app-server" and (subcommand or positionals):
             raise ValueError("app-server subcommands are not allowed")
         if command == "exec" and len(positionals) > (2 if subcommand else 1):
@@ -401,7 +442,7 @@ class FixedPolicy:
         for key, value in configs:
             self._config({key: value}, cwd=here, work=root)
         for value in files:
-            self._path(value, cwd=here, work=root)
+            self._file(value, cwd=here, work=root)
         self._configs = configs
         self._work, self._cwd = root, here
         self.command, self.subcommand = command, subcommand
@@ -580,6 +621,6 @@ class FixedPolicy:
             elif kind in ("localImage", "localAudio"):
                 if set(item) - {"type", "path", "detail"}:
                     raise ValueError("Invalid local media input")
-                self._path(item.get("path"),cwd=cwd)
+                self._file(item.get("path"),cwd=cwd)
             else:
                 raise ValueError(f"Input type {kind!r} is not supported by this isolated launcher")

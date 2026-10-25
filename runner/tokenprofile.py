@@ -53,7 +53,9 @@ The figures:
                      request can consume tokens without returning usage to any client log.
   pause_stopped_calls  Codex CLI processes the run's pause stopped whose observer accounts for
                      every response up to the stop (not usage_may_be_missing): a request in
-                     flight at the stop may be unrecorded.
+                     flight at the stop may be unrecorded. A process stopped at the token cap,
+                     whose grace the run went on in, counts as one (its observer.json's
+                     stopped_by_pause kind is token_cap).
   provider_failed_turns  turns of such certified processes that Codex gave up on for a transient
                      provider error (observer.json "provider_failures"; not
                      usage_may_be_missing): the failed request in flight may be unrecorded.

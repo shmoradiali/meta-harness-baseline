@@ -4,14 +4,17 @@ tool, nothing else (Python standard library only).
 
 The message is problem.md as it is, then a time-limit block. Codex gets one line of base
 instructions, a model catalog that fixes the model's metadata (catalog.json: the shell tools, no
-other) and no other context. The answer is the model's last message after its last tool call,
-written as soon as its turn completes. A failed attempt (no answer, a nonzero exit or an error) is
-resumed in the same session with one fixed sentence, 60 seconds later. A provider failure (the
-model at capacity, a rate limit, HTTP 429 or 5xx, a dropped stream or connection) is resumed
-without counting. Any other uses a recovery: 3 in a row for a problem that asks for its final
-answer in \\boxed{}, 10 for any other, counted afresh after an attempt in which the model made
-progress; with none left, the problem starts again in a fresh session with the first message. The
-harness never gives up on a problem by itself: the evaluator's time limit stops it. See README.md.
+other) and no other context, with the flags of a benchmark's minimal-context Codex command. It
+works in the harness's working directory (the model's empty /work); the problem, the output and the
+checkpoint are in the output's folder, which the model's commands cannot reach. The answer is the
+turn's last completed agent message, unless a tool call follows it, written as soon as the turn
+completes. A turn that completes without one ends the run without an answer. A failed attempt
+(a nonzero exit, or an error that no answer came after) is resumed in the same session with one
+fixed sentence, 60 seconds later; after 3 failed attempts in a row for a problem that asks for its
+final answer in \\boxed{}, 10 for any other, counted afresh after an attempt in which the model made
+progress, the harness gives up. When the evaluator stops a call at the token cap and gives the run
+its grace (the limit file, MH_LIMIT_FILE), the session is resumed with the file's message, and that
+turn's answer is the run's. See README.md.
 """
 
 import argparse
@@ -44,35 +47,28 @@ TIME_LIMIT = (
 )
 TIME_LIMIT_SECONDS = 43200  # when MH_TIME_LIMIT_SECONDS gives none
 RETRY_SECONDS = 60  # the wait after every failed attempt
-# Recoveries in a row: failed attempts that are not the provider's, with no progress in between,
-# before the problem starts again in a fresh session. ANSWER_RECOVERIES for a problem that asks for
-# its final answer in \boxed{} (ANSWER_FORMAT), RECOVERIES for any other (a proof, say).
+# Failed attempts in a row, with no progress in between, that are resumed before the harness gives
+# up: ANSWER_RECOVERIES for a problem that asks for its final answer in \boxed{} (ANSWER_FORMAT),
+# RECOVERIES for any other (a proof, say).
 RECOVERIES = 10
 ANSWER_RECOVERIES = 3
 ANSWER_FORMAT = re.compile(r"\\boxed\{")
 STOP_SECONDS = 60  # after Ctrl-C or SIGTERM: how long Codex may take to end its interrupted turn
 SAVE_SECONDS = 60  # while Codex runs: how often, at most, its events save the active time
-# Codex's words (`codex exec --json` gives its error messages, not their codes) when it gave up on
-# a request for the provider's or the connection's sake: the model at capacity or the service
-# busy, a rate or usage limit, HTTP 429 or 5xx with its own retries spent, a dropped stream, a
-# failed connection, a timeout. Looked for in Codex's error events and stderr error lines only,
-# never in what the model wrote.
-PROVIDER_FAILURE = re.compile(
-    r"at capacity|capacity unavailable|overloaded|high demand|rate limit|usage limit|retry limit|"
-    r"too many requests|internal server error|bad gateway|service unavailable|gateway timeout|"
-    r"status:? (?:429|5\d\d)\b|stream disconnected|server response|"
-    r"connection (?:failed|refused|reset|closed)|error sending request|timed out", re.IGNORECASE)
 # A line of Codex's stderr that reports an error ("Error: ...", "ERROR ...", maybe after a time).
 ERROR_LINE = re.compile(r"^\s*(?:\[?\d{4}-\d\d-\d\dT\S+\]?\s+)?error\b", re.IGNORECASE)
 # An absolute path in Codex's words for a failure (a file it could not read): the checkpoint keeps
-# "<path>" instead, as it keeps no path of the machine, since the model's commands can read it. A
-# URL's path stays.
+# "<path>" instead, as it keeps no path of the machine (the records copy it where others read it).
+# A URL's path stays.
 ABSOLUTE_PATH = re.compile(r"(?<![^\s\"'`=(\[{,])/[^\s\"'`)\]},;:]+")
+# The flags of a benchmark's minimal-context Codex command: Codex's own config.toml and rules left
+# out, an unknown setting refused.
+FLAGS = ("--ignore-user-config", "--ignore-rules", "--strict-config")
 # -c settings. The catalog (model_catalog_json) gives the model its shell tools, reasoning summary
-# auto, no verbosity, 10,000-byte tool outputs and a 272,000-token context; the rest leaves out
-# every other text and tool Codex would add.
+# auto, no verbosity, 10,000-byte tool outputs and a 272,000-token context, which may be raised to
+# 1,050,000 (its max_context_window); the rest leaves out every other text and tool Codex would add.
 SETTINGS = (
-    ("model_context_window", 1050000),  # clamped to the catalog's 272,000
+    ("model_context_window", 1050000),  # 997,500 tokens in effect (Codex counts 95 % of it)
     ("project_doc_max_bytes", 0),  # no AGENTS.md
     ("project_doc_fallback_filenames", []),
     ("personality", "none"),
@@ -80,13 +76,20 @@ SETTINGS = (
     ("agents.enabled", False),  # no sub-agents
     ("tools.update_plan.enabled", False),
     ("skills.include_instructions", False),
+    ("skills.bundled.enabled", False),
     ("include_permissions_instructions", False),  # no permissions text
+    ("include_apps_instructions", False),
     ("include_collaboration_mode_instructions", False),  # no collaboration-mode text
     ("include_environment_context", False),  # no environment context (folder, shell, date, zone)
+    ("memories.use_memories", False),
+    ("memories.generate_memories", False),
+    ("orchestrator.skills.enabled", False),
+    ("orchestrator.mcp.enabled", False),
     ("tools.experimental_request_user_input.enabled", False),  # no request_user_input tool
     ("allow_login_shell", False),  # commands run in a non-login shell
 )
-ENABLE = ("shell_tool", "unified_exec")
+# code_mode_host only keeps code mode's executor (code mode stays off: no tool of its own).
+ENABLE = ("code_mode_host", "shell_tool", "unified_exec")
 # Every other feature that could add a tool, a text or a shell snapshot (which would source a login
 # shell's environment into the model's commands).
 DISABLE = (
@@ -100,7 +103,7 @@ DISABLE = (
 
 
 class Stopped(Exception):
-    """No answer: a configuration error, or a checkpoint that is refused or failed."""
+    """No answer: a configuration error, a checkpoint that is refused, or a run that failed."""
 
 
 def atomic_write(path, data):
@@ -130,8 +133,8 @@ def time_limit_seconds():
 
 
 def recovery_limit(problem):
-    """The recoveries in a row a problem gets: ANSWER_RECOVERIES when it asks for its final answer
-    in \\boxed{}, else RECOVERIES."""
+    """The failed attempts in a row a problem gets: ANSWER_RECOVERIES when it asks for its final
+    answer in \\boxed{}, else RECOVERIES."""
     return ANSWER_RECOVERIES if ANSWER_FORMAT.search(problem) else RECOVERIES
 
 
@@ -154,10 +157,25 @@ def final_answer(text):
     return text.strip()
 
 
+def grace_message():
+    """The message of the token cap's grace when the evaluator gave one: the limit file's
+    (MH_LIMIT_FILE: JSON with "message"), else None. A file that is not there yet, or not yet
+    whole, gives none."""
+    path = os.environ.get("MH_LIMIT_FILE")
+    if not path:
+        return None
+    try:
+        found = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    message = found.get("message") if isinstance(found, dict) else None
+    return message if isinstance(message, str) and message.strip() else CONTINUE
+
+
 class Turn:
     """What one `codex exec --json` process reports: its session, its answer (the last agent message
-    after the last tool call, at turn.completed), the errors no answer came after, how the turn
-    ended and how many items the model gave (reasoning, messages, commands)."""
+    of the turn that no tool call follows, at turn.completed), the errors no answer came after, how
+    the turn ended and how many items the model gave (reasoning, messages, commands)."""
 
     def __init__(self):
         self.session = None
@@ -202,39 +220,37 @@ class Turn:
 
 
 def outcome(turn, code, stderr):
-    """What an attempt came to, with Codex's words for a failure: "answered" (exit 0 with an answer
-    no error came after); "provider" (PROVIDER_FAILURE in Codex's last word on the turn, or when
-    the turn did not end, in its errors or stderr error lines); "no_answer" (the turn completed
-    without an answer); "error" (another error); "exit" (a nonzero exit, no error reported)."""
+    """What an attempt came to, as a benchmark's Codex harness takes it, with Codex's words for a
+    failure: "answered" (exit 0 with an answer no error came after); "empty" (exit 0, the turn
+    completed and no error came after, but without an answer: the run's answer is empty);
+    "failed" (a nonzero exit, an error that no answer came after, or no completed turn)."""
     if code == 0 and turn.answer is not None and not turn.errors:
         return "answered", None
-    if turn.failure is None and turn.completed and turn.answer is None:
-        return "no_answer", None
+    if code == 0 and turn.completed and not turn.errors:
+        return "empty", None
     if turn.failure is not None:  # Codex's retries ("Reconnecting...") before it do not count
         words = [turn.failure]
     else:
         lines = [line for line in stderr.splitlines() if ERROR_LINE.match(line)
                  and "codex_core::tools" not in line] if code else []  # not its tool log
         words = turn.errors + lines
-    for text in words:
-        if PROVIDER_FAILURE.search(re.sub(r"\S*[/\\]\S*", " ", text)):  # paths left out
-            return "provider", text
-    if words:
-        return "error", words[-1]
-    return ("exit" if code else "no_answer"), None
+    return "failed", words[-1] if words else None
 
 
 class Run:
     """The checkpoint (state.json in the hidden folder beside the output) keeps the first message
     and its deadline, the active time, the sessions (the current one, and every one opened), the
-    recoveries in a row and their limit, each attempt, the answer and what the output holds
-    (published: the last answer a turn completed with), and no path of the machine (the model's
-    commands can read it: the output's path only as its hash). A restart resumes the session (or,
-    with none, sends the first message again), without counting a recovery."""
+    failed attempts in a row and their limit, each attempt, the token cap's grace, the answer and
+    what the output holds (published: the last answer a turn completed with), and no path of the
+    machine (the output's path only as its hash). A restart resumes the session (or, with none,
+    sends the first message again), without counting a failed attempt."""
 
     def __init__(self, args):
         self.clock = time.monotonic()  # this start's
         self.args = args
+        # Codex works in the harness's working directory (the evaluator's work folder, the
+        # model's /work); the output's folder is the harness's own.
+        self.work = Path.cwd()
         self.output = Path(args.output).resolve()
         self.folder = self.output.with_name("." + self.output.name + ".harness")
         self.folder.mkdir(parents=True, exist_ok=True)
@@ -271,12 +287,13 @@ class Run:
                 # Recorded only: this harness does not budget itself.
                 "limits": {name: os.environ.get(name) for name in
                            ("MH_TOKEN_LIMIT", "MH_TIME_LIMIT_SECONDS", "MH_TOKEN_WEIGHTS")},
-                # Every session the run opened, in order: a fresh one follows when the recoveries
-                # in a row run out (or Codex lost the last one).
+                # Every session the run opened, in order (a new one only when Codex lost the last).
                 "session_id": None, "sessions": [],
-                # Failed attempts that are not the provider's, since the last one in which the
-                # model made progress or the session's start, and how many the problem gets.
+                # Failed attempts since the last one in which the model made progress or the
+                # session's start, and how many the problem gets.
                 "recoveries": 0, "recovery_limit": recovery_limit(self.problem),
+                # The token cap's grace once it began: when (the evaluator's limit file).
+                "grace": None,
                 "attempts": [], "answer": None, "published": None, "status": "running"}
         # An output this harness published before a pause is its own; any other is not.
         published = self.state.get("published")
@@ -298,7 +315,7 @@ class Run:
 
     def command(self, codex, session):
         command = [codex, "exec", *(["resume"] if session else []), "--json",
-                   "--model", self.args.model,
+                   "--model", self.args.model, *FLAGS,
                    "-c", "model_reasoning_effort=" + toml(self.args.reasoning_effort),
                    "-c", "web_search=" + toml("disabled"),
                    "-c", "model_instructions_file=" + toml(str(self.folder / "instructions.md")),
@@ -313,9 +330,9 @@ class Run:
         command += [session] if session else ["--cd", "."]
         return command + ["--", "-"]  # the message on stdin
 
-    def attempt(self, codex, kind):
-        """One Codex process, left to end by itself: its answer, or None (a failed attempt). Its
-        record says what it came to (outcome)."""
+    def attempt(self, codex, kind, message):
+        """One Codex process with this message, left to end by itself: its answer, or None (no
+        answer). Its record says what it came to (outcome)."""
         session = self.state["session_id"]
         record = {"kind": kind, "session_id": session, "started_at": now()}
         self.state["attempts"].append(record)
@@ -325,10 +342,10 @@ class Run:
         offset = errors.stat().st_size if errors.exists() else 0
         with tempfile.TemporaryFile() as stdin, errors.open("ab") as log, \
                 (self.folder / "events.jsonl").open("ab") as events:
-            stdin.write((CONTINUE if session else self.state["message"]).encode("utf-8"))
+            stdin.write(message.encode("utf-8"))
             stdin.seek(0)
-            # Codex works in the output's folder; its events come on its own stdout.
-            process = subprocess.Popen(self.command(codex, session), cwd=self.output.parent,
+            # Codex works in the working directory; its events come on its own stdout.
+            process = subprocess.Popen(self.command(codex, session), cwd=self.work,
                                        stdin=stdin, stdout=subprocess.PIPE, stderr=log)
             try:
                 for line in process.stdout:
@@ -349,7 +366,7 @@ class Run:
                         self.save()
                     if turn.answer and self.state["answer"] != turn.answer:
                         # Kept, then published at once, before Codex exits: a restart from here
-                        # needs no call, and a run stopped now still has its answer.
+                        # needs no call.
                         self.state.update(answer=turn.answer, published=turn.answer)
                         self.save()
                         atomic_write(self.output, turn.answer.encode("utf-8"))
@@ -381,7 +398,7 @@ class Run:
             record["error"] = ABSOLUTE_PATH.sub("<path>", words)[:300]
         if result != "answered":
             # A failure after the answer fails the attempt: the session is resumed. The answer
-            # stays published (a run stopped now is judged on it) until a later turn's replaces it.
+            # stays published until a later turn's replaces it.
             self.state["answer"] = None
             if (session and turn.session is None
                     and "no rollout found for thread id" in "\n".join([stderr, *turn.errors])):
@@ -395,30 +412,57 @@ class Run:
         atomic_write(self.output, self.state["answer"].encode("utf-8"))
 
     def fail(self, reason):
-        """The run ends without an answer, for good (request_probe.py's one attempt ends so; this
-        harness itself never gives up on a problem)."""
+        """The run ends without an answer, for good."""
         self.state.update(status="failed", failure=reason)
         self.save()
         raise Stopped(f"No answer: {reason} (see {self.path})")
 
     def next_attempt(self):
-        """After a failed attempt, the next one's kind; it starts RETRY_SECONDS later. An attempt in
-        which the model made progress starts the recoveries in a row afresh. A provider failure
-        uses none ("retry"). Any other uses one ("recovery"); with none left, the problem starts
-        again in a fresh session with the first message ("fresh"). Fresh sessions have no limit,
-        nor do the attempts in time: the evaluator's time limit stops the run."""
+        """After a failed attempt, the next one's kind ("recovery"); it starts RETRY_SECONDS later
+        and resumes the session. An attempt in which the model made progress starts the count of
+        failed attempts in a row afresh; with recovery_limit of them used, the harness gives up
+        (a benchmark's Codex harness then leaves the run to be done again)."""
         if self.state["attempts"][-1].get("progress"):
             self.state["recoveries"] = 0
-        if self.state["attempts"][-1]["outcome"] == "provider":
-            kind = "retry"
-        elif self.state["recoveries"] < self.state["recovery_limit"]:
-            self.state["recoveries"] += 1
-            kind = "recovery"
-        else:
-            self.state.update(session_id=None, recoveries=0)
-            kind = "fresh"
+        if self.state["recoveries"] >= self.state["recovery_limit"]:
+            self.fail(f"{self.state['recoveries'] + 1} failed attempts in a row "
+                      f"({self.state['attempts'][-1].get('error') or 'no error reported'})")
+        self.state["recoveries"] += 1
         self.save()
-        return kind
+        return "recovery"
+
+    def message(self):
+        """What an attempt sends: the first message, or the fixed sentence in a session."""
+        return CONTINUE if self.state["session_id"] else self.state["message"]
+
+    def turns(self, codex, kind, first, grace):
+        """Attempts until one answers (finish), the first one with `first`, each failed one
+        resumed RETRY_SECONDS later. Outside the cap's grace, the grace's limit file stops them
+        after any attempt (grace)."""
+        message = first
+        while True:
+            answer = self.attempt(codex, kind, message)
+            if not grace and grace_message() is not None:
+                return self.grace(codex)
+            if answer is not None:
+                return self.finish()
+            if self.state["attempts"][-1]["outcome"] == "empty":
+                self.fail("the turn completed without a final message")
+            kind = self.next_attempt()
+            time.sleep(RETRY_SECONDS)
+            message = self.message()
+
+    def grace(self, codex, kind="grace"):
+        """The token cap's grace: the evaluator stopped the call, and the session is resumed at
+        once with the limit file's message; that turn's answer is the run's. With no session to
+        resume there is none."""
+        if not self.state["session_id"]:
+            self.fail("the token cap was reached before Codex opened a session")
+        if not self.state.get("grace"):
+            self.state.update(grace={"started_at": now()}, recoveries=0)
+        self.state["answer"] = None
+        self.save()
+        return self.turns(codex, kind, grace_message() or CONTINUE, grace=True)
 
     def run(self):
         if self.state["status"] == "complete" or self.state["answer"]:
@@ -429,17 +473,17 @@ class Run:
         codex = shutil.which(self.args.codex)
         if codex is None:
             raise Stopped(f"Codex binary not found: {self.args.codex}")
-        # Codex reads only paths in the output's folder: its two files are copied there.
+        # Codex reads only paths that the evaluator allows: its two files are copied beside the
+        # output.
         atomic_write(self.folder / "instructions.md", (INSTRUCTIONS + "\n").encode())
         atomic_write(self.folder / "catalog.json", (HERE / "catalog.json").read_bytes())
         if self.state.get("published") is not None and not self.output.exists():
             # Deleted before this start (as the evaluator does): published again.
             atomic_write(self.output, self.state["published"].encode("utf-8"))
         kind = "restart" if self.state["attempts"] else "start"
-        while self.attempt(codex, kind) is None:
-            kind = self.next_attempt()
-            time.sleep(RETRY_SECONDS)
-        self.finish()
+        if grace_message() is not None:  # a restart in the cap's grace: its message again
+            return self.grace(codex, kind)
+        self.turns(codex, kind, self.message(), grace=False)
 
 
 def main(argv=None):

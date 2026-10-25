@@ -6,13 +6,12 @@ MathArena/brokenarxiv-0926 (53 statements to prove; each is a paper's theorem al
 longer holds, which the solver is not told), 50 of each, with the runs MathArena recorded for
 GPT-6.1 Sol (max) on them (MathArena/arxivmath-0926_outputs and brokenarxiv-0926_outputs).
 
-The search uses 70 of them since 2026-10-23: 35 answer and 35 proof problems (`CUT` in build.py,
+The search uses 50 of them since 2026-10-23: 25 answer and 25 proof problems (`CUT` in build.py,
 MANIFEST.json's `cut`). The user cut round 1 of runs/search-20261022 to about 200M weighted tokens,
-widened it to 50 problems, then expanded it to 70 so that a round costs about 200M: the problems whose
-runs had all finished first, then those partly finished, then those started, then the rest, each in
-the sample's order. jobs/ and reference.json hold these 70; the
-judge's references, the calibration and MANIFEST.json's problems keep all 100; the cut problems'
-files are in jobs-cut/.
+then widened it to 50 problems: the problems whose runs had all finished first, then those partly finished, then those
+started, then the rest, each in the sample's order. They were expanded to 70 on 2026-10-23 and cut
+back to these 50 on 2026-10-25. jobs/ and reference.json hold these 50; the judge's references, the
+calibration and MANIFEST.json's problems keep all 100; the cut problems' files are in jobs-cut/.
 
 Data: MathArena, SRI Lab, ETH Zurich (https://matharena.ai): Dekoninck et al., Beyond Benchmarks:
 MathArena as an Evaluation Platform for Mathematics with LLMs, arXiv:2605.00674. Licence CC BY-SA
@@ -35,7 +34,7 @@ arxivmath-0926-NN and `proof-NN` is brokenarxiv-0926-NN (same `NN`, so numbers c
 | --- | --- | --- |
 | `jobs/answer-NN.md`, `jobs/proof-NN.md` | the problem exactly as MathArena's model received it before the time-limit block: MathArena's instruction for the set, `"\n\n"`, then the dataset's `problem`, verbatim (UTF-8, LF, nothing added or removed: `answer-NN` files end without a line break, as their problems do) | yes |
 | `datasets/matharena/MANIFEST.json` | sources (revisions, sha256), licence, the sample, the message rule, MathArena's protocol, per problem its paper, the sha256 of its two files, MathArena's runs (mean score and cost) and `same_paper_as`; one joint digest of the references and the digest of the calibration file | yes |
-| `datasets/matharena/reference.json` | the UI's scoring reference (the calibrate flow's variable `scoring_reference`: a search flow variable would be in the run index the proposer reads): MathArena's figures for GPT-6.1 Sol (max) on the search's 70 problems (jobs/), overall, per kind and per problem, and matharena.ai's homepage figures | yes |
+| `datasets/matharena/reference.json` | the UI's scoring reference (the calibrate flow's variable `scoring_reference`: a search flow variable would be in the run index the proposer reads): MathArena's figures for GPT-6.1 Sol (max) on the search's 50 problems (jobs/), overall, per kind and per problem, and matharena.ai's homepage figures | yes |
 | `datasets/matharena/build.py` | builds and checks all of the above | yes |
 | `datasets/matharena/references/<id>/problem.md` | the dataset's `problem`, verbatim: the problem as the judge quotes it | **no** |
 | `datasets/matharena/references/<id>/reference.md` | `answer-NN`: the dataset's `answer`; `proof-NN`: the dataset's `original_problem`, the true statement | **no** |
@@ -85,9 +84,9 @@ the problems of the mean run cost (matharena.ai's definitions).
 
 | Scope | Expected performance | Expected cost per problem | Runs |
 | --- | --- | --- | --- |
-| the search's 70 problems (jobs/, reference.json) | **87.86%** ± 5.41 | **$0.8606** (430,306 weighted tokens) | 140 |
-| `answer-NN` (35) | 94.29% | | 70 |
-| `proof-NN` (35) | 81.43% | | 70 |
+| the search's 50 problems (jobs/, reference.json) | **86.33%** ± 6.73 | **$0.8526** (426,312 weighted tokens) | 100 |
+| `answer-NN` (25) | 92.00% | | 50 |
+| `proof-NN` (25) | 80.67% | | 50 |
 | the sample's 100 problems | 87.00% ± 4.66 | $0.9386 (469,306 weighted tokens) | 200 |
 | `answer-NN` (50) | 91.00% | | 100 |
 | `proof-NN` (50) | 83.00% | | 100 |

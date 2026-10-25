@@ -206,6 +206,12 @@ class Environment:
             self._homes[str(target.resolve())] = config
             self.ensure_untrusted(target, work)
 
+    def home_config(self, home):
+        """A copy of what the private home's config.toml holds (install_home, ensure_untrusted): the
+        launcher's -c flags for a harness that gives --ignore-user-config (cli_episode.home_flags)."""
+        with self._lock:
+            return copy.deepcopy(self._homes.get(str(Path(home).resolve()), {}))
+
     def ensure_untrusted(self, home, cwd):
         """Call before each real CLI launch / thread cwd change, never from the candidate."""
         with self._lock:

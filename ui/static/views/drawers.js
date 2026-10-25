@@ -159,7 +159,7 @@ function solverView(solver, dir) {
         + (wait.calls && wait.calls.length ? `, ${wait.calls.join(', ')}` : '')))) : null) : null,
     kv([
       [solver.students.length === 1 ? 'Base model' : 'Base models', solver.students.map((student) => `${student.model} (${student.backend}, effort ${student.effort})`).join('; ')],
-      ['Sandbox', solver.sandbox === 'codex' ? 'codex sandbox: the harness could write only its work folder' : solver.sandbox === 'none' ? 'none: the harness ran unsandboxed' : solver.sandbox],
+      ['Sandbox', solver.sandbox === 'codex' ? 'codex sandbox: the harness could write only its work folder and its own folder (io/)' : solver.sandbox === 'none' ? 'none: the harness ran unsandboxed' : solver.sandbox],
       ['Limits', limitsText(solver.limits) || null],
       ['Active time', saved && saved.active_seconds !== null && saved.active_seconds !== undefined ? `${fmt.seconds(saved.active_seconds)} (time paused or spent waiting is not counted)` : null],
       ['Started', solver.started ? fmt.full(solver.started) : null],
@@ -170,6 +170,10 @@ function solverView(solver, dir) {
         h('tbody', null, solver.work.map((file) => h('tr', null,
           h('td', { class: 'mono small' }, file.name), h('td', { class: 'num' }, fmt.bytes(file.size)), h('td', null, viewButton(file.path, file.name)))))))
         : h('p', { class: 'small muted' }, 'The harness left no file in its work folder.')),
+    (solver.io || []).length ? h('div', null, h('h3', null, `Harness folder (io/, which the model's commands cannot reach): ${solver.io.length} file${solver.io.length === 1 ? '' : 's'}`),
+      h('div', { class: 'table-wrap' }, h('table', null,
+        h('tbody', null, solver.io.map((file) => h('tr', null,
+          h('td', { class: 'mono small' }, file.name), h('td', { class: 'num' }, fmt.bytes(file.size)), h('td', null, viewButton(file.path, file.name)))))))) : null,
     harnessLog(solver));
 }
 

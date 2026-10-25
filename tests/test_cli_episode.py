@@ -802,13 +802,14 @@ pathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('Invented answer
 
     @staticmethod
     def turn_in_flight(work, home):
-        return bool(list(home.glob('sessions/*/*/*/*.jsonl'))) and (work/'ANSWER.md.state.json').exists()
+        # (the goal seed's checkpoint is beside its output, in the harness-only folder io/)
+        return bool(list(home.glob('sessions/*/*/*/*.jsonl'))) and (work.parent/'io'/'ANSWER.md.state.json').exists()
 
     def test_episode_pause_resume_reuses_private_home_and_counts_only_new_responses(self):
         model=self.fake(self.seed_fake(),FAKE_SCENARIO='wait')
         def kept(saved):
             self.assertTrue(saved['home'].is_dir())
-            self.assertEqual(json.loads((saved['work']/'ANSWER.md.state.json').read_text())['thread_id'],
+            self.assertEqual(json.loads((saved['work'].parent/'io'/'ANSWER.md.state.json').read_text())['thread_id'],
                              'root-thread')
         saved,pause,second=self.paused_then_resumed(model,self.turn_in_flight,kept,FAKE_SCENARIO='success')
         # The resumed run counts: the pause cut call-001 short, and its rollout accounts for
@@ -1043,7 +1044,7 @@ pathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text('Invented answer
         # first response. A resumed thread then starts from a certain zero.
         model=self.fake(REAL_SERVER,FAKE_SCENARIO='wait_first')
         def started(work,home):
-            return (work/'ANSWER.md.state.json').exists() and '"task_started"' in ''.join(
+            return (work.parent/'io'/'ANSWER.md.state.json').exists() and '"task_started"' in ''.join(
                 path.read_text() for path in home.glob('sessions/*/*/*/*.jsonl'))
         _,pause,second=self.paused_then_resumed(model,started,FAKE_SCENARIO='success')
         self.assertEqual(second['status'],'ok',second)
@@ -1359,26 +1360,26 @@ class BoundaryTests(CliFolder):
         self.assertEqual(config['model_auto_compact_token_limit'],100000)
 
     def test_a_whole_table_cannot_drop_a_default_the_harness_may_not_set(self):
-        # A runner.codex_settings entry the policy refuses from a harness (here MathArena's
-        # skills.bundled.enabled) is pinned after its flags and in every thread's config: a whole
+        # A runner.codex_settings entry the policy refuses from a harness (here a made-up
+        # skills.bundled.prefetch) is pinned after its flags and in every thread's config: a whole
         # table the harness may give (skills={...}; Codex then replaces every default under it)
         # cannot drop it.
-        trims={**runtime.CODEX_TRIMS,'skills.bundled.enabled':False}
+        trims={**runtime.CODEX_TRIMS,'skills.bundled.prefetch':False}
         with patch.object(runtime,'CODEX_TRIMS',trims):
             episode=self.episode()
-            self.assertEqual(episode.unsettable_trims(),{'skills.bundled.enabled':False})
+            self.assertEqual(episode.unsettable_trims(),{'skills.bundled.prefetch':False})
             directory=self.root/'call';directory.mkdir()
             command,_=episode.command(['exec','-c','skills={include_instructions=false}','-'],
                                       episode.work,directory)
             values=[command[i+1] for i,arg in enumerate(command) if arg=='-c']
-            self.assertGreater(len(values)-1-values[::-1].index('skills.bundled.enabled=false'),
+            self.assertGreater(len(values)-1-values[::-1].index('skills.bundled.prefetch=false'),
                                values.index('skills={include_instructions=false}'))
             for method,params in (('thread/start',{'config':{'skills':{'include_instructions':False}}}),
                                   ('thread/resume',{'threadId':'root-thread',
                                                     'config':{'skills':{'include_instructions':False}}})):
                 with self.subTest(method=method):
                     config=episode.rpc_isolation({'id':1,'method':method,'params':params})['params']['config']
-                    self.assertIs(config['skills']['bundled']['enabled'],False)
+                    self.assertIs(config['skills']['bundled']['prefetch'],False)
 
     def test_codexs_texts_and_tools_are_the_harnesss_own(self):
         # Decision 1 (2026-10-22): Codex's permissions, collaboration-mode and environment texts,
@@ -1443,8 +1444,12 @@ class BoundaryTests(CliFolder):
         episode=self.episode()
         text=(episode.episode/'boot.py').read_text()
         settings=json.loads(ast.literal_eval(text.split('settings=json.loads(',1)[1].split(')\n',1)[0]))
-        self.assertEqual(settings['argv'],['--problem',str(episode.work/'problem.md'),
-            '--output',str(episode.work/'ANSWER.md'),'--model','fake-codex','--reasoning-effort','max'])
+        # The problem and the output are in the harness-only folder beside the work folder.
+        self.assertEqual(episode.io,episode.episode/'io')
+        self.assertEqual(settings['argv'],['--problem',str(episode.io/'problem.md'),
+            '--output',str(episode.io/'ANSWER.md'),'--model','fake-codex','--reasoning-effort','max'])
+        self.assertEqual(settings['output'],str(episode.io/'ANSWER.md'))
+        self.assertFalse((episode.work/'problem.md').exists())
         fixed=json.loads((episode.directory/'fixed-model.json').read_text())
         self.assertEqual(fixed,{'model':'fake-codex','reasoning_effort':'max'})
 
@@ -1992,3 +1997,275 @@ class BoundaryTests(CliFolder):
         status,_=episode.ending()
         self.assertEqual(status,'limit')
         self.assertEqual(episode.limit_hit['used'],150)
+
+
+# A harness for the token cap's grace: one exec turn (FAKE_LIVE_EXEC on live-thread), then, once
+# the evaluator's limit file (MH_LIMIT_FILE) is there, {grace}. What it saw goes into its output:
+# its working folder's listing at its start, its problem, its own folder (the output's), how often
+# it started (a marker in that folder, which a pause keeps) and the limit file.
+GRACE_HARNESS = '''
+HARNESS_API = "codex-cli-v1"
+import argparse,json,os,pathlib,subprocess,sys,time
+p=argparse.ArgumentParser()
+p.add_argument('--problem');p.add_argument('--output');p.add_argument('--model')
+p.add_argument('--reasoning-effort')
+a=p.parse_args()
+limit=pathlib.Path(os.environ.get('MH_LIMIT_FILE') or '/nonexistent/limit.json')
+own=pathlib.Path(a.output).parent
+seen={'listing':sorted(os.listdir('.')),'problem':pathlib.Path(a.problem).read_text(),
+      'own':str(own),'work':os.getcwd(),'limit_file':os.environ.get('MH_LIMIT_FILE'),'starts':1}
+marker=own/'starts.json'
+if marker.exists(): seen['starts']=json.loads(marker.read_text())['starts']+1
+marker.write_text(json.dumps({'starts':seen['starts']}))
+if not limit.exists():
+    seen['first']=subprocess.run(["codex","exec","--json","-"],input="Solve",text=True,
+                                 capture_output=True).returncode
+if not limit.exists():
+    sys.exit(3)  # no grace: the run is over
+told=json.loads(limit.read_text())
+seen['limit']=told
+{grace}
+'''
+GRACE_ANSWER = '''seen['grace']=subprocess.run(["codex","exec","resume","--json","live-thread","-"],
+                             input=told['message'],text=True,capture_output=True).returncode
+pathlib.Path(a.output).write_text(json.dumps(seen))'''
+
+
+class GraceHelpers(CliFolder):
+    # CliEpisodeTests' helpers, without its tests.
+    fake = CliEpisodeTests.fake
+    candidate = CliEpisodeTests.candidate
+    live = CliEpisodeTests.live
+    answered = CliEpisodeTests.answered
+    pause_when = CliEpisodeTests.pause_when
+
+
+class CapGraceTests(GraceHelpers):
+    """limits.cap_grace_seconds (MathArena's grace at its dollar cap): at the token cap the Codex
+    calls that run are stopped, the harness is not, and it gets the grace (at most its time left)
+    to give its answer, told by the limit file at MH_LIMIT_FILE; an answer in time is a normal
+    result, none is the limit; the time limit has no grace; 0 keeps the stop at once."""
+
+    MESSAGE = 'Within {cost_limit_grace_minutes} minutes, by {cost_limit_deadline_at}.\n'
+
+    def grace_run(self, grace=GRACE_ANSWER, seconds=30, **settings):
+        environment = {'FAKE_RESPONSES': '40', 'FAKE_EVERY': '0.2', 'FAKE_RESUMED': '2',
+                       **settings.pop('environment', {})}
+        with patch.object(cli_episode, 'METER_SECONDS', .02):
+            return self.harness(GRACE_HARNESS.replace('{grace}', grace),
+                                [self.live(**environment)], sandbox=False,
+                                problem_token_limit=settings.pop('problem_token_limit', 600),
+                                cap_grace_seconds=seconds, cap_grace_message=self.MESSAGE,
+                                **settings)
+
+    def test_an_answer_in_the_grace_is_a_normal_result(self):
+        started = time.monotonic()
+        result = self.grace_run()
+        self.assertEqual(result['status'], 'ok', result)
+        self.assertLess(time.monotonic() - started, 15)  # the first turn alone takes 8 s
+        grace = result['grace']
+        self.assertEqual((grace['outcome'], grace['limit'], grace['limit_value'], grace['seconds']),
+                         ('answered', 'tokens', 600, 30))
+        self.assertGreaterEqual(grace['tokens_at_cap'], 600)
+        # The harness was told: the limit file in its own folder, MathArena's message filled in.
+        seen = json.loads(self.solver('proof.md').read_text())
+        told = seen['limit']
+        self.assertEqual(seen['limit_file'], str(Path(seen['own']) / 'limit.json'))
+        self.assertEqual((told['limit'], told['limit_value'], told['grace_seconds']), ('tokens', 600, 30))
+        self.assertEqual(told['message'], f"Within 0.5 minutes, by {told['deadline']}.\n")
+        self.assertRegex(told['deadline'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$')
+        self.assertEqual(json.loads(self.solver('io', 'limit.json').read_text()), told)
+        self.assertNotEqual(seen['first'], 0)  # the evaluator stopped its first call
+        self.assertEqual(seen['grace'], 0)
+        # The call that ran at the cap was stopped as a pause stops one, and certified up to the
+        # stop; the grace's call was metered too, and the cap did not stop it again.
+        calls = json.loads(self.solver('state.json').read_text())['calls']
+        self.assertEqual([call['state'] for call in calls], ['stopped', 'done'])
+        self.assertEqual(calls[0]['stopped_by_cap']['kind'], 'token_cap')
+        observed = json.loads(self.solver('call-001', 'observer.json').read_text())
+        self.assertEqual((observed['partial'], observed['stopped_by_pause']['kind']), (False, 'token_cap'))
+        self.assertEqual(self.answered('call-002'), 2)
+        self.assertGreater(result['tokens']['weighted'], grace['tokens_at_cap'])
+        self.assertEqual(result['profile']['pause_stopped_calls'], 1)
+
+    def test_the_harness_only_folder(self):
+        # The harness gets its problem and its output in io/ beside the work folder, which starts
+        # empty; the records keep both folders.
+        result = self.grace_run()
+        self.assertEqual(result['status'], 'ok', result)
+        seen = json.loads(self.solver('proof.md').read_text())
+        self.assertEqual(seen['listing'], [])
+        self.assertEqual(seen['problem'], 'Prove that 1 + 1 = 2.')
+        own, work = Path(seen['own']), Path(seen['work'])
+        self.assertEqual((own.name, work.name, own.parent), ('io', 'work', work.parent))
+        self.assertEqual(self.solver('io', 'problem.md').read_text(), 'Prove that 1 + 1 = 2.')
+        self.assertEqual(self.solver('io', 'ANSWER.md').read_text(), self.solver('proof.md').read_text())
+        self.assertTrue(self.solver('io', 'starts.json').is_file())
+        self.assertFalse(self.solver('work', 'problem.md').exists())
+        self.assertFalse(self.solver('work', 'ANSWER.md').exists())
+
+    def test_no_answer_in_the_grace_is_the_limit(self):
+        for grace, outcome, seconds in (('sys.exit(1)', 'failed', 30),
+                                        ('pathlib.Path(a.output).write_text(" ")', 'failed', 30),
+                                        ('time.sleep(30)', 'deadline', 1)):
+            with self.subTest(grace=grace):
+                for path in list(self.root.iterdir()):
+                    if path.name.startswith(('solver', 'sandbox')): shutil.rmtree(path)
+                started = time.monotonic()
+                result = self.grace_run(grace, seconds=seconds)
+                self.assertEqual((result['status'], result['limit']), ('limit', 'tokens'), result)
+                self.assertEqual(result['grace']['outcome'], outcome)
+                self.assertLess(time.monotonic() - started, 20)
+
+    def test_the_time_limit_has_no_grace(self):
+        result = self.grace_run(problem_token_limit=0, problem_timeout_seconds=2)
+        self.assertEqual((result['status'], result['limit']), ('limit', 'time'), result)
+        self.assertNotIn('grace', result)
+        self.assertFalse(self.solver('io', 'limit.json').exists())
+
+    def test_without_a_grace_the_cap_stops_the_run_at_once(self):
+        result = self.grace_run(seconds=0)
+        self.assertEqual((result['status'], result['limit']), ('limit', 'tokens'), result)
+        self.assertNotIn('grace', result)
+        self.assertFalse(self.solver('io', 'limit.json').exists())
+        launch = json.loads(self.solver('launch.json').read_text())
+        self.assertEqual(launch['limits']['problem_token_limit'], 600)
+
+    def test_a_pause_in_the_grace_goes_on_in_it(self):
+        # A pause during the grace's call; Continue starts the harness again (its own folder kept),
+        # with what is left of the grace and the limit file written again; its answer counts.
+        worker, saved = self.pause_when(lambda work, home: (work.parent / 'io' / 'limit.json').exists())
+        first = self.grace_run(environment={'FAKE_RESUMED': '40'})
+        worker.join(2)
+        self.assertEqual(first['status'], 'paused', first)
+        state = json.loads(self.solver('state.json').read_text())
+        self.assertEqual(state['status'], 'paused')
+        self.assertLess(state['grace']['spent_seconds'], 30)
+        runtime.INTERRUPT.clear()
+        second = self.grace_run(resume=True)
+        self.assertEqual(second['status'], 'ok', second)
+        self.assertEqual(second['grace']['outcome'], 'answered')
+        self.assertEqual(second['grace']['reached_at'], state['grace']['reached_at'])
+        seen = json.loads(self.solver('proof.md').read_text())
+        self.assertEqual(seen['starts'], 2)  # the harness-only folder survived the pause
+        self.assertNotIn('first', seen)  # the restart went on in the grace at once
+        self.assertLess(seen['limit']['grace_seconds'], 30)
+        self.assertEqual(seen['limit']['message'],
+                         f"Within {seen['limit']['grace_seconds'] / 60:g} minutes, by {seen['limit']['deadline']}.\n")
+
+
+# A fake exec whose first FAKE_FAILURES processes (counted in FAKE_ROOT) report one of Codex's
+# reconnects mid-turn (FAKE_FAILURE: its words) and then answer late; the others answer at once.
+FAKE_FLAKY_EXEC = r'''
+import json,os,pathlib,sys,time
+''' + METER + r'''
+root=pathlib.Path(os.environ['FAKE_ROOT']);root.mkdir(parents=True,exist_ok=True)
+count=root/'starts';number=int(count.read_text())+1 if count.exists() else 1
+count.write_text(str(number));sys.stdin.read()
+print(json.dumps({'type':'thread.started','thread_id':'root-thread'}),flush=True)
+print(json.dumps({'type':'turn.started'}),flush=True)
+usage=meter()
+if number<=int(os.environ.get('FAKE_FAILURES','0')):
+ print(json.dumps({'type':'error','message':os.environ.get('FAKE_FAILURE',
+   'Reconnecting... 1/5 (stream disconnected before completion: idle timeout waiting for websocket)')}),flush=True)
+ time.sleep(float(os.environ.get('FAKE_LATE','30')))
+print(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':'Complete proof.'}}),flush=True)
+print(json.dumps({'type':'turn.completed','usage':usage}),flush=True)
+'''
+
+RESTART_FILE = """\
+version: 2
+folders: {run: runs/main}
+models:
+  base_model: {backend: codex, command: [FAKE], model: fake-codex, effort: max, web_search: disabled,
+               reasoning_summary: auto, env: ENV}
+limits: {problem_timeout_seconds: 60, problem_token_limit: 0, max_parallel_calls: 2}
+flows:
+  main: {records: folders.run, start: evaluate, nodes: {evaluate: {steps: [solver], next: end}}}
+steps:
+  solver: {kind: run_harness, api: codex-cli-v1, harness: '"HARNESS"', problem: '"Prove it."',
+           models: [base_model], limits: limits}
+runner: {sandbox: false, restart_on_model_failure: RESTART, max_model_failure_restarts: MAXIMUM}
+"""
+
+
+class ModelFailureRestartTests(GraceHelpers):
+    """runner.restart_on_model_failure: a failed model request (here a Codex reconnect) stops the
+    run at once and the step runs it again from scratch as a new try, which is scored as any;
+    past max_model_failure_restarts the run is discarded; off, the harness sees the failure."""
+
+    def step(self, restart=True, maximum=5, **environment):
+        import steps
+        import workflow
+        from types import SimpleNamespace
+        fake = self.fake(FAKE_FLAKY_EXEC, FAKE_ROOT=str(self.root / 'fake-state'), **environment)
+        harness = self.root / 'harness'
+        harness.mkdir(exist_ok=True)
+        (harness / 'harness.py').write_text(textwrap.dedent(self.candidate()))
+        path = self.root / 'workflow.yaml'
+        path.write_text(RESTART_FILE.replace('FAKE', fake['command'][0]).replace('ENV', json.dumps(fake['env']))
+                        .replace('HARNESS', str(harness)).replace('RESTART', json.dumps(restart))
+                        .replace('MAXIMUM', str(maximum)))
+        loaded, notes = workflow.load(path)
+        self.assertEqual([note.text for note in [*notes, *workflow.check(loaded)]
+                          if 'runner.' in note.text and 'runner.sandbox' not in note.text], [])
+        records = self.root / 'records'
+        context = steps.Context(workflow=loaded, flow='main', records=records,
+                                place=SimpleNamespace(folder=records / 'solver', round=None),
+                                names={}, outputs={}, step_name='solver')
+        started = time.monotonic()
+        outputs = steps.run_harness(loaded.steps['solver'], context)
+        return outputs, records / 'solver', time.monotonic() - started
+
+    def test_a_failed_model_request_restarts_the_run_from_scratch(self):
+        outputs, folder, seconds = self.step(FAKE_FAILURES='1')
+        self.assertEqual(outputs['status'], 'ok', outputs)
+        self.assertLess(seconds, 20)  # stopped at once, not after the fake's 30 s
+        self.assertEqual(outputs['output'], 'Complete proof.')
+        self.assertEqual(Path(outputs['folder']).name, 'solver-002')
+        self.assertEqual((outputs['restarts'], outputs['model_failures']), (1, 1))
+        (reason,) = outputs['restart_reasons']
+        self.assertEqual(reason['try'], 'solver-001')
+        self.assertIn('Reconnecting... 1/5', reason['error'])
+        self.assertEqual(outputs['wasted_tokens'], reason['tokens_weighted'])
+        # The stopped try stays beside the new one, which started from nothing of it.
+        stopped = json.loads((folder / 'solver-001' / 'result.json').read_text())
+        self.assertEqual(stopped['status'], 'model_failure')
+        self.assertEqual(stopped['model_failure']['call'], 'call-001')
+        first = json.loads((folder / 'solver-001' / 'launch.json').read_text())
+        second = json.loads((folder / 'solver-002' / 'launch.json').read_text())
+        self.assertNotEqual(first['episode'], second['episode'])  # fresh work, io and Codex home
+        self.assertEqual(json.loads((folder / 'solver-002' / 'state.json').read_text())['calls'][0]['dir'],
+                         'call-001')
+        self.assertTrue((folder / 'solver-001' / 'io' / 'problem.md').is_file())
+
+    def test_restarts_run_out_and_the_run_is_discarded(self):
+        outputs, folder, _ = self.step(maximum=1, FAKE_FAILURES='9')
+        self.assertEqual(outputs['status'], 'discarded', outputs)
+        self.assertIn('model failure, no restart left (2 tries)', outputs['error'])
+        self.assertEqual((outputs['restarts'], outputs['model_failures']), (1, 2))
+        self.assertEqual(sorted(path.name for path in folder.iterdir() if path.name.startswith('solver-')),
+                         ['solver-001', 'solver-002'])
+
+    def test_off_the_harness_sees_the_failure(self):
+        outputs, folder, _ = self.step(restart=False, FAKE_FAILURES='1', FAKE_LATE='0.2')
+        self.assertEqual(outputs['status'], 'ok', outputs)
+        self.assertEqual((outputs['restarts'], outputs['model_failures']), (0, 0))
+        self.assertEqual(Path(outputs['folder']).name, 'solver-001')
+
+    def test_what_counts_as_a_failed_model_request(self):
+        for words in ('Reconnecting... 2/5 (stream disconnected before completion: x)',
+                      'Selected model is at capacity. Please try a different model.',
+                      'unexpected status 503 Service Unavailable: busy',
+                      'exceeded retry limit, last status: 429 Too Many Requests',
+                      '{"message": "x", "codexErrorInfo": {"httpConnectionFailed": {"httpStatusCode": 502}}}',
+                      'request timed out'):
+            with self.subTest(words=words):
+                self.assertEqual(cli_episode.model_failure_words([words]), words)
+        # The account's (a pause instead), the request's own, and paths are not.
+        for words in ("You've hit your usage limit. Try again later.", 'Run codex login',
+                      "Codex ran out of room in the model's context window.",
+                      'unexpected status 400 Bad Request: invalid input',
+                      'Error: cannot read /work/overloaded/notes.md'):
+            with self.subTest(words=words):
+                self.assertIsNone(cli_episode.model_failure_words([words]))

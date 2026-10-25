@@ -421,6 +421,7 @@ class PolicyTests(unittest.TestCase):
 
 
 # --- C4, C5, the -C fix, C8 (unit): the CLI transport -------------------------------------------
+# (told.json beside its output: in the harness-only folder, io/)
 TELL = '''HARNESS_API = "codex-cli-v1"
 import json, os, pathlib, subprocess, sys
 out = sys.argv[sys.argv.index("--output") + 1]
@@ -474,7 +475,7 @@ class TransportTests(CliFolder):
                                       problem_token_limit=123456.7, problem_timeout_seconds=43200,
                                       tell_limits=tell)
                 self.assertEqual(result["status"], "ok", result)
-                told = json.loads(self.solver("work", "told.json", name=name).read_text())
+                told = json.loads(self.solver("io", "told.json", name=name).read_text())
                 if tell:
                     self.assertEqual(told, {"MH_TOKEN_LIMIT": "123456", "MH_TIME_LIMIT_SECONDS": "43200",
                                             "MH_TOKEN_WEIGHTS": json.dumps({
@@ -621,8 +622,8 @@ class WorkMountLaunchTests(CliFolder):
         self.assertEqual((view["cwd"], view["TMPDIR"], view["CODEX_HOME"]),
                          ("/work", "/tmp", cli_episode.CODEX_HOME_MOUNT))
         self.assertEqual(view["told"], [])
-        self.assertIn(".harness-home", view["work"])
-        self.assertIn("problem.md", view["work"])
+        # /work holds the model's HOME alone: the problem and the output are in io/ beside it.
+        self.assertEqual(view["work"], [".harness-home"])
         self.assertIn(f"codex-daemon-{os.geteuid()}", view["tmp"])
         self.assertTrue(view["pid1"].endswith("bwrap"), view["pid1"])  # a PID namespace of its own
         self.assertIn("work", view["root"])

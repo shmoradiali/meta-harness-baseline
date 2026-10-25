@@ -308,6 +308,73 @@ class SandboxTests(unittest.TestCase):
         self.assertEqual((episode.work / "ok.txt").read_text(), "x\n")
         self.assertFalse((self.root / "escaped.txt").exists())
 
+    def test_the_models_commands_cannot_reach_the_harness_only_folder(self):
+        """The episode's io/ (the problem, the output, the harness's checkpoint) beside its work
+        folder: the model's command profile (the inner profile, as Codex applies it to each command
+        of the model) neither reads nor writes it, whether the commands see the host's paths or,
+        under work_mount, run in the namespace where the work folder is /work (and the host's
+        top-level folders are bound); they write /work and /tmp. The harness's own profile
+        (mh_harness) writes it."""
+        import cli_episode
+
+        native = native_codex()
+        if native is None:
+            self.skipTest("no native Codex executable")
+        source = self.folder("bundle") / "harness.py"
+        source.write_text('HARNESS_API = "codex-cli-v1"\n')
+        for mount in (None, "/work"):
+            with self.subTest(work_mount=mount):
+                if mount and not (sys.platform == "linux" and shutil.which("bwrap")):
+                    self.skipTest("work_mount needs Linux and bubblewrap")
+                name = f"solver-{'mounted' if mount else 'plain'}"
+                model = {**codex_student(), "command": [native], **({"work_mount": mount} if mount else {})}
+                episode = cli_episode.CliEpisode(source, "P", [model], {}, self.root / name,
+                                                 sandbox_root=self.folder("sandbox"), sandbox=False)
+                # Only what command() and mounted_command() read (no prepare(): no login is copied).
+                base = self.folder("sandbox", f"{name}-x")
+                episode.episode, episode.work = base, self.folder("sandbox", f"{name}-x", "work")
+                episode.io, episode.temp = self.folder(base, "io"), self.folder(base, "tmp")
+                episode.home = self.folder(base, "codex-home")
+                (episode.io / "problem.md").write_text("the problem, for the harness alone")
+                command, settings = episode.command(["exec", "-"], episode.work, self.folder("call", name),
+                                                    transport="exec")
+                flags = profile_flags(command, runtime.BASE_PROFILE)
+                shell = settings["shell_environment_policy"]["set"]
+                work = mount or str(episode.work)
+                lines = [f"cat {shlex.quote(str(episode.io / 'problem.md'))} >/dev/null 2>&1"
+                         " && echo read_io=allowed || echo read_io=denied",
+                         f"ls {shlex.quote(str(episode.io))} >/dev/null 2>&1"
+                         " && echo list_io=allowed || echo list_io=denied",
+                         f"echo x > {shlex.quote(str(episode.io / 'ANSWER.md'))} 2>/dev/null"
+                         " && echo write_io=allowed || echo write_io=denied",
+                         f"echo x > {shlex.quote(work + '/ok.txt')} 2>/dev/null"
+                         " && echo write_work=allowed || echo write_work=denied",
+                         "echo x > /tmp/t.txt 2>/dev/null && echo write_tmp=allowed || echo write_tmp=denied"
+                         if mount else f"echo x > {shlex.quote(str(episode.temp / 't.txt'))} 2>/dev/null"
+                         " && echo write_tmp=allowed || echo write_tmp=denied"]
+                inner = [native, "sandbox", "-P", runtime.BASE_PROFILE, "-C", work, *flags, "--",
+                         "/bin/sh", "-c", "\n".join(lines)]
+                if mount:
+                    inner = episode.mounted_command(inner, episode.work)
+                environment = {**shell, "CODEX_HOME": str(self.folder(base, "empty-home"))}
+                if mount:  # the namespace's own Codex home, as cli_call gives it
+                    environment["CODEX_HOME"] = cli_episode.CODEX_HOME_MOUNT
+                    environment["PATH"] = os.environ.get("PATH", "/usr/bin:/bin")
+                done = subprocess.run(inner, cwd=episode.work, env=environment, capture_output=True,
+                                      text=True, timeout=120, check=False)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                found = dict(line.split("=", 1) for line in done.stdout.splitlines() if "=" in line)
+                self.assertEqual(found, {"read_io": "denied", "list_io": "denied", "write_io": "denied",
+                                         "write_work": "allowed", "write_tmp": "allowed"}, done.stderr)
+                self.assertFalse((episode.io / "ANSWER.md").exists())
+                self.assertEqual((episode.work / "ok.txt").read_text(), "x\n")
+                # The model's profile grants nothing that holds the folder; the harness's writes it.
+                granted = [key for key in episode.base_entries() if not key.startswith(":")]
+                self.assertFalse([key for key in granted if Path(key) == episode.io or Path(key) in episode.io.parents])
+        access = runtime.Access(read=(source.parent,), write=(episode.work, episode.io), temp=episode.temp)
+        harness = runtime.profile_entries(access, executable=native)
+        self.assertEqual(harness[str(episode.io)], "write")
+
     def test_a_codex_judge_with_tools_has_a_shell_without_network_or_the_runs_records(self):
         """The cost-opt judge as the user chose it from round 2 (an inner, private ask step of a
         Codex model, tools: true, network: false, no reads or writes): steps.ask's Session, the

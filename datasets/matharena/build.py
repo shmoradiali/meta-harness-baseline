@@ -195,29 +195,26 @@ PROTOCOL = {
              "problem: the mean over its runs; expected performance: the mean over the problems",
 }
 # The search's problems since 2026-10-23, when the user cut round 1 of runs/search-20261022 to
-# about 200M weighted tokens (widened to 50 problems, then, that evening, expanded to 70 for a
-# whole round of about 200M): 35 answer and 35 proof problems of the 100 sampled. jobs/ and
-# reference.json's figures hold these; the judge's references, the calibration and
+# about 200M weighted tokens (then widened it to 50 problems): 25 answer and 25 proof problems of
+# the 100 sampled. They were expanded to 70 on 2026-10-23 and cut back to these 50 on 2026-10-25.
+# jobs/ and reference.json's figures hold these; the judge's references, the calibration and
 # MANIFEST.json's problems keep the whole sample. How they were chosen is MANIFEST.json's "cut"
 # (CUT_RULE).
 CUT = (
-    "answer-01", "answer-02", "answer-03", "answer-05", "answer-07", "answer-08", "answer-09",
-    "answer-11", "answer-12", "answer-14", "answer-16", "answer-17", "answer-18", "answer-19",
-    "answer-20", "answer-21", "answer-22", "answer-23", "answer-24", "answer-25", "answer-27",
-    "answer-28", "answer-29", "answer-30", "answer-31", "answer-33", "answer-34", "answer-35",
-    "answer-37", "answer-38", "answer-39", "answer-42", "answer-43", "answer-46", "answer-47",
-    "proof-01", "proof-02", "proof-04", "proof-05", "proof-08", "proof-09", "proof-10", "proof-12",
-    "proof-14", "proof-15", "proof-17", "proof-18", "proof-20", "proof-21", "proof-22", "proof-23",
-    "proof-25", "proof-28", "proof-29", "proof-31", "proof-32", "proof-33", "proof-34", "proof-35",
-    "proof-36", "proof-37", "proof-39", "proof-40", "proof-41", "proof-43", "proof-45", "proof-47",
-    "proof-50", "proof-51", "proof-52",
+    "answer-01", "answer-02", "answer-03", "answer-05", "answer-09", "answer-11", "answer-14",
+    "answer-17", "answer-18", "answer-19", "answer-21", "answer-23", "answer-24", "answer-25",
+    "answer-27", "answer-28", "answer-30", "answer-31", "answer-33", "answer-34", "answer-35",
+    "answer-39", "answer-43", "answer-46", "answer-47", "proof-01", "proof-02", "proof-09",
+    "proof-10", "proof-12", "proof-15", "proof-17", "proof-18", "proof-22", "proof-23", "proof-25",
+    "proof-28", "proof-29", "proof-31", "proof-33", "proof-34", "proof-35", "proof-37", "proof-40",
+    "proof-41", "proof-43", "proof-47", "proof-50", "proof-51", "proof-52",
 )
 CUT_RULE = ("per kind, the problems whose 4 runs in round 1 had all finished first, then those "
             "partly finished, then those started, then the rest, each group in the sample's "
-            "order (sha256(\"" + "mh-sample-v1:" + "\" + <set>-NN) in hex); the first 35 answer "
-            "and the first 35 proof problems are kept (2026-10-23: the user's cut of round 1 to "
-            "about 200M weighted tokens, widened to 50 problems, then expanded to 70 so that a "
-            "round costs about 200M; the cut problems' files are in jobs-cut/)")
+            "order (sha256(\"" + "mh-sample-v1:" + "\" + <set>-NN) in hex); the first 25 answer "
+            "and the first 25 proof problems are kept (2026-10-23: the user's cut of round 1 to "
+            "about 200M weighted tokens, widened to 50 problems; expanded to 70 on 2026-10-23, "
+            "cut back to these 50 on 2026-10-25; the cut problems' files are in jobs-cut/)")
 LABEL = f"MathArena: {MODEL_NAME}, its recorded runs on these {len(CUT)} problems"
 # matharena.ai's homepage on 2026-10-21 (all non-deprecated competitions; recomputed from the
 # Hugging Face outputs of its seven sets: 0.839572 and $0.742718).

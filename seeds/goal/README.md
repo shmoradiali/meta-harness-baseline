@@ -24,8 +24,8 @@ nonempty final agent message publish `ANSWER.md`. Commentary, asynchronous quest
 subagent answers, failed turns, provider errors, and partial progress are not accepted as answers.
 
 Beside the output it keeps `ANSWER.md.state.json` (thread checkpoint and fixed configuration),
-`ANSWER.md.events.jsonl` (raw bidirectional protocol), `ANSWER.md.stderr.log`, and `ANSWER.md.work/`
-(the model's working directory). Restart the same command to resume the saved thread. A different
+`ANSWER.md.events.jsonl` (raw bidirectional protocol) and `ANSWER.md.stderr.log`; in its own working
+directory, `ANSWER.md.work/` (the model's working directory). Restart the same command to resume the saved thread. A different
 problem/configuration cannot reuse that checkpoint. The answer and checkpoint use atomic writes.
 The output is published by the client, outside the model's working directory. The calling
 transport or local Codex configuration controls filesystem/network permissions.
