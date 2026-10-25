@@ -326,7 +326,7 @@ steps:
     kind: for_each
     items: assign(repeat(problems_in(folders.problems), k, "c"), "tier", "search", "harness", harness.folder)
     as: problem
-    parallel: 50          # the user's choice (2026-10-23), for speed, lowered only on many "at capacity" refusals; MathArena's concurrent_requests was 16
+    parallel: 32          # the user's choice (2026-10-25), after 50 at once met a 429 burst; MathArena's concurrent_requests is 16
     do:
     # Per run: the problem's kind and its weighted-token cap, the same in every round (limits).
     - id: setup

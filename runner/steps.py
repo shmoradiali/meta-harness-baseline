@@ -827,6 +827,16 @@ def run_harness(step, context):
         # A failed model request stopped this try: the next starts from scratch (harness_try),
         # unless the run is pausing or cancelled meanwhile (Continue then starts it).
         runtime.note(f"  {context.item_id}/{folder.name}: {record.get('error')}")
+        # Wait before the new try, as after any failed request (the first of
+        # runner.retries.waits_seconds, 60 s here, as the reference pipeline waits), so that a backend
+        # that refused many runs at once is not hit again at once by all of them (the user's
+        # choice, 2026-10-25). A pause or a cancel cuts the wait short.
+        waits = engine.runner_value(workflow, "retries", "waits_seconds") or [60]
+        deadline = time.monotonic() + float(waits[0])
+        while time.monotonic() < deadline and not (
+                context.cancel_event is not None and context.cancel_event.is_set()):
+            if runtime.INTERRUPT.event.wait(min(.5, max(0., deadline - time.monotonic()))):
+                break
         if runtime.INTERRUPT.is_set():
             reason = runtime.INTERRUPT.reason() or {}
             raise runtime.Interruption(reason.get("kind", "stopped"), reason.get("detail", ""))

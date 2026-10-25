@@ -2185,7 +2185,8 @@ flows:
 steps:
   solver: {kind: run_harness, api: codex-cli-v1, harness: '"HARNESS"', problem: '"Prove it."',
            models: [base_model], limits: limits}
-runner: {sandbox: false, restart_on_model_failure: RESTART, max_model_failure_restarts: MAXIMUM}
+runner: {sandbox: false, restart_on_model_failure: RESTART, max_model_failure_restarts: MAXIMUM,
+         retries: {waits_seconds: [0.05]}}
 """
 
 

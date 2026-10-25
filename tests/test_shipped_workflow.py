@@ -116,7 +116,7 @@ class ShippedCheckTests(unittest.TestCase):
         self.assertEqual(loaded.sections["limits"], {"problem_timeout_seconds": 43200,
                                                     "problem_token_limit": 50000000,
                                                     "cap_grace_seconds": 300, "max_parallel_calls": 4})
-        self.assertEqual(loaded.steps["evaluation"]["parallel"], 50)
+        self.assertEqual(loaded.steps["evaluation"]["parallel"], 32)  # the user's choice, 2026-10-25
         self.assertNotIn("set", loaded.steps["evaluation"])
         self.assertEqual(Path(loaded.folders["run"]), (SHIPPED.parent / "../runs/search-20261025").resolve())
         # A failed model request restarts the run from scratch, up to 5 times (then discarded).
