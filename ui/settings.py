@@ -41,7 +41,7 @@ EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 # sub_agents switch is the plain way to Codex's sub-agents.
 EFFORTS_BY_BACKEND = {"codex": list(EFFORTS), "claude": list(EFFORTS)}
 CLAUDE_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-haiku-4-5-20251001"]
-CODEX_MODELS = ["gpt-6.1-sol"]  # when this machine's Codex lists none
+CODEX_MODELS = ["gpt-6-astra", "gpt-6.1-sol"]  # when this machine's Codex lists none
 # Why a shipped file asks before it is written (the page then sends confirm_shipped).
 SHIPPED = (
     "{name} is a shipped, tracked workflow file. Saving into it changes the file every copy starts "

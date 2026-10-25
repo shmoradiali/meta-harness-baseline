@@ -1,7 +1,9 @@
-"""datasets/matharena/build.py, offline: the calibration items besides GPT-6.1 Sol's recorded runs,
-a sample of four other models' runs stratified by MathArena's points (every grade below full marks,
-a few full marks), of the runs MathArena's judge graded only; the rows API fallback's rows; and,
-when built, the calibration file itself. No network, no pyarrow, no model call."""
+"""datasets/matharena/build.py, offline: its two editions (August 2026 with GPT-6 Astra (low), the
+default, and September 2026 with GPT-6.1 Sol (max)); the calibration items besides the edition's
+model's recorded runs, a sample of four other models' runs stratified by MathArena's points (every
+grade below full marks, a few full marks), of the runs MathArena's judge graded only; the rows API
+fallback's rows; and, when built, the calibration file itself. No network, no pyarrow, no model
+call."""
 import hashlib
 import importlib.util
 import json
@@ -37,7 +39,9 @@ def problem_rows(prefix, count):
 
 def model_run(prefix, index, number, points):
     """A recorded run of MODEL as MathArena's data has it: its message, its one user turn and the
-    judged response, its cost at MODEL's prices, its points."""
+    judged response, its cost at MODEL's prices (1000 input tokens, 500 of them cached, and 100
+    output tokens), its points."""
+    prices = build.PRICES
     problem = f"Statement {prefix} {index}."
     message = (build.INSTRUCTIONS[prefix] + "\n\n" + problem + "\n\n"
                + build.time_block("2026-10-05T13:04:40+00:00"))
@@ -47,8 +51,9 @@ def model_run(prefix, index, number, points):
            "all_messages": json.dumps([{"role": "user", "content": message},
                                        {"role": "assistant", "type": "response",
                                         "content": answer}]),
-           "input_tokens": 1000, "output_tokens": 100, "cost": (2000 + 1000 - 1.9 * 500) / 1e6,
-           "input_cost_per_tokens": 2.0, "output_cost_per_tokens": 10.0}
+           "input_tokens": 1000, "output_tokens": 100,
+           "cost": (500 * prices["input"] + 500 * prices["cached_input"] + 100 * prices["output"]) / 1e6,
+           "input_cost_per_tokens": prices["input"], "output_cost_per_tokens": prices["output"]}
     return {**run, **graded(prefix, points)}
 
 
@@ -205,25 +210,27 @@ class RowsApiTests(unittest.TestCase):
     def test_the_pinned_rows_in_pages_of_ten(self):
         asked = []
 
+        places = build.SOURCES[f"{ANSWERS}_outputs"][3]
+        other = places[DEEPSEEK][0]  # another model's first row, whose conversation the API cut
+
         def fetch(url):
             query = dict(part.split("=", 1) for part in url.split("?", 1)[1].split("&"))
             first, length = int(query["offset"]), int(query["length"])
             asked.append((query["dataset"], first, length))
             rows = [{"row_idx": number,
-                     "truncated_cells": ["all_messages"] if number == 106 else [],
+                     "truncated_cells": ["all_messages"] if number == other else [],
                      "row": {"model_config": "x", "all_messages": "[...]", "answer": str(number)}}
                     for number in range(first, first + length)]
             return json.dumps({"rows": rows}).encode("utf-8")
 
         with patch.object(build, "fetch", side_effect=fetch):
             rows = build.rows_outputs_api(f"{ANSWERS}_outputs")
-        places = build.SOURCES[f"{ANSWERS}_outputs"][3]
         self.assertEqual(sorted(rows), sorted(number for first, count in places.values()
                                               for number in range(first, first + count)))
         self.assertTrue(all(length <= 10 for _, _, length in asked))
-        self.assertEqual(rows[423]["all_messages"], "[...]")  # MODEL's: its message is checked
-        self.assertNotIn("all_messages", rows[106])
-        self.assertEqual(rows[106]["answer"], "106")
+        self.assertEqual(rows[places[MODEL][0]]["all_messages"], "[...]")  # MODEL's: its message is checked
+        self.assertNotIn("all_messages", rows[other])
+        self.assertEqual(rows[other]["answer"], str(other))
 
         def cut(url):
             return json.dumps({"rows": [{"row_idx": 0, "truncated_cells": ["answer"],
@@ -233,10 +240,50 @@ class RowsApiTests(unittest.TestCase):
             build.rows_api(f"{ANSWERS}_outputs", 0, 1, unused=("all_messages",))
 
 
+class EditionTests(unittest.TestCase):
+    """August 2026 by default (the search's problems since 2026-10-25), September 2026 behind
+    --edition 0926 (use()), each with its own folders, and each tracked manifest its edition's."""
+
+    def tearDown(self):
+        build.use("0826")
+
+    def test_the_default_is_august_and_september_an_option(self):
+        self.assertEqual((build.EDITION, build.MODEL, build.KEEP, build.CUT, build.JOBS, build.MANIFEST),
+                         ("0826", "openai/gpt-6-astra-low", 25, None, ROOT / "jobs", DATA / "MANIFEST.json"))
+        self.assertEqual((build.PRICES, build.WEIGHTED_PER_USD), ({"input": 10.0, "cached_input": 1.0,
+                                                                   "output": 50.0}, 1e5))
+        build.use("0926")
+        self.assertEqual((build.EDITION, build.MODEL, build.KEEP, len(build.CUT), build.JOBS, build.MANIFEST),
+                         ("0926", "openai/gpt-61-sol", 50, 50, ROOT / "jobs-0926", DATA / "0926" / "MANIFEST.json"))
+        self.assertEqual((build.REFERENCES, build.CALIBRATION),
+                         (DATA / "0926" / "references", DATA / "0926" / "calibration" / "items.json"))
+        self.assertEqual(build.WEIGHTED_PER_USD, 5e5)
+        build.use("0826")
+        self.assertEqual((build.MODEL, build.REFERENCES), ("openai/gpt-6-astra-low", DATA / "references"))
+
+    def test_each_tracked_manifest_is_its_editions(self):
+        for edition, (month, model, problems) in {"0826": ("August 2026", MODEL, 50),
+                                                  "0926": ("September 2026", "openai/gpt-61-sol", 100)}.items():
+            with self.subTest(edition=edition):
+                build.use(edition)
+                manifest = json.loads(build.MANIFEST.read_text(encoding="utf-8"))
+                self.assertIn(month, manifest["name"])
+                self.assertEqual({name: source["revision"] for name, source in manifest["sources"].items()},
+                                 {name: source[0] for name, source in build.SOURCES.items()})
+                self.assertEqual(manifest["protocol"], build.protocol())
+                self.assertEqual(manifest["code"], build.code_of(build.CODE_FILES))
+                self.assertTrue(manifest["protocol"]["model"].startswith(model))
+                self.assertEqual(len(manifest["problems"]), problems)
+                reference = json.loads(build.REFERENCE.read_text(encoding="utf-8"))
+                self.assertEqual(reference["label"], f"MathArena: {build.MODEL_NAME}, its recorded runs on "
+                                                     "these 50 problems")
+                self.assertEqual(len(reference["per_problem"]), 50)
+
+
 @unittest.skipUnless(CALIBRATION.is_file(), "built locally (datasets/matharena/build.py)")
 class BuiltCalibrationTests(unittest.TestCase):
-    """The calibration file build.py wrote: GPT-6.1 Sol's 200 runs as before, and other models'
-    wrong answers and low proof grades, which a judge more lenient than MathArena's would raise."""
+    """The calibration file build.py wrote: GPT-6 Astra (low)'s 100 runs, and other models' wrong
+    answers and low proof grades, which a judge more lenient than MathArena's would raise."""
 
     def test_the_calibration_covers_wrong_answers_and_low_proof_grades(self):
         manifest = json.loads((DATA / "MANIFEST.json").read_text(encoding="utf-8"))
@@ -249,8 +296,8 @@ class BuiltCalibrationTests(unittest.TestCase):
             models = counts.setdefault(stratum, {})
             models[item["model"]] = models.get(item["model"], 0) + 1
         self.assertEqual(counts, manifest["calibration"]["runs"])
-        self.assertEqual([item["model"] for item in items[:200]], [MODEL] * 200)
-        self.assertNotIn(MODEL, [item["model"] for item in items[200:]])
+        self.assertEqual([item["model"] for item in items[:100]], [MODEL] * 100)
+        self.assertNotIn(MODEL, [item["model"] for item in items[100:]])
         for item in items:
             tag = "" if item["model"] == MODEL else build.OTHER_MODELS[item["model"]] + "-"
             self.assertEqual(item["id"], f"{item['base']}-{tag}r{item['run']}")
@@ -259,13 +306,12 @@ class BuiltCalibrationTests(unittest.TestCase):
                              item["student_answer"].strip() + "\n" * (item["model"] == ARGON))
         ids = {item["id"] for item in items}
         self.assertEqual(len(ids), len(items))
-        self.assertFalse({"proof-34-m2-r0", "proof-37-m2-r1"} & ids)  # manual adjudications
+        # No judge graded these: an empty answer, a run without a grade, an empty response.
+        self.assertFalse({"answer-49-m2-r0", "proof-54-m2-r0", "proof-22-m4-r0"} & ids)
         others = {stratum: sum(count for model, count in models.items() if model != MODEL)
                   for stratum, models in counts.items()}
-        self.assertGreaterEqual(others["answer 0/1"], 150)
-        self.assertGreaterEqual(others["proof 0/3"], 100)
-        self.assertEqual(others["proof 1/3"], 2)
-        self.assertGreaterEqual(others["proof 2/3"], 100)
+        self.assertEqual((others["answer 0/1"], others["proof 0/3"], others["proof 2/3"]), (65, 36, 54))
+        self.assertNotIn("proof 1/3", others)
         self.assertEqual((others["answer 1/1"], others["proof 3/3"]), (25, 25))
 
 

@@ -19,26 +19,27 @@ You are scored on whether or not you get the final answer correct.
 If you cannot find a solution, make a best guess and explain your reasoning. If your guess is correct, you will get full credit.
 
 
-Work over \(\mathbb C\). Let \(S=\mathbb C[x,y,z]\) and let
-\[
-J=\bigl((x)+(y,z)^2\bigr)^2+(y^3-xz)\subset S,
-\]
-where sums and powers are operations on ideals. The quotient \(S/J\) has complex dimension \(12\). Let \(X=\operatorname{Hilb}^{12}(\mathbb C^3)\), the scheme parametrizing ideals of colength \(12\) in \(S\), and put \(P=[J]\).
+Let \(X\) be a smooth projective complex fourfold deformation equivalent to \(S^{[2]}\), where \(S\) is a K3 surface (a simply connected smooth projective complex surface with trivial canonical bundle) and \(S^{[2]}\) parametrizes length-two zero-dimensional subschemes of \(S\). All cohomology below is singular cohomology, and multiplication means cup product.
 
-Use the following critical-locus presentation to specify the Behrend-function normalization. Set \(V=\mathbb C^{12}\). Let \(\widetilde M\subset\operatorname{End}(V)^3\times V\) consist of quadruples \((A,B,C,v)\) such that the vectors \(W(A,B,C)v\), as \(W\) ranges over all words in three noncommuting letters, including the empty word, span \(V\). No commutativity condition is imposed on \(A,B,C\) in \(\widetilde M\). The group \(\operatorname{GL}(V)\) acts by
+Write \(( , )\) for the Beauville–Bogomolov form, positive on ample classes and normalized by
 \[
-g\cdot(A,B,C,v)=(gAg^{-1},gBg^{-1},gCg^{-1},gv).
+\int_X xyzw=(x,y)(z,w)+(x,z)(y,w)+(x,w)(y,z)
 \]
-The quotient \(M=\widetilde M/\operatorname{GL}(V)\) is smooth of complex dimension \(300\). Define
+for \(x,y,z,w\) in \(H^2(X,\mathbb Q)\). Here \(H^2(X,\mathbb Q)\) has dimension 23, and cup product identifies its symmetric square with \(H^4(X,\mathbb Q)\). Define \(q^\vee\) in \(H^4(X,\mathbb Q)\) by
 \[
-f([A,B,C,v])=\operatorname{Tr}(A(BC-CB)).
+\int_X xyq^\vee=25(x,y)
 \]
-The scheme cut out by \(df=0\) is naturally \(X\). Under any identification \(S/J\cong V\), the point \(P\) is represented by multiplication by \(x,y,z\) and the vector \(\overline 1\).
+for all \(x,y\) in \(H^2(X,\mathbb Q)\).
 
-For sufficiently small \(\epsilon>0\) and nonzero \(\eta\in\mathbb C\) with \(0<|\eta|\ll\epsilon\), let \(F_P=f^{-1}(\eta)\cap B_\epsilon(P)\) be the local Milnor fiber, where the ball is taken in local analytic coordinates on \(M\). Write
+Choose integral classes \(u_1,u_2,v_1,v_2\) whose only nonzero pairings are \((u_1,u_2)=(v_1,v_2)=1\) and their symmetric reversals. Put \(\lambda=u_1+5u_2\) and \(b=v_1+v_2\). Assume \(\lambda\) is ample. For each \(k\), let \(H^{k,k}_{\mathbb Q}(X)\) denote the intersection of \(H^{2k}(X,\mathbb Q)\) with the Hodge summand \(H^{k,k}(X)\) in complex cohomology. Assume
 \[
-\chi(F_P)=\sum_{j\ge0}(-1)^j\dim_{\mathbb Q}H^j(F_P,\mathbb Q),
-\qquad
-\nu_X(P)=(-1)^{\dim_{\mathbb C}M}(1-\chi(F_P)),
+H^{1,1}_{\mathbb Q}(X)=\mathbb Q\lambda,\qquad
+H^{2,2}_{\mathbb Q}(X)=\mathbb Q\lambda^2\oplus\mathbb Qq^\vee,\qquad
+H^{3,3}_{\mathbb Q}(X)=\mathbb Q\lambda^3.
 \]
-using ordinary cohomology, including \(H^0\). What is the exact integer \(\nu_X(P)\)?
+
+Let \(K^0_{\mathrm{top}}(X)\) be the Grothendieck group of complex topological vector bundles on \(X\). Use the Chern character normalized by \(\operatorname{ch}(L)=\exp(c_1(L))\) for a line bundle \(L\). Let \(I\) be the positive generator of the subgroup of \(\mathbb Z\) consisting of ranks of all virtual classes \(v\) in \(K^0_{\mathrm{top}}(X)\) such that, for every \(k=0,1,2,3,4\), the degree-\(2k\) component of
+\[
+\exp(b/5)\operatorname{ch}(v)
+\]
+belongs to \(H^{k,k}_{\mathbb Q}(X)\). The exponential is computed using cup products and truncated above degree eight. What is \(I\)?

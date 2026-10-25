@@ -14,8 +14,11 @@ The main challenge is mathematical reasoning. Therefore, the tools might not eve
 Use them only if you think they will help you solve the problem.
 
 
-For every integer \(n\geq 1\), every nonempty compact smooth manifold \(M\) of dimension \(2n\) without boundary, every smooth closed nondegenerate differential \(2\)-form \(\omega\) on \(M\), and every smooth function \(H:(\mathbb{R}/\mathbb{Z})\times M\to\mathbb{R}\), the following assertion holds. Define the time-dependent vector field \(X_{H_t}\) by \(\iota_{X_{H_t}}\omega=d_xH(t,\cdot)\), and let \(\varphi_H^1:M\to M\) be its time-one flow map. There exists a smooth function \(f:M\to\mathbb{R}\) such that
+Let \(\mathsf{Sp}\) denote the category of spectra, with smash product \(\wedge=\wedge_{\mathbb{S}}\) over the sphere spectrum \(\mathbb{S}\), and let \(0\) denote the contractible spectrum. For a spectrum \(E\), define its Bousfield class by
 \[
-\#\{x\in M:df_x=0\}\leq\#\{x\in M:\varphi_H^1(x)=x\}.
+\langle E\rangle=\{Z\in\mathsf{Sp}:E\wedge Z\simeq 0\},
 \]
-Here \(\#A\) denotes the number of distinct elements of \(A\) when \(A\) is finite and denotes \(+\infty\) otherwise, with inequalities interpreted in the extended nonnegative real numbers.
+where equality of Bousfield classes means that they contain exactly the same spectra up to equivalence. For each integer \(n\geq 1\), write \(E^{\wedge n}\) for the smash product of \(n\) copies of \(E\). For every spectrum \(E\) and every integer \(n\geq 2\),
+\[
+\langle E^{\wedge n}\rangle=\langle E^{\wedge(n+1)}\rangle.
+\]

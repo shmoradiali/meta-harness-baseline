@@ -14,4 +14,7 @@ The main challenge is mathematical reasoning. Therefore, the tools might not eve
 Use them only if you think they will help you solve the problem.
 
 
-Let \(\Omega\) be a finite set, and let \(\operatorname{Sym}(\Omega)\) denote its group of permutations. A subgroup \(G\leq\operatorname{Sym}(\Omega)\) is primitive if it is transitive and the only partitions of \(\Omega\) preserved by \(G\) are the partition into singletons and the partition with one part. For \(S\subseteq\Omega\), define its pointwise stabiliser by \(G_{(S)}=\{g\in G:g(s)=s\text{ for every }s\in S\}\). A base is a subset \(S\) with \(G_{(S)}=\{1\}\), and the base size \(b(G)\) is the minimum cardinality of a base. Suppose that \(G\leq\operatorname{Sym}(\Omega)\) is primitive and \(b(G)=2\). Define the simple graph \(\Sigma(G)\) on \(\Omega\) by joining distinct vertices \(x,y\) exactly when \(G_{(\{x,y\})}=\{1\}\). Then, for every \(\alpha,\beta\in\Omega\), there exists a vertex of \(\Sigma(G)\) adjacent to both \(\alpha\) and \(\beta\).
+For every finite simple graph \(G=(V,E)\) with \(V\ne\varnothing\) and every integer \(r\), if \(D(G,r)=0\), then \(r\in\{0,-2\}\). Here a graph is simple if its edges are unordered pairs of distinct vertices, a subset \(S\subseteq V\) is dominating if every vertex in \(V\setminus S\) is adjacent to some vertex of \(S\), and its domination polynomial is
+\[
+D(G,x)=\sum_{\substack{S\subseteq V\\ S\text{ is dominating}}}x^{|S|}.
+\]

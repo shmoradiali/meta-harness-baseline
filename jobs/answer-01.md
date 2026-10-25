@@ -19,16 +19,30 @@ You are scored on whether or not you get the final answer correct.
 If you cannot find a solution, make a best guess and explain your reasoning. If your guess is correct, you will get full credit.
 
 
-For a positive integer \(s\), consider the following iteration in exact real arithmetic. Let \(n\ge1\), let \(A\in\mathbb R^{n\times n}\) satisfy \(A^\top=A\) and \(v^\top Av>0\) for every nonzero \(v\in\mathbb R^n\), and choose \(b,x_0\in\mathbb R^n\). Define
+Let \(\Omega\) be either \(\mathbb T^2=(\mathbb R/\mathbb Z)^2\), with volume one, or \(\mathbb R^2\), with Lebesgue measure. For \(0<\nu<e^{-1}\), consider the unforced incompressible Navier–Stokes equations
 \[
-x_*=A^{-1}b,\qquad r_k=b-Ax_k,\qquad \|v\|_A=(v^\top Av)^{1/2}.
+\partial_tu^\nu+u^\nu\cdot\nabla u^\nu+\nabla\pi^\nu=\nu\Delta u^\nu,\qquad \nabla\cdot u^\nu=0,\qquad u^\nu(0)=u_0^\nu.
 \]
-If \(r_k=0\), terminate. Otherwise, set
+Take distributional solutions belonging to \(L^\infty(0,S;L^2(\Omega;\mathbb R^2))\cap L^2(0,S;H^1(\Omega;\mathbb R^2))\) for every finite \(S>0\), attaining their initial data strongly in \(L^2\), and satisfying
 \[
-\mathcal K_s(A,r_k)=\operatorname{span}\{r_k,Ar_k,\ldots,A^{s-1}r_k\}
+\frac12\|u^\nu(t)\|_2^2+\nu\int_0^t\|\nabla u^\nu(s)\|_2^2\,ds\leq\frac12\|u_0^\nu\|_2^2.
 \]
-and let \(x_{k+1}\) be the unique minimizer of \(\|x_*-z\|_A\) over \(z\in x_k+\mathcal K_s(A,r_k)\). Each such minimization is one restart block, so \(k\) counts blocks. For a nonterminating orbit, define
+Here \(H^1\) consists of square-integrable functions with square-integrable weak first derivatives, and all spatial norms are over \(\Omega\).
+
+Write \(\omega^\nu=\partial_1u_2^\nu-\partial_2u_1^\nu\). For parameters \(1<p<\infty\) and \(M>0\), suppose the initial vorticities are finite signed measures admitting decompositions
 \[
-y_k=\frac{r_k}{\|r_k\|_2},\qquad \|v\|_2=(v^\top v)^{1/2}.
+\omega_0^\nu=\mu_0^\nu+f_0^\nu,
 \]
-Determine the smallest positive integer \(s\) for which there exist \(n,A,b,x_0\) as above such that \(r_k\ne0\) for every \(k\ge0\), but \((y_{2k})_{k\ge0}\) does not converge in Euclidean norm. Return \(+\infty\) if no such integer exists.
+where \(\mu_0^\nu\) is a finite nonnegative measure and \(f_0^\nu\in L^1(\Omega)\cap L^p(\Omega)\), with
+\[
+\sup_{0<\nu<e^{-1}}\bigl(\|u_0^\nu\|_2+|\omega_0^\nu|(\Omega)+\|f_0^\nu\|_1+\|f_0^\nu\|_p\bigr)\leq M.
+\]
+The notation \(|\omega_0^\nu|(\Omega)\) denotes total variation. Initial data may depend arbitrarily on \(\nu\) subject to these bounds. Define
+\[
+D_\nu=\nu\int_{1/2}^{1}\|\omega^\nu(t)\|_2^2\,dt.
+\]
+Call \(q\geq0\) admissible if, for every \(p,M\), there exist constants \(C>0\) and \(\nu_0\in(0,e^{-1})\), depending only on \(q,p,M\), such that
+\[
+D_\nu\leq C[\log(1/\nu)]^{-q}\qquad(0<\nu<\nu_0)
+\]
+holds for both choices of \(\Omega\) and every family satisfying the assumptions. The logarithm is natural. What is the supremum of the admissible exponents?

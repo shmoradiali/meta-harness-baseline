@@ -20,7 +20,7 @@ A judge scores each run on the text the harness returns and nothing else. That t
 
 ## Cost, goal and limits
 
-A run's cost is the weighted number of tokens of all its model requests, compaction requests and retries included. A fresh input token counts 1, a cached input token 0.05, a cache-write token 1.25, and an output or reasoning token 5.
+A run's cost is the weighted number of tokens of all its model requests, compaction requests and retries included. A fresh input token counts 1, a cached input token 0.1, a cache-write token 1.25, and an output or reasoning token 5.
 
 The goal is the highest expected score. You should examine the failed problems carefully and design general approaches to tackle them, without lossing scores elsewhere. A round's expected score is the mean over problems of the mean score of each problem's runs (index.md: expected_performance). Its expected cost, the same mean of the runs' costs (expected_cost), is reported, but it is not bounded. Single runs are noisy, so judge a change by its effect across problems and runs.
 

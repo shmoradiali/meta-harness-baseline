@@ -7,7 +7,10 @@ answer, a private CODEX_HOME, and (unless --no-isolation) a network namespace of
 (`bwrap --unshare-net`). As the evaluator lays a run out, the harness works in work/ and gets its
 problem and output in io/ beside it. It records every request and checks the first one: the one-line
 instructions, exactly one user message equal to the harness's message, the tools exec_command and
-write_stdin, reasoning {effort, summary auto}, no text.verbosity, parallel_tool_calls true.
+write_stdin, reasoning {effort, summary auto}, no text.verbosity, parallel_tool_calls true; and the
+context window Codex counts in its session (model_context_window), which must be the one the
+harness's settings put in effect (model_context_window, at most the catalog's max_context_window,
+of which Codex counts effective_context_window_percent: 997,500 tokens).
 
 Every check passes with or without the evaluator: the harness's own settings leave out the
 permissions text, the environment context and the request_user_input tool. With --runner DIR
@@ -167,12 +170,35 @@ def checks(request, message, effort, instructions):
     }
 
 
+def counted_window(home):
+    """The context window Codex counted for the session (the model_context_window of the first
+    task_started event in the session files of its home), or None."""
+    for path in sorted((home / "sessions").rglob("*.jsonl")):
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            payload = event.get("payload") if isinstance(event, dict) else None
+            if isinstance(payload, dict) and payload.get("type") == "task_started":
+                return payload.get("model_context_window")
+    return None
+
+
+def expected_window(harness):
+    """The context window the harness's settings put in effect: its model_context_window, at most
+    its catalog's max_context_window, of which Codex counts effective_context_window_percent."""
+    entry = json.loads((HERE / "catalog.json").read_text(encoding="utf-8"))["models"][0]
+    window = min(dict(harness.SETTINGS)["model_context_window"], entry["max_context_window"])
+    return window * entry["effective_context_window_percent"] // 100
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--codex", default="codex", help="the real Codex CLI (default: on PATH)")
-    parser.add_argument("--model", default="gpt-6.1-sol")
-    parser.add_argument("--reasoning-effort", default="max")
+    parser.add_argument("--model", default="gpt-6-astra")
+    parser.add_argument("--reasoning-effort", default="low")
     parser.add_argument("--problem", help="a problem file (default: a short sample problem)")
     parser.add_argument("--runner", help="the evaluator's runner folder")
     parser.add_argument("--workflow", help="the workflow file whose settings the evaluator applies")
@@ -248,6 +274,8 @@ def main(argv=None):
         commands = [json.loads(line) for line in text(folder / "commands.jsonl").splitlines()]
         found = checks(log[0], state["message"], args.reasoning_effort,
                        harness.INSTRUCTIONS) if log else {"a request was made": False}
+        window = expected_window(harness)
+        found[f"the context window in effect is {window:,}"] = counted_window(home) == window
         found["the harness exited 0"] = code == 0
         found["the output is the answer"] = output.is_file() and output.read_text(
             encoding="utf-8") == harness.final_answer(ANSWER)

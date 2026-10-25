@@ -1135,11 +1135,11 @@ steps:
         found = ledger.workflow_students(text)
         self.assertEqual(
             [(s["student"], s["slot"], s["model"], s["backend"]) for s in found],
-            [(1, "base_model", "gpt-6.1-sol", "codex")],  # one base model since 2026-10-08
+            [(1, "base_model", "gpt-6-astra", "codex")],  # one base model since 2026-10-08
         )
         self.assertEqual(
             found[0]["weights"],
-            {"fresh_input": 1.0, "cached_input": 0.05, "cache_write": 1.25, "output": 5.0},
+            {"fresh_input": 1.0, "cached_input": 0.1, "cache_write": 1.25, "output": 5.0},
         )
     def test_spend_adds_up_by_role_and_by_model(self):
         codex_call(self.proposals / "call-001", codex_events(), role="proposer", model=PROPOSER)

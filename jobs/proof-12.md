@@ -14,12 +14,7 @@ The main challenge is mathematical reasoning. Therefore, the tools might not eve
 Use them only if you think they will help you solve the problem.
 
 
-For every smooth connected manifold \(M\) without boundary, of finite dimension \(n\geq 1\), every smooth constant-rank distribution \(\Delta\subset TM\), and every point \(q_0\in M\), the following assertion holds, provided \(\Delta\) is bracket-generating. Bracket-generating means that, at every \(q\in M\), the values of local smooth vector fields taking values in \(\Delta\), together with all their iterated Lie brackets, span \(T_qM\). Using an auxiliary smooth Riemannian metric to define Sobolev curves, let
+All graphs considered here are finite, simple, and undirected, and copies of graphs are not required to be induced. A forest is a graph with no cycles. For a graph \(H\), let \(E(H)\) be its edge set, and let \(K_N\) be the complete graph on \(N\) vertices. Define \(R(H,2)\) to be the least positive integer \(N\) such that every coloring of \(E(K_N)\) with two colors contains a monochromatic copy of \(H\). For an integer \(k\geq 2\) dividing \(|E(H)|\), write \(\mathbb{Z}_k=\mathbb{Z}/k\mathbb{Z}\), and define \(R(H,\mathbb{Z}_k)\) to be the least positive integer \(N\) such that every map \(w:E(K_N)\to\mathbb{Z}_k\) admits a copy \(H'\) of \(H\) with \(\sum_{e\in E(H')}w(e)=0\) in \(\mathbb{Z}_k\). For a positive integer \(t\), let \(tH\) denote the vertex-disjoint union of \(t\) copies of \(H\). For every forest \(F\) with \(m=|E(F)|\geq 1\), there exists an integer \(T\geq 2\) such that for every integer \(t\geq T\),
 \[
-\Omega_{q_0}=\{\gamma\in W^{1,2}([0,1],M):\gamma(0)=q_0,\ \dot\gamma(t)\in\Delta_{\gamma(t)}\text{ for almost every }t\},
+R(tF,\mathbb{Z}_{mt})=R(tF,2).
 \]
-with its natural Hilbert manifold structure, and define the smooth endpoint map \(\mathcal E_{q_0}:\Omega_{q_0}\to M\) by \(\mathcal E_{q_0}(\gamma)=\gamma(1)\). Call \(\gamma\) singular when the differential \(D_\gamma\mathcal E_{q_0}:T_\gamma\Omega_{q_0}\to T_{\gamma(1)}M\) is not surjective. Then
-\[
-\{\gamma(1):\gamma\in\Omega_{q_0}\text{ is singular}\}
-\]
-is a null set in \(M\). Here a subset \(S\subset M\) is a null set if, for every smooth coordinate chart \(\varphi:U\to\mathbb R^n\), the set \(\varphi(S\cap U)\) has \(n\)-dimensional Lebesgue outer measure zero.

@@ -19,20 +19,29 @@ You are scored on whether or not you get the final answer correct.
 If you cannot find a solution, make a best guess and explain your reasoning. If your guess is correct, you will get full credit.
 
 
-Let \((M,J,g)\) be a compact connected complex manifold of complex dimension \(n\geq1\), equipped with a Hermitian metric, and set \(\omega(X,Y)=g(JX,Y)\). For a connection \(D\), use the torsion and curvature conventions
+Work over \(\mathbb C\) with rational constructible sheaves in the analytic topology and the middle perverse t-structure. All sheaf functors below are derived. Let \(V=\mathbb C^3\), \(G=\mathrm{PGL}(V)\), and let \(\mathcal F\) be the variety of flags \((L,H)\) with \(L\subset H\subset V\), \(\dim L=1\), and \(\dim H=2\). Define
 \[
-T^D(X,Y)=D_XY-D_YX-[X,Y],\qquad R^D(X,Y)Z=D_XD_YZ-D_YD_XZ-D_{[X,Y]}Z.
+X=\overline{\{([A],[\bigwedge^2 A]):A\in\mathrm{GL}(V)\}}
+\subset \mathbb P(\operatorname{End}V)\times\mathbb P(\operatorname{End}(\bigwedge^2V)),
 \]
-The Chern connection \(\nabla^C\) is the unique connection preserving \(g\) and \(J\) whose torsion satisfies \(T^C(X,\overline Y)=0\) for vectors \(X,Y\) of type \((1,0)\). The Bismut connection \(\nabla^b\) is the unique connection preserving \(g\) and \(J\) for which \(g(T^b(X,Y),Z)\) is alternating in the real tangent vectors \(X,Y,Z\).
+where the bar denotes Zariski closure. Identify \(G\) with the open locus where \(A\) is invertible. Let \(G_{\mathrm{rs}}\subset G\) consist of classes represented by matrices with three distinct eigenvalues. Ordering their three eigenlines defines a principal \(S_3\)-cover of \(G_{\mathrm{rs}}\). Let \(\mathcal L\) be the rank-one local system associated to the sign representation of this cover. For the open embedding \(u:G_{\mathrm{rs}}\hookrightarrow X\), set \(\mathcal S=u_{!*}(\mathcal L[8])\). Here \([d]\) denotes cohomological shift, and \(u_{!*}\) is the perverse intermediate extension, characterized by having no nonzero subobject or quotient supported on \(X\setminus G_{\mathrm{rs}}\).
 
-Extend \(g\) complex bilinearly. In any local frame \(e_1,\ldots,e_n\) of the \(i\)-eigenbundle \(T^{1,0}M\) of \(J\) satisfying \(g(e_i,\overline e_j)=\delta_{ij}\), define
+Put \(Z=\mathcal F\times\mathcal F\). The closed embedding \(i:Z\hookrightarrow X\) is specified by
 \[
-T^C(e_s,e_t)=\sum_{k=1}^n T^k_{st}e_k,\qquad B_{i\bar j}=\sum_{s,t=1}^n T^j_{st}\overline{T^i_{st}}.
+i((L_1,H_1),(L_2,H_2))=([A],[D]),
 \]
-The rank of this Hermitian matrix is independent of the chosen unitary frame.
+where the rank-one maps \(A:V\to V\) and \(D:\bigwedge^2V\to\bigwedge^2V\), each determined up to a nonzero scalar, satisfy
+\[
+\operatorname{im}A=L_1,\qquad \ker A=H_2,\qquad
+\operatorname{im}D=\bigwedge^2H_1,\qquad \ker D=L_2\wedge V.
+\]
+Two flags \((L,H)\) and \((L',H')\) are opposite if \(L\oplus H'=V\) and \(L'\oplus H=V\). Let \(E\subset\mathcal F^3\) consist of triples \((F_1,F_2,F_3)\) for which \(F_2\) and \(F_3\) are opposite. Define \(a,b:E\to Z\) by
+\[
+a(F_1,F_2,F_3)=(F_1,F_2),\qquad b(F_1,F_2,F_3)=(F_1,F_3),
+\]
+and set \(\mathcal K=b_!a^*i^!\mathcal S\), where \(i^!\) is exceptional inverse image and \(b_!\) is direct image with proper supports.
 
-Determine the least positive integer \(n\) for which such a manifold and metric can simultaneously satisfy
+Let \(\delta:\mathcal F\hookrightarrow Z\) be the diagonal embedding and \(\mathcal D=\delta_*\mathbb Q_{\mathcal F}[3]\). For a perverse sheaf \(P\), write \([P:\mathcal D]\) for the multiplicity of the simple perverse sheaf \(\mathcal D\) in a Jordan–Hölder series of \(P\). Compute the integer
 \[
-d(\omega^{n-1})=0,\qquad \nabla^bT^b=0,\qquad \operatorname{rank}B=n\text{ at every point},\qquad R^C\not\equiv0.
+\sum_{m\in\mathbb Z}[{}^pH^m(\mathcal K):\mathcal D].
 \]
-Here \(\omega^{n-1}\) is the wedge product of \(n-1\) copies of \(\omega\), with \(\omega^0=1\). Return only the integer.

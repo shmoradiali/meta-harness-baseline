@@ -14,4 +14,16 @@ The main challenge is mathematical reasoning. Therefore, the tools might not eve
 Use them only if you think they will help you solve the problem.
 
 
-For a prime power \(q\), put \(K=\mathbb F_q\) and \(E=\mathbb F_{q^5}\). A five-dimensional finite semifield over \(K\) means a five-dimensional \(K\)-vector space \(V\) with a \(K\)-bilinear multiplication \(*\), a multiplicative identity, and the property that \(x*y=0\) implies \(x=0\) or \(y=0\). Two multiplications \(*\) on \(V\) and \(\diamond\) on \(E\) are isotopic if there are additive bijections \(A,B,C:V\to E\) such that \(A(x)\diamond B(y)=C(x*y)\) for all \(x,y\in V\); the multiplication on \(E\) need not have an identity. For \(c\in E^\times\), define \(N_{E/K}(c)=c^{1+q+q^2+q^3+q^4}\). For \(s,t\in\{1,2,3,4\}\) with \(s\ne t\) and \(N_{E/K}(c)\ne1\), define the multiplication \(\mu_{c,s,t}(x,y)=xy-cx^{q^t}y^{q^s}\) on \(E\). There exists an integer \(Q\ge1\) such that, for every prime power \(q>Q\), every five-dimensional finite semifield over \(\mathbb F_q\) is isotopic either to ordinary field multiplication on \(\mathbb F_{q^5}\) or to one of the multiplications \(\mu_{c,s,t}\).
+Let \((X,d)\) be any nonempty compact metric space and let \(T:X\to X\) be a homeomorphism. Suppose that the system is topologically transitive: for every two nonempty open sets \(U,V\subset X\), there is an integer \(n\geq 0\) such that \(U\cap T^{-n}V\neq\varnothing\). Suppose also that the system is null in the following sense. For a finite open cover \(\mathcal U\) of \(X\), let \(N(\mathcal U)\) be the least cardinality of a subcover, and, for integers \(0\leq t_1<\cdots<t_m\), define
+\[
+\bigvee_{j=1}^{m}T^{-t_j}\mathcal U
+=\left\{\bigcap_{j=1}^{m}T^{-t_j}U_j:U_1,\ldots,U_m\in\mathcal U\right\}.
+\]
+Assume that for every finite open cover \(\mathcal U\) and every strictly increasing sequence \((t_j)_{j\geq 1}\) of nonnegative integers,
+\[
+\limsup_{m\to\infty}\frac{1}{m}\log N\left(\bigvee_{j=1}^{m}T^{-t_j}\mathcal U\right)=0.
+\]
+Then \((X,T)\) is mean equicontinuous: for every \(\varepsilon>0\), there is \(\delta>0\) such that all \(x,y\in X\) with \(d(x,y)<\delta\) satisfy
+\[
+\limsup_{M\to\infty}\frac{1}{M}\sum_{j=0}^{M-1}d(T^jx,T^jy)<\varepsilon.
+\]

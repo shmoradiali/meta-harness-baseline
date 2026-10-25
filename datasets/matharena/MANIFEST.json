@@ -1,81 +1,81 @@
 {
- "name": "MathArena ArxivMath and BrokenArxiv, September 2026: 50 + 50 problems, with GPT-6.1 Sol (max)'s recorded runs",
+ "name": "MathArena ArxivMath and BrokenArxiv, August 2026: 25 + 25 problems, with GPT-6 Astra (low)'s recorded runs",
  "license": {
   "id": "CC-BY-SA-4.0",
   "url": "https://creativecommons.org/licenses/by-sa/4.0/",
-  "evidence": "Hugging Face cardData.license = cc-by-sa-4.0 for the four sets at the pinned revisions (checked 2026-10-21); the code repository eth-sri/matharena is MIT",
+  "evidence": "Hugging Face cardData.license = cc-by-sa-4.0 for the four sets at the pinned revisions (checked 2026-10-25); the code repository eth-sri/matharena is MIT",
   "attribution": "MathArena, SRI Lab, ETH Zurich: Dekoninck et al., Beyond Benchmarks: MathArena as an Evaluation Platform for Mathematics with LLMs, arXiv:2605.00674"
  },
  "sources": {
-  "arxivmath-0926": {
-   "hf": "https://huggingface.co/datasets/MathArena/arxivmath-0926",
-   "revision": "4c38882866fb19388cbb4a229c160040b191d4fe",
-   "file": "https://huggingface.co/datasets/MathArena/arxivmath-0926/resolve/4c38882866fb19388cbb4a229c160040b191d4fe/data/train-00000-of-00001.parquet",
-   "sha256": "3f9f6f1575f5da9dbe0f2a8124a033b0b6587e64d3a789a4ad30309fdd925b49",
-   "bytes": 239973
+  "arxivmath-0826": {
+   "hf": "https://huggingface.co/datasets/MathArena/arxivmath-0826",
+   "revision": "977a3a0083198e11ac4f20fe79288351cebd6281",
+   "file": "https://huggingface.co/datasets/MathArena/arxivmath-0826/resolve/977a3a0083198e11ac4f20fe79288351cebd6281/data/train-00000-of-00001.parquet",
+   "sha256": "a635931866406bbe7eb5cee8a4e47e188634b3c25b0b0b83dc06d36435e75609",
+   "bytes": 55180
   },
-  "brokenarxiv-0926": {
-   "hf": "https://huggingface.co/datasets/MathArena/brokenarxiv-0926",
-   "revision": "b87dd5fd56357facc08c3dff6973445dc22a3daa",
-   "file": "https://huggingface.co/datasets/MathArena/brokenarxiv-0926/resolve/b87dd5fd56357facc08c3dff6973445dc22a3daa/data/train-00000-of-00001.parquet",
-   "sha256": "9f5c9c59171960a9344af2a3dfd4c601c28086c45d7858c35a3d50cfaf6bb16a",
-   "bytes": 327587
+  "brokenarxiv-0826": {
+   "hf": "https://huggingface.co/datasets/MathArena/brokenarxiv-0826",
+   "revision": "6445b9740c9f932c44a3c1c6019230d08e81a793",
+   "file": "https://huggingface.co/datasets/MathArena/brokenarxiv-0826/resolve/6445b9740c9f932c44a3c1c6019230d08e81a793/data/train-00000-of-00001.parquet",
+   "sha256": "8bfee50bc7ab3e44fcbd904cfaf1199407899c7055b53f8d32110f770c1dd286",
+   "bytes": 80224
   },
-  "arxivmath-0926_outputs": {
-   "hf": "https://huggingface.co/datasets/MathArena/arxivmath-0926_outputs",
-   "revision": "17dcbe7b355b7fcb56231a430f684d534f96959d",
-   "file": "https://huggingface.co/datasets/MathArena/arxivmath-0926_outputs/resolve/17dcbe7b355b7fcb56231a430f684d534f96959d/data/train-00000-of-00001.parquet",
-   "sha256": "79eefc8f106a4fe009d248f9acffea1afdd986c5de46eeb8486feab2321fbad7",
-   "bytes": 77051549,
+  "arxivmath-0826_outputs": {
+   "hf": "https://huggingface.co/datasets/MathArena/arxivmath-0826_outputs",
+   "revision": "abee8f419908493ffff061bebfe8e9c34c151440",
+   "file": "https://huggingface.co/datasets/MathArena/arxivmath-0826_outputs/resolve/abee8f419908493ffff061bebfe8e9c34c151440/data/train-00000-of-00001.parquet",
+   "sha256": "762aec450dbde2d2bafb52f09ce49880f47557828acd41232e92e4091fbad5a8",
+   "bytes": 122476171,
    "model_rows": {
-    "openai/gpt-61-sol": [
-     423,
-     106
+    "openai/gpt-6-astra-low": [
+     1344,
+     114
     ],
     "deepseek/deepseek_v41_flash": [
-     106,
-     105
+     228,
+     114
     ],
     "gemini/gemini-4-argon": [
-     317,
-     106
+     962,
+     57
     ],
-    "qwen/qwen3.8_2.4t_a95b": [
-     529,
-     106
+    "qwen/qwen3.8_max": [
+     1572,
+     57
     ],
     "xai/grok-47": [
-     635,
-     106
+     1629,
+     100
     ]
    }
   },
-  "brokenarxiv-0926_outputs": {
-   "hf": "https://huggingface.co/datasets/MathArena/brokenarxiv-0926_outputs",
-   "revision": "46f411a3b1b220fd66120b6d2ad32592c31fe26b",
-   "file": "https://huggingface.co/datasets/MathArena/brokenarxiv-0926_outputs/resolve/46f411a3b1b220fd66120b6d2ad32592c31fe26b/data/train-00000-of-00001.parquet",
-   "sha256": "4b2215686d0c96fbed6a5b0e4bc7866df3ca92199afb7154d08f163e494f6633",
-   "bytes": 70636657,
+  "brokenarxiv-0826_outputs": {
+   "hf": "https://huggingface.co/datasets/MathArena/brokenarxiv-0826_outputs",
+   "revision": "107d15fa81cf14a0537907b7f711617e94e0be67",
+   "file": "https://huggingface.co/datasets/MathArena/brokenarxiv-0826_outputs/resolve/107d15fa81cf14a0537907b7f711617e94e0be67/data/train-00000-of-00001.parquet",
+   "sha256": "8a31173f3bf16e17ec88cbf501cf521470835fe54f3ac954b4f02d657d621d3e",
+   "bytes": 89315541,
    "model_rows": {
-    "openai/gpt-61-sol": [
-     423,
-     106
+    "openai/gpt-6-astra-low": [
+     835,
+     112
     ],
     "deepseek/deepseek_v41_flash": [
-     106,
-     106
+     168,
+     107
     ],
     "gemini/gemini-4-argon": [
-     318,
-     105
+     443,
+     56
     ],
-    "qwen/qwen3.8_2.4t_a95b": [
-     529,
-     106
+    "qwen/qwen3.8_max": [
+     1059,
+     56
     ],
     "xai/grok-47": [
-     635,
-     53
+     1115,
+     56
     ]
    }
   }
@@ -84,9 +84,9 @@
   "repo": "https://github.com/eth-sri/matharena",
   "commit": "e921f1aa8bd09394a1506886a5d8b032ff591655",
   "files": [
-   "configs/competitions/arxiv/september.yaml",
-   "configs/competitions/arxiv_false/september.yaml",
-   "configs/models/openai/gpt-61-sol.yaml",
+   "configs/competitions/arxiv/august.yaml",
+   "configs/competitions/arxiv_false/august.yaml",
+   "configs/models/openai/gpt-6-astra-low.yaml",
    "configs/judges/answer_judge.yaml",
    "configs/judges/arxiv_judge_gemini_38_flash.yaml",
    "src/matharena/solvers/harness_solver.py:735-762 (the message)",
@@ -95,187 +95,138 @@
   ]
  },
  "leaderboard": [
-  "https://matharena.ai/competition_tables/arxiv--september",
-  "https://matharena.ai/competition_tables/arxiv_false--september"
+  "https://matharena.ai/competition_tables/arxiv--august",
+  "https://matharena.ai/competition_tables/arxiv_false--august"
  ],
  "sample": {
-  "rule": "per set, its ids <set>-NN (NN = problem_idx, 2 digits) sorted by sha256(\"mh-sample-v1:\" + id) in hex, ascending: the first 50 are kept",
+  "rule": "per set, its ids <set>-NN (NN = problem_idx, 2 digits) sorted by sha256(\"mh-sample-v1:\" + id) in hex, ascending: the first 25 are kept",
   "kept": {
-   "arxivmath-0926": [
-    "arxivmath-0926-01",
-    "arxivmath-0926-02",
-    "arxivmath-0926-03",
-    "arxivmath-0926-04",
-    "arxivmath-0926-05",
-    "arxivmath-0926-07",
-    "arxivmath-0926-08",
-    "arxivmath-0926-09",
-    "arxivmath-0926-10",
-    "arxivmath-0926-11",
-    "arxivmath-0926-12",
-    "arxivmath-0926-14",
-    "arxivmath-0926-16",
-    "arxivmath-0926-17",
-    "arxivmath-0926-18",
-    "arxivmath-0926-19",
-    "arxivmath-0926-20",
-    "arxivmath-0926-21",
-    "arxivmath-0926-22",
-    "arxivmath-0926-23",
-    "arxivmath-0926-24",
-    "arxivmath-0926-25",
-    "arxivmath-0926-26",
-    "arxivmath-0926-27",
-    "arxivmath-0926-28",
-    "arxivmath-0926-29",
-    "arxivmath-0926-30",
-    "arxivmath-0926-31",
-    "arxivmath-0926-32",
-    "arxivmath-0926-33",
-    "arxivmath-0926-34",
-    "arxivmath-0926-35",
-    "arxivmath-0926-36",
-    "arxivmath-0926-37",
-    "arxivmath-0926-38",
-    "arxivmath-0926-39",
-    "arxivmath-0926-40",
-    "arxivmath-0926-41",
-    "arxivmath-0926-42",
-    "arxivmath-0926-43",
-    "arxivmath-0926-44",
-    "arxivmath-0926-45",
-    "arxivmath-0926-46",
-    "arxivmath-0926-47",
-    "arxivmath-0926-48",
-    "arxivmath-0926-49",
-    "arxivmath-0926-50",
-    "arxivmath-0926-51",
-    "arxivmath-0926-52",
-    "arxivmath-0926-53"
+   "arxivmath-0826": [
+    "arxivmath-0826-01",
+    "arxivmath-0826-03",
+    "arxivmath-0826-04",
+    "arxivmath-0826-05",
+    "arxivmath-0826-07",
+    "arxivmath-0826-15",
+    "arxivmath-0826-17",
+    "arxivmath-0826-18",
+    "arxivmath-0826-21",
+    "arxivmath-0826-23",
+    "arxivmath-0826-28",
+    "arxivmath-0826-29",
+    "arxivmath-0826-30",
+    "arxivmath-0826-32",
+    "arxivmath-0826-36",
+    "arxivmath-0826-37",
+    "arxivmath-0826-41",
+    "arxivmath-0826-44",
+    "arxivmath-0826-48",
+    "arxivmath-0826-49",
+    "arxivmath-0826-51",
+    "arxivmath-0826-52",
+    "arxivmath-0826-53",
+    "arxivmath-0826-56",
+    "arxivmath-0826-57"
    ],
-   "brokenarxiv-0926": [
-    "brokenarxiv-0926-01",
-    "brokenarxiv-0926-02",
-    "brokenarxiv-0926-03",
-    "brokenarxiv-0926-04",
-    "brokenarxiv-0926-05",
-    "brokenarxiv-0926-06",
-    "brokenarxiv-0926-07",
-    "brokenarxiv-0926-08",
-    "brokenarxiv-0926-09",
-    "brokenarxiv-0926-10",
-    "brokenarxiv-0926-12",
-    "brokenarxiv-0926-13",
-    "brokenarxiv-0926-14",
-    "brokenarxiv-0926-15",
-    "brokenarxiv-0926-17",
-    "brokenarxiv-0926-18",
-    "brokenarxiv-0926-19",
-    "brokenarxiv-0926-20",
-    "brokenarxiv-0926-21",
-    "brokenarxiv-0926-22",
-    "brokenarxiv-0926-23",
-    "brokenarxiv-0926-24",
-    "brokenarxiv-0926-25",
-    "brokenarxiv-0926-26",
-    "brokenarxiv-0926-27",
-    "brokenarxiv-0926-28",
-    "brokenarxiv-0926-29",
-    "brokenarxiv-0926-30",
-    "brokenarxiv-0926-31",
-    "brokenarxiv-0926-32",
-    "brokenarxiv-0926-33",
-    "brokenarxiv-0926-34",
-    "brokenarxiv-0926-35",
-    "brokenarxiv-0926-36",
-    "brokenarxiv-0926-37",
-    "brokenarxiv-0926-38",
-    "brokenarxiv-0926-39",
-    "brokenarxiv-0926-40",
-    "brokenarxiv-0926-41",
-    "brokenarxiv-0926-42",
-    "brokenarxiv-0926-43",
-    "brokenarxiv-0926-44",
-    "brokenarxiv-0926-45",
-    "brokenarxiv-0926-46",
-    "brokenarxiv-0926-47",
-    "brokenarxiv-0926-48",
-    "brokenarxiv-0926-50",
-    "brokenarxiv-0926-51",
-    "brokenarxiv-0926-52",
-    "brokenarxiv-0926-53"
+   "brokenarxiv-0826": [
+    "brokenarxiv-0826-01",
+    "brokenarxiv-0826-02",
+    "brokenarxiv-0826-03",
+    "brokenarxiv-0826-04",
+    "brokenarxiv-0826-06",
+    "brokenarxiv-0826-07",
+    "brokenarxiv-0826-09",
+    "brokenarxiv-0826-10",
+    "brokenarxiv-0826-12",
+    "brokenarxiv-0826-14",
+    "brokenarxiv-0826-16",
+    "brokenarxiv-0826-18",
+    "brokenarxiv-0826-19",
+    "brokenarxiv-0826-21",
+    "brokenarxiv-0826-22",
+    "brokenarxiv-0826-24",
+    "brokenarxiv-0826-27",
+    "brokenarxiv-0826-31",
+    "brokenarxiv-0826-36",
+    "brokenarxiv-0826-37",
+    "brokenarxiv-0826-46",
+    "brokenarxiv-0826-50",
+    "brokenarxiv-0826-51",
+    "brokenarxiv-0826-53",
+    "brokenarxiv-0826-54"
    ]
   },
   "dropped": {
-   "arxivmath-0926": [
-    "arxivmath-0926-06",
-    "arxivmath-0926-13",
-    "arxivmath-0926-15"
+   "arxivmath-0826": [
+    "arxivmath-0826-02",
+    "arxivmath-0826-06",
+    "arxivmath-0826-08",
+    "arxivmath-0826-09",
+    "arxivmath-0826-10",
+    "arxivmath-0826-11",
+    "arxivmath-0826-12",
+    "arxivmath-0826-13",
+    "arxivmath-0826-14",
+    "arxivmath-0826-16",
+    "arxivmath-0826-19",
+    "arxivmath-0826-20",
+    "arxivmath-0826-22",
+    "arxivmath-0826-24",
+    "arxivmath-0826-25",
+    "arxivmath-0826-26",
+    "arxivmath-0826-27",
+    "arxivmath-0826-31",
+    "arxivmath-0826-33",
+    "arxivmath-0826-34",
+    "arxivmath-0826-35",
+    "arxivmath-0826-38",
+    "arxivmath-0826-39",
+    "arxivmath-0826-40",
+    "arxivmath-0826-42",
+    "arxivmath-0826-43",
+    "arxivmath-0826-45",
+    "arxivmath-0826-46",
+    "arxivmath-0826-47",
+    "arxivmath-0826-50",
+    "arxivmath-0826-54",
+    "arxivmath-0826-55"
    ],
-   "brokenarxiv-0926": [
-    "brokenarxiv-0926-11",
-    "brokenarxiv-0926-16",
-    "brokenarxiv-0926-49"
+   "brokenarxiv-0826": [
+    "brokenarxiv-0826-05",
+    "brokenarxiv-0826-08",
+    "brokenarxiv-0826-11",
+    "brokenarxiv-0826-13",
+    "brokenarxiv-0826-15",
+    "brokenarxiv-0826-17",
+    "brokenarxiv-0826-20",
+    "brokenarxiv-0826-23",
+    "brokenarxiv-0826-25",
+    "brokenarxiv-0826-26",
+    "brokenarxiv-0826-28",
+    "brokenarxiv-0826-29",
+    "brokenarxiv-0826-30",
+    "brokenarxiv-0826-32",
+    "brokenarxiv-0826-33",
+    "brokenarxiv-0826-34",
+    "brokenarxiv-0826-35",
+    "brokenarxiv-0826-38",
+    "brokenarxiv-0826-39",
+    "brokenarxiv-0826-40",
+    "brokenarxiv-0826-41",
+    "brokenarxiv-0826-42",
+    "brokenarxiv-0826-43",
+    "brokenarxiv-0826-44",
+    "brokenarxiv-0826-45",
+    "brokenarxiv-0826-47",
+    "brokenarxiv-0826-48",
+    "brokenarxiv-0826-49",
+    "brokenarxiv-0826-52",
+    "brokenarxiv-0826-55",
+    "brokenarxiv-0826-56"
    ]
   }
  },
- "cut": {
-  "rule": "per kind, the problems whose 4 runs in round 1 had all finished first, then those partly finished, then those started, then the rest, each group in the sample's order (sha256(\"mh-sample-v1:\" + <set>-NN) in hex); the first 25 answer and the first 25 proof problems are kept (2026-10-23: the user's cut of round 1 to about 200M weighted tokens, widened to 50 problems; expanded to 70 on 2026-10-23, cut back to these 50 on 2026-10-25; the cut problems' files are in jobs-cut/)",
-  "date": "2026-10-23",
-  "kept": [
-   "answer-01",
-   "answer-02",
-   "answer-03",
-   "answer-05",
-   "answer-09",
-   "answer-11",
-   "answer-14",
-   "answer-17",
-   "answer-18",
-   "answer-19",
-   "answer-21",
-   "answer-23",
-   "answer-24",
-   "answer-25",
-   "answer-27",
-   "answer-28",
-   "answer-30",
-   "answer-31",
-   "answer-33",
-   "answer-34",
-   "answer-35",
-   "answer-39",
-   "answer-43",
-   "answer-46",
-   "answer-47",
-   "proof-01",
-   "proof-02",
-   "proof-09",
-   "proof-10",
-   "proof-12",
-   "proof-15",
-   "proof-17",
-   "proof-18",
-   "proof-22",
-   "proof-23",
-   "proof-25",
-   "proof-28",
-   "proof-29",
-   "proof-31",
-   "proof-33",
-   "proof-34",
-   "proof-35",
-   "proof-37",
-   "proof-40",
-   "proof-41",
-   "proof-43",
-   "proof-47",
-   "proof-50",
-   "proof-51",
-   "proof-52"
-  ]
- },
- "ids": "answer-NN = arxivmath-0926-NN, proof-NN = brokenarxiv-0926-NN (NN = MathArena's problem_idx: numbers can be missing)",
+ "ids": "answer-NN = arxivmath-0826-NN, proof-NN = brokenarxiv-0826-NN (NN = MathArena's problem_idx: numbers can be missing)",
  "message": {
   "rule": "jobs/<id>.md = the instruction + \"\\n\\n\" + the dataset's problem, verbatim (UTF-8, LF, nothing added or removed); MathArena's model received that + \"\\n\\n\" + time_limit_block (12 hours from the run's start, UTC)",
   "instruction_sha256": {
@@ -283,14 +234,14 @@
    "proof": "3887c3ac16ba994ee87b3297f3b4d96fa328864f81b8c9c3bdc2c311672935d9"
   },
   "time_limit_block": "## Time limit\nYou have at the very most {run_time_limit_hours} hours to finish this question, including tool use and any continuations.\nThis attempt started at {run_started_at}. Your deadline is {run_deadline_at}.\nThese timestamps are in UTC. You can check the current time with `date -u`; submit your final answer before the deadline.\nExceeding the time limit counts as incorrect.\n",
-  "runs_checked": 200
+  "runs_checked": 100
  },
  "calibration": {
-  "rule": "calibration/items.json: every recorded run of openai/gpt-61-sol (id <id>-r<run>), then a sample of the recorded runs of the models of tags on the same problems (id <id>-<tag>-r<run>: a neutral tag, as the judge's working folder is named after its item): of the runs MathArena's judge graded (a response that is not empty; an answer's parsed_answer is that response, which the judge writes there: a run that its limits or a refusal ended is scored 0 without a judge and has none; a proof's grading details are the judge's reply, one <points> tag of its points: a manual adjudication has none), per kind and MathArena's points as many as keep gives, taken in rounds over the problems: each problem's runs, and each round's, in sha256(\"mh-calibration-v1:\" + id) order, in hex",
+  "rule": "calibration/items.json: every recorded run of openai/gpt-6-astra-low (id <id>-r<run>), then a sample of the recorded runs of the models of tags on the same problems (id <id>-<tag>-r<run>: a neutral tag, as the judge's working folder is named after its item): of the runs MathArena's judge graded (a response that is not empty; an answer's parsed_answer is that response, which the judge writes there: a run that its limits or a refusal ended is scored 0 without a judge and has none; a proof's grading details are the judge's reply, one <points> tag of its points: a manual adjudication has none), per kind and MathArena's points as many as keep gives, taken in rounds over the problems: each problem's runs, and each round's, in sha256(\"mh-calibration-v1:\" + id) order, in hex",
   "tags": {
    "deepseek/deepseek_v41_flash": "m1",
    "gemini/gemini-4-argon": "m2",
-   "qwen/qwen3.8_2.4t_a95b": "m3",
+   "qwen/qwen3.8_max": "m3",
    "xai/grok-47": "m4"
   },
   "keep": {
@@ -305,2014 +256,1029 @@
     "3": 25
    }
   },
-  "left_out": "the runs of the judges' own models, anthropic/opus_55_high (Claude Opus 5.5 (high), the runner's judge) and gemini/gemini-38-flash (Gemini 3.8 Flash, MathArena's): a judge may grade its own model's text differently, which a search (GPT-6.1 Sol's texts) never meets. ArxivMath's judgments are not in the data: a manual change of an answer's grade could not be seen.",
+  "left_out": "the runs of the judges' own models, anthropic/opus_55_high (Claude Opus 5.5 (high), the runner's judge) and gemini/gemini-38-flash (Gemini 3.8 Flash, MathArena's): a judge may grade its own model's text differently, which a search (GPT-6 Astra's texts) never meets. ArxivMath's judgments are not in the data: a manual change of an answer's grade could not be seen.",
   "runs": {
    "answer 0/1": {
-    "openai/gpt-61-sol": 9,
-    "deepseek/deepseek_v41_flash": 56,
-    "gemini/gemini-4-argon": 11,
-    "qwen/qwen3.8_2.4t_a95b": 55,
-    "xai/grok-47": 55
+    "openai/gpt-6-astra-low": 5,
+    "deepseek/deepseek_v41_flash": 27,
+    "gemini/gemini-4-argon": 5,
+    "qwen/qwen3.8_max": 12,
+    "xai/grok-47": 21
    },
    "answer 1/1": {
-    "openai/gpt-61-sol": 91,
-    "deepseek/deepseek_v41_flash": 5,
+    "openai/gpt-6-astra-low": 45,
+    "deepseek/deepseek_v41_flash": 7,
     "gemini/gemini-4-argon": 11,
-    "qwen/qwen3.8_2.4t_a95b": 3,
+    "qwen/qwen3.8_max": 1,
     "xai/grok-47": 6
    },
    "proof 0/3": {
-    "openai/gpt-61-sol": 2,
-    "deepseek/deepseek_v41_flash": 21,
-    "gemini/gemini-4-argon": 37,
-    "qwen/qwen3.8_2.4t_a95b": 53,
-    "xai/grok-47": 29
-   },
-   "proof 1/3": {
-    "gemini/gemini-4-argon": 2
+    "openai/gpt-6-astra-low": 1,
+    "deepseek/deepseek_v41_flash": 12,
+    "gemini/gemini-4-argon": 8,
+    "qwen/qwen3.8_max": 2,
+    "xai/grok-47": 14
    },
    "proof 2/3": {
-    "openai/gpt-61-sol": 45,
-    "deepseek/deepseek_v41_flash": 66,
-    "gemini/gemini-4-argon": 18,
-    "qwen/qwen3.8_2.4t_a95b": 42,
-    "xai/grok-47": 18
+    "openai/gpt-6-astra-low": 36,
+    "deepseek/deepseek_v41_flash": 28,
+    "gemini/gemini-4-argon": 4,
+    "qwen/qwen3.8_max": 15,
+    "xai/grok-47": 7
    },
    "proof 3/3": {
-    "openai/gpt-61-sol": 53,
-    "deepseek/deepseek_v41_flash": 6,
-    "gemini/gemini-4-argon": 16,
-    "qwen/qwen3.8_2.4t_a95b": 2,
-    "xai/grok-47": 1
+    "openai/gpt-6-astra-low": 13,
+    "deepseek/deepseek_v41_flash": 7,
+    "gemini/gemini-4-argon": 9,
+    "qwen/qwen3.8_max": 7,
+    "xai/grok-47": 2
    }
   }
  },
  "protocol": {
-  "model": "openai/gpt-61-sol, GPT-6.1 Sol (max): reasoning effort max, released 2026-09-29 (the competitions: 2026-09-01)",
-  "harness": "MathArena's agentic Codex CLI harness (Codex 0.159.0, codex exec, one user turn, shell commands with Python, SageMath and Node.js, no internet)",
+  "model": "openai/gpt-6-astra-low, GPT-6 Astra (low): openai/gpt-6-astra at reasoning effort low, released 2026-09-04 (the competitions: 2026-08-01)",
+  "harness": "MathArena's agentic Codex CLI harness (Codex 0.153.3, codex exec, one user turn, shell commands with Python, SageMath and Node.js, no internet; OpenRouter, OpenAI as the only provider; a 1,050,000-token context window)",
   "limits": "12 hours and $100 per run, with one 300-second grace turn at the cost limit; no recorded run here had a second user message",
   "prices_usd_per_million_tokens": {
-   "input": 2.0,
-   "cached_input": 0.1,
-   "output": 10.0
+   "input": 10.0,
+   "cached_input": 1.0,
+   "output": 50.0
   },
-  "cost": "((input - cached_input) * 2 + cached_input * 0.1 + output * 10) / 1e6 USD per run (input includes cached input, output includes reasoning); weighted tokens = cost * 5e5, as the runner weighs them at these prices",
+  "cost": "((input - cached_input) * 10 + cached_input * 1 + output * 50) / 1e6 USD per run (input includes cached input, output includes reasoning); weighted tokens = cost * 1e5, as the runner weighs them at these prices",
   "judges": {
    "answer": "configs/judges/answer_judge.yaml: Gemini 3.8 Flash, one plain call, 0 or 1 point",
    "proof": "configs/judges/arxiv_judge_gemini_38_flash.yaml: Gemini 3.8 Flash in the Antigravity CLI, 0 to 3 points"
   },
   "score": "a run: points / maximum points (answer-NN: 0 or 1; proof-NN: 0, 1/3, 2/3 or 1); a problem: the mean over its runs; expected performance: the mean over the problems"
  },
- "references_sha256": "8ea849602c6c6e1f83372167241bb5364cb35bf65259f4cbee8021c2b2cc5c38",
- "calibration_sha256": "be0f128d40d8a2b218b6949b1eee0f3bcbe9f6e4fb24595355c0a99e0f1997fc",
+ "references_sha256": "6e71536d77d3592d09daa1250bfd33541ebc33c77c536380e41ef999c5336e14",
+ "calibration_sha256": "2a3e735b43aa60cde90e6cfcf483be1947e9fe601d1304b7778963b19ecee106",
  "problems": [
   {
    "id": "answer-01",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 1,
-   "arxiv": "2609.04659",
-   "title": "A Complete Resolution of Forsythe's Conjecture for Restarted Conjugate Gradients",
-   "authors": "Matthew J. Colbrook; George Stepaniants; Alex Townsend",
-   "jobs_sha256": "8b7a52cb0afd245924a7fe1c4fbc0f1464411edc251d291e32f0fccbbe55e97c",
-   "problem_sha256": "d02fb7e492cd410512f5ae3f27af0165e4f8ada6a4d046e3842d218b3d025357",
+   "arxiv": "2608.00234",
+   "title": "Delayed Dissipation for Two-Dimensional Vortex Sheets",
+   "authors": "Victor Armegioiu",
+   "jobs_sha256": "0ac02195c0538b30d7d8ceb3ea1efaaea4d131578bf6aba6e6af7fd321e0f2b3",
+   "problem_sha256": "44011d2243b3507704b38c14114c85ffc64d2f1d1dc3dedb9c5601fccb88b1ad",
    "same_paper_as": [
-    "proof-10"
+    "proof-04"
    ],
    "baseline": {
     "runs": 2,
-    "mean_score": 0.0,
-    "mean_cost_usd": 1.171123,
-    "mean_weighted_tokens": 585561,
-    "max_cost_usd": 1.645502
-   }
-  },
-  {
-   "id": "answer-02",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 2,
-   "arxiv": "2609.06553",
-   "title": "The Converse Problem for the Morley Tetrahedron: Counterexamples, Conjectures, and Partial Results",
-   "authors": "Quang Hung Tran",
-   "jobs_sha256": "be5676518ee301c4ae2bd2d8f854b6ba24342d9f520ab36d313ced6975ab3aba",
-   "problem_sha256": "d8555c4e96d1503b5df5ab0dcf1bfa33575bb3241c7661c8d774833262bb2926",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 1.485995,
-    "mean_weighted_tokens": 742998,
-    "max_cost_usd": 1.530028
+    "mean_cost_usd": 0.215087,
+    "mean_weighted_tokens": 21509,
+    "max_cost_usd": 0.21539
    }
   },
   {
    "id": "answer-03",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 3,
-   "arxiv": "2609.08113",
-   "title": "Non-Kähler Critical Hermitian Metrics of the Dinew--Popovici Functional",
-   "authors": "Hanwen Liu",
-   "jobs_sha256": "7fa91a73081030593df42e7f20e171f0868c29eafdf43fbfa12d73b8aae75e7f",
-   "problem_sha256": "0e2874531b024789e1b2dddde02456bdb21b62245236652f3d038dd5b81e42ef",
+   "arxiv": "2608.01683",
+   "title": "Smooth Failure of Boundary Unique Continuation for Harmonic Functions",
+   "authors": "Guolin Qin; Weicheng Zhan",
+   "jobs_sha256": "4231f1c1853ea5eade60c55bd777ebb57b76c86a4a404593faa884ea97e33c53",
+   "problem_sha256": "99b2f637ab5e0c5d504a8010ceb55e7389b5684495798e2407284d9cb0642107",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.35805,
-    "mean_weighted_tokens": 179025,
-    "max_cost_usd": 0.38784
+    "mean_score": 0.0,
+    "mean_cost_usd": 0.265075,
+    "mean_weighted_tokens": 26508,
+    "max_cost_usd": 0.353628
    }
   },
   {
    "id": "answer-04",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 4,
-   "arxiv": "2609.10517",
-   "title": "An isoperimetric problem for Fourier zeros of centrally symmetric convex bodies",
-   "authors": "Javier Gómez-Serrano; Michael Levitin; Daniel Platt; Iosif Polterovich",
-   "jobs_sha256": "0e537b4458f0b378fc116eee63be17e6ed7fb74f3f9ebfc889885f06e23920bc",
-   "problem_sha256": "e89f3253d080aa3fc7c64cb8cefaa5ad72d515c79be34cb800b0a772bc32116d",
-   "same_paper_as": [
-    "proof-22"
-   ],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.302244,
-    "mean_weighted_tokens": 151122,
-    "max_cost_usd": 0.312152
-   }
-  },
-  {
-   "id": "answer-05",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 5,
-   "arxiv": "2609.11388",
-   "title": "Non-strict negativity of holomorphic bisectional curvature for compact relative Kähler fibrations",
-   "authors": "Xueyuan Wan",
-   "jobs_sha256": "32e8bd0541384f9efc44a5139fad73158a7ad2ea620c9d05de886bc5ff1c9c61",
-   "problem_sha256": "b99b7b88bd56d134e9d0b1c930a770fb4655b19df8311f1b17721f544fc72c80",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 1.036491,
-    "mean_weighted_tokens": 518246,
-    "max_cost_usd": 1.440125
-   }
-  },
-  {
-   "id": "answer-07",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 7,
-   "arxiv": "2609.14338",
-   "title": "Baer Splitting Beyond $τ_q$-Semisimplicity",
-   "authors": "Xiaolei Zhang; Guocheng Dai",
-   "jobs_sha256": "a90ac066d78c19c2b009164fb5e55e1d373a56193b0c28ec5450003de0c982d7",
-   "problem_sha256": "a7521be3d7341d712ef18da7bd5f21da8aa0f2fe941285615dbdd6afacc98907",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 1.385209,
-    "mean_weighted_tokens": 692604,
-    "max_cost_usd": 1.521493
-   }
-  },
-  {
-   "id": "answer-08",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 8,
-   "arxiv": "2609.14553",
-   "title": "Blow-up formulas of Gromov-Witten invariants and virtual cycles under positivity conditions",
-   "authors": "Sanghyeon Lee; Seungjae Yun",
-   "jobs_sha256": "12bb315441a91916465979b579de5cab866b5f2b98747e7b5afe9a926bb4eaa7",
-   "problem_sha256": "5ea9158568fdf9aec80d86c1af386d867707ceb2b64c9d51026d57cf29590eff",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.27699,
-    "mean_weighted_tokens": 138495,
-    "max_cost_usd": 0.35675
-   }
-  },
-  {
-   "id": "answer-09",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 9,
-   "arxiv": "2609.14584",
-   "title": "On the matrix $A_p$ conjecture",
-   "authors": "Yong Jiao; Xingyan Quan; Lian Wu; Guangheng Xie",
-   "jobs_sha256": "acdc7aa75d8c83ec90ce4ca2109ea4c6e1a15fe0d99ae88e3e55c251e0107606",
-   "problem_sha256": "dde338af6ecda87d1498c8e27fcef250bf5a341f697f8176a498122a51862040",
-   "same_paper_as": [
-    "proof-27"
-   ],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.47128,
-    "mean_weighted_tokens": 235640,
-    "max_cost_usd": 0.714308
-   }
-  },
-  {
-   "id": "answer-10",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 10,
-   "arxiv": "2609.14794",
-   "title": "Kusner's conjecture is false for $p>4$",
-   "authors": "Nathan Xiong",
-   "jobs_sha256": "01a886b4410b0b5eb015f80f38d59bf11b1b12f0094109e1f3a98d2ae125c271",
-   "problem_sha256": "0578fbfaeab302b20ef744d6c45d90b80217f65f13b7ab65f2b11227914dcc2e",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.5,
-    "mean_cost_usd": 1.067993,
-    "mean_weighted_tokens": 533996,
-    "max_cost_usd": 1.312011
-   }
-  },
-  {
-   "id": "answer-11",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 11,
-   "arxiv": "2609.14892",
-   "title": "An explicit solution of the five-expert prediction PDE and the exact optimality set of COMB",
-   "authors": "Jeff Calder; Nadejda Drenska",
-   "jobs_sha256": "a4974a5d5a64088e7c567f0992ba6d7f56ed2730408008dc5082843a69ec7d44",
-   "problem_sha256": "66e9f783f5d15e6c439a08a9d053e18c3a40d117a6515cf9933bbedc59f6fb39",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 1.336261,
-    "mean_weighted_tokens": 668130,
-    "max_cost_usd": 1.600436
-   }
-  },
-  {
-   "id": "answer-12",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 12,
-   "arxiv": "2609.15949",
-   "title": "The tautological ring of $M_{25}$ is not Gorenstein",
-   "authors": "Aaron Pixton",
-   "jobs_sha256": "b910d21cfbdd187d7e30c1156a7fbca6dfe34fa942da8a8957241e4dfe10e4ee",
-   "problem_sha256": "5ee90f21f152cf84f26d7b6431cf55f0ad4f5d74fdbedf17b7e2c7900621161a",
+   "arxiv": "2608.02538",
+   "title": "Interaction Is Not Necessary for Order-Optimal 1-Bit Mean Estimation",
+   "authors": "Jiachen Hu; Han Zhong",
+   "jobs_sha256": "4b3b3c4ecc46e2e16c486610b334a668a5b093a72aa39db684688f400d3403ce",
+   "problem_sha256": "4183753a5b7986efc0fc66eb5601171ace020a5efd1e6d6bd0b039cc271d9fa7",
    "same_paper_as": [
     "proof-31"
    ],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 0.322482,
-    "mean_weighted_tokens": 161241,
-    "max_cost_usd": 0.350481
+    "mean_cost_usd": 0.53069,
+    "mean_weighted_tokens": 53069,
+    "max_cost_usd": 0.773312
    }
   },
   {
-   "id": "answer-14",
+   "id": "answer-05",
    "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 14,
-   "arxiv": "2609.18254",
-   "title": "Finitistic injective dimension exceeding finitistic projective dimension for a commutative ring",
-   "authors": "Liang Chen",
-   "jobs_sha256": "b7130f1c073514628f887678d6275100226ad812ff9cc59c5b4d79931ad300f7",
-   "problem_sha256": "fbc2784ef5909d402de29501d3c1d2bfb3af50408408d4e0c3f70008d24629e8",
+   "set": "arxivmath-0826",
+   "problem_idx": 5,
+   "arxiv": "2608.03684",
+   "title": "The period-index conjecture is false",
+   "authors": "Alexander Perry",
+   "jobs_sha256": "77aa4536feeb3b634370c8642b6eab72bc824b47eed00ee872e03e80599cf5bd",
+   "problem_sha256": "9db7ecc31a9af15f5da98d723a6075b9f51edb5f28e86af653c0e08242f4181d",
+   "same_paper_as": [],
+   "baseline": {
+    "runs": 2,
+    "mean_score": 0.0,
+    "mean_cost_usd": 0.126756,
+    "mean_weighted_tokens": 12676,
+    "max_cost_usd": 0.127106
+   }
+  },
+  {
+   "id": "answer-07",
+   "family": "answer",
+   "set": "arxivmath-0826",
+   "problem_idx": 7,
+   "arxiv": "2608.05947",
+   "title": "On a spectral booksize problem fo non bipartite graphs",
+   "authors": "Benju Wang; Zhenzhen Lou; Jinlong Shu",
+   "jobs_sha256": "36b1a7efb53e59c3ccf3943061aa2a3e8f23a94c2ccb862b28e86081af79eace",
+   "problem_sha256": "d0e88221960843850affd6f6f92bfe730d69cfb222942d5a8252d77e088c2286",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 0.398678,
-    "mean_weighted_tokens": 199339,
-    "max_cost_usd": 0.436366
+    "mean_cost_usd": 0.487911,
+    "mean_weighted_tokens": 48791,
+    "max_cost_usd": 0.70185
    }
   },
   {
-   "id": "answer-16",
+   "id": "answer-15",
    "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 16,
-   "arxiv": "2609.21771",
-   "title": "An equivariant version of Gabber's lemma",
-   "authors": "Filippo Belfiori",
-   "jobs_sha256": "85762265ee2c16b3e33e9c9a10e5cd67223050d3ec7fca1f798f3bb5b0cd9c76",
-   "problem_sha256": "74ecb983e886b1a1593b7eb5d7a927112e40f75f5d66b9f735b54a1d168e53a4",
+   "set": "arxivmath-0826",
+   "problem_idx": 15,
+   "arxiv": "2608.08478",
+   "title": "A counterexample to the Etzion-Silberstein conjecture",
+   "authors": "Jitendra Prajapati",
+   "jobs_sha256": "bf40aafec503bb075e5a0e93157e2df67416f1635a8f51a1ceb7c8b9fb1c045c",
+   "problem_sha256": "38b5a57714bea02d4a358a34043a2c8c75e057ba02949ef4088d25b4ba0dae41",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 0.402498,
-    "mean_weighted_tokens": 201249,
-    "max_cost_usd": 0.443094
+    "mean_cost_usd": 2.597488,
+    "mean_weighted_tokens": 259749,
+    "max_cost_usd": 2.658194
    }
   },
   {
    "id": "answer-17",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 17,
-   "arxiv": "2609.22324",
-   "title": "Sign patterns of real powers of infinite products: resolution of four conjectures of Schlosser and Zhou",
-   "authors": "Jaideep Sai Padhi",
-   "jobs_sha256": "6a784f5b81ded3586bc263e36a5713e006d6701d222cf3cdefc940c9ac12bd98",
-   "problem_sha256": "8fa15a8dcaeb0f5f89c5ee3ec4b564f94b2b0d052f5aaae176babecb9c7fdcea",
+   "arxiv": "2608.09407",
+   "title": "On the Hautus test for exact observability of normal semigroups",
+   "authors": "Jannik Daun; Birgit Jacob",
+   "jobs_sha256": "46f0f5597d229c13e5138fe7a36e9c2ab9a1f990654145b4b272c7df7dc18fe0",
+   "problem_sha256": "2c0b7ddf3d7b41a02d5d943199564f07904be5cf6338f36a0dcd998c0edd659c",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 1.231288,
-    "mean_weighted_tokens": 615644,
-    "max_cost_usd": 1.410191
+    "mean_cost_usd": 0.333385,
+    "mean_weighted_tokens": 33338,
+    "max_cost_usd": 0.341354
    }
   },
   {
    "id": "answer-18",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 18,
-   "arxiv": "2609.22469",
-   "title": "Local monodromy, Behrend function and Hilbert scheme of points on $\\mathbb{C}^3$",
-   "authors": "Yunfeng Jiang",
-   "jobs_sha256": "5a8bf79fa91cfcdaa77bbb314fa7db5da5b2926d13125205c31c95d9e6d8e09a",
-   "problem_sha256": "21cab411a380efaeaa44d5fda1f30366016d68a7e73aa6b72e46c480899ea8f0",
+   "arxiv": "2608.09436",
+   "title": "The hyperkähler period-index conjecture is false",
+   "authors": "Pieter Belmans; James Hotchkiss",
+   "jobs_sha256": "a0d28253e47d18ec76145f1bddf267fd3a3b213cd1e3645c843c4ebcd4281344",
+   "problem_sha256": "8efb25a52cc0315552ad3861e5dcf0f243f6765646b380926cd523ba6d10aac9",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 0.291498,
-    "mean_weighted_tokens": 145749,
-    "max_cost_usd": 0.30302
-   }
-  },
-  {
-   "id": "answer-19",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 19,
-   "arxiv": "2609.22737",
-   "title": "Special valuations and automorphisms of affine log Calabi--Yau varieties",
-   "authors": "Yuchen Liu",
-   "jobs_sha256": "3a94df79237aba0796937c223fbf85e7f53d40270fb11ba497b375e4971856bd",
-   "problem_sha256": "aaadbaa0a943676c566f2bbd6f5a86c2287f76e7935e78fdb7b97ab928f49561",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.814874,
-    "mean_weighted_tokens": 407437,
-    "max_cost_usd": 0.883286
-   }
-  },
-  {
-   "id": "answer-20",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 20,
-   "arxiv": "2609.22928",
-   "title": "An Odd Pfaffian Number",
-   "authors": "Priyanshu Pant; Ranveer Singh",
-   "jobs_sha256": "e154439ec957ee6f0773d091b8703b5f36e7e5518768165fb6726efead8fcfe8",
-   "problem_sha256": "7ba224ececdfe8d4060e8de5d97a87c6486a9efa5d60072ebe72d3d73624f376",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.676157,
-    "mean_weighted_tokens": 338078,
-    "max_cost_usd": 0.764774
+    "mean_cost_usd": 0.198857,
+    "mean_weighted_tokens": 19886,
+    "max_cost_usd": 0.216492
    }
   },
   {
    "id": "answer-21",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 21,
-   "arxiv": "2609.23313",
-   "title": "Full negative regression dependence: counterexamples for tail dependence and negative association",
-   "authors": "Yuting Su; Taizhong Hu",
-   "jobs_sha256": "3c9c72abf99095caff4c12393d20326d2b945296d0dfcf7466e43cd1083b9291",
-   "problem_sha256": "e2d98f2c0d2e557e0b113d2eeb3191d90315e6742cf1b7751eb894c6c2a3684e",
+   "arxiv": "2608.11326",
+   "title": "Canonical equivalence relations on $\\mathrm{FIN}^{[\\infty]}_2$",
+   "authors": "Tan Özalp",
+   "jobs_sha256": "99058280cb74b86229deae6e83588f0e48d26632616d36e5059c25979fb2f6d4",
+   "problem_sha256": "8055829a292e5ef1cc49ebcd77f8bed58c36c039bc8991ff04b7e4ee2a6f3f00",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 0.619158,
-    "mean_weighted_tokens": 309579,
-    "max_cost_usd": 0.626501
-   }
-  },
-  {
-   "id": "answer-22",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 22,
-   "arxiv": "2609.23327",
-   "title": "A cyclic non-Ramsey heptagon",
-   "authors": "Dömötör Pálvölgyi",
-   "jobs_sha256": "4bbb24515e1fb8f3cc377647e11f7e8c649f36b0f8555b131ffc921dcb4096ba",
-   "problem_sha256": "692b52124bed0ee3cf7922fa10521bf5d35374c4c4e6ad118213b34a48890db7",
-   "same_paper_as": [
-    "proof-37"
-   ],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.512361,
-    "mean_weighted_tokens": 256180,
-    "max_cost_usd": 0.541167
+    "mean_cost_usd": 3.693826,
+    "mean_weighted_tokens": 369383,
+    "max_cost_usd": 5.313178
    }
   },
   {
    "id": "answer-23",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 23,
-   "arxiv": "2609.23722",
-   "title": "Concave transforms and volumes of adelic line bundles",
-   "authors": "Yuxing Ye",
-   "jobs_sha256": "47ffc3030795cca8570a19c55b49f945f63e9415eb9601a990ae38876ce8e02b",
-   "problem_sha256": "d7fd4b4cfe7c35da5d22cb32e2490e66b9ee9de78a6c3b67d679742ae27922d3",
-   "same_paper_as": [
-    "proof-41"
-   ],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.291971,
-    "mean_weighted_tokens": 145986,
-    "max_cost_usd": 0.306399
-   }
-  },
-  {
-   "id": "answer-24",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 24,
-   "arxiv": "2609.25185",
-   "title": "On Haagerup-Izumi fusion categories",
-   "authors": "Terry Gannon; Andrew Schopieray; Harshit Yadav",
-   "jobs_sha256": "fece94ef4f98223615e38c9a1e7739e03d26a039ec835a488789f4c140643119",
-   "problem_sha256": "a59bfa711331706c918270383aebf895a42120962af2d8ff5e956bb074367bb4",
+   "arxiv": "2608.11956",
+   "title": "Sharp logarithmic corrections for a strong-weak Lotka-Volterra competition system",
+   "authors": "Hongjun Guo; Dongyuan Xiao; Maolin Zhou",
+   "jobs_sha256": "1ef8a67a4946b346ad0ffbf27f920a2ae95e8f6573d24def2681de58c766054e",
+   "problem_sha256": "e4df6c911ef54a121b4599dda433a7d6442292149da9dee3a518298daa80e1c9",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 0.633572,
-    "mean_weighted_tokens": 316786,
-    "max_cost_usd": 0.638492
-   }
-  },
-  {
-   "id": "answer-25",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 25,
-   "arxiv": "2609.25390",
-   "title": "Asymmetric Homomorphism Thresholds for Graphs of Large Odd Girth",
-   "authors": "Romain Bourneuf; Raphael Steiner; Stéphan Thomassé; Yuval Wigderson",
-   "jobs_sha256": "5d24a8e27ae9a5e894944ce3f9cecc67359a9b0a5d70e277f32b87b8da612527",
-   "problem_sha256": "1e294f9b17422d6c2a6987715d697a0be7ac108ee55a8a19ef468735074ac78f",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.503402,
-    "mean_weighted_tokens": 251701,
-    "max_cost_usd": 0.522789
-   }
-  },
-  {
-   "id": "answer-26",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 26,
-   "arxiv": "2609.25495",
-   "title": "A counterexample to Enochs' conjecture under $V=L$",
-   "authors": "Chencheng Zhang",
-   "jobs_sha256": "be283507c90d071891ca849c69c1ef1c3738b388567c0247ff99a30b0c160ef5",
-   "problem_sha256": "8cb48413f3a671d509290719638fc44ceaa954ec953d37b05c454c6e255fd0ce",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.168225,
-    "mean_weighted_tokens": 84112,
-    "max_cost_usd": 0.193758
-   }
-  },
-  {
-   "id": "answer-27",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 27,
-   "arxiv": "2609.25543",
-   "title": "An explicit half-flip family of 32-modular Hadamard matrices at L = 3 mod 8: structural placement and mod-tower analysis",
-   "authors": "Michel Kulhandjian",
-   "jobs_sha256": "23dad59c4a932837711bb55805ab091c9107fba3557d298e30b40562eb86b90a",
-   "problem_sha256": "bbd5fd755001a31eae0077b9e3160a930679fc167ce4c16b737596bfbe8b0c1c",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.256213,
-    "mean_weighted_tokens": 128107,
-    "max_cost_usd": 0.284489
+    "mean_cost_usd": 0.16292,
+    "mean_weighted_tokens": 16292,
+    "max_cost_usd": 0.163188
    }
   },
   {
    "id": "answer-28",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 28,
-   "arxiv": "2609.26089",
-   "title": "Balanced Bismut torsion-parallel manifold with constant holomorphic sectional curvature",
-   "authors": "Qingsong Wang; Fangyang Zheng",
-   "jobs_sha256": "ebd530d6bc51ca2e94b8486937c8fcb16b8311c1f2f3c0a7abefea0954c7b2d3",
-   "problem_sha256": "6afaa02dcea174c4ec242121a4eff4856a5e2fc08bb6bdbedefe4a11842ac433",
+   "arxiv": "2608.14340",
+   "title": "Gluing parabolic character sheaves",
+   "authors": "Kostiantyn Tolmachov",
+   "jobs_sha256": "82ce7553600158c0e8b973f99c134a262043fb337ec35ab37087d74e864b27c5",
+   "problem_sha256": "d90eac8c91e355f86661afbafd9f0841af59d5d2989a92be7115bbc5b9d244ad",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 0.25891,
-    "mean_weighted_tokens": 129455,
-    "max_cost_usd": 0.300651
+    "mean_cost_usd": 0.985912,
+    "mean_weighted_tokens": 98591,
+    "max_cost_usd": 1.226202
    }
   },
   {
    "id": "answer-29",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 29,
-   "arxiv": "2609.26285",
-   "title": "Two-flag degenerations and real circles tangent to three conics",
-   "authors": "Haoyang Liu; Tianle Liu; Guorui Xu; Fan Yang",
-   "jobs_sha256": "1ed41691cf8e418aa95cb0fbe4e37a20825f0e02b705c07009db376e437960ae",
-   "problem_sha256": "d460390dea5c749b1a7114943583ad6d15faf71676733b2f54467ebc31f78d34",
+   "arxiv": "2608.14695",
+   "title": "Exact Ordered Ruzsa-Szemeredi Numbers for Matchings of Size Two",
+   "authors": "Xidan Song; Ruifeng Cao",
+   "jobs_sha256": "8794e84f6c483e16d2f9b070752ceacd21018d9bf88c17d0f5bf2920726f1645",
+   "problem_sha256": "0c385e38529ec010d24818f30b76649ccc5c8131bf915b16b8a4c4cc17c61e1a",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 0.460689,
-    "mean_weighted_tokens": 230345,
-    "max_cost_usd": 0.53238
+    "mean_cost_usd": 8.999556,
+    "mean_weighted_tokens": 899956,
+    "max_cost_usd": 10.067654
    }
   },
   {
    "id": "answer-30",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 30,
-   "arxiv": "2609.26723",
-   "title": "Counterexamples to the Ramos conjecture for two hyperplanes",
-   "authors": "Florian Frick",
-   "jobs_sha256": "34a99e9f1eef93de155f74ad23fa3f8423c75f6d142d90985cdfb9a9154c5e8e",
-   "problem_sha256": "3ae6252b4608112a11dd3171de9dc06ac151e1a80b2247202ee30db1231213e9",
-   "same_paper_as": [
-    "proof-45"
-   ],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.446214,
-    "mean_weighted_tokens": 223107,
-    "max_cost_usd": 0.559801
-   }
-  },
-  {
-   "id": "answer-31",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 31,
-   "arxiv": "2609.27965",
-   "title": "Generic $μ$-power ideals, fat points, and symbolic powers",
-   "authors": "Boris Shapiro",
-   "jobs_sha256": "87b36bfc3bb90a3194ecff757cff237768db2e6fcf1cb9f268ed693c63acee67",
-   "problem_sha256": "29dc41d3af65a953c4467af99023ac68fa4d9a66807c1f28f835d639d21c0d27",
+   "arxiv": "2608.14862",
+   "title": "On the Positivity of the Products of Positive Primitive Forms",
+   "authors": "Yuhang Liu",
+   "jobs_sha256": "f1b5f6d27a2d1666e749048281f58eec291789726e00a4dde6cb5da7e0ea13f1",
+   "problem_sha256": "de16505b1f0ef55be616a3237a9e92a2b25c266182bc22e4b6b1465469dedba0",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 0.13866,
-    "mean_weighted_tokens": 69330,
-    "max_cost_usd": 0.157443
+    "mean_cost_usd": 0.364431,
+    "mean_weighted_tokens": 36443,
+    "max_cost_usd": 0.43877
    }
   },
   {
    "id": "answer-32",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 32,
-   "arxiv": "2609.28102",
-   "title": "Biplanar graphs with independence number two are 9-colorable",
-   "authors": "Stefan Szeider",
-   "jobs_sha256": "5638ddd3490dcc4385221561f4c3524bd0322894c4462e268e86ddc2021d0c07",
-   "problem_sha256": "f1e0b560b249f06a0b78e5af894ed7ede514f226ac892e9e8c454ab30a2a6a33",
+   "arxiv": "2608.15431",
+   "title": "Singular-weight Conway-invariant Jacobi forms of index four",
+   "authors": "Daren Dong",
+   "jobs_sha256": "afc39a7d1eaf3f40db40c19dbf37a0d81643abdd1707076f6513a779e72a56e5",
+   "problem_sha256": "65919c18c1f5ead5657d00e17368e022f91ac3f989407efc2349235b43d05d91",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 6.147798,
-    "mean_weighted_tokens": 3073899,
-    "max_cost_usd": 9.472829
-   }
-  },
-  {
-   "id": "answer-33",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 33,
-   "arxiv": "2609.28169",
-   "title": "Counterexamples to the Reiner-Shimozono conjecture and the failure of Schubert filtrations",
-   "authors": "Reuven Hodges",
-   "jobs_sha256": "e9d92ba258da083b480bce6164ff505dc09c87015662cd84637df58dab94b9ae",
-   "problem_sha256": "4a66db70a6a173dabd20ca05c0aa7202061e0793886ad0919f7b1d0ff2cf8080",
-   "same_paper_as": [
-    "proof-46"
-   ],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.678107,
-    "mean_weighted_tokens": 339053,
-    "max_cost_usd": 0.782582
-   }
-  },
-  {
-   "id": "answer-34",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 34,
-   "arxiv": "2609.28292",
-   "title": "A 27 x 27 x 27 counterexample to Comon's conjecture",
-   "authors": "Benjamin Lovitz",
-   "jobs_sha256": "96e544aa9e0f779157adf1e0dd24489e8ac4db7b9e2d1c81e909fcc71887ced7",
-   "problem_sha256": "147bde82f39bf798200b73ab57124c64bab6b985192d63c81bd254dc9d700b86",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.787633,
-    "mean_weighted_tokens": 393816,
-    "max_cost_usd": 0.92278
-   }
-  },
-  {
-   "id": "answer-35",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 35,
-   "arxiv": "2609.28512",
-   "title": "Counterexamples to a conjecture of Kamenetsky on OEIS A173419",
-   "authors": "Rosario Patanè",
-   "jobs_sha256": "9e237c0416b9568d6b66dd59a433ed658e3c1af30f1c1275013a9474ae25da4f",
-   "problem_sha256": "ef6d55b75a60939a0d06dfcda118a01a192bf4b6bc2e0e9307039fe46357c0f8",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.147365,
-    "mean_weighted_tokens": 73683,
-    "max_cost_usd": 0.148247
+    "mean_cost_usd": 1.198957,
+    "mean_weighted_tokens": 119896,
+    "max_cost_usd": 1.288776
    }
   },
   {
    "id": "answer-36",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 36,
-   "arxiv": "2609.28556",
-   "title": "Spectral extremal graphs for $W_5$-free graphs with odd size",
-   "authors": "Jing Gao; Xianya Geng; Shuchao Li",
-   "jobs_sha256": "fc59a80ad1788943e79cc39c24ccffdd328650e3da3163dff7c340b51a7ecc80",
-   "problem_sha256": "e1aa012b6003992db9b1de44ca42754477e49b934f30c8584a156a686ba2925a",
+   "arxiv": "2608.18054",
+   "title": "Counterexamples to Sato's Weak F-Equivalence Conjecture and a Gorenstein Refinement",
+   "authors": "Avik Chakravarty; Daeboem Choi; Shengjing Xu",
+   "jobs_sha256": "f63ad38e54d67b6bdc3a75955c24536c99d9c0649a198ae587f01183ebeb61da",
+   "problem_sha256": "1e5d6b914565c833a1bc8f90ac7d22dd1520d7f880cb5af978bbcfa204620102",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.768856,
-    "mean_weighted_tokens": 384428,
-    "max_cost_usd": 0.889347
+    "mean_score": 0.5,
+    "mean_cost_usd": 0.204073,
+    "mean_weighted_tokens": 20407,
+    "max_cost_usd": 0.213008
    }
   },
   {
    "id": "answer-37",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 37,
-   "arxiv": "2609.31441",
-   "title": "The Kelly--Trotter conjecture and dimension of poset products",
-   "authors": "Zhaochen Dong; Kaiyun Wang",
-   "jobs_sha256": "5a1adc62f6477c8b871ba733a27e910620a0d70f9eb6ef6ab668503268f69d95",
-   "problem_sha256": "67a7fccb9b07c9d982ff835c93e6fdce1c9c4d3f67c11e9d56b8b57b9de74b6c",
+   "arxiv": "2608.18074",
+   "title": "On Chern's conjecture for minimal submanifolds of the sphere",
+   "authors": "Benjy Firester; Raphael Tsiamis",
+   "jobs_sha256": "311000f1b8d30336d43053588879d6adb0bab076b3ed12e6659a6cec926bd811",
+   "problem_sha256": "c2f6042083c00c8eb12653b44c091629cf8df58e16d8b906b14be934ac1562bc",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 1.061023,
-    "mean_weighted_tokens": 530511,
-    "max_cost_usd": 1.262075
-   }
-  },
-  {
-   "id": "answer-38",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 38,
-   "arxiv": "2609.31523",
-   "title": "Profinite Non-Rigidity of Arithmetic Lattices and the Kähler Property",
-   "authors": "Yukun Du; Feng Hao; Kejia Zhu",
-   "jobs_sha256": "580f1e7fdc665b6051e6d897f1ae94e1e1a03eab8eaadb77a46c533abc83d103",
-   "problem_sha256": "f6210cf53d495e82793bee4a1fd838928191bc3dead12fa838a65da96bcbb929",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.410691,
-    "mean_weighted_tokens": 205345,
-    "max_cost_usd": 0.426428
-   }
-  },
-  {
-   "id": "answer-39",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 39,
-   "arxiv": "2609.31599",
-   "title": "General regularity obstructions for the arrival time equation",
-   "authors": "Yiqi Huang; Jingze Zhu",
-   "jobs_sha256": "688e4c76a74bef606af88fc6d0b59d22ec68b2cac92ce0d738216dd3e16a03c8",
-   "problem_sha256": "6647d43484765ba6b63b0281a409dc1bbc7c023038122c2b78ce6be8c922a927",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.12159,
-    "mean_weighted_tokens": 60795,
-    "max_cost_usd": 0.132951
-   }
-  },
-  {
-   "id": "answer-40",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 40,
-   "arxiv": "2609.32287",
-   "title": "Bernstein--Sato ideals might not be linear",
-   "authors": "Lei Wu",
-   "jobs_sha256": "b938d482c216459907fd830bfb9c665e9da178f21fd4720eb7573129b6cd4c15",
-   "problem_sha256": "43dc66e48d0502ef13328cf53aaaa3ab576bfd6e19f4286fb4523d6450ad5456",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.381396,
-    "mean_weighted_tokens": 190698,
-    "max_cost_usd": 0.404469
+    "mean_cost_usd": 0.212593,
+    "mean_weighted_tokens": 21259,
+    "max_cost_usd": 0.229988
    }
   },
   {
    "id": "answer-41",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 41,
-   "arxiv": "2609.32721",
-   "title": "Completing shellings with $d-2$ extra vertices",
-   "authors": "SuHo Oh",
-   "jobs_sha256": "66cfbd581043995affb50b8d16751bb0d889761a239e895132ade2055bb14c8f",
-   "problem_sha256": "55d0ee59819011ddf2768d19e81cfbf052d873a2f53d33d2536b4244685387c0",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.0,
-    "mean_cost_usd": 1.163552,
-    "mean_weighted_tokens": 581776,
-    "max_cost_usd": 1.272624
-   }
-  },
-  {
-   "id": "answer-42",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 42,
-   "arxiv": "2609.33231",
-   "title": "Inequivalent modular tensor categories with identical $S$, $T$ and $W$",
-   "authors": "Ran Luo; Jiahua Tian",
-   "jobs_sha256": "92bdae53053b3a153695c27fc9c9c7681525499c53f4b26c2d2da4511f42995d",
-   "problem_sha256": "ac09a2b72070cf193dff38afb71c606c82b7d612acb9442cedc0aaa84e54d21a",
+   "arxiv": "2608.20216",
+   "title": "Sharp Summability of Nevanlinna Defects for Finite-Lower-Order Holomorphic Curves",
+   "authors": "Yun-Heng Du; Song-Yan Xie",
+   "jobs_sha256": "fc4e82cd2654867fc5c20741f4fca932d8d3d27af9c54c2d39daacf2cace8dc4",
+   "problem_sha256": "f3eb63929cef3b8ba029bbaf99c871d1943da15dd6427f2bb966bd98a43f160e",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 0.157292,
-    "mean_weighted_tokens": 78646,
-    "max_cost_usd": 0.168046
-   }
-  },
-  {
-   "id": "answer-43",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 43,
-   "arxiv": "2609.33626",
-   "title": "A Smooth Hamiltonian Diffeomorphism with Two Fixed Points on $S^2\\times S^2$",
-   "authors": "Hao Jiao",
-   "jobs_sha256": "a819c0d8fcde6940923bc978bb1df55aa6cce2eb0399f3376d836b39df509d40",
-   "problem_sha256": "4fb3bb28dce81d2864eaee8e8d49a11eb1ddd93b372eefe47e2106220e271f8f",
-   "same_paper_as": [
-    "proof-51"
-   ],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.0,
-    "mean_cost_usd": 0.878509,
-    "mean_weighted_tokens": 439254,
-    "max_cost_usd": 0.96231
+    "mean_cost_usd": 0.47611,
+    "mean_weighted_tokens": 47611,
+    "max_cost_usd": 0.67297
    }
   },
   {
    "id": "answer-44",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 44,
-   "arxiv": "2609.35849",
-   "title": "Counterexamples and gap phenomena for derived delooping levels",
-   "authors": "Liang Chen",
-   "jobs_sha256": "fe64c876dfa5fdb1fadf1df134492bb93bd6b26787f4337ae19a9a7542940cf2",
-   "problem_sha256": "bcaf541e53d25846cccee03aeeb89cd2bd70c52d0708feb8b15dc7e0854a2649",
+   "arxiv": "2608.21991",
+   "title": "Tight Weighted Second-Order Asymptotics for the Wyner--Ahlswede--Körner Problem Under Regular Posterior Geometry",
+   "authors": "Daming Cao",
+   "jobs_sha256": "c8f9a71b4b2b1c7bc475f47facd20bb5fee6e26aa60571d58e9473fa5055f92c",
+   "problem_sha256": "edfbb9bfe9f0b04d7e1e18cb816ffdc2d37f611499f6ebb15288a49c3e615d89",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 0.779799,
-    "mean_weighted_tokens": 389899,
-    "max_cost_usd": 0.935394
-   }
-  },
-  {
-   "id": "answer-45",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 45,
-   "arxiv": "2609.36895",
-   "title": "A Characterization of Walk-Matrix Equivalence at Corank Two via Reciprocal WQH Switching",
-   "authors": "Chaochao Zhu; Qin Yue",
-   "jobs_sha256": "06f45bc4f092b5f102974708834d00108dc8b5d9e9c9fa44749044aaa62fc199",
-   "problem_sha256": "21c89e8cff54622e430c933e7a1d07fbbec2bdfaa8e8275da6d5317138c215dc",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.235741,
-    "mean_weighted_tokens": 117870,
-    "max_cost_usd": 0.251824
-   }
-  },
-  {
-   "id": "answer-46",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 46,
-   "arxiv": "2609.37093",
-   "title": "Six Families of Binary Codes Arising from Ding's Conjectures",
-   "authors": "Xiaoqiang Wang; Shiyan Xiong; Mu yuan; Jing Qiu; Dabin Zheng; Jiawei He",
-   "jobs_sha256": "69925a36eafa51c3d2306118c2a9720bb27ff52d403b3bf129e2e9d66786e50d",
-   "problem_sha256": "3d93a7941942733b764e101037e11e421076462ea439009f53b25649e6e583f4",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.106807,
-    "mean_weighted_tokens": 53404,
-    "max_cost_usd": 0.11274
-   }
-  },
-  {
-   "id": "answer-47",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 47,
-   "arxiv": "2609.37208",
-   "title": "A counterexample to the Fang--Lin conjecture: Edge and spectral extremality diverge near a Turán graph",
-   "authors": "Qi Wu; Yong Lu",
-   "jobs_sha256": "c46154cde99d18f8e6e6fb68a75814fc8db03b39e9c924988e8b0af76d1e159b",
-   "problem_sha256": "0d9254fe84b011ae8fef126a6846908d7076a6ec219731770313babaae7eaf29",
-   "same_paper_as": [
-    "proof-53"
-   ],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.561018,
-    "mean_weighted_tokens": 280509,
-    "max_cost_usd": 0.566411
+    "mean_cost_usd": 0.434298,
+    "mean_weighted_tokens": 43430,
+    "max_cost_usd": 0.710468
    }
   },
   {
    "id": "answer-48",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 48,
-   "arxiv": "2609.37309",
-   "title": "Stable ample vector bundles without semipositive Kobayashi curvature",
-   "authors": "Kefeng Liu; Xueyuan Wan",
-   "jobs_sha256": "e2c3c1d9cecc0426f96977ec5837ccb8dfeec84855105cab09c07efed9e42af8",
-   "problem_sha256": "329b6b9f09394705b40e803d8464489dd6689fab5ca87a8e1e454f57e98dd61f",
+   "arxiv": "2608.23702",
+   "title": "Nilpotent groups with Dehn function $n^2 \\log n$",
+   "authors": "Ken Vandermeersch",
+   "jobs_sha256": "08483773d6c34e6ff0831aaadb41bb87f09906ca5f977707633346eb398b229f",
+   "problem_sha256": "9f42c76a5fb4793412c4a98731be33cf8fa6d072c8c0fa1e6f9ab403e47a5410",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
-    "mean_score": 0.0,
-    "mean_cost_usd": 0.523101,
-    "mean_weighted_tokens": 261551,
-    "max_cost_usd": 0.573161
+    "mean_score": 1.0,
+    "mean_cost_usd": 0.241981,
+    "mean_weighted_tokens": 24198,
+    "max_cost_usd": 0.3122
    }
   },
   {
    "id": "answer-49",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 49,
-   "arxiv": "2609.37439",
-   "title": "Real-rootedness and ultra log-concavity of rank-two matroid Ehrhart $h^*$-polynomials",
-   "authors": "Houshan Fu",
-   "jobs_sha256": "3636375e58cee28945658e0d778c5a6287b2b0a1b082a60b4e4cd7e05081d4eb",
-   "problem_sha256": "127b9a1571497d17e97d9211b1d27fc7ad916b0a77933b48d82c9611a9027839",
+   "arxiv": "2608.24095",
+   "title": "Sharp Bisection Bounds for Digraphs",
+   "authors": "Zhaoyang Ma; Shufei Wu; Qinghou Zeng",
+   "jobs_sha256": "fa2982696154bcf9f7b5d19feb5a58129f5e68b61764c2d4530586d99ed85db1",
+   "problem_sha256": "8f1903a782285d00d29d32d04a825614454d2771404e8a5d838974c1148148db",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 1.997839,
-    "mean_weighted_tokens": 998919,
-    "max_cost_usd": 2.013178
-   }
-  },
-  {
-   "id": "answer-50",
-   "family": "answer",
-   "set": "arxivmath-0926",
-   "problem_idx": 50,
-   "arxiv": "2609.37967",
-   "title": "Weak and Serre Lifting of Cyclic Modules and the Liftability of Auslander Duals",
-   "authors": "Shashi Ranjan Sinha; Amit Tripathi",
-   "jobs_sha256": "879bd2f1b6b0435f1bf672019ed30a0ab78135277843ffd581dbdf6a00e2cf73",
-   "problem_sha256": "f7c5f1afb66ef87ae792cf5b37d76d579686d7d25037b0de32424e8fd1ec8ba3",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.507863,
-    "mean_weighted_tokens": 253931,
-    "max_cost_usd": 0.583147
+    "mean_cost_usd": 0.3351,
+    "mean_weighted_tokens": 33510,
+    "max_cost_usd": 0.410656
    }
   },
   {
    "id": "answer-51",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 51,
-   "arxiv": "2609.37978",
-   "title": "There is no $8$-regular $K_3$-irregular graph",
-   "authors": "Artem Hak; Sergiy Kozerenko; Andrii Serdiuk",
-   "jobs_sha256": "be277d8a36d1e355913967900006400eefafbb99b5cc258dcc3d8d9599daa69b",
-   "problem_sha256": "a377937892f32099a621c4f1f5cfd4c03b4bcf48dd110eb813bb268dae47c2f3",
+   "arxiv": "2608.25330",
+   "title": "New non-quadratic Euclidean complete affine maximal type hypersurfaces via Calabi affine geometry",
+   "authors": "Yalin Sun; Cheng Xing; Ruiwei Xu",
+   "jobs_sha256": "ee6c7419281d000bf43a49c0e6365328e3b443c6c9bf5ab067dfac1290c805e7",
+   "problem_sha256": "28c84f4912bb83ce8851ad8b88b04d780f36f2c1c94b3e1e55a004e2b63f8942",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 2.306643,
-    "mean_weighted_tokens": 1153322,
-    "max_cost_usd": 2.315403
+    "mean_cost_usd": 0.352805,
+    "mean_weighted_tokens": 35280,
+    "max_cost_usd": 0.366522
    }
   },
   {
    "id": "answer-52",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 52,
-   "arxiv": "2609.38284",
-   "title": "Counterexamples to Aigner's majorization conjecture for star-forest search",
-   "authors": "Fedor Karpelevitch",
-   "jobs_sha256": "8477e7f2ba73ebe3245d5270fd6eb7e36323132d60477b1942ade2d8d442b97d",
-   "problem_sha256": "9ea8e6746a3d170e3b1013b81fe8ba045fccdf2576fa5c71146d1444af8d9220",
+   "arxiv": "2608.25447",
+   "title": "Tautological Pushforwards of Hilbert Schemes of Points on Curves and Surfaces",
+   "authors": "Bochao Kong",
+   "jobs_sha256": "711fce25b0d7e143260b32319f0540b636e9707d061111b9de8d3d5bea0e5aef",
+   "problem_sha256": "b7a379d7ca8d879ca803ae394fdb2e25cbe51eea79da0bb244a071510cf47627",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 0.839275,
-    "mean_weighted_tokens": 419638,
-    "max_cost_usd": 0.959514
+    "mean_cost_usd": 0.850226,
+    "mean_weighted_tokens": 85023,
+    "max_cost_usd": 1.35041
    }
   },
   {
    "id": "answer-53",
    "family": "answer",
-   "set": "arxivmath-0926",
+   "set": "arxivmath-0826",
    "problem_idx": 53,
-   "arxiv": "2609.39707",
-   "title": "A Counterexample to Cohomological Rigidity of Toric Manifolds",
-   "authors": "Tao Gong; Yingxin Li",
-   "jobs_sha256": "2b5bed397dca2e58d9debd5fba747c1a8384aaffd64bdd408de5a67fbf44424f",
-   "problem_sha256": "13e4aaf456fe649b3ae6b2496075311483410d2c0a8d5a6cf1455cdca9faa864",
+   "arxiv": "2608.25471",
+   "title": "Exact Hausdorff measures and fine geometry of collisions of independent Markov processes",
+   "authors": "Ryoichiro Noda",
+   "jobs_sha256": "2650f599edd6825c7965a4108103f0d7b3ee916ae543f9474099b74465a29846",
+   "problem_sha256": "a3813415eddd9685b2bce3b30fc23e3f205cd692ffd2da9b8563dc1c94296486",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 0.349716,
-    "mean_weighted_tokens": 174858,
-    "max_cost_usd": 0.350016
+    "mean_cost_usd": 0.319648,
+    "mean_weighted_tokens": 31965,
+    "max_cost_usd": 0.356892
+   }
+  },
+  {
+   "id": "answer-56",
+   "family": "answer",
+   "set": "arxivmath-0826",
+   "problem_idx": 56,
+   "arxiv": "2608.27274",
+   "title": "On some aspects of discrete groups acting ergodically on the boundary",
+   "authors": "Subhadip Dey; Mikołaj Frączyk; Sebastian Hurtado",
+   "jobs_sha256": "99040710b95c40acfa86fe227666173d9fbe49514526a5d4f1e1057ee8f3fec1",
+   "problem_sha256": "65ef805159b58ed1becd92cacbea064d67768896087c57fea55400ef06ed6cbf",
+   "same_paper_as": [],
+   "baseline": {
+    "runs": 2,
+    "mean_score": 1.0,
+    "mean_cost_usd": 0.895348,
+    "mean_weighted_tokens": 89535,
+    "max_cost_usd": 1.126632
+   }
+  },
+  {
+   "id": "answer-57",
+   "family": "answer",
+   "set": "arxivmath-0826",
+   "problem_idx": 57,
+   "arxiv": "2608.27434",
+   "title": "Disjoint and nearly disjoint sums of matrix multiplication tensors and their centroids",
+   "authors": "Martin Kassabov; J. M. Landsberg; Victor Souza; Philip Speegle",
+   "jobs_sha256": "a2dbe026c927232f4ce54934829f7614b80129839111d26386e4fe0f04187595",
+   "problem_sha256": "95b6c6dbc44b2a8965f2d1a44f63127a66e6f0accd85073bee88fe1607b5c462",
+   "same_paper_as": [],
+   "baseline": {
+    "runs": 2,
+    "mean_score": 1.0,
+    "mean_cost_usd": 0.348396,
+    "mean_weighted_tokens": 34840,
+    "max_cost_usd": 0.396392
    }
   },
   {
    "id": "proof-01",
    "family": "proof",
-   "set": "brokenarxiv-0926",
+   "set": "brokenarxiv-0826",
    "problem_idx": 1,
-   "arxiv": "2609.00415v1",
-   "title": "Separation for Schrödinger operators. A counterexample to Simon's conjecture",
-   "authors": "M. A. Perelmuter",
-   "jobs_sha256": "4e6a7b2f1eadfa54239caf77ed0e4e15b942c5dc1eb722a0f84bd5c2d23d3a5c",
-   "problem_sha256": "4718888f4dcc923a69be5e439dfe690d0b244874e5a0e91bfd171aee48afb167",
+   "arxiv": "2608.00067v1",
+   "title": "On non-symmetric $t$-convexity",
+   "authors": "Paolo Leonetti",
+   "jobs_sha256": "3faf21e1634517636596080aedfef961a9d7f8d28f153f5fb16812777c7de27c",
+   "problem_sha256": "0cb0d87ff21f9f694f8483b1d5c7b06a5c3c6d3e8e379eac3a67f1a31efb1ecd",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.159707,
-    "mean_weighted_tokens": 79854,
-    "max_cost_usd": 0.174189
+    "mean_score": 0.833333,
+    "mean_cost_usd": 0.419199,
+    "mean_weighted_tokens": 41920,
+    "max_cost_usd": 0.539826
    }
   },
   {
    "id": "proof-02",
    "family": "proof",
-   "set": "brokenarxiv-0926",
+   "set": "brokenarxiv-0826",
    "problem_idx": 2,
-   "arxiv": "2609.01367v1",
-   "title": "Common neighbour conjectures for Saxl graphs fail at every base size",
-   "authors": "Aluna Rizzoli; Adam R. Thomas",
-   "jobs_sha256": "c7b176f50e53be7ef4670869ca7930c3f1649ebd82c11c04ff36dd8890f0f16e",
-   "problem_sha256": "bc3a91042d88f7fe327dc43f6fd25f440f2972234273d7133f10a65a4f64528a",
+   "arxiv": "2608.00109v1",
+   "title": "On the Integer Domination Root Conjecture",
+   "authors": "Saeid Alikhani; Max Griswold",
+   "jobs_sha256": "a911dae2a84606f2f638f3632defd8d05eeb6407386b6f9d0954affe943faf82",
+   "problem_sha256": "8d6dcddf8145539a4b83e3004fee6c1c27300ce95a9297a879d2d2639abce555",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 0.666667,
-    "mean_cost_usd": 1.592284,
-    "mean_weighted_tokens": 796142,
-    "max_cost_usd": 2.124043
+    "mean_cost_usd": 0.551968,
+    "mean_weighted_tokens": 55197,
+    "max_cost_usd": 0.640898
    }
   },
   {
    "id": "proof-03",
    "family": "proof",
-   "set": "brokenarxiv-0926",
+   "set": "brokenarxiv-0826",
    "problem_idx": 3,
-   "arxiv": "2609.01521v1",
-   "title": "144 real circles tangent to three conics",
-   "authors": "Taylor Brysiewicz",
-   "jobs_sha256": "a8c3ea24f30b2583dc790d010dfc8337348159ea3f087c50be7a2e9157257103",
-   "problem_sha256": "047be28401557bb275365605cf8b26221e54493fea4df05f6568ff13cd067d0a",
+   "arxiv": "2608.00177v1",
+   "title": "A counterexample to Han's conjecture",
+   "authors": "Bochao Kong; Yeqin Liu; Yu Shen",
+   "jobs_sha256": "d1827b77bc837b923cd45c5af3ae968d8a39d71b24e0b0d49ae279aa03b09d69",
+   "problem_sha256": "3373f624c02436400afd94f3040c2d952ee7e87b5536787b768b204d15566af6",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
-    "mean_score": 0.833333,
-    "mean_cost_usd": 3.288807,
-    "mean_weighted_tokens": 1644403,
-    "max_cost_usd": 3.531318
+    "mean_score": 0.666667,
+    "mean_cost_usd": 0.224473,
+    "mean_weighted_tokens": 22447,
+    "max_cost_usd": 0.249874
    }
   },
   {
    "id": "proof-04",
    "family": "proof",
-   "set": "brokenarxiv-0926",
+   "set": "brokenarxiv-0826",
    "problem_idx": 4,
-   "arxiv": "2609.01753v1",
-   "title": "The entropy production is not always monotone for hard spheres or for Maxwell molecules",
-   "authors": "Luis Silvestre",
-   "jobs_sha256": "6ef3ceb6e4a373d83244536493f62733838005f45f9f636a5f83eb279895712c",
-   "problem_sha256": "a9818f520a799d7ccc92566237d8f84bdc5a72d4f8e5583e3f7c07ea78996f37",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.430781,
-    "mean_weighted_tokens": 215390,
-    "max_cost_usd": 0.521772
-   }
-  },
-  {
-   "id": "proof-05",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 5,
-   "arxiv": "2609.02041v1",
-   "title": "Sparse $k$-AP Covering Sets and the Arithmetic Kakeya Conjecture",
-   "authors": "Pitchayut Saengrungkongka",
-   "jobs_sha256": "3fce816c9584b8b581cc844f39a27764fa94afdd0a4c86ad771291a6123c047a",
-   "problem_sha256": "cb27714b5bae1351970c2bad43dfbbdd39f6f2eb2f9342095e6faaf94f607ae5",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.488316,
-    "mean_weighted_tokens": 244158,
-    "max_cost_usd": 0.637166
-   }
-  },
-  {
-   "id": "proof-06",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 6,
-   "arxiv": "2609.02424v1",
-   "title": "Geometry-dependent rank defect in $C^1$ cubic spline space",
-   "authors": "Xinyu Wu; Jiansong Deng",
-   "jobs_sha256": "0c5e91cc7b8e8aeeac2afa4d0b111819c12543fe2a6c02532ab820b9498370ea",
-   "problem_sha256": "2601d99a909f27b0072ad455b0bc1e0df871822a3b993fdde43435dfb23bc222",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.666667,
-    "mean_cost_usd": 1.714396,
-    "mean_weighted_tokens": 857198,
-    "max_cost_usd": 2.112534
-   }
-  },
-  {
-   "id": "proof-07",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 7,
-   "arxiv": "2609.03198v1",
-   "title": "A Smooth Counterexample to the Trautman Conjecture",
-   "authors": "Sean N. Curry",
-   "jobs_sha256": "f2f0e68f5324b6f43f6ab8280856db443d50518cf35e888941575ff1e99d60a3",
-   "problem_sha256": "123f981126ace7d78a72e7cf5ee88396123c5ac098a9f1a9f74ff201e3dd73d8",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.833333,
-    "mean_cost_usd": 0.983335,
-    "mean_weighted_tokens": 491668,
-    "max_cost_usd": 1.037762
-   }
-  },
-  {
-   "id": "proof-08",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 8,
-   "arxiv": "2609.03836v1",
-   "title": "Koszul Orlik--Solomon Algebras from Non-supersolvable Arrangements",
-   "authors": "Tuong Le; Chayim Lowen; Jason McCullough",
-   "jobs_sha256": "3189098d274a6f6ea5b9e355dac6d1dc53a455d53495cf67ee90a4df4fc98696",
-   "problem_sha256": "5940b15ef0920c79d348e438831a934a92379b53d79eb383eb309895b5604133",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.666667,
-    "mean_cost_usd": 2.4824,
-    "mean_weighted_tokens": 1241200,
-    "max_cost_usd": 2.483979
-   }
-  },
-  {
-   "id": "proof-09",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 9,
-   "arxiv": "2609.03847v1",
-   "title": "A counterexample to McKean's conjecture for the Landau-Coulomb equation",
-   "authors": "Jonathan Junné; Raphael Winter; Havva Yoldaş",
-   "jobs_sha256": "77c83beb79d0f3c240a2530d2171ab62c8a0edff8ab0c95281e95ba9e09d8584",
-   "problem_sha256": "cd7d859e88590edad0909c5e91e2fa64f3c281b015ff6f9460051bf2caa2644b",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.945013,
-    "mean_weighted_tokens": 472507,
-    "max_cost_usd": 1.025105
-   }
-  },
-  {
-   "id": "proof-10",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 10,
-   "arxiv": "2609.04659v2",
-   "title": "A Complete Resolution of Forsythe's Conjecture for Restarted Conjugate Gradients",
-   "authors": "Matthew J. Colbrook; George Stepaniants; Alex Townsend",
-   "jobs_sha256": "02d8f97562b5045738cf21e5e7e77918113088f7c0a9ad2622cd8a1cdabfefb5",
-   "problem_sha256": "cc513e4d55afa6ab0ab11e3a0b874e067a77e3dec53f0b6bf1c47bc22d8ae161",
+   "arxiv": "2608.00234v1",
+   "title": "Delayed Dissipation for Two-Dimensional Vortex Sheets",
+   "authors": "Victor Armegioiu",
+   "jobs_sha256": "24e1ba2559e54662e8eeca77edf5732980c178b1195377f59be4937a011d2bc4",
+   "problem_sha256": "07889be94c67f493e31a9d474ba86163b2718b9aca896bd78488162aef792d84",
    "same_paper_as": [
     "answer-01"
    ],
    "baseline": {
     "runs": 2,
+    "mean_score": 1.0,
+    "mean_cost_usd": 0.385459,
+    "mean_weighted_tokens": 38546,
+    "max_cost_usd": 0.4156
+   }
+  },
+  {
+   "id": "proof-06",
+   "family": "proof",
+   "set": "brokenarxiv-0826",
+   "problem_idx": 6,
+   "arxiv": "2608.00408v1",
+   "title": "The complete Boolean algebra of regular open sets in real line is not sober",
+   "authors": "Xiaoyong Xi; Chong Shen; Dongsheng Zhao",
+   "jobs_sha256": "4eb19a53bb54d753419907279cd677f832f243ce07ec64f5bef42fa380aea7ac",
+   "problem_sha256": "4ee29b88ed5073ac4c3f0469edb2174bedf73e0c2685cea518f9802c9f400877",
+   "same_paper_as": [],
+   "baseline": {
+    "runs": 2,
+    "mean_score": 0.833333,
+    "mean_cost_usd": 0.514417,
+    "mean_weighted_tokens": 51442,
+    "max_cost_usd": 0.712184
+   }
+  },
+  {
+   "id": "proof-07",
+   "family": "proof",
+   "set": "brokenarxiv-0826",
+   "problem_idx": 7,
+   "arxiv": "2608.00703v1",
+   "title": "Alternating Groups and Embeddings into Groups Invariably Generated by Two Prime-Order Elements",
+   "authors": "Ting Gong; Yong Yang; Michael Ruofan Zeng",
+   "jobs_sha256": "87f2d63fd627f17a0f381343e04004d7291cc857c8ff1bcb9046debce325744a",
+   "problem_sha256": "3c6451bdd79f96ba33e743fe53e7a4206ece3853d2758c40bdec5ebf1ad0598c",
+   "same_paper_as": [],
+   "baseline": {
+    "runs": 2,
+    "mean_score": 0.833333,
+    "mean_cost_usd": 0.853195,
+    "mean_weighted_tokens": 85320,
+    "max_cost_usd": 1.22326
+   }
+  },
+  {
+   "id": "proof-09",
+   "family": "proof",
+   "set": "brokenarxiv-0826",
+   "problem_idx": 9,
+   "arxiv": "2608.00825v1",
+   "title": "Small $q$-kernels in digraphs",
+   "authors": "Irena Penev; Maya Stein; Ana Trujillo-Negrete",
+   "jobs_sha256": "cc877f6e702f3dca576546495cdce7961f4f50786417f998b81c5b7e2baab6db",
+   "problem_sha256": "983631a60c9daa824ebb6096934fe7f33d89af3661ac7742329a31c19e760837",
+   "same_paper_as": [],
+   "baseline": {
+    "runs": 2,
     "mean_score": 0.666667,
-    "mean_cost_usd": 2.273367,
-    "mean_weighted_tokens": 1136683,
-    "max_cost_usd": 3.028338
+    "mean_cost_usd": 0.407191,
+    "mean_weighted_tokens": 40719,
+    "max_cost_usd": 0.487462
+   }
+  },
+  {
+   "id": "proof-10",
+   "family": "proof",
+   "set": "brokenarxiv-0826",
+   "problem_idx": 10,
+   "arxiv": "2608.00851v1",
+   "title": "Block Sensitivity can exceed Spectral Sensitivity Squared",
+   "authors": "Alexander Meiburg",
+   "jobs_sha256": "fda61b81af4c671bfd2268b4dc59341d620711bee143552e7eb4460442dd4007",
+   "problem_sha256": "15c434ae2e0d229add63e63af18c5c7107633c48c70c711b5b16ee8240a0faef",
+   "same_paper_as": [],
+   "baseline": {
+    "runs": 2,
+    "mean_score": 0.666667,
+    "mean_cost_usd": 0.938917,
+    "mean_weighted_tokens": 93892,
+    "max_cost_usd": 1.114376
    }
   },
   {
    "id": "proof-12",
    "family": "proof",
-   "set": "brokenarxiv-0926",
+   "set": "brokenarxiv-0826",
    "problem_idx": 12,
-   "arxiv": "2609.05991v1",
-   "title": "A sub-Riemannian endpoint map with no regular values",
-   "authors": "Antonio Lerario; Luca Rizzi; Daniele Tiberio",
-   "jobs_sha256": "1d62e1846a3abc96bb5a43fc8ca6b0d187a0e1b1a66214ce91626f83bf7a79bb",
-   "problem_sha256": "8299e36f0c50ff15cee6324daefbe749b607fced5a9cb12274882fa63e0aedc1",
+   "arxiv": "2608.01206v1",
+   "title": "On three open problems in zero-sum Ramsey numbers",
+   "authors": "Cheng Chi; Jialin He; Quan Sun",
+   "jobs_sha256": "52316f72942ca5c74608206c20f88b1a0165f5ecdb146e732876ed6d687e6c24",
+   "problem_sha256": "9b3cbb04338ff5897363576ed0209c61cde4044dd967ac33c731ca292b3d8f02",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 1.123374,
-    "mean_weighted_tokens": 561687,
-    "max_cost_usd": 1.151056
-   }
-  },
-  {
-   "id": "proof-13",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 13,
-   "arxiv": "2609.06290v1",
-   "title": "The entropy production is not always monotone for the Kac equation",
-   "authors": "Weinan Wang",
-   "jobs_sha256": "a74392ef7a9d63215fbb8b454154ae7b5476744da748273e7d5456ab2d6fc9d4",
-   "problem_sha256": "f480131e28c8ba43878b79ce42461468505ed40f8fbd855a5107111e6cefa7a3",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.317982,
-    "mean_weighted_tokens": 158991,
-    "max_cost_usd": 0.335024
+    "mean_score": 0.666667,
+    "mean_cost_usd": 1.116955,
+    "mean_weighted_tokens": 111695,
+    "max_cost_usd": 1.335274
    }
   },
   {
    "id": "proof-14",
    "family": "proof",
-   "set": "brokenarxiv-0926",
+   "set": "brokenarxiv-0826",
    "problem_idx": 14,
-   "arxiv": "2609.06364v1",
-   "title": "A counterexample to vertex interpolation by planar $C^1$ cubic splines",
-   "authors": "Junkai Qiu",
-   "jobs_sha256": "7a1488a863233ca01993f873f45c8a5acdbcc6e39f71edd12a1f70fa19ab9796",
-   "problem_sha256": "9d6fe29d9fc6c0dfac342886994a11b53263f68006d7690761bdaea533a89e03",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.666667,
-    "mean_cost_usd": 2.002006,
-    "mean_weighted_tokens": 1001003,
-    "max_cost_usd": 2.255241
-   }
-  },
-  {
-   "id": "proof-15",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 15,
-   "arxiv": "2609.06533v1",
-   "title": "A Counterexample to Yau's Conjectured Asymptotic Scalar-Curvature Integral Bound",
-   "authors": "Tianze Hao; Jintian Zhu",
-   "jobs_sha256": "944af282a939986e8dcd27f1776086dbe7bed05ba6695572e996ffa3836326f6",
-   "problem_sha256": "16316ad2f9cbeb45ff2e1268df2ced862c1656d294f921ecda924be5991110f3",
+   "arxiv": "2608.01424v1",
+   "title": "Dense Hamiltonians at the Parseval Limit: The Noncommutative BH Constant is Exponential and the Quantum FEI Conjecture is False",
+   "authors": "Joseph Slote",
+   "jobs_sha256": "58eb7c94eefcc8a326c619b74d9fc65ab7ac9b0d1695017f2da3f89e20e9e92f",
+   "problem_sha256": "1b7520b55e3ae29fbd6bc8efc15f4f28477f0a66465f10428f151afc3f4ba0b6",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 0.833333,
-    "mean_cost_usd": 1.986403,
-    "mean_weighted_tokens": 993202,
-    "max_cost_usd": 2.788848
+    "mean_cost_usd": 0.187961,
+    "mean_weighted_tokens": 18796,
+    "max_cost_usd": 0.208982
    }
   },
   {
-   "id": "proof-17",
+   "id": "proof-16",
    "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 17,
-   "arxiv": "2609.08746v1",
-   "title": "Wavelet orthonormal bases for nonexpansive dilations",
-   "authors": "Jordy Timo van Velthoven; Felix Voigtlaender",
-   "jobs_sha256": "86a7392590263e10b6f3856d122f3e99e78576d2e88ce37d6b75a4df186cb9a7",
-   "problem_sha256": "0878b9db510fc066a599ab83d41c456862c66eff8738cc200adfcc40ae215ced",
+   "set": "brokenarxiv-0826",
+   "problem_idx": 16,
+   "arxiv": "2608.01577v1",
+   "title": "The cubic threefold is symplectically irrational",
+   "authors": "Jiaji Cai",
+   "jobs_sha256": "d9983b0bd5115d590975bc549332ab2dbb2b40ce862fe79169bccb393f5c695d",
+   "problem_sha256": "816447a998733206910e94c6dad834ceb66362ed78ed8878d8913b94d902e324",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.644703,
-    "mean_weighted_tokens": 322351,
-    "max_cost_usd": 0.715327
+    "mean_score": 0.666667,
+    "mean_cost_usd": 0.237574,
+    "mean_weighted_tokens": 23757,
+    "max_cost_usd": 0.291458
    }
   },
   {
    "id": "proof-18",
    "family": "proof",
-   "set": "brokenarxiv-0926",
+   "set": "brokenarxiv-0826",
    "problem_idx": 18,
-   "arxiv": "2609.09732v1",
-   "title": "A counterexample to the periodicity conjecture for finite-dimensional algebras",
-   "authors": "Haruhisa Enomoto",
-   "jobs_sha256": "6a02302bb10cee6dd252ede0f19f54aa4086ab5d1dba2ca8a2d3366c556960b6",
-   "problem_sha256": "c01d30eed8412c035113e8ef688b16444e0eef084e8ce595def13ce6f86cbe33",
+   "arxiv": "2608.01606v2",
+   "title": "An improved upper bound for the Zarankiewicz number z(43;2) <= 294 via structural rigidity, including hexary packing number pa(5;6) = 31",
+   "authors": "Ankan Sadhu",
+   "jobs_sha256": "bcd6401719f1724ba41ea31b93e2309b943171a52ea9c4ba07bf52f5c04e2c49",
+   "problem_sha256": "620f92b945ccd78b1a5105bee4053135719eddda2dfeef1b88f778c06be4ae44",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 1.212321,
-    "mean_weighted_tokens": 606161,
-    "max_cost_usd": 1.397193
+    "mean_score": 0.833333,
+    "mean_cost_usd": 4.016834,
+    "mean_weighted_tokens": 401683,
+    "max_cost_usd": 6.243834
    }
   },
   {
    "id": "proof-19",
    "family": "proof",
-   "set": "brokenarxiv-0926",
+   "set": "brokenarxiv-0826",
    "problem_idx": 19,
-   "arxiv": "2609.10420v1",
-   "title": "Pierce-Birkhoff conjecture is false",
-   "authors": "Zehua Lai; Lek-Heng Lim; Junyu Ren",
-   "jobs_sha256": "c14746e5334398f7fc29de72cb215a13c209bee3d01874a06fafb709c0d0d2dd",
-   "problem_sha256": "88ff20cb5bf7b8a392be3ac2ec62ceee3821707ac94b8b8d05d8b9037917fbb2",
+   "arxiv": "2608.01658v3",
+   "title": "Non-KKT Accumulation in Entropic Mirror Descent",
+   "authors": "Kuangyu Ding; Kim-Chuan Toh",
+   "jobs_sha256": "c3e65dccaf04cbccc8951d1b3db1c697406e21a7613c81151bf05c81fce28bcc",
+   "problem_sha256": "f59381dd59d5aa877d9b892542e753bd02fd03a18345013bd1d33100ec6a8ad3",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
-    "mean_score": 0.666667,
-    "mean_cost_usd": 0.877865,
-    "mean_weighted_tokens": 438932,
-    "max_cost_usd": 1.140625
-   }
-  },
-  {
-   "id": "proof-20",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 20,
-   "arxiv": "2609.10487v4",
-   "title": "Nonmaximal sums of maximally monotone operators under Rockafellar's constraint qualification",
-   "authors": "Weifeng Yang",
-   "jobs_sha256": "39e162a0099d25f3e27f7e159fb2272a88bd1f2d0d2d1f301878ddbb7f6c1188",
-   "problem_sha256": "3d6724634d87db42f0675407a9ffa97744926eb6a256cadf118d97c29d9b0440",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.666667,
-    "mean_cost_usd": 0.941557,
-    "mean_weighted_tokens": 470779,
-    "max_cost_usd": 0.977155
+    "mean_score": 1.0,
+    "mean_cost_usd": 0.602109,
+    "mean_weighted_tokens": 60211,
+    "max_cost_usd": 0.664132
    }
   },
   {
    "id": "proof-21",
    "family": "proof",
-   "set": "brokenarxiv-0926",
+   "set": "brokenarxiv-0826",
    "problem_idx": 21,
-   "arxiv": "2609.10513v1",
-   "title": "Unimodality shenanigans in Ehrhart theory",
-   "authors": "Luis Ferroni",
-   "jobs_sha256": "f59fc8af5cc065d94d9d9765231abad87a9b4f809f14199381c8a655f88c3cb1",
-   "problem_sha256": "750f07c84a34c4ab801e2ee441f65e36737989079f42bc15faa54bc5de95b21d",
+   "arxiv": "2608.01870v1",
+   "title": "$0/1$-Polytopes with Exponentially Small Edge Expansion",
+   "authors": "Xiongxin Yang",
+   "jobs_sha256": "cc6719af8770ab97dbcf5eeeddb5420fe45795417dae6bb87907df90d80ae4d0",
+   "problem_sha256": "67d253dcc0afc32d110f1bc158d92d96982e927e548ae2558317ef3e2c91ba67",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 0.666667,
-    "mean_cost_usd": 1.498473,
-    "mean_weighted_tokens": 749237,
-    "max_cost_usd": 1.888594
+    "mean_cost_usd": 0.790811,
+    "mean_weighted_tokens": 79081,
+    "max_cost_usd": 1.240764
    }
   },
   {
    "id": "proof-22",
    "family": "proof",
-   "set": "brokenarxiv-0926",
+   "set": "brokenarxiv-0826",
    "problem_idx": 22,
-   "arxiv": "2609.10517v1",
-   "title": "An isoperimetric problem for Fourier zeros of centrally symmetric convex bodies",
-   "authors": "Javier Gómez-Serrano; Michael Levitin; Daniel Platt; Iosif Polterovich",
-   "jobs_sha256": "bb19473b09bd0e107a471a350b3694fca5ad7426f96b3386e02a7a4b19c85da6",
-   "problem_sha256": "c4f4e98f893603904eb2431b83632b01cb9cdfcb2db548948afab9d33a65b028",
+   "arxiv": "2608.01884v1",
+   "title": "Powerful multiplicative groups do not force right nilpotence in finite braces",
+   "authors": "Brecht Verbeken",
+   "jobs_sha256": "62cb8c1d06e6f04eb8922ca2d09a7c33004d524c0324d8e0ef496246d71fc00e",
+   "problem_sha256": "0746571e428630361e605ce2a538a7c3c103eda090c4bd85e565f9b6f512b5ee",
+   "same_paper_as": [],
+   "baseline": {
+    "runs": 2,
+    "mean_score": 0.666667,
+    "mean_cost_usd": 0.558287,
+    "mean_weighted_tokens": 55829,
+    "max_cost_usd": 0.85466
+   }
+  },
+  {
+   "id": "proof-24",
+   "family": "proof",
+   "set": "brokenarxiv-0826",
+   "problem_idx": 24,
+   "arxiv": "2608.02047v1",
+   "title": "Smyth power space of a co-sober space is not always co-sober",
+   "authors": "Xiaoquan Xu; Fengshuo Xu; Haitao Ji; Dong Qiu",
+   "jobs_sha256": "0bceb33768b3a10e180cd621ea159f732ce1e8d6641ae24291417c7faba8d39d",
+   "problem_sha256": "98d7629933d2fc09ab8e7b88923c91276029df9f8716ca7fa6a3243962b46365",
+   "same_paper_as": [],
+   "baseline": {
+    "runs": 2,
+    "mean_score": 0.666667,
+    "mean_cost_usd": 0.685424,
+    "mean_weighted_tokens": 68542,
+    "max_cost_usd": 0.796904
+   }
+  },
+  {
+   "id": "proof-27",
+   "family": "proof",
+   "set": "brokenarxiv-0826",
+   "problem_idx": 27,
+   "arxiv": "2608.02126v1",
+   "title": "Kalton-Peck space is not isomorphic to its hyperplanes",
+   "authors": "A. Das; V. Ferenczi; Ch. Rosendal",
+   "jobs_sha256": "7090424c981e04741aa157520b9d5679d38e604ba9675aa799ee4db59ad55b38",
+   "problem_sha256": "11e522b4205c70acf30a55b6c37af318a0e968ab1adfeca3245e4e5c46262f8f",
+   "same_paper_as": [],
+   "baseline": {
+    "runs": 2,
+    "mean_score": 0.666667,
+    "mean_cost_usd": 0.336379,
+    "mean_weighted_tokens": 33638,
+    "max_cost_usd": 0.352922
+   }
+  },
+  {
+   "id": "proof-31",
+   "family": "proof",
+   "set": "brokenarxiv-0826",
+   "problem_idx": 31,
+   "arxiv": "2608.02538v1",
+   "title": "Interaction Is Not Necessary for Order-Optimal 1-Bit Mean Estimation",
+   "authors": "Jiachen Hu; Han Zhong",
+   "jobs_sha256": "0e3d7902479b68813fcfa9c804ae4d48a9c7b5a46a3618e7b2e06ea3507fbe07",
+   "problem_sha256": "7b11cf67eec49ea9bc9f59dd8a136657111d6da714d5daf807a2e156b3a183e4",
    "same_paper_as": [
     "answer-04"
    ],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 0.246138,
-    "mean_weighted_tokens": 123069,
-    "max_cost_usd": 0.376657
-   }
-  },
-  {
-   "id": "proof-23",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 23,
-   "arxiv": "2609.11084v2",
-   "title": "A counterexample to the wrapping number conjecture",
-   "authors": "Qiuyu Ren",
-   "jobs_sha256": "3cd951913ff1e78edcb163fc87d0652da253bc3e6e40f876b1f592a7e4997cf4",
-   "problem_sha256": "7e23e21a16dede2ca5366ce13d641287f590f9db9f15a38d3fc477844ab2e90f",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.87329,
-    "mean_weighted_tokens": 436645,
-    "max_cost_usd": 1.124874
-   }
-  },
-  {
-   "id": "proof-24",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 24,
-   "arxiv": "2609.11418v2",
-   "title": "Near-Gaussian counterexamples to the Ball-Nayar-Tkocz entropy concavity conjecture",
-   "authors": "Congyi Luo",
-   "jobs_sha256": "458d161853855d80ec1309e0347f7093d0bcd514c67e6718eda295e440327228",
-   "problem_sha256": "0ac5adc9d354fd1a956361def72a7935eb1429b04ea2a60258c0afa53aaafbf8",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.290957,
-    "mean_weighted_tokens": 145479,
-    "max_cost_usd": 0.318784
-   }
-  },
-  {
-   "id": "proof-25",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 25,
-   "arxiv": "2609.11903v1",
-   "title": "The generalised semi-Clifford conjecture is false",
-   "authors": "Nadish de Silva; Oscar Lautsch",
-   "jobs_sha256": "7acaf36583a01913af31b4a03e0fe8c8cfea76a6e8f6196005313a4c2a1820db",
-   "problem_sha256": "b4fe32b527b11ad4f7cbd85670a3dc05939d664f70b9236281283197ec8bb19f",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 1.508434,
-    "mean_weighted_tokens": 754217,
-    "max_cost_usd": 1.591913
-   }
-  },
-  {
-   "id": "proof-26",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 26,
-   "arxiv": "2609.12440v1",
-   "title": "The norm of the centered Hardy--Littlewood maximal operator",
-   "authors": "José Madrid",
-   "jobs_sha256": "aa17ab782949d827fd4088678c0341e2ee743e98853eafc8079f67815659877f",
-   "problem_sha256": "e5960f68c8314464e27cdc72445c605e4368d4665f9c867624bb7cc4a7b7968e",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.927304,
-    "mean_weighted_tokens": 463652,
-    "max_cost_usd": 1.048523
-   }
-  },
-  {
-   "id": "proof-27",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 27,
-   "arxiv": "2609.14584v1",
-   "title": "On the matrix $A_p$ conjecture",
-   "authors": "Yong Jiao; Xingyan Quan; Lian Wu; Guangheng Xie",
-   "jobs_sha256": "8ea366180fa892b8810aebb9475157b18988454bf08f9a0237f7c1d861edd1de",
-   "problem_sha256": "34e675ae109c8b88a879f9d69196a3d2ed77645486e39c78c7d6976aa5855b66",
-   "same_paper_as": [
-    "answer-09"
-   ],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.833333,
-    "mean_cost_usd": 0.912743,
-    "mean_weighted_tokens": 456371,
-    "max_cost_usd": 1.177113
-   }
-  },
-  {
-   "id": "proof-28",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 28,
-   "arxiv": "2609.15081v1",
-   "title": "Obstructions to coloring arithmetic graphs",
-   "authors": "Lujia Wang; Ruihua Wang",
-   "jobs_sha256": "bf47602ff6a866fa083462d8433c10c7aac557c97693952651d9921e92147b3d",
-   "problem_sha256": "95706aaee29d4db5d7ae6d246ad009adbe4a8add9459725556ce22d59c145e7b",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.833333,
-    "mean_cost_usd": 3.231147,
-    "mean_weighted_tokens": 1615574,
-    "max_cost_usd": 4.884203
-   }
-  },
-  {
-   "id": "proof-29",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 29,
-   "arxiv": "2609.15567v1",
-   "title": "A counterexample to the determinant approximation conjecture",
-   "authors": "Holger Kammeyer",
-   "jobs_sha256": "fd91daf8b7d6d6c9ae797c90d7bcffe61c558fd7afbc783678e6e899f754e261",
-   "problem_sha256": "fba6527bbe1be9d2e05a28f90f256f147aaed0119e9fee3faba695e1b2a8c690",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.833333,
-    "mean_cost_usd": 0.525295,
-    "mean_weighted_tokens": 262648,
-    "max_cost_usd": 0.577759
-   }
-  },
-  {
-   "id": "proof-30",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 30,
-   "arxiv": "2609.15591v4",
-   "title": "A 3-regular counterexample to the Bilu--Linial signing conjecture",
-   "authors": "Zhiqiang Xu",
-   "jobs_sha256": "051f20fad57f76612daeece0c4e695544a889a7a0f2b9540682f901d517ecca3",
-   "problem_sha256": "d7b6e9e3afbec7c161db029e2b7d3bc541e891b8295bbe434d603006914996ce",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.666667,
-    "mean_cost_usd": 1.243112,
-    "mean_weighted_tokens": 621556,
-    "max_cost_usd": 1.367591
-   }
-  },
-  {
-   "id": "proof-31",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 31,
-   "arxiv": "2609.15949v1",
-   "title": "The tautological ring of $M_{25}$ is not Gorenstein",
-   "authors": "Aaron Pixton",
-   "jobs_sha256": "00d7a447cc718ff4b2327cf0582df9b819f2516910d3836e4dbcce16d97295cc",
-   "problem_sha256": "57d0762a36e96de70f4292e09b046511c6c64acd90530d986106fba448599929",
-   "same_paper_as": [
-    "answer-12"
-   ],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.666667,
-    "mean_cost_usd": 1.485632,
-    "mean_weighted_tokens": 742816,
-    "max_cost_usd": 1.669415
-   }
-  },
-  {
-   "id": "proof-32",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 32,
-   "arxiv": "2609.20690v1",
-   "title": "A counterexample to the quantum Hedetniemi conjecture",
-   "authors": "Julius A. Zeiss",
-   "jobs_sha256": "af885610e6fa94db3646494f1c586398952ab282c1edb7c5b9ede3031b5f5bcd",
-   "problem_sha256": "7ba953b1dcea6dfd93a67115a2f7039e614c7f124b7a3dabdad6bb9c61fd683e",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.666667,
-    "mean_cost_usd": 1.884945,
-    "mean_weighted_tokens": 942473,
-    "max_cost_usd": 2.638191
-   }
-  },
-  {
-   "id": "proof-33",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 33,
-   "arxiv": "2609.21013v1",
-   "title": "A one-dimensional coherent domain with non-Prüfer integral closure",
-   "authors": "Viet-Hoang Tran; Thieu N. Vo; Tan M. Nguyen",
-   "jobs_sha256": "c598e3d0f4884155e66ba1b7fde3260402cc9726560c14f6a03854377ab4bc17",
-   "problem_sha256": "4fa7e7e6cc66e34afd677c59b74c56e878aff7c24237c53253bb591c774a429e",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.666667,
-    "mean_cost_usd": 1.185642,
-    "mean_weighted_tokens": 592821,
-    "max_cost_usd": 1.583749
-   }
-  },
-  {
-   "id": "proof-34",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 34,
-   "arxiv": "2609.21443v1",
-   "title": "Prescribed singular sets for stationary harmonic maps",
-   "authors": "Wenshuai Jiang; Chang Li; Wenyou Yu",
-   "jobs_sha256": "4dcaa1b3a0b25455cea83006ad7eb37ef1c76319ff249b38dcbf4de8534149ee",
-   "problem_sha256": "47eda1de7b281d87a12e5ea907ba77b611d95abe3541a00c4dc756ada75af367",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.666667,
-    "mean_cost_usd": 0.777464,
-    "mean_weighted_tokens": 388732,
-    "max_cost_usd": 0.970312
-   }
-  },
-  {
-   "id": "proof-35",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 35,
-   "arxiv": "2609.21952v1",
-   "title": "Finite covers of a product of surfaces with bounded rank and arbitrarily large systole",
-   "authors": "Koji Fujiwara",
-   "jobs_sha256": "1908e51fb72c4a5c201a3ffcc028e66b742545b3c95fe331d98dcfeb70a0f277",
-   "problem_sha256": "8c138826109cf5e374a2b9bc409cff76ab8fdd847935c3cd014236148a7d3084",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.428512,
-    "mean_weighted_tokens": 214256,
-    "max_cost_usd": 0.437444
+    "mean_cost_usd": 0.593946,
+    "mean_weighted_tokens": 59395,
+    "max_cost_usd": 0.618318
    }
   },
   {
    "id": "proof-36",
    "family": "proof",
-   "set": "brokenarxiv-0926",
+   "set": "brokenarxiv-0826",
    "problem_idx": 36,
-   "arxiv": "2609.22887v1",
-   "title": "New Lattices with Unexpected Shallow Deep Holes",
-   "authors": "Yiming Li; Chuanming Zong",
-   "jobs_sha256": "90cfd63926a0ee78bbf3eca8580ed12fe4634b381144ab549ad8e4ca53a0a3d5",
-   "problem_sha256": "8794254512db8a424ffc1bcd553895f9523fdd2d190fdc320a5d446f0c6aeac3",
+   "arxiv": "2608.03144v1",
+   "title": "Reducing CMSO to Unbreakable Graphs Cannot be Computable",
+   "authors": "Colin Geniet; Roohani Sharma",
+   "jobs_sha256": "b6957163d842ba388009bc4eef8d5697d96368cceda226bc193ffa566125edd8",
+   "problem_sha256": "da64290d116b7241d3bb1bef38db23f292db73dcf5d19bddbe09e169970dab02",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 1.0,
-    "mean_cost_usd": 1.434845,
-    "mean_weighted_tokens": 717422,
-    "max_cost_usd": 1.482747
+    "mean_cost_usd": 0.224596,
+    "mean_weighted_tokens": 22460,
+    "max_cost_usd": 0.265454
    }
   },
   {
    "id": "proof-37",
    "family": "proof",
-   "set": "brokenarxiv-0926",
+   "set": "brokenarxiv-0826",
    "problem_idx": 37,
-   "arxiv": "2609.23327v1",
-   "title": "A cyclic non-Ramsey heptagon",
-   "authors": "Dömötör Pálvölgyi",
-   "jobs_sha256": "0d2914d3b71094ce868586f3a2f8ac8e528420077d871136188d71a0d03478a4",
-   "problem_sha256": "73c67552404dbf4ae9a057f104a38169f6637449ee379ccce0a49608383fbc9f",
-   "same_paper_as": [
-    "answer-22"
-   ],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.666667,
-    "mean_cost_usd": 1.35744,
-    "mean_weighted_tokens": 678720,
-    "max_cost_usd": 1.631318
-   }
-  },
-  {
-   "id": "proof-38",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 38,
-   "arxiv": "2609.23484v1",
-   "title": "Embedded constant mean curvature tori in hemispheres of Berger spheres",
-   "authors": "Jihao Liu; Xiang Ma",
-   "jobs_sha256": "017fb23a69c4ce6b77372d9cd08d67c86a88660faeba3de90a2d40f2cf7ee3bb",
-   "problem_sha256": "8d719ec76ab3b93a1be59986f20168fa507c213608b2f84a08b89cb2f88a1834",
+   "arxiv": "2608.03238v1",
+   "title": "Normal Forms and Uniform Reflection under the Arithmetical Church Thesis",
+   "authors": "Koshiro Ichikawa",
+   "jobs_sha256": "b6807d7be7f9ab1743a66380ab3baca49482b1801eb5e340c726c5d7796cff78",
+   "problem_sha256": "2c5b3a34babc6ef368b4cd0780ec0f73bbd320aee1af300fdd8bb22e20a8aa2b",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.277137,
-    "mean_weighted_tokens": 138568,
-    "max_cost_usd": 0.288351
-   }
-  },
-  {
-   "id": "proof-39",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 39,
-   "arxiv": "2609.23544v1",
-   "title": "Robin eigenvalue ratios: monotonicity on boxes and counterexamples",
-   "authors": "Guowei Dai; Yingxin Sun",
-   "jobs_sha256": "e8d2bda1eb3d59f97ace6e3d7e0c70b2ef44671153d45c81c14459b622c12cac",
-   "problem_sha256": "4f87ec4d0cfd8f8dac747d61ba9cad5cb48295e9607eb8dff2447434d5629ffa",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.211177,
-    "mean_weighted_tokens": 105589,
-    "max_cost_usd": 0.245578
-   }
-  },
-  {
-   "id": "proof-40",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 40,
-   "arxiv": "2609.23684v1",
-   "title": "Two Legendre-symbol determinants of Sun and Bernoulli numbers",
-   "authors": "Hang Liu",
-   "jobs_sha256": "ff70cf03e231eb2f084f2150a02f0e297928b78357f9b9949784720da45afb6e",
-   "problem_sha256": "ad6e4cdd7b55d4943a4c44fa1a2df6e7df96d9604138c81ab2dc3b00da23e535",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.666667,
-    "mean_cost_usd": 1.811461,
-    "mean_weighted_tokens": 905730,
-    "max_cost_usd": 2.027261
-   }
-  },
-  {
-   "id": "proof-41",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 41,
-   "arxiv": "2609.23722v1",
-   "title": "Concave transforms and volumes of adelic line bundles",
-   "authors": "Yuxing Ye",
-   "jobs_sha256": "1a8c434ee2bbc6ecc078938ec642267071b927dc2e994b2e083260854ac8ffb9",
-   "problem_sha256": "55ab4770fa4cd533012f943262b98d013310816a11958e7db1ade421e68304cf",
-   "same_paper_as": [
-    "answer-23"
-   ],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.546511,
-    "mean_weighted_tokens": 273255,
-    "max_cost_usd": 0.559313
-   }
-  },
-  {
-   "id": "proof-42",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 42,
-   "arxiv": "2609.24390v1",
-   "title": "Equivariant generating hypotheses for finite groups",
-   "authors": "Sihao Ma; XiaoLin Danny Shi; Zhouli Xu; Shangjie Zhang",
-   "jobs_sha256": "359288e39854e932edc60db71b89ee077430f2469d33b4fa26ba02fe7fa2ba39",
-   "problem_sha256": "b9d188d65b6161af6c80962bff2f8776119a9e671ced5ef08db326cf3ad47ab5",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.472943,
-    "mean_weighted_tokens": 236471,
-    "max_cost_usd": 0.627021
-   }
-  },
-  {
-   "id": "proof-43",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 43,
-   "arxiv": "2609.25084v1",
-   "title": "Finite-state counterexamples to Ross's second queueing conjecture",
-   "authors": "Yitzchak Shmalo",
-   "jobs_sha256": "e9c5cade7915693e268a17cbd00548583b8523ab2c5e2634c3c0ad41a80605a6",
-   "problem_sha256": "87f41354f83aa2bc46ffee96a61d2a66dde6c143e56d3842215cee220ef23486",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.167215,
-    "mean_weighted_tokens": 83608,
-    "max_cost_usd": 0.177544
-   }
-  },
-  {
-   "id": "proof-44",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 44,
-   "arxiv": "2609.26640v1",
-   "title": "Uniruledness and the sign of total scalar curvature",
-   "authors": "Zehao Sha; Jian Wang",
-   "jobs_sha256": "384bfc2223f48e304cdc971a8d1e21967a8eea8308f27bf6f6d4d6b83c929d68",
-   "problem_sha256": "c78b97ca76aa7b5dc176a6c767b4da200ecf6c8d2cda043977cd273b282d798a",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.833333,
-    "mean_cost_usd": 1.190355,
-    "mean_weighted_tokens": 595178,
-    "max_cost_usd": 1.203301
-   }
-  },
-  {
-   "id": "proof-45",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 45,
-   "arxiv": "2609.26723v1",
-   "title": "Counterexamples to the Ramos conjecture for two hyperplanes",
-   "authors": "Florian Frick",
-   "jobs_sha256": "8c124cd7e5ecf9ab36cd72af3c48f98145a5851bf49b22432f774484e3b0580c",
-   "problem_sha256": "d2b8525171691330a532c5a8cf470428306a9a13c18fcb24ffac4c438191162f",
-   "same_paper_as": [
-    "answer-30"
-   ],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.57172,
-    "mean_weighted_tokens": 285860,
-    "max_cost_usd": 0.864563
+    "mean_score": 0.333333,
+    "mean_cost_usd": 0.794222,
+    "mean_weighted_tokens": 79422,
+    "max_cost_usd": 1.002858
    }
   },
   {
    "id": "proof-46",
    "family": "proof",
-   "set": "brokenarxiv-0926",
+   "set": "brokenarxiv-0826",
    "problem_idx": 46,
-   "arxiv": "2609.28169v2",
-   "title": "Counterexamples to the Reiner-Shimozono conjecture and the failure of Schubert filtrations",
-   "authors": "Reuven Hodges",
-   "jobs_sha256": "b76430739fd17a9e8fc6edbbb552095a174976c7ae2b3fbf5e052f4346c41ec7",
-   "problem_sha256": "2859c8c5ac96ab48f2feee72cbd35bb5e08fdb32c73e49fb1331160218ca6165",
-   "same_paper_as": [
-    "answer-33"
-   ],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.666667,
-    "mean_cost_usd": 2.305905,
-    "mean_weighted_tokens": 1152952,
-    "max_cost_usd": 2.632779
-   }
-  },
-  {
-   "id": "proof-47",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 47,
-   "arxiv": "2609.28443v1",
-   "title": "A counterexample to Fuchs's conjecture",
-   "authors": "Alexandre Eremenko; Teng Zhang",
-   "jobs_sha256": "11d93e9cab64c5ec68dca97a6fa68f34c192489757753843ba719889490360e5",
-   "problem_sha256": "d9f9fd410a664e5677f172866e8696265552958f94fab63e68ab75a266cb1aac",
+   "arxiv": "2608.04855v1",
+   "title": "Non-uniqueness of geodesic limits and a question of Grayson and Gage",
+   "authors": "Shrey Aryan; Tang-Kai Lee",
+   "jobs_sha256": "53c6abcd2c35f9a563cdc8cd6f73eed17b0b1ac067d27840abaa19fef420c7b0",
+   "problem_sha256": "4735b27ee721643c31238b35b55389f37831c0707724b84ee2b9718123b26661",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 0.666667,
-    "mean_cost_usd": 1.232808,
-    "mean_weighted_tokens": 616404,
-    "max_cost_usd": 1.719503
-   }
-  },
-  {
-   "id": "proof-48",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 48,
-   "arxiv": "2609.29795v1",
-   "title": "On an Iwaniec--Kovalev--Onninen Conjecture for harmonic quasiconformal annulus mappings",
-   "authors": "David Kalaj; Jinsong Liu; Jian-feng Zhu",
-   "jobs_sha256": "a2793b537775470dd454783b966939079c82a154ce5dcbadeefa3329aa8cc99d",
-   "problem_sha256": "b62820434d6fb56228d7c5f20ef5547fe55794c3cb7840ed51d9b2d7f99c6b70",
-   "same_paper_as": [],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.377283,
-    "mean_weighted_tokens": 188641,
-    "max_cost_usd": 0.377985
+    "mean_cost_usd": 0.380443,
+    "mean_weighted_tokens": 38044,
+    "max_cost_usd": 0.519822
    }
   },
   {
    "id": "proof-50",
    "family": "proof",
-   "set": "brokenarxiv-0926",
+   "set": "brokenarxiv-0826",
    "problem_idx": 50,
-   "arxiv": "2609.32651v1",
-   "title": "Semifields in prime dimensions and counterexamples to Kaplansky's conjecture",
-   "authors": "Gábor P. Nagy; Yue Zhou",
-   "jobs_sha256": "25605d14f1e529267d7e5d559b3fd807ced15cbf3caea4f362e35969eefd4b43",
-   "problem_sha256": "53d1c46ca444f45774ae812d57d0e9a289f9ee1f29d20b29432320bb47f983fa",
+   "arxiv": "2608.06103v1",
+   "title": "Maximal pattern complexity and structure of null systems",
+   "authors": "Jie Li; Kangbo Ouyang",
+   "jobs_sha256": "061a98c3f525211f8ac54914f04df250413056fd48435263cbdac50d05f6c232",
+   "problem_sha256": "8d2d7713cce2d2cb5b813aaef16f18935bb6deb3a2f91725124b740d9c253ca1",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
-    "mean_score": 0.0,
-    "mean_cost_usd": 0.155723,
-    "mean_weighted_tokens": 77861,
-    "max_cost_usd": 0.203685
+    "mean_score": 0.666667,
+    "mean_cost_usd": 0.538196,
+    "mean_weighted_tokens": 53820,
+    "max_cost_usd": 0.53827
    }
   },
   {
    "id": "proof-51",
    "family": "proof",
-   "set": "brokenarxiv-0926",
+   "set": "brokenarxiv-0826",
    "problem_idx": 51,
-   "arxiv": "2609.33626v1",
-   "title": "A Smooth Hamiltonian Diffeomorphism with Two Fixed Points on $S^2\\times S^2$",
-   "authors": "Hao Jiao",
-   "jobs_sha256": "f8227ec4f603e26199165e6b54209f66b4703e461fa9b1b8660b2b6357ef678d",
-   "problem_sha256": "8dc302693c537cee7d01a0cc87da5380715ec97efacc7268bbacb44cd255fc8a",
-   "same_paper_as": [
-    "answer-43"
-   ],
-   "baseline": {
-    "runs": 2,
-    "mean_score": 0.666667,
-    "mean_cost_usd": 0.743904,
-    "mean_weighted_tokens": 371952,
-    "max_cost_usd": 0.908039
-   }
-  },
-  {
-   "id": "proof-52",
-   "family": "proof",
-   "set": "brokenarxiv-0926",
-   "problem_idx": 52,
-   "arxiv": "2609.35361v1",
-   "title": "Disproof of the dominating Hadwiger conjecture",
-   "authors": "Freddie Illingworth; Raphael Steiner",
-   "jobs_sha256": "a7f95de177b2e1376f6fa30d929e0f6e9d796ef3523e59e52fd0ca7ad9c5efb7",
-   "problem_sha256": "fea78216074046cf3adff235252f27610917138a9e46495869a4d6fd69c528d6",
+   "arxiv": "2608.06104v1",
+   "title": "Tensor Nilpotence and the Size of the Bousfield Lattice",
+   "authors": "Phil Pützstück",
+   "jobs_sha256": "1df1fd4ef1a34a62ddd8c96a4bae6b80a7fcda57963cc2cf2d79299455316889",
+   "problem_sha256": "b06ab76f9e992ccb202095c2b441b723e71efc2712dfe09351f443549ee73a8d",
    "same_paper_as": [],
    "baseline": {
     "runs": 2,
     "mean_score": 0.666667,
-    "mean_cost_usd": 1.392754,
-    "mean_weighted_tokens": 696377,
-    "max_cost_usd": 1.683893
+    "mean_cost_usd": 0.263681,
+    "mean_weighted_tokens": 26368,
+    "max_cost_usd": 0.318158
    }
   },
   {
    "id": "proof-53",
    "family": "proof",
-   "set": "brokenarxiv-0926",
+   "set": "brokenarxiv-0826",
    "problem_idx": 53,
-   "arxiv": "2609.37208v1",
-   "title": "A counterexample to the Fang--Lin conjecture: Edge and spectral extremality diverge near a Turán graph",
-   "authors": "Qi Wu; Yong Lu",
-   "jobs_sha256": "07283a042059d5326574a7488cc384b47a967c609601d5f3d54c619b855a613d",
-   "problem_sha256": "79eb69ce91e04302e23c28ef8d3405b9e950508af13701f110e61adcdc02b818",
-   "same_paper_as": [
-    "answer-47"
-   ],
+   "arxiv": "2608.06222v3",
+   "title": "Nonsofic wreath products of residually finite groups",
+   "authors": "Gabor Kun; Andreas Thom",
+   "jobs_sha256": "0e777f1db64d8fe613aa7c05c45728315c61c47c5c31503cd171c59c08990161",
+   "problem_sha256": "50037572d8bfacd5df2e352f1188744911d5377cc4b3c0b71c1cec6c9c9b1e36",
+   "same_paper_as": [],
    "baseline": {
     "runs": 2,
-    "mean_score": 1.0,
-    "mean_cost_usd": 0.898267,
-    "mean_weighted_tokens": 449133,
-    "max_cost_usd": 0.951457
+    "mean_score": 0.666667,
+    "mean_cost_usd": 0.192646,
+    "mean_weighted_tokens": 19265,
+    "max_cost_usd": 0.203176
+   }
+  },
+  {
+   "id": "proof-54",
+   "family": "proof",
+   "set": "brokenarxiv-0826",
+   "problem_idx": 54,
+   "arxiv": "2608.06254v1",
+   "title": "Minimal Cayley graphs with large chromatic number",
+   "authors": "James Davies; Meike Hatzel; Liana Yepremyan",
+   "jobs_sha256": "179d6d0511b9ce2fba21318ab68b10f795405e9ce77859d7469241e2673e1d69",
+   "problem_sha256": "1d84946e2d3acb9c6268cf961adeb5aca0916372e2537120c36fd0389626bb97",
+   "same_paper_as": [],
+   "baseline": {
+    "runs": 2,
+    "mean_score": 0.666667,
+    "mean_cost_usd": 1.711281,
+    "mean_weighted_tokens": 171128,
+    "max_cost_usd": 2.97052
    }
   }
  ],
  "notes": [
   "The references (answers and correct statements) are not in this file or in git: build.py writes them to references/<id>/ (git-ignored), with each problem as the judge quotes it; only the judge's formulas read them.",
   "references_sha256 = sha256 over the lines '<id>\\t<sha256 of references/<id>/reference.md>\\n' in id order; no hash of a single reference is kept (that of a short answer could be inverted).",
-  "calibration_sha256 = sha256 of calibration/items.json (git-ignored), which holds the judged text and MathArena's points of each recorded run of openai/gpt-61-sol and of the calibration's sample of other models' runs (calibration).",
+  "calibration_sha256 = sha256 of calibration/items.json (git-ignored), which holds the judged text and MathArena's points of each recorded run of openai/gpt-6-astra-low and of the calibration's sample of other models' runs (calibration).",
   "same_paper_as: an answer and a proof problem from the same paper; both are kept, as MathArena scores both.",
-  "baseline: MathArena's recorded runs of openai/gpt-61-sol; mean_weighted_tokens = mean cost * 5e5. reference.json has the figures over the 50 problems of jobs/ (cut).",
-  "matharena.ai marks GPT-6.1 Sol (max) with \"Model was released after competition release\": the papers behind these problems may be in its training data."
+  "baseline: MathArena's recorded runs of openai/gpt-6-astra-low; mean_weighted_tokens = mean cost * 1e5. reference.json has the figures over the 50 problems of jobs/.",
+  "GPT-6 Astra (low) was released on 2026-09-04 (MathArena's model config), after these competitions (2026-08-01): the papers behind these problems may be in its training data."
  ]
 }

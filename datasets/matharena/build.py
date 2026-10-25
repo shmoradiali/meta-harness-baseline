@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
-"""Builds the matharena branch's data from MathArena's ArxivMath and BrokenArxiv sets of September
-2026 and the runs MathArena recorded for GPT-6.1 Sol (max) and four other models on them (Hugging
-Face, at the revisions pinned in SOURCES below):
+"""Builds the matharena branch's data from MathArena's ArxivMath and BrokenArxiv sets of one month
+and the runs MathArena recorded on them for one model and four others (Hugging Face, at the
+revisions pinned in SOURCES below). Two editions:
 
-  jobs/answer-NN.md, jobs/proof-NN.md  the 100 sampled problems, each exactly the text MathArena's
+  0826 (the default)   August 2026, with GPT-6 Astra (low)'s runs: the search's 25 + 25 problems
+                       since 2026-10-25
+  0926 (--edition)     September 2026, with GPT-6.1 Sol (max)'s runs: the search's problems from
+                       2026-10-21 to 2026-10-25 (SEPTEMBER: jobs-0926/ and datasets/matharena/0926/)
+
+The default edition's files (the September edition's are in jobs-0926/ and 0926/ instead):
+
+  jobs/answer-NN.md, jobs/proof-NN.md  the sampled problems, each exactly the text MathArena's
                                        model received before the time-limit block (tracked)
   references/<id>/problem.md           the problem as the judge quotes it (the dataset's problem)
   references/<id>/reference.md         the answer (answer-NN) or the correct statement (proof-NN)
   calibration/items.json               recorded runs' judged texts with MathArena's points: every
-                                       run of GPT-6.1 Sol, and a sample of the other models' runs
+                                       run of MODEL, and a sample of the other models' runs
                                        stratified by MathArena's points (CALIBRATION_KEEP)
   MANIFEST.json, reference.json        sources, sample and hashes; MathArena's figures on these
                                        problems (tracked)
@@ -16,20 +23,20 @@ Face, at the revisions pinned in SOURCES below):
 (references/, calibration/, MANIFEST.json and reference.json are in datasets/matharena/;
 references/ and calibration/ are git-ignored: only the judge side reads them.)
 
-    python3 datasets/matharena/build.py [--pyarrow DIR] [--from DIR] [--rewrite]
+    python3 datasets/matharena/build.py [--pyarrow DIR] [--from DIR] [--rewrite] [--edition 0926]
 
 With pyarrow (import path DIR, or an installed pyarrow; a DIR it cannot be imported from is an
 error) it reads the four pinned parquet files, downloaded or found in --from DIR (any layout: they
 are recognised by size and sha256), each checked against its sha256. Without pyarrow it falls back
 to the Hugging Face rows API, which serves the datasets' current revision (of the outputs sets the
-rows SOURCES pins: about 420 MB and 6 minutes, as each row carries its whole conversation), and
-then needs the tracked MANIFEST.json and reference.json to check against. Either way it rebuilds everything,
-checks that every recorded run of GPT-6.1 Sol's message is its problem file's text plus the
-time-limit block, and compares the problem files, MANIFEST.json and reference.json with what it
-built: a missing one is written, one that differs stops the build (--rewrite, with pyarrow only,
-writes them instead: for maintainers). On any error nothing is written; otherwise references/ comes
-first, then calibration/, then any problem file. Run from anywhere; paths are relative to this
-file. Standard library otherwise.
+rows SOURCES pins, each row with its whole conversation: the September edition's about 420 MB and
+6 minutes), and then needs the tracked MANIFEST.json and reference.json to check against. Either
+way it rebuilds everything, checks that every recorded run of MODEL's message is its problem file's
+text plus the time-limit block, and compares the problem files, MANIFEST.json and reference.json
+with what it built: a missing one is written, one that differs stops the build (--rewrite, with
+pyarrow only, writes them instead: for maintainers). On any error nothing is written; otherwise
+references/ comes first, then calibration/, then any problem file. Run from anywhere; paths are
+relative to this file. Standard library otherwise.
 """
 
 import argparse
@@ -50,49 +57,169 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+HF = "https://huggingface.co/datasets/MathArena"
+ROWS_API = "https://datasets-server.huggingface.co/rows"
+DATA_FILE = "data/train-00000-of-00001.parquet"
+
+# The default edition, August 2026 (the names below; SEPTEMBER replaces them for --edition 0926).
+EDITION = "0826"
+MONTH = "August 2026"
 JOBS = ROOT / "jobs"
 REFERENCES = HERE / "references"
 CALIBRATION = HERE / "calibration" / "items.json"
 MANIFEST = HERE / "MANIFEST.json"
 REFERENCE = HERE / "reference.json"
-HF = "https://huggingface.co/datasets/MathArena"
-ROWS_API = "https://datasets-server.huggingface.co/rows"
-DATA_FILE = "data/train-00000-of-00001.parquet"
-
-FAMILIES = {"answer": "arxivmath-0926", "proof": "brokenarxiv-0926"}  # id prefix: MathArena's set
-MODEL, MODEL_NAME = "openai/gpt-61-sol", "GPT-6.1 Sol (max)"
+FAMILIES = {"answer": "arxivmath-0826", "proof": "brokenarxiv-0826"}  # id prefix: MathArena's set
+MODEL, MODEL_NAME = "openai/gpt-6-astra-low", "GPT-6 Astra (low)"
+SEARCH_TEXTS = "GPT-6 Astra's texts"  # what a search's judge grades, in the calibration's words
 # The other models whose recorded runs on these problems calibrate the judge too (a sample of them,
 # CALIBRATION_KEEP), each with the tag of its items' ids: a neutral one, as the judge's working
 # folder is named after its item. Not the judges' own models, anthropic/opus_55_high (Claude Opus
 # 5.5 (high), the runner's judge) and gemini/gemini-38-flash (Gemini 3.8 Flash, MathArena's): a
-# judge may grade its own model's text differently, which a search (GPT-6.1 Sol's texts) never
-# meets.
+# judge may grade its own model's text differently, which a search (SEARCH_TEXTS) never meets.
 OTHER_MODELS = {"deepseek/deepseek_v41_flash": "m1", "gemini/gemini-4-argon": "m2",
-                "qwen/qwen3.8_2.4t_a95b": "m3", "xai/grok-47": "m4"}
+                "qwen/qwen3.8_max": "m3", "xai/grok-47": "m4"}
 # Each set at its pinned revision: the revision, the sha256 and size of DATA_FILE there (Hugging
 # Face's LFS record) and, for the outputs, where the rows of MODEL and of OTHER_MODELS are (first
 # row, count): the rows the rows API is asked for.
 SOURCES = {
-    "arxivmath-0926": ("4c38882866fb19388cbb4a229c160040b191d4fe",
-                       "3f9f6f1575f5da9dbe0f2a8124a033b0b6587e64d3a789a4ad30309fdd925b49",
-                       239973, None),
-    "brokenarxiv-0926": ("b87dd5fd56357facc08c3dff6973445dc22a3daa",
-                         "9f5c9c59171960a9344af2a3dfd4c601c28086c45d7858c35a3d50cfaf6bb16a",
-                         327587, None),
-    "arxivmath-0926_outputs": ("17dcbe7b355b7fcb56231a430f684d534f96959d",
-                               "79eefc8f106a4fe009d248f9acffea1afdd986c5de46eeb8486feab2321fbad7",
-                               77051549,
-                               {MODEL: (423, 106), "deepseek/deepseek_v41_flash": (106, 105),
-                                "gemini/gemini-4-argon": (317, 106),
-                                "qwen/qwen3.8_2.4t_a95b": (529, 106), "xai/grok-47": (635, 106)}),
-    "brokenarxiv-0926_outputs": ("46f411a3b1b220fd66120b6d2ad32592c31fe26b",
-                                 "4b2215686d0c96fbed6a5b0e4bc7866df3ca92199afb7154d08f163e494f6633",
-                                 70636657,
-                                 {MODEL: (423, 106), "deepseek/deepseek_v41_flash": (106, 106),
-                                  "gemini/gemini-4-argon": (318, 105),
-                                  "qwen/qwen3.8_2.4t_a95b": (529, 106), "xai/grok-47": (635, 53)}),
+    "arxivmath-0826": ("977a3a0083198e11ac4f20fe79288351cebd6281",
+                       "a635931866406bbe7eb5cee8a4e47e188634b3c25b0b0b83dc06d36435e75609",
+                       55180, None),
+    "brokenarxiv-0826": ("6445b9740c9f932c44a3c1c6019230d08e81a793",
+                         "8bfee50bc7ab3e44fcbd904cfaf1199407899c7055b53f8d32110f770c1dd286",
+                         80224, None),
+    "arxivmath-0826_outputs": ("abee8f419908493ffff061bebfe8e9c34c151440",
+                               "762aec450dbde2d2bafb52f09ce49880f47557828acd41232e92e4091fbad5a8",
+                               122476171,
+                               {MODEL: (1344, 114), "deepseek/deepseek_v41_flash": (228, 114),
+                                "gemini/gemini-4-argon": (962, 57), "qwen/qwen3.8_max": (1572, 57),
+                                "xai/grok-47": (1629, 100)}),
+    "brokenarxiv-0826_outputs": ("107d15fa81cf14a0537907b7f711617e94e0be67",
+                                 "8a31173f3bf16e17ec88cbf501cf521470835fe54f3ac954b4f02d657d621d3e",
+                                 89315541,
+                                 {MODEL: (835, 112), "deepseek/deepseek_v41_flash": (168, 107),
+                                  "gemini/gemini-4-argon": (443, 56),
+                                  "qwen/qwen3.8_max": (1059, 56), "xai/grok-47": (1115, 56)}),
 }
-SALT, KEEP = "mh-sample-v1:", 50
+SALT, KEEP = "mh-sample-v1:", 25
+# The search's problems when it uses fewer than the sample (None: the whole sample, as here); how
+# they were chosen (CUT_RULE) is MANIFEST.json's "cut".
+CUT = CUT_RULE = None
+PRICES = {"input": 10.0, "cached_input": 1.0, "output": 50.0}  # MODEL's USD per million tokens
+WEIGHTED_PER_USD = 1e6 / PRICES["input"]  # weighted tokens (an input token = 1) per USD
+WEIGHTS = "1e5"  # WEIGHTED_PER_USD as MANIFEST.json writes it
+LICENSE_CHECKED = "2026-10-25"
+CODE_FILES = [
+    "configs/competitions/arxiv/august.yaml",
+    "configs/competitions/arxiv_false/august.yaml",
+    "configs/models/openai/gpt-6-astra-low.yaml",
+]
+LEADERBOARD = ["https://matharena.ai/competition_tables/arxiv--august",
+               "https://matharena.ai/competition_tables/arxiv_false--august"]
+RUNS = {  # protocol()'s model, harness and cost
+    "model": f"{MODEL}, {MODEL_NAME}: openai/gpt-6-astra at reasoning effort low, released "
+             "2026-09-04 (the competitions: 2026-08-01)",
+    "harness": "MathArena's agentic Codex CLI harness (Codex 0.153.3, codex exec, one user turn, "
+               "shell commands with Python, SageMath and Node.js, no internet; OpenRouter, OpenAI "
+               "as the only provider; a 1,050,000-token context window)",
+    "cost": "((input - cached_input) * 10 + cached_input * 1 + output * 50) / 1e6 USD per run "
+            "(input includes cached input, output includes reasoning); weighted tokens = cost * "
+            "1e5, as the runner weighs them at these prices",
+}
+RELEASED = (f"{MODEL_NAME} was released on 2026-09-04 (MathArena's model config), after these "
+            "competitions (2026-08-01): the papers behind these problems may be in its training "
+            "data.")
+
+# --edition 0926: MathArena's sets of September 2026 with GPT-6.1 Sol (max)'s runs, the search's
+# problems from 2026-10-21 to 2026-10-25 (runs/search-20261022 and search-20261025): the sample's
+# 50 + 50, of which the search used the 25 + 25 of CUT (jobs-0926/; the others are in
+# jobs-0926/cut/). Its tracked files and its references and calibration are in
+# datasets/matharena/0926/.
+SEPTEMBER = {
+    "EDITION": "0926",
+    "MONTH": "September 2026",
+    "JOBS": ROOT / "jobs-0926",
+    "REFERENCES": HERE / "0926" / "references",
+    "CALIBRATION": HERE / "0926" / "calibration" / "items.json",
+    "MANIFEST": HERE / "0926" / "MANIFEST.json",
+    "REFERENCE": HERE / "0926" / "reference.json",
+    "FAMILIES": {"answer": "arxivmath-0926", "proof": "brokenarxiv-0926"},
+    "MODEL": "openai/gpt-61-sol",
+    "MODEL_NAME": "GPT-6.1 Sol (max)",
+    "SEARCH_TEXTS": "GPT-6.1 Sol's texts",
+    "OTHER_MODELS": {"deepseek/deepseek_v41_flash": "m1", "gemini/gemini-4-argon": "m2",
+                     "qwen/qwen3.8_2.4t_a95b": "m3", "xai/grok-47": "m4"},
+    "SOURCES": {
+        "arxivmath-0926": ("4c38882866fb19388cbb4a229c160040b191d4fe",
+                           "3f9f6f1575f5da9dbe0f2a8124a033b0b6587e64d3a789a4ad30309fdd925b49",
+                           239973, None),
+        "brokenarxiv-0926": ("b87dd5fd56357facc08c3dff6973445dc22a3daa",
+                             "9f5c9c59171960a9344af2a3dfd4c601c28086c45d7858c35a3d50cfaf6bb16a",
+                             327587, None),
+        "arxivmath-0926_outputs": (
+            "17dcbe7b355b7fcb56231a430f684d534f96959d",
+            "79eefc8f106a4fe009d248f9acffea1afdd986c5de46eeb8486feab2321fbad7", 77051549,
+            {"openai/gpt-61-sol": (423, 106), "deepseek/deepseek_v41_flash": (106, 105),
+             "gemini/gemini-4-argon": (317, 106), "qwen/qwen3.8_2.4t_a95b": (529, 106),
+             "xai/grok-47": (635, 106)}),
+        "brokenarxiv-0926_outputs": (
+            "46f411a3b1b220fd66120b6d2ad32592c31fe26b",
+            "4b2215686d0c96fbed6a5b0e4bc7866df3ca92199afb7154d08f163e494f6633", 70636657,
+            {"openai/gpt-61-sol": (423, 106), "deepseek/deepseek_v41_flash": (106, 106),
+             "gemini/gemini-4-argon": (318, 105), "qwen/qwen3.8_2.4t_a95b": (529, 106),
+             "xai/grok-47": (635, 53)}),
+    },
+    "KEEP": 50,
+    # The search's problems from 2026-10-23, when the user cut round 1 of runs/search-20261022 to
+    # about 200M weighted tokens (then widened it to 50 problems): 25 answer and 25 proof problems
+    # of the 100 sampled. They were expanded to 70 on 2026-10-23 and cut back to these 50 on
+    # 2026-10-25. jobs-0926/ and reference.json's figures hold these; the judge's references, the
+    # calibration and MANIFEST.json's problems keep the whole sample.
+    "CUT": (
+        "answer-01", "answer-02", "answer-03", "answer-05", "answer-09", "answer-11", "answer-14",
+        "answer-17", "answer-18", "answer-19", "answer-21", "answer-23", "answer-24", "answer-25",
+        "answer-27", "answer-28", "answer-30", "answer-31", "answer-33", "answer-34", "answer-35",
+        "answer-39", "answer-43", "answer-46", "answer-47", "proof-01", "proof-02", "proof-09",
+        "proof-10", "proof-12", "proof-15", "proof-17", "proof-18", "proof-22", "proof-23",
+        "proof-25", "proof-28", "proof-29", "proof-31", "proof-33", "proof-34", "proof-35",
+        "proof-37", "proof-40", "proof-41", "proof-43", "proof-47", "proof-50", "proof-51",
+        "proof-52",
+    ),
+    "CUT_RULE": ("per kind, the problems whose 4 runs in round 1 had all finished first, then "
+                 "those partly finished, then those started, then the rest, each group in the "
+                 "sample's order (sha256(\"" + "mh-sample-v1:" + "\" + <set>-NN) in hex); the "
+                 "first 25 answer and the first 25 proof problems are kept (2026-10-23: the "
+                 "user's cut of round 1 to about 200M weighted tokens, widened to 50 problems; "
+                 "expanded to 70 on 2026-10-23, cut back to these 50 on 2026-10-25; the cut "
+                 "problems' files are in jobs-0926/cut/)"),
+    "PRICES": {"input": 2.0, "cached_input": 0.1, "output": 10.0},
+    "WEIGHTED_PER_USD": 1e6 / 2.0,
+    "WEIGHTS": "5e5",
+    "LICENSE_CHECKED": "2026-10-21",
+    "CODE_FILES": [
+        "configs/competitions/arxiv/september.yaml",
+        "configs/competitions/arxiv_false/september.yaml",
+        "configs/models/openai/gpt-61-sol.yaml",
+    ],
+    "LEADERBOARD": ["https://matharena.ai/competition_tables/arxiv--september",
+                    "https://matharena.ai/competition_tables/arxiv_false--september"],
+    "RUNS": {
+        "model": "openai/gpt-61-sol, GPT-6.1 Sol (max): reasoning effort max, released 2026-09-29 "
+                 "(the competitions: 2026-09-01)",
+        "harness": "MathArena's agentic Codex CLI harness (Codex 0.159.0, codex exec, one user "
+                   "turn, shell commands with Python, SageMath and Node.js, no internet)",
+        "cost": "((input - cached_input) * 2 + cached_input * 0.1 + output * 10) / 1e6 USD per run "
+                "(input includes cached input, output includes reasoning); weighted tokens = cost "
+                "* 5e5, as the runner weighs them at these prices",
+    },
+    "RELEASED": ("matharena.ai marks GPT-6.1 Sol (max) with \"Model was released after "
+                 "competition release\": the papers behind these problems may be in its training "
+                 "data."),
+}
+# Each edition's values of the names SEPTEMBER lists (use()).
+EDITIONS = {"0826": {name: globals()[name] for name in SEPTEMBER}, "0926": SEPTEMBER}
+
 # The calibration's sample of OTHER_MODELS' runs: per kind and MathArena's points, how many it keeps
 # (None: all) of the runs MathArena's judge graded (judged()), in rounds over the problems: each
 # problem's runs in sha256(CALIBRATION_SALT + item id) order, in hex, the first of every problem,
@@ -101,12 +228,12 @@ SALT, KEEP = "mh-sample-v1:", 50
 # lower.
 CALIBRATION_KEEP = {"answer": {0: None, 1: 25}, "proof": {0: None, 1: None, 2: None, 3: 25}}
 CALIBRATION_SALT = "mh-calibration-v1:"
-PRICES = {"input": 2.0, "cached_input": 0.1, "output": 10.0}  # MODEL's USD per million tokens
-WEIGHTED_PER_USD = 1e6 / PRICES["input"]  # weighted tokens (an input token = 1) per USD
 TIME_LIMIT_SECONDS = 43200
 
-# The instructions MathArena's runs carried (their user messages, all models; the committed YAML
-# of BrokenArxiv lacks the trailing space of its first line): two backslashes before boxed{}.
+# The instructions MathArena's runs carried (their user messages: every model's, in both editions),
+# with two backslashes before boxed{}. MathArena's YAML files at the commit read (code_of) lack some
+# of their trailing spaces: the August ones those of the first line of each instruction and of
+# ArxivMath's second, September's BrokenArxiv that of its first line.
 ENVIRONMENT = (
     "## Execution environment\n"
     "You have shell commands, Python 3 (`python` and `python3`), Node.js (`node`), and\n"
@@ -149,73 +276,63 @@ TIME_LIMIT = (
 STARTED = re.compile(r"This attempt started at (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00)\. "
                      r"Your deadline is ")
 
-LICENSE = {
-    "id": "CC-BY-SA-4.0",
-    "url": "https://creativecommons.org/licenses/by-sa/4.0/",
-    "evidence": "Hugging Face cardData.license = cc-by-sa-4.0 for the four sets at the pinned "
-                "revisions (checked 2026-10-21); the code repository eth-sri/matharena is MIT",
-    "attribution": "MathArena, SRI Lab, ETH Zurich: Dekoninck et al., Beyond Benchmarks: "
-                   "MathArena as an Evaluation Platform for Mathematics with LLMs, "
-                   "arXiv:2605.00674",
-}
-CODE = {
-    "repo": "https://github.com/eth-sri/matharena",
-    "commit": "e921f1aa8bd09394a1506886a5d8b032ff591655",
-    "files": [
-        "configs/competitions/arxiv/september.yaml",
-        "configs/competitions/arxiv_false/september.yaml",
-        "configs/models/openai/gpt-61-sol.yaml",
-        "configs/judges/answer_judge.yaml",
-        "configs/judges/arxiv_judge_gemini_38_flash.yaml",
-        "src/matharena/solvers/harness_solver.py:735-762 (the message)",
-        "src/matharena/token_pricing.py:52-74 (the cost)",
-        "scripts/judge/judge.py:136-162 (the scores)",
-    ],
-}
-LEADERBOARD = ["https://matharena.ai/competition_tables/arxiv--september",
-               "https://matharena.ai/competition_tables/arxiv_false--september"]
-PROTOCOL = {
-    "model": f"{MODEL}, {MODEL_NAME}: reasoning effort max, released 2026-09-29 (the "
-             "competitions: 2026-09-01)",
-    "harness": "MathArena's agentic Codex CLI harness (Codex 0.159.0, codex exec, one user turn, "
-               "shell commands with Python, SageMath and Node.js, no internet)",
-    "limits": "12 hours and $100 per run, with one 300-second grace turn at the cost limit; no "
-              "recorded run here had a second user message",
-    "prices_usd_per_million_tokens": PRICES,
-    "cost": "((input - cached_input) * 2 + cached_input * 0.1 + output * 10) / 1e6 USD per run "
-            "(input includes cached input, output includes reasoning); weighted tokens = cost * "
-            "5e5, as the runner weighs them at these prices",
-    "judges": {
-        "answer": "configs/judges/answer_judge.yaml: Gemini 3.8 Flash, one plain call, 0 or 1 "
-                  "point",
-        "proof": "configs/judges/arxiv_judge_gemini_38_flash.yaml: Gemini 3.8 Flash in the "
-                 "Antigravity CLI, 0 to 3 points",
-    },
-    "score": "a run: points / maximum points (answer-NN: 0 or 1; proof-NN: 0, 1/3, 2/3 or 1); a "
-             "problem: the mean over its runs; expected performance: the mean over the problems",
-}
-# The search's problems since 2026-10-23, when the user cut round 1 of runs/search-20261022 to
-# about 200M weighted tokens (then widened it to 50 problems): 25 answer and 25 proof problems of
-# the 100 sampled. They were expanded to 70 on 2026-10-23 and cut back to these 50 on 2026-10-25.
-# jobs/ and reference.json's figures hold these; the judge's references, the calibration and
-# MANIFEST.json's problems keep the whole sample. How they were chosen is MANIFEST.json's "cut"
-# (CUT_RULE).
-CUT = (
-    "answer-01", "answer-02", "answer-03", "answer-05", "answer-09", "answer-11", "answer-14",
-    "answer-17", "answer-18", "answer-19", "answer-21", "answer-23", "answer-24", "answer-25",
-    "answer-27", "answer-28", "answer-30", "answer-31", "answer-33", "answer-34", "answer-35",
-    "answer-39", "answer-43", "answer-46", "answer-47", "proof-01", "proof-02", "proof-09",
-    "proof-10", "proof-12", "proof-15", "proof-17", "proof-18", "proof-22", "proof-23", "proof-25",
-    "proof-28", "proof-29", "proof-31", "proof-33", "proof-34", "proof-35", "proof-37", "proof-40",
-    "proof-41", "proof-43", "proof-47", "proof-50", "proof-51", "proof-52",
-)
-CUT_RULE = ("per kind, the problems whose 4 runs in round 1 had all finished first, then those "
-            "partly finished, then those started, then the rest, each group in the sample's "
-            "order (sha256(\"" + "mh-sample-v1:" + "\" + <set>-NN) in hex); the first 25 answer "
-            "and the first 25 proof problems are kept (2026-10-23: the user's cut of round 1 to "
-            "about 200M weighted tokens, widened to 50 problems; expanded to 70 on 2026-10-23, "
-            "cut back to these 50 on 2026-10-25; the cut problems' files are in jobs-cut/)")
-LABEL = f"MathArena: {MODEL_NAME}, its recorded runs on these {len(CUT)} problems"
+
+def license_of(checked):
+    """MANIFEST.json's licence, as checked on that day."""
+    return {
+        "id": "CC-BY-SA-4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "evidence": "Hugging Face cardData.license = cc-by-sa-4.0 for the four sets at the pinned "
+                    f"revisions (checked {checked}); the code repository eth-sri/matharena is MIT",
+        "attribution": "MathArena, SRI Lab, ETH Zurich: Dekoninck et al., Beyond Benchmarks: "
+                       "MathArena as an Evaluation Platform for Mathematics with LLMs, "
+                       "arXiv:2605.00674",
+    }
+
+
+def code_of(files):
+    """MANIFEST.json's code: MathArena's repository at the commit read, the edition's files
+    first."""
+    return {
+        "repo": "https://github.com/eth-sri/matharena",
+        "commit": "e921f1aa8bd09394a1506886a5d8b032ff591655",
+        "files": [
+            *files,
+            "configs/judges/answer_judge.yaml",
+            "configs/judges/arxiv_judge_gemini_38_flash.yaml",
+            "src/matharena/solvers/harness_solver.py:735-762 (the message)",
+            "src/matharena/token_pricing.py:52-74 (the cost)",
+            "scripts/judge/judge.py:136-162 (the scores)",
+        ],
+    }
+
+
+def protocol():
+    """MANIFEST.json's protocol: how MathArena ran and scored MODEL on these sets."""
+    return {
+        "model": RUNS["model"],
+        "harness": RUNS["harness"],
+        "limits": "12 hours and $100 per run, with one 300-second grace turn at the cost limit; "
+                  "no recorded run here had a second user message",
+        "prices_usd_per_million_tokens": PRICES,
+        "cost": RUNS["cost"],
+        "judges": {
+            "answer": "configs/judges/answer_judge.yaml: Gemini 3.8 Flash, one plain call, 0 or 1 "
+                      "point",
+            "proof": "configs/judges/arxiv_judge_gemini_38_flash.yaml: Gemini 3.8 Flash in the "
+                     "Antigravity CLI, 0 to 3 points",
+        },
+        "score": "a run: points / maximum points (answer-NN: 0 or 1; proof-NN: 0, 1/3, 2/3 or 1); "
+                 "a problem: the mean over its runs; expected performance: the mean over the "
+                 "problems",
+    }
+
+
+def use(edition):
+    """Gives the names SEPTEMBER lists one edition's values (EDITIONS: "0826" or "0926")."""
+    globals().update(EDITIONS[edition])
+
+
 # matharena.ai's homepage on 2026-10-21 (all non-deprecated competitions; recomputed from the
 # Hugging Face outputs of its seven sets: 0.839572 and $0.742718).
 SITE = {"expected_performance": 0.8396, "expected_cost_usd": 0.7427, "questions": 374,
@@ -418,7 +535,7 @@ def judged(prefix, run):
     the judge writes its input there (a run that its limits or a refusal ended is scored 0 without
     a judge and keeps none); of a proof, the grading details are the judge's reply, one entry
     holding one <points> tag of those points (a manual adjudication, as of gemini-4-argon's run 0
-    of proof-34 and run 1 of proof-37, holds none)."""
+    of September's proof-34 and run 1 of its proof-37, holds none)."""
     graded = points_of(prefix, run)
     if graded is None or not isinstance(run["answer"], str) or not run["answer"].strip():
         return None
@@ -454,8 +571,9 @@ def calibration_sample(strata):
 def build(tables):
     """Everything this script writes, from the rows of the four sets (an outputs set's as {row
     number: row}), and the errors found: ({jobs, references, calibration, manifest, reference,
-    figures, sampled}, errors); reference is reference.json's bytes, figures its figures, sampled
-    the number of OTHER_MODELS' runs in the calibration."""
+    figures, sampled, checked}, errors); reference is reference.json's bytes, figures its figures,
+    sampled the number of OTHER_MODELS' runs in the calibration, checked that of MODEL's runs (all
+    of them in the calibration too)."""
     errors, jobs, references, items, problems, per_problem = [], {}, {}, [], [], {}
     kept_ids, dropped_ids, candidates = {}, {}, {}
     for prefix, name in FAMILIES.items():
@@ -573,29 +691,30 @@ def build(tables):
     for ident in sorted(references):
         joint.update(f"{ident}\t{sha256(references[ident][1].encode('utf-8'))}\n".encode("utf-8"))
     manifest = {
-        "name": f"MathArena ArxivMath and BrokenArxiv, September 2026: {KEEP} + {KEEP} problems, "
+        "name": f"MathArena ArxivMath and BrokenArxiv, {MONTH}: {KEEP} + {KEEP} problems, "
                 f"with {MODEL_NAME}'s recorded runs",
-        "license": LICENSE,
+        "license": license_of(LICENSE_CHECKED),
         "sources": {name: {"hf": f"{HF}/{name}", "revision": revision,
                            "file": f"{HF}/{name}/resolve/{revision}/{DATA_FILE}",
                            "sha256": file_sha256, "bytes": size,
                            **({"model_rows": {model: list(rows) for model, rows in places.items()}}
                               if places else {})}
                     for name, (revision, file_sha256, size, places) in SOURCES.items()},
-        "code": CODE,
+        "code": code_of(CODE_FILES),
         "leaderboard": LEADERBOARD,
         "sample": {
             "rule": f"per set, its ids <set>-NN (NN = problem_idx, 2 digits) sorted by "
                     f"sha256(\"{SALT}\" + id) in hex, ascending: the first {KEEP} are kept",
             "kept": kept_ids, "dropped": dropped_ids,
         },
-        "cut": {"rule": CUT_RULE, "date": "2026-10-23", "kept": list(CUT)},
-        "ids": "answer-NN = arxivmath-0926-NN, proof-NN = brokenarxiv-0926-NN (NN = MathArena's "
-               "problem_idx: numbers can be missing)",
+        **({"cut": {"rule": CUT_RULE, "date": "2026-10-23", "kept": list(CUT)}} if CUT else {}),
+        "ids": f"answer-NN = {FAMILIES['answer']}-NN, proof-NN = {FAMILIES['proof']}-NN (NN = "
+               "MathArena's problem_idx: numbers can be missing)",
         "message": {
-            "rule": "jobs/<id>.md = the instruction + \"\\n\\n\" + the dataset's problem, "
-                    "verbatim (UTF-8, LF, nothing added or removed); MathArena's model received "
-                    "that + \"\\n\\n\" + time_limit_block (12 hours from the run's start, UTC)",
+            "rule": f"{JOBS.name}/<id>.md = the instruction + \"\\n\\n\" + the dataset's "
+                    "problem, verbatim (UTF-8, LF, nothing added or removed); MathArena's model "
+                    "received that + \"\\n\\n\" + time_limit_block (12 hours from the run's start, "
+                    "UTC)",
             "instruction_sha256": {prefix: sha256(text.encode("utf-8"))
                                    for prefix, text in INSTRUCTIONS.items()},
             "time_limit_block": TIME_LIMIT,
@@ -620,12 +739,12 @@ def build(tables):
             "left_out": "the runs of the judges' own models, anthropic/opus_55_high (Claude Opus "
                         "5.5 (high), the runner's judge) and gemini/gemini-38-flash (Gemini 3.8 "
                         "Flash, MathArena's): a judge may grade its own model's text differently, "
-                        "which a search (GPT-6.1 Sol's texts) never meets. ArxivMath's judgments "
+                        f"which a search ({SEARCH_TEXTS}) never meets. ArxivMath's judgments "
                         "are not in the data: a manual change of an answer's grade could not be "
                         "seen.",
             "runs": strata,
         },
-        "protocol": PROTOCOL,
+        "protocol": protocol(),
         "references_sha256": joint.hexdigest(),
         "calibration_sha256": sha256(calibration),
         "problems": problems,
@@ -642,23 +761,22 @@ def build(tables):
             "same_paper_as: an answer and a proof problem from the same paper; both are kept, "
             "as MathArena scores both.",
             "baseline: MathArena's recorded runs of " + MODEL + "; mean_weighted_tokens = "
-            "mean cost * 5e5. reference.json has the figures over the " + str(len(CUT)) + " "
-            "problems of jobs/ (cut).",
-            "matharena.ai marks " + MODEL_NAME + " with \"Model was released after "
-            "competition release\": the papers behind these problems may be in its training "
-            "data.",
+            "mean cost * " + WEIGHTS + ". reference.json has the figures over the "
+            + str(len(CUT or jobs)) + " problems of " + JOBS.name + "/" + (" (cut)." if CUT
+                                                                           else "."),
+            RELEASED,
         ],
     }
-    # The search's problems (CUT): jobs/ and reference.json's figures. Only here, after the
-    # calibration took its sample over the whole sample.
-    jobs = {ident: text for ident, text in jobs.items() if ident in CUT}
+    # The search's problems (CUT, else the whole sample): the problem files and reference.json's
+    # figures. Only here, after the calibration took its sample over the whole sample.
+    jobs = {ident: text for ident, text in jobs.items() if CUT is None or ident in CUT}
     runs = sum(per_problem[ident][2] for ident in jobs)
     scores = {prefix: [per_problem[ident][0] for ident in jobs if ident.startswith(prefix + "-")]
               for prefix in FAMILIES}
     performance = mean([value for values in scores.values() for value in values])
     cost = mean([per_problem[ident][1] for ident in jobs])
     scoring = {
-        "label": LABEL,
+        "label": f"MathArena: {MODEL_NAME}, its recorded runs on these {len(jobs)} problems",
         "source": ", ".join(f"{HF}/{name} (revision {SOURCES[name][0]})"
                             for name in SOURCES if name.endswith("_outputs"))
                   + f": the rows of {MODEL}; the problems: "
@@ -680,11 +798,12 @@ def build(tables):
     }
     return {"jobs": dict(sorted(jobs.items())), "references": references,
             "calibration": calibration, "manifest": as_json(manifest),
-            "reference": as_json(scoring), "figures": scoring, "sampled": len(sampled)}, errors
+            "reference": as_json(scoring), "figures": scoring, "sampled": len(sampled),
+            "checked": model_runs}, errors
 
 
 def problem_files():
-    """The files of jobs/ that the runner takes for problems (runner/workflow.py problem_id): a
+    """The files of JOBS that the runner takes for problems (runner/workflow.py problem_id): a
     .md, .txt or .tex file or a name without a ".", unless hidden (".", "_", "#"), a backup ("~")
     or a README."""
     found = []
@@ -701,16 +820,17 @@ def problem_files():
 def tracked_errors(built, pinned, rewrite):
     """The tracked files that differ from what was built (none with --rewrite, which writes them;
     without the pinned files MANIFEST.json and reference.json must be there to check against),
-    and the problem files of jobs/ that are not the 100."""
+    and the problem files of JOBS that are not the built ones."""
     names = {f"{ident}.md" for ident in built["jobs"]}
-    errors = [f"jobs/{path.name}: not one of the {len(names)} problems, yet the runner would run "
-              "it: remove it" for path in problem_files() if path.name not in names]
+    errors = [f"{JOBS.name}/{path.name}: not one of the {len(names)} problems, yet the runner "
+              "would run it: remove it" for path in problem_files() if path.name not in names]
     if rewrite:
         return errors
     for ident, text in built["jobs"].items():
         path = JOBS / f"{ident}.md"
         if path.exists() and path.read_bytes() != text.encode("utf-8"):
-            errors.append(f"jobs/{path.name}: differs from MathArena's text; restore it from git")
+            errors.append(f"{JOBS.name}/{path.name}: differs from MathArena's text; restore it "
+                          "from git")
     for path, data in ((MANIFEST, built["manifest"]), (REFERENCE, built["reference"])):
         if not path.exists() and not pinned:
             errors.append(f"{path.name}: missing (the rows API's data is checked against it); "
@@ -749,7 +869,11 @@ def main():
     parser.add_argument("--rewrite", action="store_true",
                         help="write the problem files, MANIFEST.json and reference.json instead "
                              "of checking them (needs pyarrow)")
+    parser.add_argument("--edition", choices=sorted(EDITIONS), default=EDITION,
+                        help=f"the month of MathArena's sets (default {EDITION}: August 2026; "
+                             "0926: September 2026, into jobs-0926/ and datasets/matharena/0926/)")
     args = parser.parse_args()
+    use(args.edition)
     if args.pyarrow:
         sys.path.insert(0, args.pyarrow)
     try:
@@ -802,15 +926,18 @@ def main():
     for ident in built["jobs"]:
         counts[ident.split("-")[0]] += 1
     how = "the pinned parquet files" if pinned else "the rows API (the current revision)"
-    print(f"From {how}: {len(built['jobs'])} problems ("
+    print(f"From {how}: {len(built['jobs'])} problems in {JOBS.name}/ ("
           + ", ".join(f"{counts[prefix]} {prefix}-NN of {name}"
                       for prefix, name in FAMILIES.items())
-          + f"); each of the {figures['runs']} recorded runs of {MODEL_NAME} was sent exactly its "
-          "problem file's text before the time-limit block")
-    print(f"  in place: references/ ({len(built['references'])} problems), calibration/items.json "
-          f"({figures['runs']} runs of {MODEL_NAME}, {built['sampled']} of {len(OTHER_MODELS)} "
-          f"other models); tracked files written: {', '.join(written) or 'none'}")
-    print(f"  {MODEL_NAME} on them (MathArena's runs): expected performance "
+          + f"); each of the {built['checked']} recorded runs of {MODEL_NAME} on the sample's "
+          f"{len(built['references'])} problems was sent exactly its problem's text before the "
+          "time-limit block")
+    print(f"  in place: {REFERENCES.relative_to(HERE)}/ ({len(built['references'])} problems), "
+          f"{CALIBRATION.relative_to(HERE)} ({built['checked']} runs of {MODEL_NAME}, "
+          f"{built['sampled']} of {len(OTHER_MODELS)} other models); tracked files written: "
+          f"{', '.join(written) or 'none'}")
+    print(f"  {MODEL_NAME} on the {len(built['jobs'])} (MathArena's {figures['runs']} runs): "
+          "expected performance "
           f"{100 * figures['expected_performance']:.2f}% ± {100 * figures['ci_performance']:.2f} "
           f"(answer {100 * figures['performance_answer']:.2f}%, proof "
           f"{100 * figures['performance_proof']:.2f}%), expected cost "

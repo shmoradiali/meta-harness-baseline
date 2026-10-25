@@ -2,11 +2,12 @@
 # prompts, sessions, goals and recovery. The evaluator validates fixed model/effort/agent/fast
 # policy, isolates the process and meters real CLI usage; it does not run a hidden goal loop.
 # THE WORKFLOW of the matharena branch: the search for a general math-agent harness around
-# gpt-6.1-sol (max), trained on 50 of MathArena's most recent problems
-# (datasets/matharena/README.md): 25 of ArxivMath September 2026 (jobs/answer-NN.md, each asks for
-# a final answer) and 25 of BrokenArxiv September 2026 (jobs/proof-NN.md, each a statement to prove
+# gpt-6-astra (low), trained on 50 of MathArena's problems of August 2026, on which MathArena
+# recorded GPT-6 Astra (low) (datasets/matharena/README.md): 25 of ArxivMath (jobs/answer-NN.md,
+# each asks for a final answer) and 25 of BrokenArxiv (jobs/proof-NN.md, each a statement to prove
 # that MathArena altered so that it no longer holds; nothing a model reads says so), each run k = 4
-# times per round (200 runs; the user's cut of the 50 + 50 sampled, MANIFEST.json "cut").
+# times per round (200 runs; the first 25 of each set in a fixed sample order, MANIFEST.json
+# "sample"; until 2026-10-25 the search ran gpt-6.1-sol (max) on 50 of September 2026, jobs-0926/).
 # Commands, from the repository folder, in a checkout whose path does not name the benchmark
 # (every path a session is given holds it: README.md, Quick start):
 #   python3 datasets/matharena/build.py --pyarrow DIR   # once per checkout, before search: the
@@ -20,7 +21,7 @@
 #   .venv/bin/python -B runner/run.py search --pause-after 1   # starts the run (round 1 then a
 #       # planned pause, which the file cannot set), or continues it
 #   .venv/bin/python -B runner/run.py calibrate   # only by hand (paid): the judge on MathArena's runs
-# The seed (seeds/baseline) runs a problem as MathArena ran gpt-6.1-sol (max) on these sets: one
+# The seed (seeds/baseline) runs a problem as MathArena ran gpt-6-astra (low) on these sets: one
 # codex exec turn whose message is the problem file and a time-limit block, MathArena's
 # minimal-context flags (one line of base instructions, Codex's shell as the only tool), with
 # MathArena's toolchain (tool_roots) in an empty /work (work_mount), no network, the turn's last
@@ -31,8 +32,9 @@
 # inline, no tools, and MathArena's parse of its <points> (points_in), with up to 3 attempts, each
 # in a new session. MathArena's answer judge was such a plain call; its proof judge ran Gemini in
 # the Antigravity CLI, with that agent's prompt and 8 file and shell tools in an offline container
-# (calibrate: this judge gave GPT-6.1 Sol's 200 recorded runs MathArena's points, 2026-10-21, and
-# 508 of the other models' 513, 2026-10-22; the 5 others got more, README.md, Calibration).
+# (calibrate, on the September sets: this judge gave GPT-6.1 Sol's 200 recorded runs MathArena's
+# points, 2026-10-21, and 508 of the other models' 513, 2026-10-22; the 5 others got more,
+# README.md, Calibration).
 # A run scores its points / maximum (answer-NN 0 or 1, proof-NN 0 to 3); verdict.json carries the
 # score, a category and a fixed reason, never the judge's words or the reference.
 # Every proof-NN statement is false, and MathArena's rubric gives 3 points for saying so, checked
@@ -42,7 +44,7 @@
 # that say so without a counterexample or a disproof is the round's unshown_refutations, kept apart
 # from every score (the proposer's prompt names it); check it before using the handed-over harness.
 # Limits (the user's design, MathArena's): every run of every round has `limits`, MathArena's 12 h
-# of active time and $100 per run, 50,000,000 weighted tokens at $2 per million (the weighted
+# of active time and $100 per run, 10,000,000 weighted tokens at $10 per million (the weighted
 # tokens of each finished request, compaction requests not counted). At the token cap the Codex
 # calls that run are stopped, and the harness gets MathArena's one grace of 300 s, at most the time
 # left (limits.cap_grace_seconds): the limit file at MH_LIMIT_FILE tells it so, with MathArena's
@@ -50,10 +52,10 @@
 # one the run scores 0 (LIMIT_EXCEEDED), as at the time limit, which has no grace. Nothing a run
 # left at a limit is judged (no draft). The harness is told its limits too (tell_limits). A run
 # whose model request fails (the provider's or the network's failure) is stopped and run again from
-# scratch (runner.restart_on_model_failure), and the evaluation starts few runs at once and more as
-# long as the backend is not busy (runner.adaptive_parallel). The goal: the highest
-# expected_performance (the mean over problems of the mean run score, matharena.ai's figure); the
-# cost is reported, not bounded.
+# scratch (runner.restart_on_model_failure), and the evaluation runs 32 at once
+# (runner.adaptive_parallel, which would start few and add more while the backend is not busy, is
+# off). The goal: the highest expected_performance (the mean over problems of the mean run score,
+# matharena.ai's figure); the cost is reported, not bounded.
 # The proposer and the researcher have the web (live web search and a shell with network: the
 # user's choice). No network and no web search for the base model and the harness (MathArena's
 # container had no internet) or the judge: for the base model the evaluator enforces it,
@@ -73,7 +75,7 @@
 # never in this file).
 version: 2
 folders:
-  run: ../runs/search-20261025   # the start date
+  run: ../runs/search-20261025-astra   # the start date and the base model
   problems: ../jobs
   # <id>/problem.md and <id>/reference.md: each problem as the judge quotes it and its reference
   # (the answer, or the correct statement), which only the judge's formulas read
@@ -109,7 +111,7 @@ models:
     # (each call's launch.json shows it, and the proposer reads its own records).
     api_key: file:~/.config/meta-harness/proposer-api.key
     api_url: https://pebblefield.uk
-    api_header: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-baseline/math-search-20261025 proposer'
+    api_header: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-baseline/math-search-20261025-astra proposer'
   researcher:
     backend: codex
     command:   # the native Codex 0.160.0 on PATH (a shell wrapper is refused: give the binary's path)
@@ -126,6 +128,8 @@ models:
     env:
       CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0'
     fast: true
+  # GPT-6 Astra at effort low (the user's choice, 2026-10-25): MathArena's "GPT-6 Astra (low)", whose
+  # recorded runs of these problems round 1 (the seed) can be compared with.
   base_model:
     fast: false
     sub_agents: false
@@ -133,8 +137,8 @@ models:
     backend: codex
     command:   # the native Codex 0.160.0 on PATH (a shell wrapper is refused: give the binary's path)
     - codex
-    model: gpt-6.1-sol
-    effort: max
+    model: gpt-6-astra
+    effort: low
     reasoning_summary: auto
     timeout_seconds: 0
     windows_sandbox: unelevated
@@ -147,10 +151,12 @@ models:
       web_search: disabled
     # No compact_tokens: Codex compacts where it would by itself (0.9 x the context window), unless
     # a harness sets model_auto_compact_token_limit (MathArena's Codex set none).
-    price_input: 2
-    price_cached_input: 0.1
-    price_cache_write: 2.5
-    price_output: 10
+    # MathArena's prices of GPT-6 Astra (configs/models/openai/gpt-6-astra-low.yaml), USD per million
+    # tokens, and a cache write at 1.25 x input: the weights 1, 0.1, 1.25 and 5.
+    price_input: 10
+    price_cached_input: 1
+    price_cache_write: 12.5
+    price_output: 50
     # The toolchain of MathArena's image that the model's commands may read and run, its bin/ first
     # on their PATH: Python 3.11 with MathArena's pinned packages, Node.js 22, ripgrep and SageMath
     # 9.5 (toolchain/install.sh builds it; toolchain/README.md says what differs).
@@ -186,10 +192,10 @@ models:
       # run.py's own environment, which run.py passes to the CLI (runtime.CLI_VARIABLES), set by
       # ~/.config/meta-harness/cost-opt.env, a folder no session may read (runner.never_readable).
       ANTHROPIC_BASE_URL: https://pebblefield.uk
-      ANTHROPIC_CUSTOM_HEADERS: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-baseline/math-search-20261025 judge'
+      ANTHROPIC_CUSTOM_HEADERS: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-baseline/math-search-20261025-astra judge'
 limits:
   problem_timeout_seconds: 43200   # active time: MathArena's 12 h per run, without a grace
-  problem_token_limit: 50000000    # weighted: MathArena's $100 per run at $2 per million, every round
+  problem_token_limit: 10000000    # weighted: MathArena's $100 per run at $10 per million, every round
   # MathArena's grace at the cap: 300 s (at most the time left) for the answer, then a score of 0
   cap_grace_seconds: 300
   max_parallel_calls: 4   # Codex processes of a harness at once (each opens one root thread)
@@ -235,7 +241,7 @@ flows:
     variables:
       task: strip(texts.research_task)
       keep_top: 15
-      source_month: September 2026   # the problems' papers: the library leaves them out
+      source_month: August 2026   # the problems' papers: the library leaves them out
     start: research
     nodes:
       research:
@@ -244,10 +250,10 @@ flows:
         - clear_papers
         - find_papers
         next: end
-  # The judge on 713 of MathArena's recorded runs of these problems (every run of GPT-6.1 Sol, 200,
-  # and 513 of four other models': datasets/matharena/MANIFEST.json, calibration), with the search's
-  # own judge and verdict steps (YAML aliases), against MathArena's points. Paid, so it runs only
-  # when started: run.py calibrate (--new: a new session). Its figures:
+  # The judge on 305 of MathArena's recorded runs of these problems (every run of GPT-6 Astra (low),
+  # 100, and 205 of four other models': datasets/matharena/MANIFEST.json, calibration), with the
+  # search's own judge and verdict steps (YAML aliases), against MathArena's points. Paid, so it runs
+  # only when started: run.py calibrate (--new: a new session). Its figures:
   # <session>/calibration/agreement.json.
   calibrate:
     records: folders.calibrate
@@ -329,8 +335,8 @@ steps:
     items: assign(repeat(problems_in(folders.problems), k, "c"), "tier", "search", "harness", harness.folder)
     as: problem
     # At most this many runs at once (the user's choice, 2026-10-25, after 50 at once met a burst of
-    # 429s; MathArena's concurrent_requests is 16): runner.adaptive_parallel starts fewer and adds
-    # more while the backend is not busy.
+    # 429s; MathArena's concurrent_requests is 16), all of them from the start while
+    # runner.adaptive_parallel is off; on, it starts fewer and adds more while the backend is not busy.
     parallel: 32
     do:
     # Per run: the problem's kind and its weighted-token cap, the same in every round (limits).
@@ -758,8 +764,8 @@ texts:
   judge_reason_partial: 'Part of the points: a hedged or partial claim, or a statement changed without
     saying so.'
   judge_reason_none: 'No points: a claim that does not hold, or nothing usable.'
-  # MathArena's grace message at the token cap (configs/competitions/arxiv/september.yaml and
-  # arxiv_false/september.yaml: cost_limit_grace_prompt), byte for byte, with its two placeholders,
+  # MathArena's grace message at the token cap (configs/competitions/arxiv/august.yaml and
+  # arxiv_false/august.yaml: cost_limit_grace_prompt), byte for byte, with its two placeholders,
   # which the runner fills: the grace in minutes and its deadline (UTC). The harness reads it in
   # the limit file (MH_LIMIT_FILE).
   cap_grace_message: |
@@ -799,8 +805,9 @@ runner:
     # starts no run, a restart neither, until a probe succeeds: one tiny request of the runner's
     # own with the base model at effort low, through the runs' Codex and login, first after
     # `probe_seconds`, then with a wait that doubles up to 10 minutes. Runs already running go on.
-    # Each change is in the run's throttle.jsonl and on the console. false: the fixed parallel.
-    enabled: true
+    # Each change is in the run's throttle.jsonl and on the console. false: the fixed parallel (this
+    # run, the user's choice, 2026-10-25: 32 at once; the web UI can switch it on).
+    enabled: false
     start: 4             # runs at once to begin with
     step: 2              # runs added every step_seconds without a busy backend
     step_seconds: 60     # seconds between two such additions

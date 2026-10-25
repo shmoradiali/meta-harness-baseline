@@ -315,11 +315,11 @@ test('figures: the reference\'s line over the problems the run evaluated', () =>
 test('figures: the shipped reference over the problems of the smoke and end-to-end runs', () => {
   const reference = JSON.parse(readFileSync(`${REPOSITORY}datasets/matharena/reference.json`, 'utf8'));
   const all = expectedText(reference);
-  // The smoke run of the seed (answer-46, proof-01) and the end-to-end run (two of each kind, two rounds): what MathArena's
-  // runs scored and cost on those problems, not on all of its 50 (the search's cut of the sample).
+  // The end-to-end run of tests/test_shipped_workflow.py (answer-01, proof-01) and a run of two problems of each kind in two
+  // rounds: what MathArena's runs (GPT-6 Astra (low)) scored and cost on those problems, not on all of its 50.
   for (const [rounds, figures] of [
-    [{ 1: ['answer-46', 'proof-01'] }, '100.0% (answer 100.0%, proof 100.0%) · $0.13 per problem (66.6K weighted tokens)'],
-    [{ 1: ['answer-01', 'answer-02', 'proof-01', 'proof-02'], 2: ['answer-01', 'answer-02', 'proof-01', 'proof-02'] }, '66.7% (answer 50.0%, proof 83.3%) · $1.10 per problem (551K weighted tokens)'],
+    [{ 1: ['answer-01', 'proof-01'] }, '91.7% (answer 100.0%, proof 83.3%) · $0.32 per problem (31.7K weighted tokens)'],
+    [{ 1: ['answer-01', 'answer-03', 'proof-01', 'proof-02'], 2: ['answer-01', 'answer-03', 'proof-01', 'proof-02'] }, '62.5% (answer 50.0%, proof 75.0%) · $0.36 per problem (36.3K weighted tokens)'],
   ]) {
     const line = referenceLine(reference, rounds);
     assert.equal(line.textContent, `Reference · ${reference.label}, on the ${rounds[1].length} problems of this run: ${figures}`);

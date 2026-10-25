@@ -1,10 +1,31 @@
 {
   "models": [
     {
-      "slug": "gpt-6.1-sol",
-      "display_name": "gpt-6.1-sol",
+      "slug": "gpt-6-astra",
+      "display_name": "gpt-6-astra",
       "description": null,
-      "supported_reasoning_levels": [],
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "xhigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        }
+      ],
       "shell_type": "unified_exec",
       "visibility": "none",
       "supported_in_api": true,

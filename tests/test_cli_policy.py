@@ -31,7 +31,8 @@ class FixedSettingsTests(PolicyCase):
         self.assertEqual(self.policy.public_parameters(), {
             "model": "gpt-6.1-sol", "reasoning_effort": "max"})
         self.assertEqual(self.policy.max_parallel_calls, 2)
-        self.assertEqual(FixedPolicy({}).public_parameters(), self.policy.public_parameters())
+        # Without a model or an effort: the shipped base model's.
+        self.assertEqual(FixedPolicy({}).public_parameters(), {"model": "gpt-6-astra", "reasoning_effort": "low"})
         self.assertEqual(self.policy.agent_settings(), {
             "agents.enabled": False, "features.multi_agent_v2.enabled": False,
             "features.multi_agent_v2.max_concurrent_threads_per_session": 1})
@@ -549,8 +550,8 @@ class CatalogTests(PolicyCase):
                 self.policy.check_catalog(data)
 
     def test_a_fixed_priority_tier_must_be_advertised(self):
-        fast = FixedPolicy({"model": "gpt-6.1-sol", "effort": "max", "fast": True})
-        catalog = self.seed()
+        catalog = self.seed()  # the base model's metadata (gpt-6-astra)
+        fast = FixedPolicy({"model": catalog["models"][0]["slug"], "effort": "low", "fast": True})
         with self.assertRaisesRegex(ValueError, "priority"):
             self.check(catalog, fast)
         catalog["models"][0]["service_tiers"] = [{"id": "priority", "name": "Fast", "description": ""}]

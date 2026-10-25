@@ -14,4 +14,11 @@ The main challenge is mathematical reasoning. Therefore, the tools might not eve
 Use them only if you think they will help you solve the problem.
 
 
-For every integer \(d\geq 5\) and every measurable radial function \(V:\mathbb{R}^d\to[0,\infty)\), where radial means \(V(x)=v(|x|)\) for some measurable function \(v:[0,\infty)\to[0,\infty)\), suppose that \(V\) is bounded on every closed set \(F\subseteq\mathbb{R}^d\) with \(0\notin F\). On the complex Hilbert space \(L^2(\mathbb{R}^d)\), taken with respect to Lebesgue measure, let \(H^2(\mathbb{R}^d)\) denote the Sobolev space of functions whose weak derivatives of order at most two belong to \(L^2(\mathbb{R}^d)\). Define the multiplication operator domain \(\mathcal{D}(V)=\{u\in L^2(\mathbb{R}^d):Vu\in L^2(\mathbb{R}^d)\}\), and define \(A\) by \(\mathcal{D}(A)=H^2(\mathbb{R}^d)\cap\mathcal{D}(V)\) and \(Au=-\Delta u+Vu\), where \(\Delta=\sum_{j=1}^d\partial_j^2\). Then \(A\) is closed: its graph \(\{(u,Au):u\in\mathcal{D}(A)\}\) is closed in \(L^2(\mathbb{R}^d)\times L^2(\mathbb{R}^d)\).
+There exists a function \(f:\mathbb{R}\to\mathbb{R}\) satisfying
+\[
+f\left(\frac{x+2y}{3}\right)\leq\frac{f(x)+2f(y)}{3}\qquad\text{for all }x,y\in\mathbb{R}\text{ with }x\leq y,
+\]
+for which there exist \(u,v\in\mathbb{R}\) such that
+\[
+f\left(\frac{u+2v}{3}\right)>\frac{f(u)+2f(v)}{3}.
+\]

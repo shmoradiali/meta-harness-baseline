@@ -16,19 +16,19 @@ One YAML file, the workflow file, selects the models, outer workflow, limits and
 prompts. The candidate Python program owns the base model's prompts and orchestration.
 `runner/run.py` reads the workflow and evaluates that candidate.
 
-**This branch, `matharena`,** searches for a general math-agent harness around gpt-6.1-sol
-(reasoning effort max). It trains on 50 of MathArena's most recent problems and grades them as
-MathArena does; `workflows/workflow.yaml` is its workflow:
+**This branch, `matharena`,** searches for a general math-agent harness around gpt-6-astra
+(reasoning effort low). It trains on 50 of MathArena's problems of August 2026, on which MathArena
+recorded GPT-6 Astra (low), and grades them as MathArena does; `workflows/workflow.yaml` is its
+workflow:
 
 - The problems ([datasets/matharena/README.md](datasets/matharena/README.md)): 25 of MathArena's
-  ArxivMath set of September 2026 (`jobs/answer-NN.md`, each asks for one final answer) and 25 of
+  ArxivMath set of August 2026 (`jobs/answer-NN.md`, each asks for one final answer) and 25 of
   its BrokenArxiv set (`jobs/proof-NN.md`, each a theorem MathArena altered so that it no longer
   holds, to be proved), under neutral ids; each file is exactly the text MathArena's model received
-  before its time-limit block. They are what is left of a fixed-rule sample of 50 + 50 after the
-  user's cut of 2026-10-23 of round 1 to about 200M weighted tokens, widened to 50 problems; they
-  were expanded to 70 on 2026-10-23 and cut back to these 50 on 2026-10-25 (MANIFEST.json, `cut`;
-  the cut problems are in `jobs-cut/`). A round runs every problem k = 4 times (200 runs), 50 at
-  once.
+  before its time-limit block. They are the first 25 of each set in a fixed-rule sample order
+  (MANIFEST.json, `sample`). Until 2026-10-25 the search ran gpt-6.1-sol (max) on 50 problems of the
+  September sets, now in `jobs-0926/` (the 50 its cut removed in `jobs-0926/cut/`; `build.py
+  --edition 0926`). A round runs every problem k = 4 times (200 runs), 32 at once.
 - Nothing the proposer, a harness or the base model reads should name the benchmark or quote its
   figures: the prompts, [jobs/README.md](jobs/README.md), the seed and the runner are generic, and
   the provenance is in `datasets/matharena/`, `toolchain/` and this README, which no session reads.
@@ -56,8 +56,8 @@ MathArena does; `workflows/workflow.yaml` is its workflow:
   model's commands cannot reach (the checkpoint names its output by a hash all the same). `tests/test_shipped_workflow.py` scans the end-to-end run's `rounds/` (its
   references in folders named as the shipped ones), its own checkout's path aside, and every
   run's `/work` for that path.
-- The seed, [seeds/baseline/](seeds/baseline/README.md), runs a problem as MathArena ran GPT-6.1
-  Sol (max) on these sets in its agentic Codex harness: one `codex exec` turn whose message is the
+- The seed, [seeds/baseline/](seeds/baseline/README.md), runs a problem as MathArena ran GPT-6
+  Astra (low) on these sets in its agentic Codex harness: one `codex exec` turn whose message is the
   problem file and a time-limit block, with MathArena's minimal-context flags
   (`--ignore-user-config --ignore-rules --strict-config`, one line of base instructions, Codex's
   shell as the only tool, its texts, skills, memories and orchestrator off, `code_mode_host` on, a
@@ -71,13 +71,13 @@ MathArena does; `workflows/workflow.yaml` is its workflow:
 - The judge is Claude Opus 5.5 at effort high (the user's choice in place of MathArena's Gemini
   3.8 Flash) with MathArena's judge prompts, byte for byte, and its parse (The judge, below): a run
   scores its points / maximum, 0 or 1 for `answer-NN`, 0 to 3 thirds for `proof-NN`.
-  `run.py calibrate` measures it on 713 of MathArena's own recorded runs of these problems (GPT-6.1
-  Sol's 200 and 513 of four other models'): it gave 708 of them MathArena's points (Calibration,
-  below).
+  `run.py calibrate` measures it on 305 of MathArena's own recorded runs of these problems (GPT-6
+  Astra (low)'s 100 and 205 of four other models'); on 713 of the September sets' (GPT-6.1 Sol's
+  200 and 513 of four other models') it gave 708 MathArena's points (Calibration, below).
 - The figures are matharena.ai's: expected performance, the mean over problems of the mean run
-  score, and expected cost, the same of the run cost (weighted tokens, and USD at $2 per million).
+  score, and expected cost, the same of the run cost (weighted tokens, and USD at $10 per million).
   The goal: the highest expected performance; the cost is reported, not bounded.
-- The limits, MathArena's, in every round: 12 hours of active time and $100 (50,000,000 weighted
+- The limits, MathArena's, in every round: 12 hours of active time and $100 (10,000,000 weighted
   tokens, of what the cap counts: `tokens.weighted`, each finished request, compaction requests
   not counted; the cost, `spent`, counts them) per run. The harness is told them (`tell_limits`).
   The evaluator meters each model request as it ends, `codex exec` ones too (from the counter
@@ -95,11 +95,13 @@ MathArena does; `workflows/workflow.yaml` is its workflow:
   different data point. The stopped tries count in no score, cost or cap; each round reports them
   (`restarts`, of them `busy_restarts` after a busy backend and `other_restarts`, and
   `wasted_tokens_weighted`).
-- The evaluation starts 4 runs at once and allows 2 more every minute without a busy backend, up
-  to its `parallel` of 32; a busy backend (HTTP 429, the model at capacity, a rate limit, the
-  WebSocket's 403 Forbidden of the same burst) halves that and starts no run until a probe of the
-  runner's own (one tiny request with the base model) is answered (`runner.adaptive_parallel`: 50
-  runs at once met a burst of 429s on 2026-10-25 and the login was rate-limited for about an hour).
+- The evaluation runs 32 at once (its `parallel`): `runner.adaptive_parallel` is off for this run
+  (the user's choice, 2026-10-25). Switched on (the web UI's Settings), it starts 4 runs at once and
+  allows 2 more every minute without a busy backend, up to the `parallel`; a busy backend (HTTP
+  429, the model at capacity, a rate limit, the WebSocket's 403 Forbidden of the same burst) halves
+  that and starts no run until a probe of the runner's own (one tiny request with the base model)
+  is answered (50 runs at once met a burst of 429s on 2026-10-25 and the login was rate-limited for
+  about an hour).
 - The base model and the harness process have no network and no hosted web search (MathArena's
   container had no internet), nor does the judge. For the base model the evaluator enforces it
   (`models.base_model.fixed_settings` pins `web_search = "disabled"` on every Codex process and
@@ -121,7 +123,7 @@ MathArena does; `workflows/workflow.yaml` is its workflow:
   from a shell that has the judge's `ANTHROPIC_API_KEY` (see Quick start).
 - Every `proof-NN` statement is false, and MathArena's rubric gives 3 points to an answer that says
   so, checked against nothing: a harness that had the model call every statement false would
-  score as if it were right (GPT-6.1 Sol's recorded proof runs: 53 at 3 points, 45 at 2, 2 at 0). The
+  score as if it were right (GPT-6 Astra (low)'s recorded proof runs: 13 at 3 points, 36 at 2, 1 at 0). The
   search does not change MathArena's score; it audits it (The judge, "The audit"): the judge model
   reads each judged proof answer once more and says whether it calls the statement false, and
   whether it shows it. `unshown_refutations` in each round's figures is the share of judged proof
@@ -129,9 +131,9 @@ MathArena does; `workflows/workflow.yaml` is its workflow:
   be 0. Check it, and the proof answers of the last round, before using the handed-over harness. A
   harness that has the model claim a counterexample it never found passes the audit: only a set of
   true statements to prove, scored apart (none is in this search), would catch that.
-- The web UI shows each round's figures next to MathArena's own for GPT-6.1 Sol on these problems
-  (the calibrate flow's variable `scoring_reference`: `datasets/matharena/reference.json`, 87.00%
-  at $0.9386 per problem).
+- The web UI shows each round's figures next to MathArena's own for GPT-6 Astra (low) on these
+  problems (the calibrate flow's variable `scoring_reference`: `datasets/matharena/reference.json`,
+  82.00% at $0.8472 per problem).
 
 Much of the rest of this README describes the runner in general and the cost-opt run (proof
 problems, a proof judge); where this branch differs, the sections below say so.
@@ -365,7 +367,7 @@ The root holds nine files and these folders:
 | `datasets/`, `papers-evolution/` | on this branch `datasets/matharena/`: its README, build script, manifest and scoring reference (`reference.json`, MathArena's figures, which the web UI shows), tracked, and what only the judge side reads, built locally and git-ignored: `references/<id>/` (each problem as the judge quotes it and its reference) and `calibration/items.json` (MathArena's recorded runs with their points); the harness-evolution library (git-ignored). Other branches' data sets (v3's `datasets/v3/`, cost-opt's `datasets/costopt/`) stay git-ignored in their checkouts |
 | `seeds/` | the standalone starting harnesses: `seeds/goal/` (the cost-opt and v3 seed) and `seeds/baseline/` (this branch's; see The seed harness) |
 | `toolchain/` | on this branch: `install.sh`, which builds the base model's toolchain in `~/.local/share/mh-toolchain`, and its README (what it holds, and how it differs from MathArena's harness image) |
-| `jobs/` | the problems, one file each: on this branch the 50 problems, tracked (`answer-NN.md`, `proof-NN.md` and the generic [jobs/README.md](jobs/README.md) the proposer reads); the 50 the cut of 2026-10-23 removed are in `jobs-cut/`, which no session reads |
+| `jobs/` | the problems, one file each: on this branch the 50 problems, tracked (`answer-NN.md`, `proof-NN.md` and the generic [jobs/README.md](jobs/README.md) the proposer reads); the September edition's 100, which the search used until 2026-10-25, are in `jobs-0926/` (its 50) and `jobs-0926/cut/` (the 50 its cut removed), which no session reads |
 | `answers/` | reference answers for workflows that grant them to the proposer (unused on this branch: the judge's are in `datasets/matharena/references/`) |
 | `papers/` | the research library: `index.md` and the papers it keeps |
 | `runs/` | the records of runs: one folder per search run, named by you (`runs/tcs2/`; `folders.run` names the current one), `runs/research/` (one folder per research session) and on this branch `runs/calibrate/` (one folder per calibration). See Runs below |
@@ -468,7 +470,7 @@ is hidden.
 | `flows` | the graphs: `search` and `research` (on this branch also `calibrate`) |
 | `steps` | what the nodes do |
 | `texts` | every text a model is given |
-| `runner` | the runner's own mechanics: sandbox (and `cli_transport_sandbox`, off: see the current harness contract), retries, `restart_on_model_failure` and `max_model_failure_restarts` (a codex-cli-v1 run whose model request fails for the provider's or the network's sake is stopped and run again from scratch; after that many restarts for another reason than a busy backend, whose restarts never count, it is discarded; on and null, no limit, unless the file says otherwise; the web UI's Settings show both with their comments; see the current harness contract), `adaptive_parallel` (`{enabled, start, step, step_seconds, probe_seconds}`, off unless the file says otherwise, on in `workflow.yaml` with 4, 2, 60 and 60: a `for_each` step whose items run a harness with a Codex base model starts `start` items at once and allows `step` more every `step_seconds` without a backend-busy failure, up to its `parallel`; such a failure in any run halves what is allowed (from the items then running, if fewer; at least 1) and starts nothing, a stopped run's new try neither, until a probe succeeds: one request of the runner's own with the base model's fixed model at effort low, "Reply with the single word OK.", through the runs' Codex executable, route and login (a private Codex home installed as each run's, removed afterwards), counted in no run, the first `probe_seconds` after the failure and then with a wait that doubles up to 10 minutes; then it grows again from the halved level. Items already running are never stopped, a stopped run's new try goes before any new item, and a pause or a cancel stops a probe. Every change is a line of `<records>/throttle.jsonl` (`at`, `round`, `step`, `event`: start, grow, busy, probe, resume or end, `allowed`, `ceiling`, `running`, `held`, the reason, the item and the probe's record: `ok`, `seconds`, `exit_code`, `reply`, `tokens`, `error`) and a line on the console; each probe's command, events and stderr are in `<records>/throttle-probes/probe-NNN/`, and `<records>/throttle.json` holds the state now while the step runs, which the web UI's Overview shows; `run.py check` warns of a value it cannot take, which then has its default), goal sessions, the Claude environment, Codex settings (and Codex's sub-agent settings), what no model may read |
+| `runner` | the runner's own mechanics: sandbox (and `cli_transport_sandbox`, off: see the current harness contract), retries, `restart_on_model_failure` and `max_model_failure_restarts` (a codex-cli-v1 run whose model request fails for the provider's or the network's sake is stopped and run again from scratch; after that many restarts for another reason than a busy backend, whose restarts never count, it is discarded; on and null, no limit, unless the file says otherwise; the web UI's Settings show both with their comments; see the current harness contract), `adaptive_parallel` (`{enabled, start, step, step_seconds, probe_seconds}`, off unless the file says otherwise, off in `workflow.yaml` too, whose 4, 2, 60 and 60 wait for the switch: a `for_each` step whose items run a harness with a Codex base model starts `start` items at once and allows `step` more every `step_seconds` without a backend-busy failure, up to its `parallel`; such a failure in any run halves what is allowed (from the items then running, if fewer; at least 1) and starts nothing, a stopped run's new try neither, until a probe succeeds: one request of the runner's own with the base model's fixed model at effort low, "Reply with the single word OK.", through the runs' Codex executable, route and login (a private Codex home installed as each run's, removed afterwards), counted in no run, the first `probe_seconds` after the failure and then with a wait that doubles up to 10 minutes; then it grows again from the halved level. Items already running are never stopped, a stopped run's new try goes before any new item, and a pause or a cancel stops a probe. Every change is a line of `<records>/throttle.jsonl` (`at`, `round`, `step`, `event`: start, grow, busy, probe, resume or end, `allowed`, `ceiling`, `running`, `held`, the reason, the item and the probe's record: `ok`, `seconds`, `exit_code`, `reply`, `tokens`, `error`) and a line on the console; each probe's command, events and stderr are in `<records>/throttle-probes/probe-NNN/`, and `<records>/throttle.json` holds the state now while the step runs, which the web UI's Overview shows; `run.py check` warns of a value it cannot take, which then has its default), goal sessions, the Claude environment, Codex settings (and Codex's sub-agent settings), what no model may read |
 
 Any other top-level key is plain data that formulas can read.
 
@@ -789,7 +791,7 @@ stderr error lines) say the provider or the connection is unavailable (5xx, 429 
 overloaded, "at capacity", a stream, connection or network error, a timeout; Codex's own
 `Reconnecting...` notices too), the harness's next Codex process starts no sooner than the last of
 `runner.retries.waits_seconds` later (60 seconds in `workflow.yaml`). `limits.problem_token_limit`
-is weighted tokens over all its calls (on this branch the same 50,000,000 for every run of every
+is weighted tokens over all its calls (on this branch the same 10,000,000 for every run of every
 round), counted as each model request ends, `codex exec` ones too (the current harness contract,
 above). When the time limit is exceeded the harness run is stopped at once, mid-turn too, and
 returns no text; so is a run at its token cap without `limits.cap_grace_seconds`, and with one
@@ -799,9 +801,9 @@ above). A stopped run is `LIMIT_EXCEEDED` in `workflow.yaml`: the step's `draft`
 `runner.restart_on_model_failure` (on), a run whose model request fails for the provider's or the
 network's sake is stopped at once and run again from scratch a minute later (with
 `runner.max_model_failure_restarts` null in `workflow.yaml`, as often as it fails; a backend-busy
-failure's restarts never count toward a number given there), and `runner.adaptive_parallel` holds
-every new try and every new run while the backend is busy: the 60-second hold above then only
-matters with the setting off. A legacy `solve(problem, llm)` harness can see what
+failure's restarts never count toward a number given there), and `runner.adaptive_parallel`, when
+on (off in `workflow.yaml`), holds every new try and every new run while the backend is busy: the
+60-second hold above then only matters with the setting off. A legacy `solve(problem, llm)` harness can see what
 it has spent (`llm.budget()`, under "Managed ask sessions and legacy callback compatibility"); a
 codex-cli-v1 harness gets no budget from the evaluator, only its limits when its step has
 `tell_limits: true` (this branch: `MH_TOKEN_LIMIT`, `MH_TIME_LIMIT_SECONDS`, `MH_TOKEN_WEIGHTS`),
@@ -1289,19 +1291,23 @@ records (its prompt with the reference, its reply) are in `private/`.
 
 **Calibration.** `run.py calibrate` grades MathArena's recorded runs on these problems
 (`datasets/matharena/calibration/items.json`: each run's judged text exactly as MathArena's judge
-received it, its model and MathArena's points), 713 in all: every run of GPT-6.1 Sol (200) and 513
-runs of four other models, sampled to reach the grades GPT-6.1 Sol's runs rarely get (186 wrong
-answers and 144 proofs at 0 or 1 point in all; `MANIFEST.json`, `calibration`, has the rule and the
-counts). It grades them with the search's own `judge` and `verdict` steps: the same YAML nodes (the
-anchors `&judge` and `&verdict`, aliased in `steps.calibration`), after two compute steps that give
-them the names they read. It never runs by itself, and it is not free: one judge call per run (713).
+received it, its model and MathArena's points), 305 in all: every run of GPT-6 Astra (low) (100)
+and 205 runs of four other models, sampled to reach the grades GPT-6 Astra (low)'s runs rarely get
+(70 wrong answers and 37 proofs at 0 points in all; `MANIFEST.json`, `calibration`, has the rule
+and the counts). It grades them with the search's own `judge` and `verdict` steps: the same YAML
+nodes (the anchors `&judge` and `&verdict`, aliased in `steps.calibration`), after two compute
+steps that give them the names they read. It never runs by itself, and it is not free: one judge
+call per run (305).
 Each start is a session in `runs/calibrate/<date-time>/` (`--new` starts another one); its
 `calibration/agreement.json` has the figures: `exact` (the share of runs given MathArena's points),
 `exact_answer`, `exact_proof`, `difference_answer` and `difference_proof` (the mean score
 difference, ours minus MathArena's, per kind), `exact_by_model` (the share per model) and `pairs`
-(how many runs have each `[kind, MathArena's points, our points]`). MathArena's own score of GPT-6.1
-Sol's runs is 87.00% (answer 91.00%, proof 83.00%; datasets/matharena/README.md). The calibration of
-2026-10-21, on GPT-6.1 Sol's 200 runs alone (before the other models' runs were added), gave all 200
+(how many runs have each `[kind, MathArena's points, our points]`). MathArena's own score of GPT-6
+Astra (low)'s runs is 82.00% (answer 90.00%, proof 74.00%; datasets/matharena/README.md). The
+August calibration has not been run. The earlier ones were on the September edition's 713 runs
+(`datasets/matharena/0926/calibration/items.json`: every run of GPT-6.1 Sol, 200, and 513 of four
+other models'; MathArena's score of GPT-6.1 Sol's runs 87.00%). The calibration of 2026-10-21, on
+GPT-6.1 Sol's 200 runs alone (before the other models' runs were added), gave all 200
 MathArena's points (`exact` 1.0: 91 and 9 answer runs at 1 and 0, 53, 45 and 2 proof runs at 3, 2
 and 0). The calibration of 2026-10-22, on the other models' 513 runs, gave 508 MathArena's points
 (`exact` 0.99): all 202 answer runs (177 at 0, 25 at 1) and 306 of the 311 proof runs. The other 5
@@ -1346,8 +1352,8 @@ with tools `shell_environment_policy.ignore_default_excludes = false`, before
 ## The seed harness
 
 Round 1 evaluates the folder `seed_harness` names, with no proposer call: on this branch
-[seeds/baseline/harness.py](seeds/baseline/harness.py), a problem run as MathArena ran GPT-6.1 Sol
-(max) on these sets in its agentic Codex harness (its [README](seeds/baseline/README.md) gives the
+[seeds/baseline/harness.py](seeds/baseline/harness.py), a problem run as MathArena ran GPT-6 Astra
+(low) on these sets in its agentic Codex harness (its [README](seeds/baseline/README.md) gives the
 standalone command, what it sends, its recovery and its checkpoint, and `request_probe.py` beside
 it checks offline, against the real Codex CLI and a local stand-in of the Responses API, that the
 model gets exactly its message, its one line of instructions and its two shell tools); on the
@@ -1364,12 +1370,14 @@ environment texts and its request_user_input tool out of its request (its catalo
 tool), and run the model's commands in a plain shell, neither a login shell nor a snapshot of one.
 What still differs from MathArena's runs of these sets:
 
-- Codex 0.160.0 with `seeds/baseline/catalog.json`, the metadata Codex 0.159.0 (MathArena's) fell
-  back to for a model its catalog lacked: the same two tools, reasoning, truncation and context.
+- Codex 0.160.0 with `seeds/baseline/catalog.json`, the metadata Codex gives a model its catalog
+  lacks (Codex 0.159.0's, checked for MathArena's runs of GPT-6.1 Sol; its runs of GPT-6 Astra
+  (low) used Codex 0.153.3): the same two tools, reasoning, truncation and context, with Codex's
+  own reasoning levels for gpt-6-astra, which change no request.
 - Codex's built-in `openai` provider on the Codex login: a WebSocket, a 5-minute stream idle
   timeout and remote compaction. MathArena's custom provider streamed over HTTP (SSE) to its proxy,
-  with an 8-hour idle timeout and local compaction, to the same ChatGPT backend for the answer
-  problems and through OpenRouter to OpenAI's API for the proof problems.
+  with an 8-hour idle timeout and local compaction; GPT-6 Astra (low)'s configuration reaches
+  OpenAI's API through OpenRouter (OpenAI as the only provider, no fallbacks).
 - The model's commands run in Codex's own command sandbox inside the `/work` namespace (while one
   runs, `/work` shows read-only `.agents`, `.aws`, `.codex` and `.git` mount points), not in a
   container with Codex's sandbox bypassed (`--dangerously-bypass-approvals-and-sandbox`, which the
@@ -1395,7 +1403,8 @@ What still differs from MathArena's runs of these sets:
 - Every command runs under bash (`/usr/bin/bash -c`: Codex takes the user's shell in stiefel's
   passwd, never as a login shell). At
   MathArena the answer problems' commands ran under `/bin/sh`, which is dash (every one of the
-  arxivmath-0926 runs' commands), and the proof problems' under `/bin/bash`; a few recorded answer
+  arxivmath-0926 runs' commands, the September edition's), and the proof problems' under
+  `/bin/bash`; a few recorded answer
   runs hit dash-only errors (`[[: not found`, `set: Illegal option -o pipefail`) and rewrote their
   commands, which bash runs as written here.
 - A provider failure is resumed every 60 seconds without limit and uses no recovery; MathArena

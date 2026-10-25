@@ -40,10 +40,16 @@ MANIFEST = DATA / "MANIFEST.json"
 TOOLCHAIN = Path("~/.local/share/mh-toolchain").expanduser()
 BUILT = REFERENCES.is_dir() and CALIBRATION.is_file()
 NOT_BUILT = "the references and calibration items are built locally (datasets/matharena/build.py)"
-SEARCHED = "openai/gpt-61-sol"  # the model whose recorded runs the calibration holds every one of
+SEARCHED = "openai/gpt-6-astra-low"  # the model whose recorded runs the calibration holds every one of
+# The September edition's references and calibration items (build.py --edition 0926), where the
+# judge prompts' examples below are.
+SEPTEMBER = DATA / "0926"
+SEPTEMBER_BUILT = (SEPTEMBER / "references").is_dir() and (SEPTEMBER / "calibration" / "items.json").is_file()
+NOT_BUILT_0926 = "the September references and calibration items are built locally (build.py --edition 0926)"
 # MathArena's judge templates (configs/judges/answer_judge.yaml, arxiv_judge_gemini_38_flash.yaml)
-# as MathArena's code renders them, and two prompts MathArena's judge received for recorded runs:
-# the run, and the sha256 and size of the prompt.
+# as MathArena's code renders them, and two prompts MathArena's judge received for recorded runs of
+# the September sets (the same judges and templates as August's): the run, and the sha256 and size
+# of the prompt.
 TEMPLATES = {"judge_answer.md": "4bccb45b732c75c0433782104368643b040710e6e971c78341bbbe55cba77b0e",
              "judge_proof.md": "bf66baabfe6715e96de6891796b454d037a5788d0171eb0bc0654f9be7b68053"}
 EXAMPLES = {"answer-28-r0": ("e2f68997f4b7bbc51c10855bf3af1879134ab27942b330cbb998a074d8d17f52", 2875),
@@ -51,7 +57,8 @@ EXAMPLES = {"answer-28-r0": ("e2f68997f4b7bbc51c10855bf3af1879134ab27942b330cbb9
 # The benchmark's names and MathArena's headline figures: nothing the proposer, a harness or the
 # base model reads may hold them.
 NAMES = re.compile(r"math\s*arena|arxiv\s*math|broken\s*arxiv|gemini", re.IGNORECASE)
-FIGURES = ("0.8396", "83.96", "0.7427", "87.00%", "0.9386", "469,306", "469306")
+FIGURES = ("0.8396", "83.96", "0.7427", "87.00%", "0.9386", "469,306", "469306", "82.00%", "0.847152", "84,715",
+           "84715")
 # The runtime settings engine.run takes from the file (engine.configure_runtime): restored after it.
 RUNTIME_SETTINGS = ("RETRY_DELAYS", "TRANSIENT_WINDOW_SECONDS", "STARTUP_WATCHDOG", "CODEX_TRIMS",
                     "CODEX_SUB_AGENTS", "NETWORK_SITES", "CLAUDE_ENV", "COPY_LIMIT", "SANDBOX",
@@ -114,18 +121,19 @@ class ShippedCheckTests(unittest.TestCase):
             self.assertNotIn(name, search)
         self.assertNotIn("draft_counts", loaded.flows["calibrate"]["variables"])
         self.assertEqual(loaded.sections["limits"], {"problem_timeout_seconds": 43200,
-                                                    "problem_token_limit": 50000000,
+                                                    "problem_token_limit": 10000000,
                                                     "cap_grace_seconds": 300, "max_parallel_calls": 4})
         self.assertEqual(loaded.steps["evaluation"]["parallel"], 32)  # the user's choice, 2026-10-25
         self.assertNotIn("set", loaded.steps["evaluation"])
-        self.assertEqual(Path(loaded.folders["run"]), (SHIPPED.parent / "../runs/search-20261025").resolve())
+        self.assertEqual(Path(loaded.folders["run"]), (SHIPPED.parent / "../runs/search-20261025-astra").resolve())
         # A failed model request restarts the run from scratch, with no limit (the user's choice,
         # 2026-10-25; a busy backend's restarts would never count toward one).
         self.assertEqual((loaded.runner["restart_on_model_failure"], loaded.runner["max_model_failure_restarts"]),
                          (True, None))
-        # The evaluation's runs at once: 4 to start, 2 more a minute up to its parallel, halved at a
-        # busy backend until a probe a minute later (then backing off) succeeds.
-        self.assertEqual(loaded.runner["adaptive_parallel"], {"enabled": True, "start": 4, "step": 2,
+        # The evaluation's runs at once: its parallel from the start (the user's choice for this run,
+        # 2026-10-25); switched on, 4 to start, 2 more a minute up to its parallel, halved at a busy
+        # backend until a probe a minute later (then backing off) succeeds.
+        self.assertEqual(loaded.runner["adaptive_parallel"], {"enabled": False, "start": 4, "step": 2,
                                                               "step_seconds": 60, "probe_seconds": 60})
         # The web UI's reference figures: a variable of the calibrate flow, never of the search flow,
         # whose variables rounds/index.json records for the proposer to read.
@@ -189,12 +197,13 @@ class BaseModelTests(unittest.TestCase):
     def test_the_model_its_toolchain_and_its_working_folder(self):
         model = self.model
         self.assertEqual((model["model"], model["effort"], model["fast"], model["sub_agents"], model["agent_threads"]),
-                         ("gpt-6.1-sol", "max", False, False, 1))
+                         ("gpt-6-astra", "low", False, False, 1))
         self.assertEqual((model["tool_roots"], model["work_mount"]), (["~/.local/share/mh-toolchain"], "/work"))
         self.assertNotIn("compact_tokens", model)  # Codex compacts where it would, as MathArena's did
         # MathArena's container: docker run --cpus 4 --memory 12g --pids-limit 768.
         self.assertEqual(model["cgroup_limits"], {"cpus": 4, "memory_gib": 12, "pids": 768})
-        self.assertEqual([model[key] for key in workflow.PRICES], [2, 0.1, 2.5, 10])
+        # MathArena's prices of GPT-6 Astra: the weights 1, 0.1, 1.25 and 5.
+        self.assertEqual([model[key] for key in workflow.PRICES], [10, 1, 12.5, 50])
         self.assertNotIn("shell_env", model)
         # Codex's context texts and its sleep and request_user_input tools: Codex's defaults for
         # every call; a harness sets them itself (the seed turns them off, as MathArena did).
@@ -347,7 +356,7 @@ class ProposerPromptTests(unittest.TestCase):
     def test_the_goal_the_limits_the_grace_and_where_a_harness_runs(self):
         text = self.sent()
         for words in ("The goal is the highest expected score.", "it is not bounded",
-                      "a token cap of 50000000 weighted tokens and a time limit of 12 hours of active time, "
+                      "a token cap of 10000000 weighted tokens and a time limit of 12 hours of active time, "
                       "in every round",
                       "one grace period of 300 seconds", "MH_LIMIT_FILE", "scores 0, with no grace",
                       "Nothing that a stopped run left in its output file is judged.",
@@ -360,6 +369,16 @@ class ProposerPromptTests(unittest.TestCase):
         for words in ("cost_ratio", "times round 01's", "From round 02", "400,000", "{"):
             self.assertNotIn(words, text.replace(json.dumps(shipped().models["base_model"]["fixed_settings"]), ""))
         self.assertEqual(workflow.placeholders(text), [])
+
+    def test_the_weights_it_is_told_are_the_base_models(self):
+        # The prompt's token weights are the base model's price ratios (GPT-6 Astra's: 1, 0.1, 1.25
+        # and 5), which MH_TOKEN_WEIGHTS gives the harness too.
+        model = shipped().models["base_model"]
+        weights = [model[key] / model["price_input"] for key in workflow.PRICES]
+        self.assertEqual(weights, [1, 0.1, 1.25, 5])
+        self.assertIn(f"A fresh input token counts {weights[0]:g}, a cached input token {weights[1]:g}, a "
+                      f"cache-write token {weights[2]:g}, and an output or reasoning token {weights[3]:g}.",
+                      self.sent())
 
     def test_what_becomes_of_a_failed_model_request(self):
         # The user's own wording (2026-10-25), fixed in prompts/proposer.md: the evaluator starts
@@ -416,7 +435,7 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(model["system_prompt"], ".")  # the shortest one run.py passes
         self.assertEqual(model["env"], {"ANTHROPIC_BASE_URL": "https://pebblefield.uk",
                                         "ANTHROPIC_CUSTOM_HEADERS": "X-CLIProxy-Source: stiefel.inf.ethz.ch "
-                                                                    "meta-harness-baseline/math-search-20261025 judge"})
+                                                                    "meta-harness-baseline/math-search-20261025-astra judge"})
 
     def test_a_reply_holds_with_exactly_one_valid_points_tag(self):
         valid = inner(shipped(), "evaluation", "judge")["valid"]
@@ -463,14 +482,16 @@ class JudgeTests(unittest.TestCase):
                     "\1", values["original_problem_statement"]).replace("\2", values["student_answer"])
                 self.assertEqual(rendered, expected)
 
-    @unittest.skipUnless(BUILT, NOT_BUILT)
+    @unittest.skipUnless(SEPTEMBER_BUILT, NOT_BUILT_0926)
     def test_the_prompts_render_as_matharenas_judge_received_them(self):
         loaded = shipped()
         judge = inner(loaded, "evaluation", "judge")
-        items = {item["id"]: item for item in json.loads(CALIBRATION.read_text(encoding="utf-8"))["items"]}
+        calibration = SEPTEMBER / "calibration" / "items.json"
+        items = {item["id"]: item for item in json.loads(calibration.read_text(encoding="utf-8"))["items"]}
+        folders = {**loaded.sections["folders"], "answers": str(SEPTEMBER / "references")}
         for run, (digest, size) in EXAMPLES.items():
             item = items[run]
-            names = {**loaded.sections, "problem": {"id": run, "base": item["base"]},
+            names = {**loaded.sections, "folders": folders, "problem": {"id": run, "base": item["base"]},
                      "setup": {"proof": item["base"].startswith("proof-")},
                      "solver": {"status": "ok", "output": item["student_answer"], "draft": ""}}
             values = {key: workflow.formula(text, names) for key, text in judge["values"].items()}
@@ -581,7 +602,7 @@ class ResultTests(unittest.TestCase):
                 values = self.result(solver, verdict)
                 self.assertEqual((values["category"], values["score"], values["discarded"], values["spent"]), expected)
                 self.assertEqual(values["cap"], 3000)  # spent above it is what the run used, never the cap
-                self.assertAlmostEqual(values["cost_usd"], values["spent"] * 2 / 1e6)
+                self.assertAlmostEqual(values["cost_usd"], values["spent"] * 10 / 1e6)  # $10 per million
 
 
 class AuditTests(unittest.TestCase):
@@ -721,12 +742,13 @@ class CapTests(unittest.TestCase):
                     scope = {**loaded.sections, **variables, "round": round_number, "problem": {"base": base}}
                     cap = compute(setup, scope)["cap"]
                     limits = workflow.formula(solver["limits"], {**scope, "setup": {"cap": cap}})
-                    self.assertEqual(limits, {"problem_timeout_seconds": 43200, "problem_token_limit": 50000000,
+                    self.assertEqual(limits, {"problem_timeout_seconds": 43200, "problem_token_limit": 10000000,
                                               "cap_grace_seconds": 300, "max_parallel_calls": 4})
 
     def test_the_grace_message_is_matharenas(self):
-        # MathArena's cost_limit_grace_prompt (configs/competitions/arxiv/september.yaml and
-        # arxiv_false/september.yaml), byte for byte, with the two placeholders the runner fills.
+        # MathArena's cost_limit_grace_prompt (configs/competitions/arxiv/august.yaml and
+        # arxiv_false/august.yaml, as September's), byte for byte, with the two placeholders the
+        # runner fills.
         text = shipped().texts["cap_grace_message"]
         self.assertEqual(text, "You have hit the cost budget. You must produce your final answer within the next "
                                "{cost_limit_grace_minutes} minutes or you will not receive any positive score. Use "
@@ -759,15 +781,15 @@ class CalibrateTests(unittest.TestCase):
 
     @unittest.skipUnless(BUILT, NOT_BUILT)
     def test_the_recorded_runs(self):
-        """Every recorded run of GPT-6.1 Sol (id <problem>-r<run>), and the sample of other models'
-        runs that MANIFEST.json's `calibration` counts (id <problem>-<tag>-r<run>)."""
+        """Every recorded run of GPT-6 Astra (low) (id <problem>-r<run>), and the sample of other
+        models' runs that MANIFEST.json's `calibration` counts (id <problem>-<tag>-r<run>)."""
         items = json.loads(CALIBRATION.read_text(encoding="utf-8"))["items"]
         rule = json.loads(MANIFEST.read_text(encoding="utf-8")).get("calibration") or {}
         tags = rule.get("tags") or {}
-        # The sample's problems (MANIFEST.json): the calibration keeps all of them, jobs/ the cut.
+        # The sample's problems (MANIFEST.json): the calibration's and jobs/'s.
         problems = {p["id"] for p in json.loads(MANIFEST.read_text(encoding="utf-8"))["problems"]}
         searched = [item for item in items if item.get("model", SEARCHED) == SEARCHED]
-        self.assertEqual(len(searched), 200)
+        self.assertEqual(len(searched), 100)  # 2 runs of each of the 50 problems
         if "runs" in rule:
             self.assertEqual(len(items), sum(sum(models.values()) for models in rule["runs"].values()))
         for item in items:
@@ -856,7 +878,7 @@ class EndToEndTests(unittest.TestCase):
     does and writes its session files, the Claude Code judge), the real seed, the real launcher (its
     `codex sandbox` and work_mount's bubblewrap where this machine has them) and the real judge,
     verdict and result steps. The stand-ins' script says what each run does: in round 2 two runs
-    pass the token cap (the shipped 50,000,000 weighted tokens, as in round 1), one answers in its
+    pass the token cap (the shipped 10,000,000 weighted tokens, as in round 1), one answers in its
     grace (the seed resumes its session with the limit file's message) and one does not; the
     judge's first reply to one run is invalid. The stand-in judge answers the audit's prompt with
     canned text (no tag): every judged proof run's audit reads "unknown". The base model's Codex
@@ -972,7 +994,10 @@ class EndToEndTests(unittest.TestCase):
                    "wasted_tokens_weighted")
         self.assertEqual({key: first[key] for key in ("expected_cost", "expected_cost_usd", *figures)},
                          {"expected_performance": 0.667, "performance_answer": 0.5, "performance_proof": 0.833,
-                          "expected_cost": 559125.0, "expected_cost_usd": 1.118,
+                          # The stand-in sizes its requests at a cached input weight of 0.05: at GPT-6
+                          # Astra's 0.1 each run weighs 16.5 / 15.75 of its script's figure (round 1's
+                          # 315,000 is 330,000), and a dollar is 100,000 weighted tokens.
+                          "expected_cost": 585750.0, "expected_cost_usd": 5.857,
                           "pass": 2, "partial": 1, "reject": 1, "limit_exceeded": 0, "capped": 0, "graced": 0,
                           "restarts": 0, "busy_restarts": 0, "other_restarts": 0, "wasted_tokens_weighted": 0})
         # Round 2: the run that answered in its grace scores as any; the one that did not, 0.
@@ -980,7 +1005,7 @@ class EndToEndTests(unittest.TestCase):
                          {"expected_performance": 0.583, "performance_answer": 1.0, "performance_proof": 0.167,
                           "pass": 2, "partial": 1, "reject": 0, "limit_exceeded": 1, "capped": 1, "graced": 1,
                           "restarts": 0, "busy_restarts": 0, "other_restarts": 0, "wasted_tokens_weighted": 0})
-        self.assertGreater(second["expected_cost"], 50000000 / 2)  # every capped run's tokens count
+        self.assertGreater(second["expected_cost"], 10000000 / 2)  # every capped run's tokens count
         # The audit: round 1's two proof runs and round 2's one judged proof run, none of them read.
         self.assertEqual([(row["unshown_refutations"], row["audit_unknown"]) for row in (first, second)],
                          [(None, 2), (None, 1)])
@@ -996,19 +1021,19 @@ class EndToEndTests(unittest.TestCase):
                 for copy in (1, 2):
                     item = run / "rounds" / folder / "evaluation" / f"problem_{ident}-c{copy}"
                     launch = json.loads((item / "solver-001" / "launch.json").read_text(encoding="utf-8"))
-                    self.assertEqual(launch["limits"]["problem_token_limit"], 50000000, item)
+                    self.assertEqual(launch["limits"]["problem_token_limit"], 10000000, item)
                     self.assertEqual(launch["limits"]["max_parallel_calls"], 4, item)
                     told = json.loads((item / "solver-001" / "io" / ".ANSWER.md.harness" / "state.json")
                                       .read_text(encoding="utf-8"))["limits"]
-                    self.assertEqual(told["MH_TOKEN_LIMIT"], "50000000")
+                    self.assertEqual(told["MH_TOKEN_LIMIT"], "10000000")
                     self.assertEqual(told["MH_TIME_LIMIT_SECONDS"], "43200")
                     self.assertEqual(json.loads(told["MH_TOKEN_WEIGHTS"]),
-                                     {"input": 1.0, "cached_input": 0.05, "cache_write": 1.25, "output": 5.0})
+                                     {"input": 1.0, "cached_input": 0.1, "cache_write": 1.25, "output": 5.0})
                     self.assertEqual((item / "solver-001" / "io" / "problem.md").read_bytes(),
                                      (ROOT / "jobs" / f"{ident}.md").read_bytes())
                     result = json.loads((item / "result.json").read_text(encoding="utf-8"))
                     self.assertEqual((result["cap"], result["restarts"], result["busy_restarts"],
-                                      result["other_restarts"]), (50000000, 0, 0, 0))
+                                      result["other_restarts"]), (10000000, 0, 0, 0))
                     categories.setdefault(number, []).append(result["category"])
                     verdict = item / "verdict.json"
                     if result["grace"] is not None:
@@ -1022,7 +1047,7 @@ class EndToEndTests(unittest.TestCase):
                         self.assertFalse(verdict.exists())
                         self.assertIsNone(result["judge_dir"])
                         self.assertEqual((result["score"], result["limit"]), (0, "tokens"))
-                        self.assertGreaterEqual(result["spent"], 50000000)
+                        self.assertGreaterEqual(result["spent"], 10000000)
                     else:
                         found = json.loads(verdict.read_text(encoding="utf-8"))
                         self.assertEqual(set(found), {"score", "category", "bugs"})
@@ -1207,15 +1232,59 @@ class DataTests(unittest.TestCase):
         self.problems = {p["id"]: p for p in self.manifest["problems"]}
 
     def test_the_problem_files_are_the_manifests(self):
-        # jobs/ holds the cut (MANIFEST.json "cut": 25 + 25 of the sample's 50 + 50 problems).
+        # jobs/ holds the whole sample: the first 25 of each August set in the sample's order, no cut.
         found = workflow.problems_in(ROOT / "jobs")
-        kept = self.manifest["cut"]["kept"]
-        self.assertEqual(sorted(p["id"] for p in found), sorted(kept))
-        self.assertEqual((len(found), len(self.problems)), (50, 100))
-        self.assertEqual(sum(ident.startswith("proof-") for ident in kept), 25)
+        self.assertNotIn("cut", self.manifest)
+        self.assertEqual(sorted(p["id"] for p in found), sorted(self.problems))
+        self.assertEqual(len(found), 50)
+        self.assertEqual(sum(ident.startswith("proof-") for ident in self.problems), 25)
+        self.assertEqual({p["set"] for p in self.problems.values()}, {"arxivmath-0826", "brokenarxiv-0826"})
         for problem in found:
             with self.subTest(problem=problem["id"]):
                 self.assertEqual(problem["sha256"], self.problems[problem["id"]]["jobs_sha256"])
+
+    def test_the_problem_files_are_what_build_py_makes(self):
+        """Each of the 50 is build.py's text for its problem: the sample's ids of its set (sha256
+        order, the first 25), MathArena's instruction for its kind, "\n\n" and the dataset's problem
+        (the one MANIFEST.json hashes, which references/<id>/problem.md holds when built)."""
+        spec = importlib.util.spec_from_file_location("matharena_build_for_jobs", DATA / "build.py")
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+        self.assertEqual((build.EDITION, build.KEEP, build.CUT, build.JOBS), ("0826", 25, None, ROOT / "jobs"))
+        sample = self.manifest["sample"]
+        for prefix, name in build.FAMILIES.items():
+            with self.subTest(set=name):
+                ids = sample["kept"][name] + sample["dropped"][name]
+                self.assertEqual(build.sample(ids), (sample["kept"][name], sample["dropped"][name]))
+                self.assertEqual(len(sample["kept"][name]), 25)
+                self.assertEqual(sorted(path.stem for path in (ROOT / "jobs").glob(f"{prefix}-*.md")),
+                                 [f"{prefix}-{ident.rsplit('-', 1)[1]}" for ident in sample["kept"][name]])
+        self.assertEqual(self.manifest["message"]["instruction_sha256"],
+                         {prefix: hashlib.sha256(text.encode("utf-8")).hexdigest()
+                          for prefix, text in build.INSTRUCTIONS.items()})
+        for ident, problem in self.problems.items():
+            with self.subTest(problem=ident):
+                text = (ROOT / "jobs" / f"{ident}.md").read_bytes().decode("utf-8")
+                head = build.INSTRUCTIONS[problem["family"]] + "\n\n"
+                self.assertTrue(text.startswith(head))
+                self.assertEqual(hashlib.sha256(text[len(head):].encode("utf-8")).hexdigest(),
+                                 problem["problem_sha256"])
+                if BUILT:
+                    self.assertEqual(text, head + (REFERENCES / ident / "problem.md").read_text(encoding="utf-8"))
+
+    def test_the_september_problem_files_are_its_manifests(self):
+        # jobs-0926/: the 50 the search used until 2026-10-25 (the cut), and in cut/ the others of
+        # the September sample (build.py --edition 0926; datasets/matharena/0926/MANIFEST.json).
+        manifest = json.loads((SEPTEMBER / "MANIFEST.json").read_text(encoding="utf-8"))
+        problems = {p["id"]: p for p in manifest["problems"]}
+        used = workflow.problems_in(ROOT / "jobs-0926")
+        cut = workflow.problems_in(ROOT / "jobs-0926" / "cut")
+        self.assertEqual(sorted(p["id"] for p in used), sorted(manifest["cut"]["kept"]))
+        self.assertEqual(sorted(p["id"] for p in used + cut), sorted(problems))
+        self.assertEqual((len(used), len(cut)), (50, 50))
+        for problem in used + cut:
+            with self.subTest(problem=problem["id"]):
+                self.assertEqual(problem["sha256"], problems[problem["id"]]["jobs_sha256"])
 
     @unittest.skipUnless(BUILT, NOT_BUILT)
     def test_the_private_files_are_the_manifests_and_no_tracked_file_holds_a_reference(self):
@@ -1241,7 +1310,7 @@ class DataTests(unittest.TestCase):
             path = ROOT / name
             # Not the problems: MathArena's own texts, where a short answer of one problem can
             # occur in another's statement.
-            if path.is_file() and not re.fullmatch(r"jobs/(answer|proof)-\d\d\.md", name):
+            if path.is_file() and not re.fullmatch(r"jobs(-0926(/cut)?)?/(answer|proof)-\d\d\.md", name):
                 texts[name] = re.sub(r"\s", "", path.read_text(encoding="utf-8", errors="replace"))
         for ident, reference in references.items():
             reference = re.sub(r"\s", "", reference)

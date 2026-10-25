@@ -19,20 +19,12 @@ You are scored on whether or not you get the final answer correct.
 If you cannot find a solution, make a best guess and explain your reasoning. If your guess is correct, you will get full credit.
 
 
-Let n be a positive integer and let m_1,...,m_n be integers at least 2. For I⊆[n]={1,...,n}, write S_I=∏_{i∈I}{0,...,m_i−1}, and give each S_I the coordinatewise order. A real-valued function f on S_I is called increasing when u≤v implies f(u)≤f(v).
+Let $\mathbb N_0=\{0,1,2,\ldots\}$. Let $V$ be the set of finitely supported functions $s:\mathbb N_0\to\{0,1,2\}$ that attain the value $2$. Write $\operatorname{supp}(s)=\{j:s(j)\ne0\}$ and define $s<_b t$ to mean $\max\operatorname{supp}(s)<\min\operatorname{supp}(t)$. Define $T(s)(j)=\max\{s(j)-1,0\}$, and let $T^0$ be the identity.
 
-Consider probability laws of X=(X_1,...,X_n) on S_[n] that are strictly positive at every point. Write X_I=(X_i)_{i∈I}. Such a law has full negative regression dependence if, for every pair of disjoint nonempty subsets I,J⊆[n], every increasing f:S_I→ℝ, and all a,b∈S_J with a≤b,
-\[
-\mathbb E[f(X_I)\mid X_J=a]\ge \mathbb E[f(X_I)\mid X_J=b].
-\]
-It is negatively associated if, for every pair of disjoint nonempty subsets I,J⊆[n] and every pair of increasing functions f:S_I→ℝ and g:S_J→ℝ,
-\[
-\operatorname{Cov}(f(X_I),g(X_J))\le 0,
-\]
-where Cov(U,V)=E[UV]−E[U]E[V].
+An infinite block sequence is a sequence $X=(x_j)_{j\ge0}$ in $V$ with $x_j<_b x_{j+1}$ for every $j$. Its span $[X]$ consists of all pointwise sums $\sum_{i=0}^{k-1}T^{\varepsilon_i}(x_{j_i})$, where $k\ge1$, $j_0<\cdots<j_{k-1}$, each $\varepsilon_i\in\{0,1\}$, and at least one $\varepsilon_i=0$. For infinite block sequences $X$ and $Y=(y_j)_{j\ge0}$, write $Y\le X$ if $y_j\in[X]$ for every $j$.
 
-Among all choices of n, the m_i, and strictly positive laws that have full negative regression dependence but are not negatively associated, determine the lexicographically least ordered pair
-\[
-\bigl(n,\prod_{i=1}^{n}m_i\bigr).
-\]
-Thus n is minimized first, and the rectangular state-space cardinality is minimized among laws in that dimension. If no such law exists, assign the pair (∞,∞).
+For $n\ge1$, let $D_n$ be the set of ordered tuples $(s_0,\ldots,s_{n-1})$ in $V$ satisfying $s_0<_b\cdots<_b s_{n-1}$, and let $D_n(X)$ consist of those tuples whose entries all belong to $[X]$.
+
+Let $N_n$ be the least positive integer $m$ for which there exist equivalence relations $R_1,\ldots,R_m$ on $D_n$ with the following property: for every infinite block sequence $X$ and every equivalence relation $E$ on $D_n(X)$, there are an infinite block sequence $Y\le X$ and an index $i\in\{1,\ldots,m\}$ such that, for all $a,b\in D_n(Y)$, $a\,E\,b$ if and only if $a\,R_i\,b$. The relations $R_i$ are chosen independently of $X$ and $E$. These minima are finite.
+
+Set $N_0=1$. For a formal indeterminate $z$, determine the ordinary generating function $\sum_{n=0}^{\infty}N_nz^n$ as a reduced rational function.

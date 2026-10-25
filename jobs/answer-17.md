@@ -19,20 +19,19 @@ You are scored on whether or not you get the final answer correct.
 If you cannot find a solution, make a best guess and explain your reasoning. If your guess is correct, you will get full credit.
 
 
-For complex \(q\) with \(|q|<1\), define
+Let \(\mathbb N_0=\{0,1,2,\ldots\}\), let \(I=\mathbb Z\times\mathbb N_0\), and let \(\mathcal V\) be the space of finitely supported complex arrays \(v=(v_{j,k})_{(j,k)\in I}\), with \(\|v\|_2^2=\sum_{(j,k)\in I}|v_{j,k}|^2\). For each real \(\alpha>0\), define
 \[
-P(q)=\prod_{m=0}^{\infty}\frac{(1-q^{8m+1})(1-q^{8m+7})}{(1-q^{8m+3})(1-q^{8m+5})}.
+\mu_{j,k}=e^k(1+i\alpha j),\qquad
+G_{\alpha,v}(s,t)=2\sum_{(j,k)\in I}e^k v_{j,k}\exp(-\overline{\mu_{j,k}}(s+t)),\quad s,t\geq0.
 \]
-For each real \(\delta\), define the coefficients \(c_\delta(n)\) by
+Here \(e\) is the base of the natural logarithm, \(i^2=-1\), and the overbar denotes complex conjugation. All integrals below use Lebesgue measure. Define
 \[
-\exp(\delta\log P(q))=\sum_{n=0}^{\infty}c_\delta(n)q^n,
+H(\alpha)=\inf_{\substack{z\in\mathbb C,\ \operatorname{Re}z<0\\v\in\mathcal V,\ \|v\|_2=1}}
+\left[\frac{\sum_{(j,k)\in I}|z+\overline{\mu_{j,k}}|^2|v_{j,k}|^2}{|\operatorname{Re}z|^2}
++\frac{1}{|\operatorname{Re}z|}\int_0^\infty|G_{\alpha,v}(s,0)|^2\,ds\right]
 \]
-where \(\log P(q)\) is the holomorphic logarithm on the open unit disk normalized by \(\log P(0)=0\). Set
+and
 \[
-(\sigma_0,\sigma_1,\sigma_2,\sigma_3,\sigma_4,\sigma_5,\sigma_6,\sigma_7)=(1,-1,1,1,-1,1,-1,-1).
+O(\alpha)=\inf_{\substack{v\in\mathcal V\\\|v\|_2=1}}\int_0^\infty\int_0^\infty|G_{\alpha,v}(s,t)|^2\,ds\,dt.
 \]
-Determine, as an exact interval, the set of all exponents \(\delta\in(2,4]\) for which
-\[
-\sigma_r c_\delta(8m+r)\ge 0
-\]
-for every integer \(m\ge0\) and every \(r\in\{0,1,2,3,4,5,6,7\}\). Zero coefficients are allowed.
+Determine exactly the set of parameters \(\alpha>0\) for which \(H(\alpha)>0\) and \(O(\alpha)=0\). If this set is empty, give \(\varnothing\) as the answer.

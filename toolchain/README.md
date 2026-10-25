@@ -34,7 +34,10 @@ image `matharena-harness-arxivlean:lean4.31` (`docker/harness-arxivlean/Dockerfi
 code at commit e921f1a): Debian 12 (`node:22-bookworm-slim`), a Python 3.11.2 virtualenv with
 exactly the eight pip packages above (`python-requirements.txt`), Node.js 22, ripgrep, Debian's
 `sagemath=9.5-6`, Lean 4.31.0 and TeX Live, with `/work` as the working folder. The run-time
-instruction in each problem file names Python with these packages, Node.js and SageMath 9.5.
+instruction in each problem file names Python with these packages, Node.js and SageMath 9.5. Its
+August 2026 sets, the search's problems since 2026-10-25 (with GPT-6 Astra (low)'s runs), name the
+same image (`configs/competitions/arxiv/august.yaml`, `arxiv_false/august.yaml`); the figures
+below are those of GPT-6.1 Sol's September runs.
 
 What differs here:
 

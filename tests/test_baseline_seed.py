@@ -77,7 +77,7 @@ OTHER_WORDS = [
 # The base model of the shipped design (models.base_model): the launcher pins web search off; the
 # login shell, its snapshot and Codex's texts and extra tools are the harness's choice (the seed's
 # own settings).
-MODEL = {"backend": "codex", "model": "gpt-6.1-sol", "effort": "max", "fast": False,
+MODEL = {"backend": "codex", "model": "gpt-6-astra", "effort": "low", "fast": False,
          "sub_agents": False, "agent_threads": 1, "fixed_settings": {"web_search": "disabled"}}
 # The flags and switches of MathArena's minimal-context Codex command (harness_wrapper's codex_cli
 # adapter) that the seed gives besides its own.
@@ -239,7 +239,7 @@ class BaselineSeedTests(unittest.TestCase):
         self.binary.write_text(f"#!{sys.executable}\n" + FAKE, encoding="utf-8")
         self.binary.chmod(0o755)
         self.argv = ["--problem", str(self.problem), "--output", str(self.output),
-                     "--model", "gpt-6.1-sol", "--reasoning-effort", "max", "--codex", str(self.binary)]
+                     "--model", "gpt-6-astra", "--reasoning-effort", "low", "--codex", str(self.binary)]
         self.harness = load(self.copied, "copied_baseline_seed")
 
     # --- helpers ----------------------------------------------------------------------------------
@@ -304,8 +304,8 @@ class BaselineSeedTests(unittest.TestCase):
 
     def expected_argv(self, session=None):
         """The seed's argv after `codex`: one exec, or a resume of the session."""
-        flags = ["--json", "--model", "gpt-6.1-sol", *MINIMAL]
-        for setting in ('model_reasoning_effort="max"', 'web_search="disabled"',
+        flags = ["--json", "--model", "gpt-6-astra", *MINIMAL]
+        for setting in ('model_reasoning_effort="low"', 'web_search="disabled"',
                         f'model_instructions_file={json.dumps(str(self.kept / "instructions.md"))}',
                         f'model_catalog_json={json.dumps(str(self.kept / "catalog.json"))}',
                         "model_context_window=1050000", "project_doc_max_bytes=0",
@@ -410,10 +410,17 @@ class BaselineSeedTests(unittest.TestCase):
         self.assertFalse(hasattr(self.harness.Run, "provider_wait"))
 
     def test_the_catalog_is_codexs_metadata_for_an_unknown_model(self):
+        # For gpt-6-astra, with Codex's own reasoning levels for it (low to max); Codex sends the
+        # given effort either way.
         catalog = json.loads((SEED / "catalog.json").read_text(encoding="utf-8"))
         (entry,) = catalog["models"]
+        levels = ["low", "medium", "high", "xhigh", "max"]
+        self.assertEqual([level["effort"] for level in entry["supported_reasoning_levels"]], levels)
+        self.assertEqual(entry["supported_reasoning_levels"][0],
+                         {"effort": "low", "description": "Fast responses with lighter reasoning"})
+        self.assertNotIn("default_reasoning_level", entry)
         expected = {
-            "slug": "gpt-6.1-sol", "shell_type": "unified_exec", "supported_reasoning_levels": [],
+            "slug": "gpt-6-astra", "display_name": "gpt-6-astra", "shell_type": "unified_exec",
             "supports_reasoning_summary_parameter": True, "default_reasoning_summary": "auto",
             "support_verbosity": False, "default_verbosity": None, "apply_patch_tool_type": None,
             "truncation_policy": {"mode": "bytes", "limit": 10000}, "context_window": 272000,
@@ -429,14 +436,16 @@ class BaselineSeedTests(unittest.TestCase):
 
     def test_the_recoveries_in_a_row_follow_what_the_problem_asks_for(self):
         # A problem that asks for its final answer in \boxed{} gets 3, any other (a proof) 10: the
-        # rule separates the sample's 100 problems (jobs/ and the cut's jobs-cut/) as their names do.
+        # rule separates the search's 50 problems (jobs/) and the September sample's 100 (jobs-0926/
+        # and its cut/) as their names do.
         limit = self.harness.recovery_limit
-        paths = sorted((ROOT / "jobs").glob("*-*.md")) + sorted((ROOT / "jobs-cut").glob("*-*.md"))
+        paths = [path for folder in ("jobs", "jobs-0926", "jobs-0926/cut")
+                 for path in sorted((ROOT / folder).glob("*-*.md"))]
         for path in paths:
             with self.subTest(problem=path.name):
                 expected = {"answer": 3, "proof": 10}[path.name.split("-")[0]]
                 self.assertEqual(limit(path.read_bytes().decode("utf-8")), expected)
-        self.assertEqual(len(paths), 100)
+        self.assertEqual(len(paths), 150)
         self.assertEqual((limit(QUESTION), limit(ANSWER_QUESTION)), (10, 3))
         self.assertEqual(limit("Find $x$ and put it in $\\boxed{x}$."), 3)
         self.assertEqual(limit("Prove that the boxed region is convex."), 10)

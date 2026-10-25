@@ -188,8 +188,9 @@ class FixedPolicy:
     def __init__(self, model: dict, max_parallel_calls: int = 1):
         self._io = None  # the episode's harness-only folder (validate_argv), where files may lie too
         self.model = copy.deepcopy(model)
-        self.model_name = model.get("model", "gpt-6.1-sol")
-        self.effort = model.get("effort", model.get("reasoning_effort", "max"))
+        # Without a model or an effort: the shipped base model's (workflows/workflow.yaml).
+        self.model_name = model.get("model", "gpt-6-astra")
+        self.effort = model.get("effort", model.get("reasoning_effort", "low"))
         self.sub_agents = model.get("sub_agents", False)
         self.agent_threads = model.get("agent_threads", 1)
         self.provider = model.get("model_provider", model.get("provider", "openai"))

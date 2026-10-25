@@ -87,7 +87,7 @@ Sources, for each Codex thread of the run, the first that has its requests:
 
 Weighted tokens = fresh input * 1 + cached input * w_cached + cache writes * w_write + (output +
 reasoning) * w_out, the weights being the call's price_* ratios (request.json "model"), as
-runtime.token_weights and weighted_tokens compute them (gpt-6.1-sol: 1, 1/20, 1.25, 5).
+runtime.token_weights and weighted_tokens compute them (gpt-6-astra: 1, 0.1, 1.25, 5).
 
 Attribution model (per model request k of a thread; Codex counts are inclusive: input includes
 cached, output includes reasoning):

@@ -7,7 +7,7 @@ standard library only) for Codex CLI 0.160.0; `catalog.json` beside it is part o
 ```sh
 cd /absolute/work   # the model's working folder
 python harness.py --problem /absolute/io/problem.md --output /absolute/io/ANSWER.md \
-  --model gpt-6.1-sol --reasoning-effort max [--codex /path/to/codex]
+  --model gpt-6-astra --reasoning-effort low [--codex /path/to/codex]
 ```
 
 The evaluator starts it with exactly these four arguments, in the model's working folder (which
@@ -28,12 +28,14 @@ refuses, a turn that completed without a final message, or no failed attempt lef
      rules files are read, and an unknown setting is an error;
    - base instructions: one line, `Use the available shell tools to solve the user's task.`
      (`model_instructions_file`), instead of Codex's coding-agent prompt;
-   - `model_catalog_json`: `catalog.json`, the metadata Codex gives a model it does not know. The
-     model gets exactly two tools, `exec_command` and `write_stdin` (a shell; no patch, plan,
-     image, web or agent tools), reasoning summaries `auto`, no verbosity parameter and tool
-     outputs truncated to 10,000 bytes. Its context is 272,000 tokens, up to its
+   - `model_catalog_json`: `catalog.json`, the metadata Codex gives a model it does not know, for
+     `gpt-6-astra`. The model gets exactly two tools, `exec_command` and `write_stdin` (a shell; no
+     patch, plan, image, web or agent tools), reasoning summaries `auto`, no verbosity parameter
+     and tool outputs truncated to 10,000 bytes. Its context is 272,000 tokens, up to its
      `max_context_window` of 1,050,000, and `model_context_window=1050000` sets that: Codex then
-     uses 95 % of it, 997,500 tokens (each other field is as Codex gives an unknown model);
+     uses 95 % of it, 997,500 tokens. Its reasoning levels are Codex's own for `gpt-6-astra`, low
+     to max (Codex sends the given effort either way); each other field is as Codex gives an
+     unknown model;
    - no other context: no AGENTS.md (`project_doc_max_bytes=0`,
      `project_doc_fallback_filenames=[]`), `personality="none"`, no MCP servers, no skills
      instructions or bundled skills (`skills.include_instructions=false`,
@@ -145,7 +147,9 @@ local mock Responses server (a dummy key, one canned reply, no network), with th
 and the working folder laid out as the evaluator lays them out, records the request body and checks
 it: the one-line instructions, exactly one user message equal to the message, the tools
 `exec_command` and `write_stdin`, reasoning `{effort, summary: auto}`, no `text.verbosity`,
-`parallel_tool_calls` true. It makes one attempt: a failure is reported, not retried. Every check
+`parallel_tool_calls` true; and the context window Codex counts in its session, 997,500 tokens
+(what `model_context_window` and the catalog put in effect). Its defaults are `--model gpt-6-astra
+--reasoning-effort low`. It makes one attempt: a failure is reported, not retried. Every check
 passes with or without the evaluator's settings: this harness's own settings leave out the
 permissions text, the environment context and the `request_user_input` tool that Codex would
 otherwise send. With `--runner DIR --workflow FILE` it launches Codex as the evaluator builds the

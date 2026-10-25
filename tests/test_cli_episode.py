@@ -1610,7 +1610,7 @@ class BoundaryTests(CliFolder):
         self.assertEqual(config['personality'],'none')
 
     def test_resume_parser_identifies_only_the_session_positional(self):
-        policy=FixedPolicy({'model':'fake-codex'})
+        policy=FixedPolicy({'model':'fake-codex','effort':'max'})
         self.root.mkdir(exist_ok=True)
         policy.validate_argv(['exec','resume','-c','model_reasoning_effort=max','root-thread','Continue'],
                              self.root,self.root)

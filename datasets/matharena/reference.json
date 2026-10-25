@@ -1,12 +1,12 @@
 {
- "label": "MathArena: GPT-6.1 Sol (max), its recorded runs on these 50 problems",
- "source": "https://huggingface.co/datasets/MathArena/arxivmath-0926_outputs (revision 17dcbe7b355b7fcb56231a430f684d534f96959d), https://huggingface.co/datasets/MathArena/brokenarxiv-0926_outputs (revision 46f411a3b1b220fd66120b6d2ad32592c31fe26b): the rows of openai/gpt-61-sol; the problems: https://huggingface.co/datasets/MathArena/arxivmath-0926 (revision 4c38882866fb19388cbb4a229c160040b191d4fe), https://huggingface.co/datasets/MathArena/brokenarxiv-0926 (revision b87dd5fd56357facc08c3dff6973445dc22a3daa); sample and ids: datasets/matharena/MANIFEST.json",
- "expected_performance": 0.863333,
- "performance_answer": 0.92,
- "performance_proof": 0.806667,
- "expected_cost_usd": 0.852624,
- "expected_cost": 426312,
- "ci_performance": 0.067325,
+ "label": "MathArena: GPT-6 Astra (low), its recorded runs on these 50 problems",
+ "source": "https://huggingface.co/datasets/MathArena/arxivmath-0826_outputs (revision abee8f419908493ffff061bebfe8e9c34c151440), https://huggingface.co/datasets/MathArena/brokenarxiv-0826_outputs (revision 107d15fa81cf14a0537907b7f711617e94e0be67): the rows of openai/gpt-6-astra-low; the problems: https://huggingface.co/datasets/MathArena/arxivmath-0826 (revision 977a3a0083198e11ac4f20fe79288351cebd6281), https://huggingface.co/datasets/MathArena/brokenarxiv-0826 (revision 6445b9740c9f932c44a3c1c6019230d08e81a793); sample and ids: datasets/matharena/MANIFEST.json",
+ "expected_performance": 0.82,
+ "performance_answer": 0.9,
+ "performance_proof": 0.74,
+ "expected_cost_usd": 0.847152,
+ "expected_cost": 84715,
+ "ci_performance": 0.075301,
  "runs": 100,
  "site": {
   "expected_performance": 0.8396,
@@ -17,253 +17,253 @@
  },
  "per_problem": {
   "answer-01": {
-   "score": 0.0,
-   "cost_usd": 1.171123,
-   "runs": 2
-  },
-  "answer-02": {
    "score": 1.0,
-   "cost_usd": 1.485995,
+   "cost_usd": 0.215087,
    "runs": 2
   },
   "answer-03": {
+   "score": 0.0,
+   "cost_usd": 0.265075,
+   "runs": 2
+  },
+  "answer-04": {
    "score": 1.0,
-   "cost_usd": 0.35805,
+   "cost_usd": 0.53069,
    "runs": 2
   },
   "answer-05": {
-   "score": 1.0,
-   "cost_usd": 1.036491,
+   "score": 0.0,
+   "cost_usd": 0.126756,
    "runs": 2
   },
-  "answer-09": {
+  "answer-07": {
    "score": 1.0,
-   "cost_usd": 0.47128,
+   "cost_usd": 0.487911,
    "runs": 2
   },
-  "answer-11": {
+  "answer-15": {
    "score": 1.0,
-   "cost_usd": 1.336261,
-   "runs": 2
-  },
-  "answer-14": {
-   "score": 1.0,
-   "cost_usd": 0.398678,
+   "cost_usd": 2.597488,
    "runs": 2
   },
   "answer-17": {
    "score": 1.0,
-   "cost_usd": 1.231288,
+   "cost_usd": 0.333385,
    "runs": 2
   },
   "answer-18": {
    "score": 1.0,
-   "cost_usd": 0.291498,
-   "runs": 2
-  },
-  "answer-19": {
-   "score": 1.0,
-   "cost_usd": 0.814874,
+   "cost_usd": 0.198857,
    "runs": 2
   },
   "answer-21": {
    "score": 1.0,
-   "cost_usd": 0.619158,
+   "cost_usd": 3.693826,
    "runs": 2
   },
   "answer-23": {
    "score": 1.0,
-   "cost_usd": 0.291971,
-   "runs": 2
-  },
-  "answer-24": {
-   "score": 1.0,
-   "cost_usd": 0.633572,
-   "runs": 2
-  },
-  "answer-25": {
-   "score": 1.0,
-   "cost_usd": 0.503402,
-   "runs": 2
-  },
-  "answer-27": {
-   "score": 1.0,
-   "cost_usd": 0.256213,
+   "cost_usd": 0.16292,
    "runs": 2
   },
   "answer-28": {
    "score": 1.0,
-   "cost_usd": 0.25891,
+   "cost_usd": 0.985912,
+   "runs": 2
+  },
+  "answer-29": {
+   "score": 1.0,
+   "cost_usd": 8.999556,
    "runs": 2
   },
   "answer-30": {
    "score": 1.0,
-   "cost_usd": 0.446214,
+   "cost_usd": 0.364431,
    "runs": 2
   },
-  "answer-31": {
+  "answer-32": {
    "score": 1.0,
-   "cost_usd": 0.13866,
+   "cost_usd": 1.198957,
    "runs": 2
   },
-  "answer-33": {
+  "answer-36": {
+   "score": 0.5,
+   "cost_usd": 0.204073,
+   "runs": 2
+  },
+  "answer-37": {
    "score": 1.0,
-   "cost_usd": 0.678107,
+   "cost_usd": 0.212593,
    "runs": 2
   },
-  "answer-34": {
+  "answer-41": {
    "score": 1.0,
-   "cost_usd": 0.787633,
+   "cost_usd": 0.47611,
    "runs": 2
   },
-  "answer-35": {
+  "answer-44": {
    "score": 1.0,
-   "cost_usd": 0.147365,
+   "cost_usd": 0.434298,
    "runs": 2
   },
-  "answer-39": {
+  "answer-48": {
    "score": 1.0,
-   "cost_usd": 0.12159,
+   "cost_usd": 0.241981,
    "runs": 2
   },
-  "answer-43": {
-   "score": 0.0,
-   "cost_usd": 0.878509,
-   "runs": 2
-  },
-  "answer-46": {
+  "answer-49": {
    "score": 1.0,
-   "cost_usd": 0.106807,
+   "cost_usd": 0.3351,
    "runs": 2
   },
-  "answer-47": {
+  "answer-51": {
    "score": 1.0,
-   "cost_usd": 0.561018,
+   "cost_usd": 0.352805,
+   "runs": 2
+  },
+  "answer-52": {
+   "score": 1.0,
+   "cost_usd": 0.850226,
+   "runs": 2
+  },
+  "answer-53": {
+   "score": 1.0,
+   "cost_usd": 0.319648,
+   "runs": 2
+  },
+  "answer-56": {
+   "score": 1.0,
+   "cost_usd": 0.895348,
+   "runs": 2
+  },
+  "answer-57": {
+   "score": 1.0,
+   "cost_usd": 0.348396,
    "runs": 2
   },
   "proof-01": {
-   "score": 1.0,
-   "cost_usd": 0.159707,
+   "score": 0.833333,
+   "cost_usd": 0.419199,
    "runs": 2
   },
   "proof-02": {
    "score": 0.666667,
-   "cost_usd": 1.592284,
+   "cost_usd": 0.551968,
+   "runs": 2
+  },
+  "proof-03": {
+   "score": 0.666667,
+   "cost_usd": 0.224473,
+   "runs": 2
+  },
+  "proof-04": {
+   "score": 1.0,
+   "cost_usd": 0.385459,
+   "runs": 2
+  },
+  "proof-06": {
+   "score": 0.833333,
+   "cost_usd": 0.514417,
+   "runs": 2
+  },
+  "proof-07": {
+   "score": 0.833333,
+   "cost_usd": 0.853195,
    "runs": 2
   },
   "proof-09": {
-   "score": 1.0,
-   "cost_usd": 0.945013,
+   "score": 0.666667,
+   "cost_usd": 0.407191,
    "runs": 2
   },
   "proof-10": {
    "score": 0.666667,
-   "cost_usd": 2.273367,
+   "cost_usd": 0.938917,
    "runs": 2
   },
   "proof-12": {
-   "score": 1.0,
-   "cost_usd": 1.123374,
+   "score": 0.666667,
+   "cost_usd": 1.116955,
    "runs": 2
   },
-  "proof-15": {
+  "proof-14": {
    "score": 0.833333,
-   "cost_usd": 1.986403,
+   "cost_usd": 0.187961,
    "runs": 2
   },
-  "proof-17": {
-   "score": 1.0,
-   "cost_usd": 0.644703,
+  "proof-16": {
+   "score": 0.666667,
+   "cost_usd": 0.237574,
    "runs": 2
   },
   "proof-18": {
+   "score": 0.833333,
+   "cost_usd": 4.016834,
+   "runs": 2
+  },
+  "proof-19": {
    "score": 1.0,
-   "cost_usd": 1.212321,
+   "cost_usd": 0.602109,
+   "runs": 2
+  },
+  "proof-21": {
+   "score": 0.666667,
+   "cost_usd": 0.790811,
    "runs": 2
   },
   "proof-22": {
-   "score": 1.0,
-   "cost_usd": 0.246138,
+   "score": 0.666667,
+   "cost_usd": 0.558287,
    "runs": 2
   },
-  "proof-23": {
-   "score": 1.0,
-   "cost_usd": 0.87329,
+  "proof-24": {
+   "score": 0.666667,
+   "cost_usd": 0.685424,
    "runs": 2
   },
-  "proof-25": {
-   "score": 1.0,
-   "cost_usd": 1.508434,
-   "runs": 2
-  },
-  "proof-28": {
-   "score": 0.833333,
-   "cost_usd": 3.231147,
-   "runs": 2
-  },
-  "proof-29": {
-   "score": 0.833333,
-   "cost_usd": 0.525295,
+  "proof-27": {
+   "score": 0.666667,
+   "cost_usd": 0.336379,
    "runs": 2
   },
   "proof-31": {
-   "score": 0.666667,
-   "cost_usd": 1.485632,
-   "runs": 2
-  },
-  "proof-33": {
-   "score": 0.666667,
-   "cost_usd": 1.185642,
-   "runs": 2
-  },
-  "proof-34": {
-   "score": 0.666667,
-   "cost_usd": 0.777464,
-   "runs": 2
-  },
-  "proof-35": {
    "score": 1.0,
-   "cost_usd": 0.428512,
+   "cost_usd": 0.593946,
+   "runs": 2
+  },
+  "proof-36": {
+   "score": 1.0,
+   "cost_usd": 0.224596,
    "runs": 2
   },
   "proof-37": {
+   "score": 0.333333,
+   "cost_usd": 0.794222,
+   "runs": 2
+  },
+  "proof-46": {
    "score": 0.666667,
-   "cost_usd": 1.35744,
-   "runs": 2
-  },
-  "proof-40": {
-   "score": 0.666667,
-   "cost_usd": 1.811461,
-   "runs": 2
-  },
-  "proof-41": {
-   "score": 1.0,
-   "cost_usd": 0.546511,
-   "runs": 2
-  },
-  "proof-43": {
-   "score": 1.0,
-   "cost_usd": 0.167215,
-   "runs": 2
-  },
-  "proof-47": {
-   "score": 0.666667,
-   "cost_usd": 1.232808,
+   "cost_usd": 0.380443,
    "runs": 2
   },
   "proof-50": {
-   "score": 0.0,
-   "cost_usd": 0.155723,
+   "score": 0.666667,
+   "cost_usd": 0.538196,
    "runs": 2
   },
   "proof-51": {
    "score": 0.666667,
-   "cost_usd": 0.743904,
+   "cost_usd": 0.263681,
    "runs": 2
   },
-  "proof-52": {
+  "proof-53": {
    "score": 0.666667,
-   "cost_usd": 1.392754,
+   "cost_usd": 0.192646,
+   "runs": 2
+  },
+  "proof-54": {
+   "score": 0.666667,
+   "cost_usd": 1.711281,
    "runs": 2
   }
  }
