@@ -119,9 +119,14 @@ class ShippedCheckTests(unittest.TestCase):
         self.assertEqual(loaded.steps["evaluation"]["parallel"], 32)  # the user's choice, 2026-10-25
         self.assertNotIn("set", loaded.steps["evaluation"])
         self.assertEqual(Path(loaded.folders["run"]), (SHIPPED.parent / "../runs/search-20261025").resolve())
-        # A failed model request restarts the run from scratch, up to 5 times (then discarded).
+        # A failed model request restarts the run from scratch, with no limit (the user's choice,
+        # 2026-10-25; a busy backend's restarts would never count toward one).
         self.assertEqual((loaded.runner["restart_on_model_failure"], loaded.runner["max_model_failure_restarts"]),
-                         (True, 5))
+                         (True, None))
+        # The evaluation's runs at once: 4 to start, 2 more a minute up to its parallel, halved at a
+        # busy backend until a probe a minute later (then backing off) succeeds.
+        self.assertEqual(loaded.runner["adaptive_parallel"], {"enabled": True, "start": 4, "step": 2,
+                                                              "step_seconds": 60, "probe_seconds": 60})
         # The web UI's reference figures: a variable of the calibrate flow, never of the search flow,
         # whose variables rounds/index.json records for the proposer to read.
         self.assertNotIn("scoring_reference", search)
@@ -650,18 +655,20 @@ class AuditTests(unittest.TestCase):
 class SummaryTests(unittest.TestCase):
     """The round's figures: each problem's mean over its runs, then the mean over problems; a
     discarded run is in no figure; the runs that answered in their cap's grace, and the restarts
-    after a failed model request with what their stopped tries spent, apart from every figure."""
+    after a failed model request (those after a busy backend and the others) with what their
+    stopped tries spent, apart from every figure."""
 
     @staticmethod
     def item(base, rep, score, spent, valid=True, discarded=False, category=None, status="ok",
-             metered=None, grace=None, restarts=0, wasted=0):
+             metered=None, grace=None, restarts=0, wasted=0, busy=0):
         """metered: the run's solver.tokens.weighted, what its cap counted (default: spent)."""
         category = category or ("PASS" if score == 1 else "PARTIAL" if score else "REJECT")
         return {"problem": {"id": f"{base}-c{rep}", "base": base, "tier": "search"},
                 "setup": {"proof": base.startswith("proof-"), "cap": 50000000},
                 "solver": {"status": status, "tokens": {"weighted": spent if metered is None else metered},
                            "seconds": 10, "calls": 1, "memory_peak_mb": 50, "grace": grace,
-                           "restarts": restarts, "wasted_tokens": wasted},
+                           "restarts": restarts, "busy_restarts": busy, "other_restarts": restarts - busy,
+                           "wasted_tokens": wasted},
                 "result": {"score": score, "spent": spent, "cost_usd": spent * 2 / 1e6, "category": category,
                            "measurement_valid": valid, "discarded": discarded}}
 
@@ -671,7 +678,7 @@ class SummaryTests(unittest.TestCase):
         # its cap counted (tokens.weighted).
         items = [self.item("answer-01", 1, 1, 300000), self.item("answer-01", 2, 1, 500000),
                  self.item("answer-01", 3, 0, 9e9, valid=False, discarded=True, category="DISCARDED"),
-                 self.item("proof-02", 1, 0, 600000, metered=560000, restarts=2, wasted=120000),
+                 self.item("proof-02", 1, 0, 600000, metered=560000, restarts=3, wasted=120000, busy=2),
                  self.item("proof-02", 2, 1 / 3, 60000000, grace={"outcome": "answered"}),
                  self.item("proof-02", 3, 0, 800000, valid=False),  # a failure is never discarded
                  self.item("proof-03", 1, 0, 70000000, category="LIMIT_EXCEEDED", status="limit", valid=False,
@@ -688,11 +695,16 @@ class SummaryTests(unittest.TestCase):
         self.assertNotIn("cost_by_problem", summary)  # no cap is set from a round's costs
         self.assertEqual({key: summary[key] for key in ("problems", "runs", "discarded", "solved", "pass", "partial",
                                                         "reject", "capped", "limit_exceeded", "graced",
-                                                        "measurement_uncertain", "restarts",
-                                                        "wasted_tokens_weighted")},
+                                                        "measurement_uncertain", "restarts", "busy_restarts",
+                                                        "other_restarts", "wasted_tokens_weighted")},
                          {"problems": 3, "runs": 7, "discarded": 1, "solved": 1, "pass": 2, "partial": 1, "reject": 2,
                           "capped": 1, "limit_exceeded": 1, "graced": 1, "measurement_uncertain": 2,
-                          "restarts": 2, "wasted_tokens_weighted": 120000})
+                          "restarts": 3, "busy_restarts": 2, "other_restarts": 1, "wasted_tokens_weighted": 120000})
+        # A run recorded before the restarts were told apart counts every restart as another's.
+        older = self.item("proof-02", 4, 0, 1000, restarts=2)
+        del older["solver"]["busy_restarts"], older["solver"]["other_restarts"]
+        summary = steps.aggregate(evaluation["summary"], [older])
+        self.assertEqual((summary["restarts"], summary["busy_restarts"], summary["other_restarts"]), (2, 0, 2))
 
 
 class CapTests(unittest.TestCase):
@@ -956,17 +968,18 @@ class EndToEndTests(unittest.TestCase):
         index = json.loads((run / "rounds" / "index.json").read_text(encoding="utf-8"))
         first, second = (row["summary"]["evaluation"] for row in index["rounds"])
         figures = ("expected_performance", "performance_answer", "performance_proof", "pass", "partial", "reject",
-                   "limit_exceeded", "capped", "graced", "restarts", "wasted_tokens_weighted")
+                   "limit_exceeded", "capped", "graced", "restarts", "busy_restarts", "other_restarts",
+                   "wasted_tokens_weighted")
         self.assertEqual({key: first[key] for key in ("expected_cost", "expected_cost_usd", *figures)},
                          {"expected_performance": 0.667, "performance_answer": 0.5, "performance_proof": 0.833,
                           "expected_cost": 559125.0, "expected_cost_usd": 1.118,
                           "pass": 2, "partial": 1, "reject": 1, "limit_exceeded": 0, "capped": 0, "graced": 0,
-                          "restarts": 0, "wasted_tokens_weighted": 0})
+                          "restarts": 0, "busy_restarts": 0, "other_restarts": 0, "wasted_tokens_weighted": 0})
         # Round 2: the run that answered in its grace scores as any; the one that did not, 0.
         self.assertEqual({key: second[key] for key in figures},
                          {"expected_performance": 0.583, "performance_answer": 1.0, "performance_proof": 0.167,
                           "pass": 2, "partial": 1, "reject": 0, "limit_exceeded": 1, "capped": 1, "graced": 1,
-                          "restarts": 0, "wasted_tokens_weighted": 0})
+                          "restarts": 0, "busy_restarts": 0, "other_restarts": 0, "wasted_tokens_weighted": 0})
         self.assertGreater(second["expected_cost"], 50000000 / 2)  # every capped run's tokens count
         # The audit: round 1's two proof runs and round 2's one judged proof run, none of them read.
         self.assertEqual([(row["unshown_refutations"], row["audit_unknown"]) for row in (first, second)],
@@ -994,7 +1007,8 @@ class EndToEndTests(unittest.TestCase):
                     self.assertEqual((item / "solver-001" / "io" / "problem.md").read_bytes(),
                                      (ROOT / "jobs" / f"{ident}.md").read_bytes())
                     result = json.loads((item / "result.json").read_text(encoding="utf-8"))
-                    self.assertEqual((result["cap"], result["restarts"]), (50000000, 0))
+                    self.assertEqual((result["cap"], result["restarts"], result["busy_restarts"],
+                                      result["other_restarts"]), (50000000, 0, 0, 0))
                     categories.setdefault(number, []).append(result["category"])
                     verdict = item / "verdict.json"
                     if result["grace"] is not None:

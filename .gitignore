@@ -123,3 +123,5 @@ node_modules/
 !/tests/test_shipped_workflow.py
 !/tests/test_optional_ask.py
 !/tests/test_matharena_build.py
+# runner.adaptive_parallel and the restart accounting of a busy backend (offline, no model calls).
+!/tests/test_throttle.py

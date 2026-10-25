@@ -1526,7 +1526,9 @@ class App:
         that have figures, and apart from them `in_flight`, the live estimate of the calls still running),
         the calls in flight one by one, the weekly limit (limits_of) and the memory (RAM) of the run.
         `unreported` counts calls that ended with no usage on record, `partial` those whose figures were
-        read from their event stream and `lower_bound` those whose figures are only a lower bound."""
+        read from their event stream and `lower_bound` those whose figures are only a lower bound.
+        `throttle`: how many runs of the running for_each step may go at once
+        (runner.adaptive_parallel)."""
         context = self.context(one(query, "config"))
         calls, run_id, run_dir, live = self.run_calls(context)
         episodes = self.episodes_of(calls)
@@ -1558,6 +1560,9 @@ class App:
             # Calls waiting to be tried again after a short outage (the runner's waiting.json); only
             # a search that runs now can have them.
             "waiting": measures.waiting(run_dir) if live else None,
+            # How many runs of the running for_each step may go at once now (the runner's
+            # throttle.json, runner.adaptive_parallel); only a search that runs now has one.
+            "throttle": measures.throttle(run_dir) if live else None,
             "students": ledger.workflow_students(context["text"]),
             "series": not trimmed,
             "now": now,

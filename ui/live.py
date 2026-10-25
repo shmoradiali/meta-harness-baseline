@@ -867,6 +867,36 @@ def waiting(run_dir):
     }
 
 
+# ---------------------------------------------------------------------------- adaptive parallel
+def throttle(run_dir):
+    """<run_dir>/throttle.json, which the runner keeps while a for_each step runs with
+    runner.adaptive_parallel (runner/throttle.py; it removes the file when the step ends): how many
+    of the step's runs may go at once now and how many run, and whether a busy backend holds new
+    runs until a probe succeeds. {step, round, allowed, ceiling, running, restarting (stopped runs
+    that will start again), held, held_since, reason, probing, next_probe, probes, updated}, or
+    None."""
+    if not run_dir:
+        return None
+    found = read_object(os.path.join(str(run_dir), "throttle.json"))
+    if not found or _number(found.get("allowed")) is None:
+        return None
+    return {
+        "step": str(found.get("step") or "")[:100],
+        "round": _number(found.get("round")),
+        "allowed": _number(found.get("allowed")),
+        "ceiling": _number(found.get("ceiling")),
+        "running": _number(found.get("running")),
+        "restarting": _number(found.get("restarting")),
+        "held": bool(found.get("held")),
+        "held_since": _number(found.get("held_since")),
+        "reason": str(found.get("reason") or "")[:300],
+        "probing": bool(found.get("probing")),
+        "next_probe": _number(found.get("next_probe")),
+        "probes": _number(found.get("probes")),
+        "updated": _number(found.get("updated")),
+    }
+
+
 def pauses_supported(run_dir=None):
     """Whether the runner next to the UI pauses the whole run when the usage limit is reached
     (everything saved, Continue resumes): True when runner/runtime.py has the pause protocol

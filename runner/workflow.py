@@ -293,11 +293,19 @@ RUNNER_KEYS = {
     "goal_sessions": {"objective_max_chars": 3900, "idle_restart_seconds": 120},
     "copy_limit_mb": 20,
     # A codex-cli-v1 run whose model request fails (the provider's or the network's failure, a
-    # Codex reconnect included) is stopped at once and run again from scratch, up to
-    # max_model_failure_restarts times, then discarded (steps.run_harness); false: the harness
-    # sees the failure and handles it.
+    # Codex reconnect included) is stopped at once and run again from scratch (steps.run_harness);
+    # false: the harness sees the failure and handles it. After max_model_failure_restarts
+    # restarts for another reason than a busy backend (a 429, the model at capacity, ...: those
+    # never count) the run is discarded; null: no limit (the user's choice, 2026-10-25).
     "restart_on_model_failure": True,
-    "max_model_failure_restarts": 5,
+    "max_model_failure_restarts": None,
+    # A for_each step whose items run a harness with a Codex base model starts `start` items at
+    # once, allows `step` more every `step_seconds` without a backend-busy failure up to its
+    # `parallel`, and halves what it allows at such a failure, starting nothing until a probe
+    # (one tiny request with the base model) succeeds: the first after `probe_seconds`, then with
+    # a wait that doubles up to 10 minutes (throttle.py). Off: the fixed `parallel`.
+    "adaptive_parallel": {"enabled": False, "start": 4, "step": 2, "step_seconds": 60,
+                          "probe_seconds": 60},
     "claude_env": {},
     "codex_settings": {},
     # for the models with sub_agents: true (run.py adds agents.default_subagent_reasoning_effort)
@@ -313,7 +321,8 @@ OUTPUTS = {
     "run_harness": ("status", "output", "calls", "seconds", "paused_seconds", "waits", "tokens",
                     "memory_peak_mb", "memory", "usage", "limit", "limit_value", "used", "error",
                     "folder", "draft", "profile", "grace", "model_failures", "restarts",
-                    "restart_reasons", "wasted_tokens", "wasted_seconds"),
+                    "busy_restarts", "other_restarts", "restart_reasons", "wasted_tokens",
+                    "wasted_seconds"),
     "ask": ("text", "attempts", "failed_attempts", "workspace", "folder", "calls", "session",
             "model", "effort"),
     "choose": ("round", "folder", "files", "ranking"),
@@ -1224,6 +1233,50 @@ def check_call_options(warn, where, entry, priced):
                  "characters): not offered", place)
 
 
+def adaptive_value_problem(key, value):
+    """What is wrong with a value of runner.adaptive_parallel (throttle.py), in words, or None:
+    enabled true or false, start a whole number >= 1, step a whole number >= 0, step_seconds and
+    probe_seconds numbers > 0."""
+    if key == "enabled":
+        return None if isinstance(value, bool) else "must be true or false"
+    if key == "start":
+        return None if whole_number(value) and value >= 1 else "must be a whole number >= 1"
+    if key == "step":
+        return None if whole_number(value) and value >= 0 else "must be a whole number >= 0"
+    if key in ("step_seconds", "probe_seconds"):
+        return None if is_number(value) and value > 0 else "must be a number of seconds > 0"
+    return "is not a setting"
+
+
+def adaptive_parallel(workflow):
+    """runner.adaptive_parallel with its defaults, a value that is not taken
+    (adaptive_value_problem) replaced by its default, as check_adaptive_parallel's warnings say."""
+    given = workflow.runner.get("adaptive_parallel") if isinstance(workflow.runner, dict) else None
+    settings = dict(RUNNER_KEYS["adaptive_parallel"])
+    for key, value in (given if isinstance(given, dict) else {}).items():
+        if key in settings and adaptive_value_problem(key, value) is None:
+            settings[key] = value
+    return settings
+
+
+def check_adaptive_parallel(runner, warn):
+    """runner.adaptive_parallel: a mapping of its settings (adaptive_value_problem); a value that
+    is not taken is a warning, and its default is used (enabled: false)."""
+    where = "runner.adaptive_parallel"
+    part = runner.get("adaptive_parallel", {})
+    if not isinstance(part, dict):
+        warn(f"{where} must be a mapping of enabled, start, step, step_seconds and probe_seconds: "
+             "it is off", where)
+        return
+    for key, value in part.items():
+        problem = adaptive_value_problem(key, value)
+        if problem == "is not a setting":
+            warn(f"{where}.{key} is not a setting: ignored", f"{where}.{key}")
+        elif problem is not None:
+            default = RUNNER_KEYS["adaptive_parallel"][key]
+            warn(f"{where}.{key} {problem}: taken as {yaml_word(default)}", f"{where}.{key}")
+
+
 def check_runner(workflow, warn):
     runner = workflow.data.get("runner")
     if runner is None:
@@ -1277,10 +1330,12 @@ def check_runner(workflow, warn):
     if not isinstance(runner.get("restart_on_model_failure", True), bool):
         warn("runner.restart_on_model_failure must be true or false: taken as false",
              "runner.restart_on_model_failure")
-    restarts = runner.get("max_model_failure_restarts", 5)
-    if not (isinstance(restarts, int) and not isinstance(restarts, bool) and restarts >= 0):
-        warn("runner.max_model_failure_restarts must be a whole number >= 0",
-             "runner.max_model_failure_restarts")
+    restarts = runner.get("max_model_failure_restarts")
+    if restarts is not None and not (isinstance(restarts, int) and not isinstance(restarts, bool)
+                                     and restarts >= 0):
+        warn("runner.max_model_failure_restarts must be a whole number >= 0, or null (no limit): "
+             "taken as null", "runner.max_model_failure_restarts")
+    check_adaptive_parallel(runner, warn)
     claude_env = runner.get("claude_env", {})
     if not isinstance(claude_env, dict) or not all(isinstance(k, str) and isinstance(v, str)
                                                    for k, v in claude_env.items()):
@@ -3041,7 +3096,9 @@ CHOICES = {"backend": list(BACKENDS), "web_search": list(WEB_SEARCH)}
 # (An effort's and a reasoning_summary's choices are the model's backend's: efforts_of, SUMMARIES.)
 # Mappings whose values are fields of their own (values.round, retries.waits_seconds, ...).
 FLATTENED = ("values", "compute", "set", "save", "index", "goal_session", "retry_previous",
-             "retries", "goal_sessions", "variables")
+             "retries", "goal_sessions", "variables", "adaptive_parallel")
+# Runner settings whose null means "no limit": a number control all the same, that sets one.
+NULL_NUMBERS = ("runner.max_model_failure_restarts",)
 
 
 def outline(text, path=None):
@@ -3145,7 +3202,7 @@ def field_kind(workflow, path, key, node, value, parents):
             else "other"
     if isinstance(value, bool):
         return "bool"
-    if isinstance(value, (int, float)):
+    if isinstance(value, (int, float)) or (value is None and path in NULL_NUMBERS):
         return "number"
     if section == "flows" and "variables" in parents:
         return "formula" if isinstance(value, str) and variable_formula(

@@ -18,6 +18,8 @@ const TREE = `runs/tcs2/                    a search's records folder (folders.r
   .lock                      held while a run.py works here (its pid inside)
   monitor.jsonl, limits_baseline.json, waiting.json   the weekly limit and memory samples; calls waiting to be retried
   retry-now                  "Retry now": every waiting call tries again at once (the file is consumed)
+  throttle.jsonl, throttle.json   runner.adaptive_parallel: every change of the runs allowed at once; the state now
+  throttle-probes/           each probe's command, events and stderr (probe-NNN/)
   workspace/                 the proposer's working folder, kept from round to round
   rounds/                    everything the proposer reads
     index.md, index.json     the run index: every problem in every round, every round's totals

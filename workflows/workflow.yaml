@@ -50,8 +50,10 @@
 # one the run scores 0 (LIMIT_EXCEEDED), as at the time limit, which has no grace. Nothing a run
 # left at a limit is judged (no draft). The harness is told its limits too (tell_limits). A run
 # whose model request fails (the provider's or the network's failure) is stopped and run again from
-# scratch (runner.restart_on_model_failure). The goal: the highest expected_performance (the mean
-# over problems of the mean run score, matharena.ai's figure); the cost is reported, not bounded.
+# scratch (runner.restart_on_model_failure), and the evaluation starts few runs at once and more as
+# long as the backend is not busy (runner.adaptive_parallel). The goal: the highest
+# expected_performance (the mean over problems of the mean run score, matharena.ai's figure); the
+# cost is reported, not bounded.
 # The proposer and the researcher have the web (live web search and a shell with network: the
 # user's choice). No network and no web search for the base model and the harness (MathArena's
 # container had no internet) or the judge: for the base model the evaluator enforces it,
@@ -326,7 +328,10 @@ steps:
     kind: for_each
     items: assign(repeat(problems_in(folders.problems), k, "c"), "tier", "search", "harness", harness.folder)
     as: problem
-    parallel: 32          # the user's choice (2026-10-25), after 50 at once met a 429 burst; MathArena's concurrent_requests is 16
+    # At most this many runs at once (the user's choice, 2026-10-25, after 50 at once met a burst of
+    # 429s; MathArena's concurrent_requests is 16): runner.adaptive_parallel starts fewer and adds
+    # more while the backend is not busy.
+    parallel: 32
     do:
     # Per run: the problem's kind and its weighted-token cap, the same in every round (limits).
     - id: setup
@@ -501,9 +506,14 @@ steps:
           used: solver.used
           # the cap's grace (none: the cap was not reached): its seconds, deadline and outcome
           grace: solver.grace
-          # the tries a failed model request stopped before this one (solver-NNN beside it), why,
-          # and what they spent, which no score, cost or cap counts
+          # the tries a failed model request stopped before this one (solver-NNN beside it): how
+          # many, of them how many after a busy backend (a 429, the model at capacity, ...; never
+          # counted toward runner.max_model_failure_restarts) and how many for another reason, why
+          # each stopped (its backend_busy says which), and what they spent, which no score, cost
+          # or cap counts
           restarts: solver.restarts
+          busy_restarts: solver.busy_restarts
+          other_restarts: solver.other_restarts
           restart_reasons: solver.restart_reasons
           wasted_tokens: solver.wasted_tokens
           error: solver.error
@@ -557,9 +567,14 @@ steps:
       graced:   # every run that reached its cap and answered in its grace (judged as any)
         count: solver.status == "ok" and get(solver, "grace") is not none
       # A failed model request (runner.restart_on_model_failure): the tries it stopped, which
-      # were run again from scratch, and what they spent (in no figure above).
+      # were run again from scratch, of them those after a busy backend and those for another
+      # reason, and what they spent (in no figure above).
       restarts:
         sum: get(solver, "restarts", 0)
+      busy_restarts:
+        sum: get(solver, "busy_restarts", 0)
+      other_restarts:
+        sum: get(solver, "other_restarts", get(solver, "restarts", 0))
       wasted_tokens_weighted:
         sum: get(solver, "wasted_tokens", 0)
       harness_failures:
@@ -766,12 +781,30 @@ runner:
   # A harness run whose model request fails (the provider at capacity or busy, HTTP 429 or 5xx, a
   # dropped stream or connection, a timeout, a Codex reconnect, a compaction request's among them)
   # is stopped at once and run again from scratch as a new try (solver-NNN: fresh folders, Codex
-  # home and limits), the stopped try kept beside it; past max_model_failure_restarts restarts the
-  # run is discarded. Their tokens and time count in no score, cost or cap (the round's restarts
-  # and wasted_tokens_weighted). An account's failure (a usage limit, a signed-out CLI) pauses the
-  # whole run instead. false: the harness sees each failure and handles it.
+  # home and limits), the stopped try kept beside it, after the first of retries.waits_seconds.
+  # Their tokens and time count in no score, cost or cap (the round's restarts, busy_restarts,
+  # other_restarts and wasted_tokens_weighted). An account's failure (a usage limit, a signed-out
+  # CLI) pauses the whole run instead. false: the harness sees each failure and handles it.
   restart_on_model_failure: true
-  max_model_failure_restarts: 5   # restarts of one run, after which it is discarded
+  # The restarts of one run for another reason than a busy backend (a 429, the model at capacity,
+  # a rate limit, a WebSocket 403 in the same burst: those never count), after which the run is
+  # discarded; null: no limit (the user's choice, 2026-10-25).
+  max_model_failure_restarts: null
+  adaptive_parallel:
+    # The evaluation's runs at once (the user's choice, 2026-10-25, after 50 runs started at once
+    # met a burst of 429s and the login was rate-limited for about an hour): `start` runs to begin
+    # with, `step` more every `step_seconds` without a busy backend, up to the step's parallel. A
+    # busy backend in any run (a 429, the model at capacity, a rate limit, a WebSocket 403 in the
+    # same burst) halves what is allowed (from the runs then running, if fewer; at least 1) and
+    # starts no run, a restart neither, until a probe succeeds: one tiny request of the runner's
+    # own with the base model at effort low, through the runs' Codex and login, first after
+    # `probe_seconds`, then with a wait that doubles up to 10 minutes. Runs already running go on.
+    # Each change is in the run's throttle.jsonl and on the console. false: the fixed parallel.
+    enabled: true
+    start: 4             # runs at once to begin with
+    step: 2              # runs added every step_seconds without a busy backend
+    step_seconds: 60     # seconds between two such additions
+    probe_seconds: 60    # the first probe after a busy backend; then its wait doubles, to 10 min
   claude_env:
     CLAUDE_CODE_MAX_RETRIES: '15'
     DISABLE_AUTOUPDATER: '1'

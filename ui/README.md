@@ -60,7 +60,7 @@ once round N's evaluation is over, before round N + 1's Propose. Any other YAML 
 | LLM ledger | Every model call: the exact prompt, requested settings, the full event stream including what tools returned to the model, the reply, its tokens by kind (fresh input, cached input, cache write, visible output, reasoning) and weighted tokens, time; goal sessions with their thread, turns and goal status changes. Filter, chart, export. |
 | Library | `papers/`: `index.md` rendered, the papers with Open, the research session it came from. The proposer reads it read-only. Below it the archived libraries (`archive/papers/`), each with **Restore**. |
 | Problems | The problem folder (`jobs/`: one file per problem, `.md`, `.txt`, `.tex` or no extension) and the reference answers of `folders.answers` (`<id>.md`, `.txt`, `.tex`, or a folder `<id>/`, shown read-only: the shipped judge's formulas read `datasets/matharena/references/<id>/problem.md` and `reference.md`): add, edit, rename, delete. |
-| Settings | The workflow file as a **Form** (one card per folder group, model, flow and step, each headed by the YAML's own comment), its **Texts** (placeholders as chips, the final line break as a switch, a preview rendered by the runner), the raw **YAML**, and the **Commands** for this file. Saving keeps every byte it does not change. The `runner` card has the switch `restart_on_model_failure` (on in the shipped file: a run whose model request fails for the provider's or the network's sake is run again from scratch) and `max_model_failure_restarts`, each explained by its comment. |
+| Settings | The workflow file as a **Form** (one card per folder group, model, flow and step, each headed by the YAML's own comment), its **Texts** (placeholders as chips, the final line break as a switch, a preview rendered by the runner), the raw **YAML**, and the **Commands** for this file. Saving keeps every byte it does not change. The `runner` card has the switch `restart_on_model_failure` (on in the shipped file: a run whose model request fails for the provider's or the network's sake is run again from scratch), `max_model_failure_restarts` (null in the shipped file, no limit: its field is empty, and a number typed there sets one; a busy backend's restarts never count), and `adaptive_parallel`'s switch `enabled` and its numbers `start`, `step`, `step_seconds` and `probe_seconds` (on in the shipped file: the evaluation starts few runs at once and more while the backend is not busy), each explained by its comment. |
 | System | Interpreter choice and setup, installed CLIs, the offline test suites, background jobs (a search that paused by itself shows as *paused*; jobs older than 7 days are folded away), and the **leftover processes** of the runs: see [Leftover processes](#leftover-processes). |
 | Guide | How this workflow works (drawn from the file), what leaves the computer, the file layout. |
 
@@ -289,6 +289,10 @@ round's expected cost in US dollars, next to the scoring reference's: see
 - **Retrying calls.** A call that failed for a reason that may pass is tried again (`runner.retries` in the file); while any
   waits, `<records>/waiting.json` lists them and a **Retry now** button creates `<records>/retry-now`. A reached usage limit
   pauses the whole run (Pause, Continue).
+- **Adaptive parallel.** While a `for_each` step runs with `runner.adaptive_parallel`, the weekly limit's card says how
+  many of its runs may go at once now, of its `parallel`, and how many run (`<records>/throttle.json`, which the runner
+  removes when the step ends); while a busy backend holds the step it says so, since when and why, and when the next probe
+  is made. Every change is in `<records>/throttle.jsonl`. `/api/usage` serves it as `throttle`, for a search that runs now.
 - **Memory (RAM).** The resident memory of the run's processes from `monitor.jsonl` and of each episode by role from
   `solver-NNN/resources.jsonl`.
 

@@ -134,6 +134,7 @@ function limitsPanel() {
   const claude = claudeSummary(limits && limits.claude);
   const who = attributionSummary(limits, now);
   return h('div', { class: 'stack' },
+    throttleNote(),
     waitingNote(),
     h('div', { class: 'meter lead', style: { gridTemplateColumns: '1fr 120px' }, tip: summary.headline },
       h('div', { class: 'meter-track' }, h('div', { class: 'meter-fill', style: { width: Math.max(0, Math.min(100, used || 0)) + '%' } })),
@@ -151,6 +152,23 @@ function limitsPanel() {
       ? timeChart({ title: 'Weekly limit used', subtitle: 'Points of the Codex weekly window over this run (account-wide), from the run\'s monitor.',
         series: [{ key: 'used_percent', label: 'Used', color: 'var(--series-1)' }], points: limits.history, format: (value) => `${Math.round(value)}%`, max: 100 })
       : null);
+}
+
+// How many runs of the running step may go at once now (runner.adaptive_parallel: the runner's throttle.json), and
+// whether a busy backend holds new runs until a probe is answered.
+function throttleNote() {
+  const throttle = usage && usage.throttle;
+  if (!throttle) return null;
+  const level = `${throttle.allowed} of at most ${throttle.ceiling} runs of step ${throttle.step} may run at once now; ${throttle.running} ${throttle.running === 1 ? 'runs' : 'run'}`
+    + (throttle.restarting ? `, and ${plural(throttle.restarting, 'stopped run')} ${throttle.restarting === 1 ? 'waits' : 'wait'} to start again (before any new run)` : '');
+  if (!throttle.held) {
+    return note('info', h('strong', null, 'Adaptive parallel: '), `${level}. More are allowed as long as the backend is not busy (runner.adaptive_parallel).`);
+  }
+  const probe = throttle.probing ? 'a probe runs now' : throttle.next_probe ? `the next probe at ${fmt.time(throttle.next_probe)}` : 'a probe follows';
+  return note('warn', h('strong', null, 'The backend is busy: no run starts. '),
+    `${level}. Held since ${fmt.time(throttle.held_since)}${throttle.reason ? ` (${fmt.short(throttle.reason, 140)})` : ''}; ${probe}`
+    + `${throttle.probes ? ` (${plural(throttle.probes, 'probe')} so far)` : ''}. `
+    + 'The runs that run go on; new runs and restarts start once a probe (one tiny request with the base model) is answered.');
 }
 
 // Calls that failed for a reason that may pass and are tried again (the runner's waiting.json).
@@ -261,7 +279,7 @@ export async function loadUsage(force) {
         if (episode && requested === configPath()) { episode.data = data; drawUsage(); }
       }).catch(() => {});
     }
-    const now = JSON.stringify([usage.totals, usage.in_flight, usage.waiting, usage.limits && [usage.limits.codex, usage.limits.burn_per_hour, usage.limits.attribution], usage.memory && usage.memory.t, series]);
+    const now = JSON.stringify([usage.totals, usage.in_flight, usage.waiting, usage.throttle, usage.limits && [usage.limits.codex, usage.limits.burn_per_hour, usage.limits.attribution], usage.memory && usage.memory.t, series]);
     if (cards && now !== signature) {
       signature = now;
       drawUsage();

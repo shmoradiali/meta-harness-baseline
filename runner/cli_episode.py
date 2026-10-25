@@ -64,6 +64,22 @@ MODEL_FAILURE = re.compile(
     r"connection (?:failed|refused|reset|closed|lost)|error sending request|timed? ?out|"
     r"responseStreamDisconnected|responseStreamConnectionFailed|httpConnectionFailed|"
     r"internalServerError|serverOverloaded|responseTooManyFailedAttempts", re.IGNORECASE)
+# Of those, a failed model request that the backend refused for its load or the request rate (a
+# backend-busy failure): HTTP 429 or "Too Many Requests", the model at capacity, overloaded or in
+# high demand (serverOverloaded among Codex's codes), a rate limit, and the 403 Forbidden that
+# Codex's WebSocket reconnect met in the same burst. A usage limit is never one: it is the
+# account's, and account_failure pauses the whole run before a model failure is looked for. When
+# 50 runs started at once on 2026-10-25 (archive/search-20261025-aborted-start-1356 and
+# runs/search-20261025), every stopped try said one of two things: "exceeded retry limit, last
+# status: 429 Too Many Requests" (136 tries) or "Reconnecting... 2/5 (unexpected status 403
+# Forbidden: Unknown error, url: wss://chatgpt.com/backend-api/codex/responses, cf-ray: ...)" (39).
+# Such a failure halves how many runs go at once (runner.adaptive_parallel: throttle.py), and its
+# restart never counts toward runner.max_model_failure_restarts (steps.run_harness). Matched on the
+# words as the failure recorded them, the URL included.
+BACKEND_BUSY = re.compile(
+    r"\b429\b|too many requests|at capacity|capacity unavailable|overloaded|high demand|"
+    r"rate[ _-]?limit|serverOverloaded|"
+    r"\b403\b.*(?:wss://|websocket)|(?:wss://|websocket).*\b403\b", re.IGNORECASE)
 # models.<base>.work_mount: where the namespace shows the episode's private Codex home, which is
 # CODEX_HOME there. Codex lets the model's commands read a folder of it (its helper programs), so
 # at its host path the commands would see the folders that lead to it (the run's, the repository's).
@@ -263,6 +279,12 @@ def model_failure_words(words):
         if MODEL_FAILURE.search(runtime.PATH_WORD.sub(' ', text)):
             return text[:300]
     return None
+
+
+def backend_busy(text):
+    """Whether the words of a failed model request (model_failure_words) say that the backend
+    refused it for its load or the request rate (BACKEND_BUSY)."""
+    return isinstance(text, str) and BACKEND_BUSY.search(text) is not None
 
 
 def scope_properties(limits):
@@ -1446,12 +1468,14 @@ class CliEpisode(runtime.Episode):
         a limit stops them), and it ends "model_failure" (limit_ending, ending), which the step
         starts again from scratch (steps.run_harness). Not once the harness has its result or a
         limit was reached, nor while the run pauses, nor for a call the evaluator stops itself
-        (what a stopped Codex says is not the model's failure)."""
+        (what a stopped Codex says is not the model's failure). Its record says whether the backend
+        refused the request for its load or the request rate (backend_busy)."""
         with self.state_lock:
             if (self.model_failure is not None or self.outcome is not None or self.limit_hit is not None
                     or number in self.cli_stopping or runtime.INTERRUPT.is_set()):
                 return
-            self.model_failure={'call':f'call-{number:03d}','at':stamp(),'error':text}
+            self.model_failure={'call':f'call-{number:03d}','at':stamp(),'error':text,
+                                'backend_busy':backend_busy(text)}
             self.stop.set()
             self.save_state()
 

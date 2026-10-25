@@ -12,7 +12,8 @@ outputs (a dict that the step's marker keeps) or raises:
 
 The kinds:
   copy         copy a folder into the step's records
-  for_each     run a list of inner steps for every item of a list, `parallel` at a time
+  for_each     run a list of inner steps for every item of a list, `parallel` at a time (at
+               most, with runner.adaptive_parallel: throttle.py)
   run_harness  run a standalone CLI harness under fixed policy, or a legacy callback harness
   ask          one session of a model with a prompt from the YAML's texts
   compute      named values from formulas
@@ -34,6 +35,7 @@ import shutil
 import threading
 import time
 import traceback
+from collections import deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from functools import cmp_to_key
@@ -43,6 +45,7 @@ from typing import Any, Dict, List, Optional
 import engine
 import goal
 import runtime
+import throttle
 import tokenprofile
 import trash
 from workflow import SKIPPED, FormulaError, formula, item_folder_name, one_line, render
@@ -93,6 +96,9 @@ class Context:
     item_outputs: Dict[str, Any] = field(default_factory=dict)  # the item's earlier inner steps
     warnings: List[str] = field(default_factory=list)  # the warnings this step recorded
     shared: Dict[str, Any] = field(default_factory=dict)  # one per walk: what was warned already
+    # runner.adaptive_parallel: the for_each's throttle.Throttle that its items' run_harness steps
+    # tell of a backend-busy failure and ask before a stopped run starts again (None: none)
+    throttle: Any = None
 
     def scope(self, step, own=None):
         """The names a formula of `step` sees, the innermost first (SPEC_v2 3.3): the step's own
@@ -437,7 +443,9 @@ def item_entries(items, as_name, context):
 def run_items(step, context, entries, as_name):
     """Run the items without a marker in a pool of `parallel` threads, in list order. Returns one
     (state, why) per entry: done, failed or interrupted. A pause starts no new item; the running
-    ones get runner.retries.pause_grace_seconds to save themselves, then they are cancelled."""
+    ones get runner.retries.pause_grace_seconds to save themselves, then they are cancelled.
+    runner.adaptive_parallel (make_throttle): `parallel` is the ceiling, and an item starts only
+    when the step's throttle gives it a slot (throttle.py)."""
     folder = context.place.folder
     outcomes = [("done", None)] * len(entries)
     todo = [
@@ -451,19 +459,31 @@ def run_items(step, context, entries, as_name):
     workers = len(todo) if not parallel else max(1, min(int(parallel), len(todo)))
     grace = float(engine.runner_value(context.workflow, "retries", "pause_grace_seconds"))
     cancel = threading.Event()
+    limiter = make_throttle(step, context, workers)
     pool = ThreadPoolExecutor(max_workers=workers)
-    pending, waiting, asked = {}, iter(todo), None
+    pending, waiting, asked = {}, deque(todo), None
     try:
         while True:
-            while not runtime.INTERRUPT.is_set() and len(pending) < workers:
-                index = next(waiting, None)
-                if index is None:
+            while not runtime.INTERRUPT.is_set() and len(pending) < workers and waiting:
+                index = waiting[0]
+                # A slot of the throttle, by the item's folder name (run_harness gives it back
+                # while a stopped run waits to start again).
+                if limiter is not None and not limiter.try_take(entries[index][1]):
                     break
-                future = pool.submit(run_item, step, context, entries[index], as_name, cancel)
+                waiting.popleft()
+                future = pool.submit(run_item, step, context, entries[index], as_name, cancel,
+                                     limiter)
                 pending[future] = index
-            if not pending:
+            if not pending and (not waiting or runtime.INTERRUPT.is_set()):
                 break
-            done, _ = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
+            if pending:
+                done, _ = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
+            else:
+                # Nothing runs, and the throttle holds the next item until a probe succeeds.
+                done = set()
+                runtime.INTERRUPT.event.wait(0.5)
+            if limiter is not None:
+                limiter.tick()
             if runtime.INTERRUPT.is_set():
                 if asked is None:
                     asked = time.monotonic()
@@ -475,7 +495,10 @@ def run_items(step, context, entries, as_name):
                     )
                     cancel.set()
             for future in done:
-                outcomes[pending.pop(future)] = future.result()
+                index = pending.pop(future)
+                if limiter is not None:
+                    limiter.give_back(entries[index][1])
+                outcomes[index] = future.result()
         # Items that never started because of a pause count as interrupted.
         for index in todo:
             if outcomes[index] == ("done", None) and not (folder / f"{entries[index][1]}.json").is_file():
@@ -484,13 +507,41 @@ def run_items(step, context, entries, as_name):
         cancel.set()
         raise
     finally:
+        if limiter is not None:
+            # Its waits end and a probe that runs stops; the items still running end below.
+            limiter.close("paused" if runtime.INTERRUPT.is_set() else "the step ended")
         pool.shutdown(wait=True, cancel_futures=True)
     return outcomes
 
 
-def run_item(step, context, entry, as_name, cancel):
+def make_throttle(step, context, ceiling):
+    """runner.adaptive_parallel for a for_each step whose items run a harness with a Codex base
+    model (throttle.probe_model): its throttle.Throttle, with `ceiling` (the step's parallel, at
+    most its items) at most at once and its probes made with that model (throttle.codex_probe,
+    their records in <records>/throttle-probes/probe-NNN); None when the setting is off or the
+    step's items run no such harness (a fixed `parallel`, as before)."""
+    settings = throttle.settings_of(context.workflow)
+    if settings is None:
+        return None
+    model = throttle.probe_model(step, context.workflow)
+    if model is None:
+        return None
+    records = context.records
+    sandbox_root = records / "sandbox"
+
+    def probe(stop):
+        folder = next_folder(records / throttle.PROBES, "probe")
+        return throttle.codex_probe(model, sandbox_root, folder, stop)
+
+    return throttle.Throttle(settings, ceiling, records=records, step=context.step_name,
+                             round_=context.place.round, probe=probe)
+
+
+def run_item(step, context, entry, as_name, cancel, limiter=None):
     """One item: its inner steps in order, then its markers (the private one, then the item's:
-    the commit point). Returns (state, why); never raises but for a second Ctrl+C."""
+    the commit point). Returns (state, why); never raises but for a second Ctrl+C. `limiter`: the
+    step's throttle (runner.adaptive_parallel), which its run_harness steps see as
+    context.throttle."""
     item, name, item_id = entry
     folder = context.place.folder / name
     marker = context.place.folder / f"{name}.json"
@@ -529,6 +580,7 @@ def run_item(step, context, entry, as_name, cancel):
                 item_outputs=dict(item_outputs),
                 warnings=context.warnings,
                 shared=context.shared,
+                throttle=limiter,
             )
             if "if" in inner and not formula(inner["if"], inner_context.scope(inner)):
                 item_outputs[inner_name] = SKIPPED
@@ -730,10 +782,15 @@ def run_harness(step, context):
     runner.restart_on_model_failure (on unless the file says otherwise): a codex-cli-v1 try that a
     failed model request stopped (status "model_failure", cli_episode.CliEpisode.model_failed) is
     followed by a new try from scratch (solver-NNN: fresh work and harness-only folders, Codex
-    home, limits; nothing carried over), up to runner.max_model_failure_restarts times; past them
-    the step's status is "discarded". The stopped tries stay beside it for audit, and the outputs
-    count them (restarts, model_failures, restart_reasons) and what they spent (wasted_tokens,
-    wasted_seconds), which no score, cost or cap counts.
+    home, limits; nothing carried over), after the first of runner.retries.waits_seconds. A
+    backend-busy failure (cli_episode.backend_busy: a 429, the model at capacity, ...) never counts
+    toward runner.max_model_failure_restarts (null: no limit); past that many other restarts the
+    step's status is "discarded". In a for_each with runner.adaptive_parallel, a backend-busy
+    failure halves the step's allowed concurrency and holds it until a probe succeeds, and the new
+    try waits for a slot of the step's throttle (context.throttle). The stopped tries stay beside
+    it for audit, and the outputs count them (restarts, of them busy_restarts and other_restarts,
+    model_failures, restart_reasons) and what they spent (wasted_tokens, wasted_seconds), which no
+    score, cost or cap counts.
     """
     workflow = context.workflow
     scope = context.scope(step)
@@ -770,8 +827,10 @@ def run_harness(step, context):
         grace_message = formula(step["cap_grace_message"], scope)
         if not isinstance(grace_message, str):
             raise Blocked(f"cap_grace_message: {step.get('cap_grace_message')} is not a text")
-    restarts = (int(engine.runner_value(workflow, "max_model_failure_restarts"))
-                if engine.runner_value(workflow, "restart_on_model_failure") is True else None)
+    restart = engine.runner_value(workflow, "restart_on_model_failure") is True
+    cap = engine.runner_value(workflow, "max_model_failure_restarts")
+    # None (null, or what is not a whole number >= 0, which run.py check warns of): no limit.
+    cap = cap if isinstance(cap, int) and not isinstance(cap, bool) and cap >= 0 else None
     api = step.get("api", "auto")
     from cli_episode import is_cli_harness
     direct = is_cli_harness(harness / "harness.py")
@@ -785,8 +844,10 @@ def run_harness(step, context):
     records = context.records
     sandbox_root = records / "sandbox"
     parent, name = context.place.folder, own_name(step, context)
+    limiter = context.throttle  # runner.adaptive_parallel's throttle of the for_each, or None
+    slot = context.item_folder.name if context.item_folder is not None else None
     while True:
-        folder, state = harness_try(parent, name, sandbox_root, context, restarts)
+        folder, state = harness_try(parent, name, sandbox_root, context, restart, cap)
         if state == "finished":
             record = read_json_file(folder / "result.json")
             found = record.get("profile") if isinstance(record, dict) else None
@@ -819,14 +880,28 @@ def run_harness(step, context):
                 network=step.get("network") is True,
                 tell_limits=step.get("tell_limits") is True,
                 cap_grace_message=grace_message,
-                restart_on_model_failure=restarts is not None,
+                restart_on_model_failure=restart,
                 **({"carry": carry} if carry else {}),
             )
         if state == "finished" or record.get("status") != "model_failure":
             break
         # A failed model request stopped this try: the next starts from scratch (harness_try),
-        # unless the run is pausing or cancelled meanwhile (Continue then starts it).
-        runtime.note(f"  {context.item_id}/{folder.name}: {record.get('error')}")
+        # unless no restart is left, or the run is pausing or cancelled meanwhile (Continue then
+        # starts it).
+        busy = busy_failure(record)
+        again = restart_left(parent, name, restart, cap)
+        runtime.note(f"  {context.item_id}/{folder.name}: {record.get('error')}"
+                     + (" (the backend is busy)" if busy else ""))
+        if limiter is not None:
+            # A backend-busy failure halves the step's allowed concurrency and holds it until a
+            # probe succeeds; the stopped try's slot is free while the new one waits, which keeps
+            # its place before new items.
+            if busy:
+                words = (record.get("model_failure") or {}).get("error") or record.get("error")
+                limiter.busy(slot, words)
+            limiter.give_back(slot, restarting=again)
+        if not again:
+            break
         # Wait before the new try, as after any failed request (the first of
         # runner.retries.waits_seconds, 60 s here, as the reference pipeline waits), so that a backend
         # that refused many runs at once is not hit again at once by all of them (the user's
@@ -837,21 +912,29 @@ def run_harness(step, context):
                 context.cancel_event is not None and context.cancel_event.is_set()):
             if runtime.INTERRUPT.event.wait(min(.5, max(0., deadline - time.monotonic()))):
                 break
+        # Then, with the throttle, a slot: none while the step is held (until a probe succeeds),
+        # nor while as many items as it allows run.
+        given = True
+        if limiter is not None and not runtime.INTERRUPT.is_set():
+            given = limiter.wait_for_slot(slot, context.cancel_event)
         if runtime.INTERRUPT.is_set():
             reason = runtime.INTERRUPT.reason() or {}
             raise runtime.Interruption(reason.get("kind", "stopped"), reason.get("detail", ""))
         if context.cancel_event is not None and context.cancel_event.is_set():
             raise Blocked(f"the harness run in {folder} was stopped by a model failure and the "
                           "evaluation was cancelled; Continue starts a new try")
-    # The tries a failed model request stopped (this one too, when no restart was left).
-    stopped = []
-    for earlier in numbered(parent, name):
-        found = read_json_file(earlier / "result.json")
-        if isinstance(found, dict) and found.get("status") == "model_failure":
-            stopped.append((earlier, found))
+        if not given:
+            raise Blocked(f"the harness run in {folder} was stopped by a model failure and its "
+                          "step ended before it could start again; Continue starts a new try")
+    # The tries a failed model request stopped (this one too, when no restart was left), and of
+    # them those a new try followed: a backend-busy failure's apart from any other's.
+    stopped = stopped_tries(parent, name)
     restart_reasons = [{"try": earlier.name, "error": found.get("error"),
+                        "backend_busy": busy_failure(found),
                         "tokens_weighted": (found.get("tokens") or {}).get("weighted", 0),
                         "seconds": found.get("seconds", 0)} for earlier, found in stopped]
+    followed = restart_reasons[:-1] if record.get("model_failure") else restart_reasons
+    busy_restarts = sum(1 for reason in followed if reason["backend_busy"])
     status = record.get("status")
     if status == "model_failure":
         # No restart left (or runner.restart_on_model_failure was turned off meanwhile): the run
@@ -914,22 +997,61 @@ def run_harness(step, context):
         # the token cap's grace (cli_episode.CliEpisode.result_extras), or None: none was reached
         "grace": record.get("grace"),
         # runner.restart_on_model_failure: the tries a failed model request stopped, how many of
-        # them a new try followed, why each stopped, and what they spent (in no score or cap)
+        # them a new try followed (those after a backend-busy failure, which no cap counts, and the
+        # others), why each stopped, and what they spent (in no score or cap)
         "model_failures": len(stopped),
-        "restarts": len(stopped) - (1 if record.get("model_failure") else 0),
+        "restarts": len(followed),
+        "busy_restarts": busy_restarts,
+        "other_restarts": len(followed) - busy_restarts,
         "restart_reasons": restart_reasons,
         "wasted_tokens": round(sum(reason["tokens_weighted"] or 0 for reason in restart_reasons), 1),
         "wasted_seconds": round(sum(reason["seconds"] or 0 for reason in restart_reasons), 3),
     }
 
 
-def harness_try(parent, name, sandbox_root, context, restarts=None):
+def stopped_tries(parent, name):
+    """The tries of a run_harness step that a failed model request stopped, in order: [(folder,
+    its result.json)]."""
+    found = []
+    for earlier in numbered(parent, name):
+        result = read_json_file(earlier / "result.json")
+        if isinstance(result, dict) and result.get("status") == "model_failure":
+            found.append((earlier, result))
+    return found
+
+
+def busy_failure(result):
+    """Whether a try that a failed model request stopped (its result.json) met a backend-busy
+    failure (cli_episode.backend_busy): its record says so, or, for a try recorded before records
+    said so, its words do."""
+    from cli_episode import backend_busy
+
+    failure = result.get("model_failure") if isinstance(result, dict) else None
+    failure = failure if isinstance(failure, dict) else {}
+    if isinstance(failure.get("backend_busy"), bool):
+        return failure["backend_busy"]
+    return backend_busy(failure.get("error") or (result or {}).get("error"))
+
+
+def restart_left(parent, name, restart, cap):
+    """Whether a run whose latest try a failed model request stopped starts again: with
+    runner.restart_on_model_failure on (`restart`), while no more than `cap` of its stopped tries
+    (runner.max_model_failure_restarts; None: no limit) failed for another reason than a busy
+    backend (busy_failure), which never counts."""
+    if not restart:
+        return False
+    if cap is None:
+        return True
+    return sum(1 for _, result in stopped_tries(parent, name) if not busy_failure(result)) <= cap
+
+
+def harness_try(parent, name, sandbox_root, context, restart=False, cap=None):
     """The try folder of a run_harness step (SPEC_v2 5.5.2 point 1) and what to do with it:
     "finished" (its result.json says ok, limit, candidate_error or discarded), "resume"
     (unfinished, and its work folder is still in the sandbox) or "new". A try that a failed model
-    request stopped (model_failure) is followed by a new one while no more than `restarts` tries
-    have been so stopped (runner.max_model_failure_restarts; None: runner.restart_on_model_failure
-    is off), else it is "finished"."""
+    request stopped (model_failure) is followed by a new one while a restart is left (restart_left:
+    runner.restart_on_model_failure, `restart`, and runner.max_model_failure_restarts, `cap`), else
+    it is "finished"."""
     tries = numbered(parent, name)
     if tries:
         latest = tries[-1]
@@ -938,9 +1060,7 @@ def harness_try(parent, name, sandbox_root, context, restarts=None):
                                                                   "discarded"):
             return latest, "finished"
         if isinstance(result, dict) and result.get("status") == "model_failure":
-            stopped = sum(1 for earlier in tries
-                          if (read_json_file(earlier / "result.json") or {}).get("status") == "model_failure")
-            if restarts is None or stopped > restarts:
+            if not restart_left(parent, name, restart, cap):
                 return latest, "finished"
             folder = next_folder(parent, name)
             folder.mkdir(parents=True)
