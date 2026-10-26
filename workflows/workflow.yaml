@@ -215,8 +215,7 @@ flows:
       k: 4
       # The token caps (the user's rule, 2026-10-26): rounds before cap_from_round have
       # limits.problem_token_limit; from it, a run's cap is cap_factor x seed_cost of its problem,
-      # rounded to a whole number (steps.evaluation, setup), and the proposer's prompt lists them
-      # (texts.problem_caps).
+      # rounded to a whole number (steps.evaluation, setup); the proposer's prompt states the rule.
       cap_factor: 4
       cap_from_round: 3
       # The seed's mean cost per problem in round 1, as the cap counts it: the mean of
@@ -378,12 +377,9 @@ steps:
       problems: folders.problems
       papers: folders.papers
       runner: folders.runner
-      # Every run's limits and the cap's grace, as the prompt words them: the token cap of rounds 1
-      # and 2, and from cap_from_round each problem's own (cap_factor x seed_cost, listed).
-      token_limit: limits.problem_token_limit
-      cap_from_round: cap_from_round
+      # Every run's limits and the cap's grace, as the prompt words them: the token cap is
+      # cap_factor x the seed's mean on the problem (the user's wording, 2026-10-26).
       cap_factor: cap_factor
-      problem_caps: strip(texts.problem_caps)
       time_limit_hours: round(limits.problem_timeout_seconds / 3600)
       grace_seconds: limits.cap_grace_seconds
       max_parallel_calls: limits.max_parallel_calls
@@ -789,20 +785,6 @@ steps:
 texts:
   proposer_prompt:
     file: ../prompts/proposer.md
-  # Each problem's token cap from flows.search.variables.cap_from_round, as the proposer's prompt
-  # lists them ({problem_caps}): round(cap_factor x seed_cost) in weighted tokens, in the order of
-  # seed_cost (written out here, as the formulas cannot format a list; tests/test_shipped_workflow.py
-  # checks that it matches the caps the setup step works out).
-  problem_caps: 'answer-01: 100,363; answer-03: 58,399; answer-04: 175,364; answer-05: 41,544; answer-07:
-    73,326; answer-15: 912,301; answer-17: 117,814; answer-18: 66,952; answer-21: 466,190; answer-23: 73,314;
-    answer-28: 276,116; answer-29: 2,076,914; answer-30: 110,478; answer-32: 465,942; answer-36: 100,917;
-    answer-37: 87,753; answer-41: 170,372; answer-44: 61,351; answer-48: 58,310; answer-49: 117,608; answer-51:
-    154,394; answer-52: 226,621; answer-53: 86,918; answer-56: 105,868; answer-57: 180,934; proof-01: 105,558;
-    proof-02: 80,831; proof-03: 68,573; proof-04: 85,026; proof-06: 125,579; proof-07: 147,269; proof-09:
-    89,743; proof-10: 98,849; proof-12: 141,853; proof-14: 59,675; proof-16: 70,352; proof-18: 514,860; proof-19:
-    192,238; proof-21: 107,999; proof-22: 124,949; proof-24: 129,438; proof-27: 70,553; proof-31: 174,985;
-    proof-36: 72,462; proof-37: 113,223; proof-46: 96,214; proof-50: 86,193; proof-51: 82,216; proof-53: 79,257;
-    proof-54: 112,065'
   proposer_continue: 'Your session was interrupted and is now resumed. Your working folder is as you left
     it. Continue the task.
 

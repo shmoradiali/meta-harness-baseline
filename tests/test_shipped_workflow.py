@@ -360,11 +360,8 @@ class ProposerPromptTests(unittest.TestCase):
     def test_the_goal_the_limits_the_grace_and_where_a_harness_runs(self):
         text = self.sent()
         for words in ("The goal is the highest expected score.", "it is not bounded",
-                      "Every run has a token cap and a time limit of 12 hours of active time. The time limit "
-                      "is the same in every round.",
-                      "In rounds 01 and 02, every run had a cap of 10000000 weighted tokens. From round 3, "
-                      "each problem has its own cap: 4 times the seed's mean cost on that problem in round 01, "
-                      "counted the way the cap counts.",
+                      "Every run has a token cap and a time limit of 12 hours of active time. The token cap "
+                      "is now 4 times the seed's mean cost on that problem in round 01.",
                       "MH_TOKEN_LIMIT (the cap, in weighted tokens)",
                       "one grace period of 300 seconds", "MH_LIMIT_FILE", "scores 0, with no grace",
                       "Nothing that a stopped run left in its output file is judged.",
@@ -771,24 +768,15 @@ class CapTests(unittest.TestCase):
             scope = {**loaded.sections, **variables, "round": 3, "problem": {"base": base}}
             self.assertEqual(compute(setup, scope)["cap"], round(4 * cost), base)
 
-    def test_the_prompt_lists_every_problems_cap(self):
-        # From round 3 the proposer is told each problem's cap, as the setup step works it out.
+    def test_the_prompt_states_the_cap_rule(self):
+        # The user's wording (2026-10-26): one sentence, no list of the caps.
         loaded = shipped()
         variables = loaded.flows["search"]["variables"]
-        setup = inner(loaded, "evaluation", "setup")
-        caps = []
-        for base in variables["seed_cost"]:
-            scope = {**loaded.sections, **variables, "round": 3, "problem": {"base": base}}
-            caps.append(f"{base}: {compute(setup, scope)['cap']:,}")
-        self.assertEqual(loaded.texts["problem_caps"], "; ".join(caps))
         names = {**loaded.sections, **variables, "round": 3}
         values = {key: workflow.formula(text, names) for key, text in loaded.steps["proposal"]["values"].items()}
         text = workflow.render(loaded.texts["proposer_prompt"], values)
-        self.assertIn("From round 3, each problem has its own cap: 4 times the seed's mean cost on that problem in "
-                      "round 01, counted the way the cap counts. These caps, in weighted tokens, are: answer-01: "
-                      "100,363; answer-03: 58,399; ", text)
-        self.assertIn("; proof-53: 79,257; proof-54: 112,065. The harness is told its run's limits", text)
-        self.assertIn("answer-29: 2,076,914; ", text)
+        self.assertIn("The token cap is now 4 times the seed's mean cost on that problem in round 01.", text)
+        self.assertNotIn("answer-01: ", text)
         self.assertEqual(workflow.placeholders(text), [])
 
     @unittest.skipUnless(SEARCH_RECORDS.is_dir(), "the search's round 1 records are in the main checkout")
