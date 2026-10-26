@@ -4,7 +4,7 @@ the proposer (a Codex model) and what its prompt says of the rules the evaluator
 (MathArena's prompts byte for byte, rendered as MathArena rendered them, its parse and its
 attempts); the verdict, result and summary formulas (fractional scores, categories, the fixed
 reasons, the cap's grace and the restarts after a failed model request); the audit of the proof
-answers' verdicts; the cap of every round and MathArena's grace message; the calibrate flow, also
+answers' verdicts; each round's caps and MathArena's grace message; the calibrate flow, also
 end to end with a stand-in judge; what the proposer may read, and that nothing it reads names the
 benchmark, the records of an end-to-end run included. No model call."""
 import hashlib
@@ -116,9 +116,11 @@ class ShippedCheckTests(unittest.TestCase):
         self.assertEqual((calls["evaluation.judge"]["per_item"], calls["evaluation.judge"]["model"]), (3, "judge"))
         search = loaded.flows["search"]["variables"]
         self.assertEqual((search["k"], search["rounds"], search["seed_harness"]), (4, 10, "../seeds/baseline"))
-        # One cap for every round, no bound on the cost, nothing judged that a stopped run left.
-        for name in ("draft_counts", "cap_factor", "cost_ratio", "seed_cost", "seed_cost_default"):
+        # No bound on the cost, nothing judged that a stopped run left; the limit is the cap of
+        # rounds 1 and 2, then 4 x the seed's mean cost on each problem (CapTests).
+        for name in ("draft_counts", "cost_ratio"):
             self.assertNotIn(name, search)
+        self.assertEqual((search["cap_factor"], search["cap_from_round"]), (4, 3))
         self.assertNotIn("draft_counts", loaded.flows["calibrate"]["variables"])
         self.assertEqual(loaded.sections["limits"], {"problem_timeout_seconds": 43200,
                                                     "problem_token_limit": 10000000,
@@ -150,7 +152,9 @@ class ShippedCheckTests(unittest.TestCase):
         self.assertEqual([name for name in loaded.texts if re.match(r"(goal|call)_", name)], [])
         self.assertTrue(solver["tell_limits"])
         self.assertEqual(solver["limits"]["problem_token_limit"], "setup.cap")
-        self.assertEqual(inner(loaded, "evaluation", "setup")["compute"]["cap"], "limits.problem_token_limit")
+        self.assertEqual(inner(loaded, "evaluation", "setup")["compute"]["cap"],
+                         "limits.problem_token_limit if round < cap_from_round else round(cap_factor * "
+                         "get(seed_cost, problem.base, seed_cost_default))")
         self.assertEqual(solver["limits"]["cap_grace_seconds"], "limits.cap_grace_seconds")
         self.assertEqual(solver["cap_grace_message"], "texts.cap_grace_message")
         for name in ("judge.md", "judge_schema.json", "research_costopt.md"):
@@ -356,8 +360,12 @@ class ProposerPromptTests(unittest.TestCase):
     def test_the_goal_the_limits_the_grace_and_where_a_harness_runs(self):
         text = self.sent()
         for words in ("The goal is the highest expected score.", "it is not bounded",
-                      "a token cap of 10000000 weighted tokens and a time limit of 12 hours of active time, "
-                      "in every round",
+                      "Every run has a token cap and a time limit of 12 hours of active time. The time limit "
+                      "is the same in every round.",
+                      "In rounds 01 and 02, every run had a cap of 10000000 weighted tokens. From round 3, "
+                      "each problem has its own cap: 4 times the seed's mean cost on that problem in round 01, "
+                      "counted the way the cap counts.",
+                      "MH_TOKEN_LIMIT (the cap, in weighted tokens)",
                       "one grace period of 300 seconds", "MH_LIMIT_FILE", "scores 0, with no grace",
                       "Nothing that a stopped run left in its output file is judged.",
                       "draft.md (what a run stopped at a limit left in its output file, which is not judged)",
@@ -713,7 +721,7 @@ class SummaryTests(unittest.TestCase):
                          (1.0, round((1 / 9 + 0) / 2, 3)))
         self.assertEqual(summary["expected_cost"], round((400000 + 61400000 / 3 + 70000000) / 3, 3))
         self.assertEqual(summary["expected_cost_usd"], round((0.8 + 122.8 / 3 + 140) / 3, 3))
-        self.assertNotIn("cost_by_problem", summary)  # no cap is set from a round's costs
+        self.assertNotIn("cost_by_problem", summary)  # no round sets caps (seed_cost is in the file)
         self.assertEqual({key: summary[key] for key in ("problems", "runs", "discarded", "solved", "pass", "partial",
                                                         "reject", "capped", "limit_exceeded", "graced",
                                                         "measurement_uncertain", "restarts", "busy_restarts",
@@ -729,21 +737,76 @@ class SummaryTests(unittest.TestCase):
 
 
 class CapTests(unittest.TestCase):
-    """Every round's runs have the same cap, the limit (MathArena's $100), and its grace; the
-    grace's message is MathArena's, as the engine works out the step's formulas."""
+    """The runs of rounds 1 and 2 have the limit (MathArena's $100) as their cap; from round 3 a
+    run's cap is 4 times the seed's mean cost on its problem in round 1, as the cap counts it (the
+    user's rule, 2026-10-26), which the proposer's prompt lists; every cap has its grace, whose
+    message is MathArena's, as the engine works out the step's formulas."""
 
-    def test_every_round_has_the_limit_as_its_cap(self):
+    SEARCH_RECORDS = ROOT / "runs" / "search-20261025-astra" / "rounds" / "01" / "evaluation"
+
+    def test_the_limit_in_rounds_1_and_2_then_4_times_the_seeds_cost(self):
         loaded = shipped()
         variables = loaded.flows["search"]["variables"]
+        seed_cost, default = variables["seed_cost"], variables["seed_cost_default"]
         setup, solver = inner(loaded, "evaluation", "setup"), inner(loaded, "evaluation", "solver")
-        for round_number in (1, 2, 10):
-            for base in ("answer-01", "proof-02"):
-                with self.subTest(round=round_number, base=base):
-                    scope = {**loaded.sections, **variables, "round": round_number, "problem": {"base": base}}
-                    cap = compute(setup, scope)["cap"]
-                    limits = workflow.formula(solver["limits"], {**scope, "setup": {"cap": cap}})
-                    self.assertEqual(limits, {"problem_timeout_seconds": 43200, "problem_token_limit": 10000000,
-                                              "cap_grace_seconds": 300, "max_parallel_calls": 4})
+        # One seed cost for each of the 50 problems, and their mean for any other.
+        self.assertEqual(list(seed_cost), [p["id"] for p in workflow.problems_in(ROOT / "jobs")])
+        self.assertEqual(default, round(sum(seed_cost.values()) / len(seed_cost), 1))
+        self.assertEqual((seed_cost["answer-01"], seed_cost["answer-29"], seed_cost["proof-54"], default),
+                         (25090.7, 519228.5, 28016.2, 46980.1))
+        expected = {(number, base): 10000000 for number in (1, 2)
+                    for base in ("answer-01", "answer-29", "proof-54", "answer-99")}
+        for number in (3, 4, 10):
+            expected.update({(number, "answer-01"): 100363, (number, "answer-29"): 2076914,
+                             (number, "proof-54"): 112065, (number, "answer-99"): 187920})  # 4 x the mean
+        for (number, base), cap in expected.items():
+            with self.subTest(round=number, base=base):
+                scope = {**loaded.sections, **variables, "round": number, "problem": {"base": base}}
+                found = compute(setup, scope)["cap"]
+                self.assertEqual((found, type(found)), (cap, int))
+                limits = workflow.formula(solver["limits"], {**scope, "setup": {"cap": found}})
+                self.assertEqual(limits, {"problem_timeout_seconds": 43200, "problem_token_limit": cap,
+                                          "cap_grace_seconds": 300, "max_parallel_calls": 4})
+        for base, cost in seed_cost.items():
+            scope = {**loaded.sections, **variables, "round": 3, "problem": {"base": base}}
+            self.assertEqual(compute(setup, scope)["cap"], round(4 * cost), base)
+
+    def test_the_prompt_lists_every_problems_cap(self):
+        # From round 3 the proposer is told each problem's cap, as the setup step works it out.
+        loaded = shipped()
+        variables = loaded.flows["search"]["variables"]
+        setup = inner(loaded, "evaluation", "setup")
+        caps = []
+        for base in variables["seed_cost"]:
+            scope = {**loaded.sections, **variables, "round": 3, "problem": {"base": base}}
+            caps.append(f"{base}: {compute(setup, scope)['cap']:,}")
+        self.assertEqual(loaded.texts["problem_caps"], "; ".join(caps))
+        names = {**loaded.sections, **variables, "round": 3}
+        values = {key: workflow.formula(text, names) for key, text in loaded.steps["proposal"]["values"].items()}
+        text = workflow.render(loaded.texts["proposer_prompt"], values)
+        self.assertIn("From round 3, each problem has its own cap: 4 times the seed's mean cost on that problem in "
+                      "round 01, counted the way the cap counts. These caps, in weighted tokens, are: answer-01: "
+                      "100,363; answer-03: 58,399; ", text)
+        self.assertIn("; proof-53: 79,257; proof-54: 112,065. The harness is told its run's limits", text)
+        self.assertIn("answer-29: 2,076,914; ", text)
+        self.assertEqual(workflow.placeholders(text), [])
+
+    @unittest.skipUnless(SEARCH_RECORDS.is_dir(), "the search's round 1 records are in the main checkout")
+    def test_the_seed_costs_are_round_1s(self):
+        # Each problem's mean of what its cap counted (tokens.weighted) over round 1's runs whose
+        # measurement is valid and which were not discarded, to 0.1.
+        runs = {}
+        for path in sorted(self.SEARCH_RECORDS.glob("problem_*-c*.json")):
+            record = json.loads(path.read_text(encoding="utf-8"))
+            outputs = record["outputs"]
+            if record["status"] == "done" and outputs["result"]["measurement_valid"] is True \
+                    and not outputs["result"]["discarded"]:
+                base = re.fullmatch(r"problem_(.+)-c\d+\.json", path.name).group(1)
+                runs.setdefault(base, []).append(outputs["solver"]["tokens"]["weighted"])
+        means = {base: sum(found) / len(found) for base, found in runs.items()}
+        seed_cost = shipped().flows["search"]["variables"]["seed_cost"]
+        self.assertEqual(seed_cost, {base: round(means[base], 1) for base in seed_cost})
+        self.assertEqual(set(means), set(seed_cost))
 
     def test_the_grace_message_is_matharenas(self):
         # MathArena's cost_limit_grace_prompt (configs/competitions/arxiv/august.yaml and
@@ -878,7 +941,7 @@ class EndToEndTests(unittest.TestCase):
     does and writes its session files, the Claude Code judge), the real seed, the real launcher (its
     `codex sandbox` and work_mount's bubblewrap where this machine has them) and the real judge,
     verdict and result steps. The stand-ins' script says what each run does: in round 2 two runs
-    pass the token cap (the shipped 10,000,000 weighted tokens, as in round 1), one answers in its
+    pass the token cap (the shipped 10,000,000 weighted tokens of rounds 1 and 2), one answers in its
     grace (the seed resumes its session with the limit file's message) and one does not; the
     judge's first reply to one run is invalid. The stand-in judge answers the audit's prompt with
     canned text (no tag): every judged proof run's audit reads "unknown". The base model's Codex
@@ -986,7 +1049,7 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn("Finished: the flow search reached its end (round 2)", done.stdout, done.stderr)
         run = self.base / "run"
         variables = json.loads((run / "now.json").read_text(encoding="utf-8"))["variables"]
-        self.assertNotIn("seed_cost", variables)
+        self.assertEqual(variables["cap_from_round"], 3)  # both rounds' caps are the limit (below)
         index = json.loads((run / "rounds" / "index.json").read_text(encoding="utf-8"))
         first, second = (row["summary"]["evaluation"] for row in index["rounds"])
         figures = ("expected_performance", "performance_answer", "performance_proof", "pass", "partial", "reject",

@@ -45,7 +45,10 @@
 # from every score (the proposer's prompt names it); check it before using the handed-over harness.
 # Limits (the user's design, MathArena's): every run of every round has `limits`, MathArena's 12 h
 # of active time and $100 per run, 10,000,000 weighted tokens at $10 per million (the weighted
-# tokens of each finished request, compaction requests not counted). At the token cap the Codex
+# tokens of each finished request, compaction requests not counted), as its token cap in rounds 1
+# and 2; from round 3 (cap_from_round, the user's rule, 2026-10-26) a run's token cap is cap_factor
+# = 4 times the seed's mean on its problem in round 1 of what the cap counts (seed_cost, in the
+# search flow's variables), and the proposer's prompt lists these caps. At the token cap the Codex
 # calls that run are stopped, and the harness gets MathArena's one grace of 300 s, at most the time
 # left (limits.cap_grace_seconds): the limit file at MH_LIMIT_FILE tells it so, with MathArena's
 # message (texts.cap_grace_message). An answer it gives in that time is judged as any other; without
@@ -195,7 +198,9 @@ models:
       ANTHROPIC_CUSTOM_HEADERS: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-baseline/math-search-20261025-astra judge'
 limits:
   problem_timeout_seconds: 43200   # active time: MathArena's 12 h per run, without a grace
-  problem_token_limit: 10000000    # weighted: MathArena's $100 per run at $10 per million, every round
+  # weighted: MathArena's $100 per run at $10 per million, the cap of rounds 1 and 2 (from
+  # flows.search.variables.cap_from_round, each problem's own cap: setup in steps.evaluation)
+  problem_token_limit: 10000000
   # MathArena's grace at the cap: 300 s (at most the time left) for the answer, then a score of 0
   cap_grace_seconds: 300
   max_parallel_calls: 4   # Codex processes of a harness at once (each opens one root thread)
@@ -208,6 +213,72 @@ flows:
       seed_harness: ../seeds/baseline
       harness_to_evaluate: null
       k: 4
+      # The token caps (the user's rule, 2026-10-26): rounds before cap_from_round have
+      # limits.problem_token_limit; from it, a run's cap is cap_factor x seed_cost of its problem,
+      # rounded to a whole number (steps.evaluation, setup), and the proposer's prompt lists them
+      # (texts.problem_caps).
+      cap_factor: 4
+      cap_from_round: 3
+      # The seed's mean cost per problem in round 1, as the cap counts it: the mean of
+      # outputs.solver.tokens.weighted (the weighted tokens of each finished request, compaction
+      # requests not counted) over the problem's runs in this run's
+      # rounds/01/evaluation/problem_<id>-cK.json whose outputs.result.measurement_valid is true and
+      # whose outputs.result.discarded is false (all 200: 4 per problem), rounded to 0.1
+      # (worked out 2026-10-26).
+      seed_cost:
+        answer-01: 25090.7
+        answer-03: 14599.8
+        answer-04: 43840.9
+        answer-05: 10385.9
+        answer-07: 18331.5
+        answer-15: 228075.3
+        answer-17: 29453.4
+        answer-18: 16738.1
+        answer-21: 116547.6
+        answer-23: 18328.5
+        answer-28: 69029.1
+        answer-29: 519228.5
+        answer-30: 27619.5
+        answer-32: 116485.6
+        answer-36: 25229.3
+        answer-37: 21938.3
+        answer-41: 42593.1
+        answer-44: 15337.7
+        answer-48: 14577.5
+        answer-49: 29401.9
+        answer-51: 38598.4
+        answer-52: 56655.2
+        answer-53: 21729.5
+        answer-56: 26467.1
+        answer-57: 45233.4
+        proof-01: 26389.4
+        proof-02: 20207.8
+        proof-03: 17143.3
+        proof-04: 21256.5
+        proof-06: 31394.7
+        proof-07: 36817.3
+        proof-09: 22435.8
+        proof-10: 24712.2
+        proof-12: 35463.2
+        proof-14: 14918.7
+        proof-16: 17587.9
+        proof-18: 128715.1
+        proof-19: 48059.6
+        proof-21: 26999.8
+        proof-22: 31237.2
+        proof-24: 32359.6
+        proof-27: 17638.3
+        proof-31: 43746.2
+        proof-36: 18115.5
+        proof-37: 28305.8
+        proof-46: 24053.5
+        proof-50: 21548.2
+        proof-51: 20554.1
+        proof-53: 19814.3
+        proof-54: 28016.2
+      # The mean of the 50 above (round 1's expected cost, as the cap counts it), for safety: the
+      # base of the cap of a problem that seed_cost does not name.
+      seed_cost_default: 46980.1
       # (The web UI's reference figures are the calibrate flow's scoring_reference: rounds/index.json
       # records every variable of this flow, and the proposer reads it.)
     start: propose
@@ -307,8 +378,12 @@ steps:
       problems: folders.problems
       papers: folders.papers
       runner: folders.runner
-      # Every run's limits (the same in every round) and the cap's grace, as the prompt words them.
+      # Every run's limits and the cap's grace, as the prompt words them: the token cap of rounds 1
+      # and 2, and from cap_from_round each problem's own (cap_factor x seed_cost, listed).
       token_limit: limits.problem_token_limit
+      cap_from_round: cap_from_round
+      cap_factor: cap_factor
+      problem_caps: strip(texts.problem_caps)
       time_limit_hours: round(limits.problem_timeout_seconds / 3600)
       grace_seconds: limits.cap_grace_seconds
       max_parallel_calls: limits.max_parallel_calls
@@ -339,13 +414,15 @@ steps:
     # runner.adaptive_parallel is off; on, it starts fewer and adds more while the backend is not busy.
     parallel: 32
     do:
-    # Per run: the problem's kind and its weighted-token cap, the same in every round (limits).
+    # Per run: the problem's kind and its weighted-token cap: the limit before cap_from_round, then
+    # cap_factor x the seed's mean on that problem in round 1 (seed_cost), as a whole number.
     - id: setup
       title: Kind and cap
       kind: compute
       compute:
         proof: '"proof-" in problem.base'
-        cap: limits.problem_token_limit
+        cap: limits.problem_token_limit if round < cap_from_round else round(cap_factor * get(seed_cost,
+          problem.base, seed_cost_default))
     - id: solver
       title: Run the harness
       kind: run_harness
@@ -712,6 +789,20 @@ steps:
 texts:
   proposer_prompt:
     file: ../prompts/proposer.md
+  # Each problem's token cap from flows.search.variables.cap_from_round, as the proposer's prompt
+  # lists them ({problem_caps}): round(cap_factor x seed_cost) in weighted tokens, in the order of
+  # seed_cost (written out here, as the formulas cannot format a list; tests/test_shipped_workflow.py
+  # checks that it matches the caps the setup step works out).
+  problem_caps: 'answer-01: 100,363; answer-03: 58,399; answer-04: 175,364; answer-05: 41,544; answer-07:
+    73,326; answer-15: 912,301; answer-17: 117,814; answer-18: 66,952; answer-21: 466,190; answer-23: 73,314;
+    answer-28: 276,116; answer-29: 2,076,914; answer-30: 110,478; answer-32: 465,942; answer-36: 100,917;
+    answer-37: 87,753; answer-41: 170,372; answer-44: 61,351; answer-48: 58,310; answer-49: 117,608; answer-51:
+    154,394; answer-52: 226,621; answer-53: 86,918; answer-56: 105,868; answer-57: 180,934; proof-01: 105,558;
+    proof-02: 80,831; proof-03: 68,573; proof-04: 85,026; proof-06: 125,579; proof-07: 147,269; proof-09:
+    89,743; proof-10: 98,849; proof-12: 141,853; proof-14: 59,675; proof-16: 70,352; proof-18: 514,860; proof-19:
+    192,238; proof-21: 107,999; proof-22: 124,949; proof-24: 129,438; proof-27: 70,553; proof-31: 174,985;
+    proof-36: 72,462; proof-37: 113,223; proof-46: 96,214; proof-50: 86,193; proof-51: 82,216; proof-53: 79,257;
+    proof-54: 112,065'
   proposer_continue: 'Your session was interrupted and is now resumed. Your working folder is as you left
     it. Continue the task.
 

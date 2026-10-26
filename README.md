@@ -77,9 +77,13 @@ workflow:
 - The figures are matharena.ai's: expected performance, the mean over problems of the mean run
   score, and expected cost, the same of the run cost (weighted tokens, and USD at $10 per million).
   The goal: the highest expected performance; the cost is reported, not bounded.
-- The limits, MathArena's, in every round: 12 hours of active time and $100 (10,000,000 weighted
+- The limits, MathArena's: 12 hours of active time in every round, and $100 (10,000,000 weighted
   tokens, of what the cap counts: `tokens.weighted`, each finished request, compaction requests
-  not counted; the cost, `spent`, counts them) per run. The harness is told them (`tell_limits`).
+  not counted; the cost, `spent`, counts them) per run in rounds 1 and 2. From round 3
+  (`cap_from_round`, the user's rule, 2026-10-26) a run's token cap is 4 times (`cap_factor`) the
+  seed's mean on its problem in round 1 of what the cap counts (`seed_cost`, the search flow's
+  variables), and the proposer's prompt lists these caps (`texts.problem_caps`). The harness is
+  told its limits (`tell_limits`).
   The evaluator meters each model request as it ends, `codex exec` ones too (from the counter
   Codex saves after each response). At the token cap it stops the Codex calls that run, mid-turn
   if need be, but not the harness, which gets MathArena's one grace of 300 seconds, at most the
@@ -791,9 +795,9 @@ stderr error lines) say the provider or the connection is unavailable (5xx, 429 
 overloaded, "at capacity", a stream, connection or network error, a timeout; Codex's own
 `Reconnecting...` notices too), the harness's next Codex process starts no sooner than the last of
 `runner.retries.waits_seconds` later (60 seconds in `workflow.yaml`). `limits.problem_token_limit`
-is weighted tokens over all its calls (on this branch the same 10,000,000 for every run of every
-round), counted as each model request ends, `codex exec` ones too (the current harness contract,
-above). When the time limit is exceeded the harness run is stopped at once, mid-turn too, and
+is weighted tokens over all its calls (on this branch 10,000,000 for every run of rounds 1 and 2,
+then each problem's own cap, the setup step's `cap`), counted as each model request ends, `codex
+exec` ones too (the current harness contract, above). When the time limit is exceeded the harness run is stopped at once, mid-turn too, and
 returns no text; so is a run at its token cap without `limits.cap_grace_seconds`, and with one
 (300 on this branch) at the end of its grace unless it answered in it (the harness contract,
 above). A stopped run is `LIMIT_EXCEEDED` in `workflow.yaml`: the step's `draft` file
@@ -1496,7 +1500,7 @@ says of the evaluator's rules (every fixed setting with its value, where childre
 the limits, the cap's grace, what becomes of a failed model request), the Codex proposer's settings,
 MathArena's judge prompts byte for byte and two of its recorded judge prompts rendered
 byte for byte, the verdict, result and summary formulas, the audit of the proof answers (its step,
-the reading of its reply, its figures), the cap of every round and MathArena's grace message, the
+the reading of its reply, its figures), each round's caps and MathArena's grace message, the
 calibrate flow end to end with a stand-in judge, the search flow end to end (`run.py search`, 2
 rounds of k = 2 runs of two problems, on the web UI demo's stand-ins of `codex exec` (the base
 model and the proposer) and Claude Code, through the real launcher: a run past its cap that
