@@ -64,9 +64,10 @@ MODEL_PRICES = {
     "gpt-6.1-sol": dict(zip(PRICES, (2.0, 0.1, 2.5, 10.0))),
     "gpt-6-astra": dict(zip(PRICES, (10.0, 1.0, 12.5, 50.0))),
 }
-KINDS = ("copy", "for_each", "run_harness", "ask", "compute", "choose", "trash")
-INNER_KINDS = ("run_harness", "ask", "compute", "copy")  # the kinds a for_each may run per item
-AGGREGATES = ("count", "sum", "mean", "max", "min", "distinct")
+KINDS = ("copy", "for_each", "run_harness", "build", "run_program", "ask", "compute", "choose",
+         "trash")
+INNER_KINDS = ("run_harness", "run_program", "ask", "compute", "copy")  # a for_each runs these per item
+AGGREGATES = ("count", "sum", "mean", "geomean", "max", "min", "distinct")
 # Names formulas give a meaning of their own.
 RESERVED = ("step", "true", "false", "none", "True", "False", "None")
 WALK_LIMIT = 1000  # nodes a dry walk visits before it says the flow may never end
@@ -211,6 +212,10 @@ KIND_KEYS = {
             "retry_previous": None, "resume_session": True, "session_scope": "step", "continue_prompt": None,
             "lost_prompt": None, "incomplete_prompt": None, "environment_prompt": None},
     "compute": {"compute": REQUIRED, "outputs": None},
+    # The code search's program steps (program.py): a build of the candidate, and one run of it.
+    "build": {"program": REQUIRED, "timeout_seconds": 0, "produces": "solver"},
+    "run_program": {"program": REQUIRED, "executable": "solver", "input": REQUIRED, "limits": {},
+                    "cpus": 1, "check": None, "profile": False},
     "choose": {"candidates": REQUIRED, "order": REQUIRED, "copy": None},
     "trash": {"folder": REQUIRED, "keep": [], "to": None},
 }
@@ -331,6 +336,14 @@ RUNNER_KEYS = {
     # for the models with sub_agents: true (run.py adds agents.default_subagent_reasoning_effort)
     "codex_sub_agents": {"agents.enabled": True, "features.multi_agent_v2.enabled": True},
     "network_sites": [],
+    # The program steps (program.py): the read-only folders a build and a run see, whose bin/
+    # goes first on PATH (the toolchain); the cores runs are pinned to, one run per core (auto:
+    # every core but the first two); the profiler of a profiled run (auto: perf when the kernel
+    # allows it, else gperftools; perf, gperftools or none); its samples per second of CPU time;
+    # where a run's working folder is made (a local disk); how much of an output is kept; the
+    # largest file a program may write (GiB; 0: no limit).
+    "program": {"tool_roots": [], "cpus": "auto", "profiler": "auto", "profile_frequency": 1000,
+                "scratch": "/tmp", "keep_output_bytes": 4096, "max_output_gib": 0},
     "repository_readable": [],
     "never_readable": [],
 }
@@ -343,6 +356,10 @@ OUTPUTS = {
                     "folder", "draft", "profile", "grace", "model_failures", "restarts",
                     "busy_restarts", "other_restarts", "restart_reasons", "wasted_tokens",
                     "wasted_seconds"),
+    "build": ("status", "folder", "seconds", "error", "log"),
+    "run_program": ("status", "correct", "verdict", "seconds", "user_seconds", "sys_seconds",
+                    "cpu_seconds", "max_rss_mb", "exit_code", "signal", "cpus_exceeded", "cores",
+                    "error", "folder", "profile"),
     "ask": ("text", "attempts", "failed_attempts", "workspace", "folder", "calls", "session",
             "model", "effort"),
     "choose": ("round", "folder", "files", "ranking"),
@@ -354,6 +371,7 @@ ITEM_FIELDS = ("id", "file", "sha256", "text")  # an item of problems_in(...)
 OPEN_ITEM_CALLS = ("repeat(", "assign(")
 # The fields of a step that hold formulas (README.md, "Formulas"); lists and mappings of them too.
 FORMULA_FIELDS = ("if", "items", "from", "harness", "problem", "limits", "workspace", "folder",
+                  "program", "input", "check", "profile", "cpus", "timeout_seconds",
                   "prompt", "continue_prompt", "lost_prompt", "incomplete_prompt",
                   "environment_prompt", "schema", "retry_prompt", "draft", "cap_grace_message")
 FORMULA_LISTS = ("reads", "writes", "must_exist")
@@ -1707,13 +1725,14 @@ def check_for_each(workflow, warn, where, step):
         extra = [word for word in (rule if isinstance(rule, dict) else {})
                  if word not in AGGREGATES and word not in ("where", "by", "per")]
         if len(kinds) != 1 or extra:
-            warn(f"{place} must be one of {{count: F}}, {{sum: F}}, {{mean: F}}, {{max: F}}, "
-                 "{min: F}, {distinct: F}, with an optional where: F and an optional by: G (one "
-                 "figure per value of G) or per: G (mean only: the mean of the groups' means)", place)
+            warn(f"{place} must be one of {{count: F}}, {{sum: F}}, {{mean: F}}, {{geomean: F}}, "
+                 "{max: F}, {min: F}, {distinct: F}, with an optional where: F and an optional by: G "
+                 "(one figure per value of G) or per: G (mean or geomean only: the mean of the "
+                 "groups' means)", place)
         elif isinstance(rule, dict) and "by" in rule and "per" in rule:
             warn(f"{place}: by and per exclude each other", place)
-        elif isinstance(rule, dict) and "per" in rule and kinds != ["mean"]:
-            warn(f"{place}: per goes with mean only", place)
+        elif isinstance(rule, dict) and "per" in rule and kinds not in (["mean"], ["geomean"]):
+            warn(f"{place}: per goes with mean or geomean only", place)
     if not isinstance(step.get("index", {}), dict):
         warn(f"{where}.index must be a mapping of columns to formulas", f"{where}.index")
 
@@ -2023,8 +2042,30 @@ def check_trash(workflow, warn, where, step):
         warn(f"{where}.keep must be a list of names", f"{where}.keep")
 
 
+def check_build(workflow, warn, where, step):
+    produces = step.get("produces", "solver")
+    if not isinstance(produces, str) or not produces or "/" in produces:
+        warn(f"{where}.produces must be a file name", f"{where}.produces")
+
+
+def check_run_program(workflow, warn, where, step):
+    executable = step.get("executable", "solver")
+    if not isinstance(executable, str) or not executable or "/" in executable:
+        warn(f"{where}.executable must be a file name", f"{where}.executable")
+    limits = step.get("limits", {})
+    if isinstance(limits, dict):
+        for key in limits:
+            if key not in ("timeout_seconds", "memory_gib"):
+                warn(f"{where}.limits.{key} is not a limit (timeout_seconds, memory_gib)",
+                     f"{where}.limits.{key}")
+    elif not isinstance(limits, str):
+        warn(f"{where}.limits must be a mapping of timeout_seconds and memory_gib", f"{where}.limits")
+
+
 CHECKS = {
     "copy": check_copy,
+    "build": check_build,
+    "run_program": check_run_program,
     "for_each": check_for_each,
     "run_harness": check_run_harness,
     "ask": check_ask,

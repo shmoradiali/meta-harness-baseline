@@ -1,0 +1,247 @@
+{
+  "instances": {
+    "acyc-mix-3k": {
+      "bytes": 8650786,
+      "family": "acyc-mix",
+      "m": 262144,
+      "n": 16384,
+      "recipe": "spacyc 16384 262144 961 -lm-3000 -ll7000",
+      "sha256": "63fac1961c3d3cf0c63f4284f0b20acf7459e84a8bb31de6aea183ab19bcbcb0",
+      "source": 1
+    },
+    "acyc-mix-6k": {
+      "bytes": 8650786,
+      "family": "acyc-mix",
+      "m": 262144,
+      "n": 16384,
+      "recipe": "spacyc 16384 262144 663 -lm-6000 -ll4000",
+      "sha256": "477e16961f7a49ee06653c3cef27204eb259b2b125c8188c2e6033ac1016078b",
+      "source": 1
+    },
+    "acyc-neg-16k": {
+      "bytes": 8650786,
+      "family": "acyc-neg",
+      "m": 262144,
+      "n": 16384,
+      "recipe": "spacyc 16384 262144 661 -lm-10000 -ll0 -cl-1",
+      "sha256": "0cb79e17858d9c17461bd96cee1e5c361c9786b2013fef7a9e9b5bd54477e6f3",
+      "source": 1
+    },
+    "acyc-neg-32k": {
+      "bytes": 17301538,
+      "family": "acyc-neg",
+      "m": 524288,
+      "n": 32768,
+      "recipe": "spacyc 32768 524288 761 -lm-10000 -ll0 -cl-1",
+      "sha256": "dd20dc139de22309ba92a1a45a99dc8f487db95aea90553543362ed70d526248",
+      "source": 1
+    },
+    "acyc-neg-8k": {
+      "bytes": 4325410,
+      "family": "acyc-neg",
+      "m": 131072,
+      "n": 8192,
+      "recipe": "spacyc 8192 131072 561 -lm-10000 -ll0 -cl-1",
+      "sha256": "b5611c43b7841dc757abc8f3317b04d5bd542b5dfc712b17d4b31b3fa838d62c",
+      "source": 1
+    },
+    "aug-bfct": {
+      "bytes": 3933879,
+      "family": "aug",
+      "m": 209982,
+      "n": 27999,
+      "recipe": "augmented(bad_bfct(k=7000), seed 21)",
+      "sha256": "5650db697af162140c6645c86a455c8d004bb37d3272ddb6498df10c913fa4f3",
+      "source": 20572
+    },
+    "aug-dfs": {
+      "bytes": 4413427,
+      "family": "aug",
+      "m": 239982,
+      "n": 20000,
+      "recipe": "augmented(bad_dfs(k=10000), seed 25)",
+      "sha256": "64327efcb72ec2691e52bf0be69e3f42241522f67c210f23406598173ebe5ebb",
+      "source": 9195
+    },
+    "aug-gor": {
+      "bytes": 4747374,
+      "family": "aug",
+      "m": 251994,
+      "n": 28001,
+      "recipe": "augmented(bad_gor(k=14000), seed 22)",
+      "sha256": "b48fc28190281af0ca2dd148f28e272f386bfce50d4e54e85531282c87050eee",
+      "source": 1613
+    },
+    "aug-rd": {
+      "bytes": 3300573,
+      "family": "aug",
+      "m": 179988,
+      "n": 20000,
+      "recipe": "augmented(bad_rd(k=10000), seed 23)",
+      "sha256": "b99f7720671f313bc8f6e02828b084a53417d868e8540f127415cbfdfabeaaf0",
+      "source": 7911
+    },
+    "aug-rdb": {
+      "bytes": 4440668,
+      "family": "aug",
+      "m": 239988,
+      "n": 24001,
+      "recipe": "augmented(bad_rdb(k=8000), seed 24)",
+      "sha256": "9432a590cd776407670cb228f41804a4cf000fba8f9be0813232191d540833ed",
+      "source": 9664
+    },
+    "bad-bfct": {
+      "bytes": 1674064,
+      "family": "bad-bfct",
+      "m": 99997,
+      "n": 79999,
+      "recipe": "bad_bfct(k=20000)",
+      "sha256": "5e3d3bc41e7208e116d7a26fcdb28c9e33b23d697879b546e980ac443334a765",
+      "source": 59998
+    },
+    "bad-dfs": {
+      "bytes": 37555560,
+      "family": "bad-dfs",
+      "m": 1999997,
+      "n": 1000000,
+      "recipe": "bad_dfs(k=500000)",
+      "sha256": "0d8465253ba94b5cc34d9da342bf9ba2ef9e4b2af39a82bca1c31783a37457be",
+      "source": 1
+    },
+    "bad-gor": {
+      "bytes": 1021138,
+      "family": "bad-gor",
+      "m": 59999,
+      "n": 40001,
+      "recipe": "bad_gor(k=20000)",
+      "sha256": "00bd48eb44eb5a36a9675633986a7045cfb1bb9ec232306aaeffee682475bc45",
+      "source": 1
+    },
+    "bad-rd": {
+      "bytes": 27666678,
+      "family": "bad-rd",
+      "m": 1499998,
+      "n": 1000000,
+      "recipe": "bad_rd(k=500000)",
+      "sha256": "9dc4ac0a2ccd70844c8222398ae59e5ff1a806e37b861acd03bbde432f03abe0",
+      "source": 1
+    },
+    "bad-rdb": {
+      "bytes": 1641122,
+      "family": "bad-rdb",
+      "m": 99998,
+      "n": 60001,
+      "recipe": "bad_rdb(k=20000)",
+      "sha256": "f6fc896749a67824e88db925241e045d21b970872cf3cdbf3096f4b78303ea93",
+      "source": 1
+    },
+    "grid-nhard-1024": {
+      "bytes": 8593762,
+      "family": "grid-nhard",
+      "m": 260416,
+      "n": 32769,
+      "recipe": "spgrid 1024 32 311 -cc -cl1 -cm1 -ax64 -im-10000 -il-1000 -ix5 -ih5 -in0",
+      "sha256": "be715fb339af4c19e5f3f3fad95980d1537b842275088a4bf2eb7e12f1adc102",
+      "source": 32769
+    },
+    "grid-nhard-256": {
+      "bytes": 2105698,
+      "family": "grid-nhard",
+      "m": 63808,
+      "n": 8193,
+      "recipe": "spgrid 256 32 111 -cc -cl1 -cm1 -ax64 -im-10000 -il-1000 -ix5 -ih5 -in0",
+      "sha256": "f475ca6194c888fbced59fb9d166ebdb9664c2c13bd7f7b124071f6373570f0e",
+      "source": 8193
+    },
+    "grid-nhard-512": {
+      "bytes": 4268386,
+      "family": "grid-nhard",
+      "m": 129344,
+      "n": 16385,
+      "recipe": "spgrid 512 32 211 -cc -cl1 -cm1 -ax64 -im-10000 -il-1000 -ix5 -ih5 -in0",
+      "sha256": "23ef2f1abc46ffd663e06e4f31ed5d133b856f6fe74f8df521a60212193cc4b8",
+      "source": 16385
+    },
+    "grid-sq-nc": {
+      "bytes": 25952290,
+      "family": "grid-sq-nc",
+      "m": 786432,
+      "n": 262145,
+      "recipe": "spgrid 512 512 111 -cl32000 -cm-1000",
+      "sha256": "3a3a68a0fec6f0b7375d90908bdd35884b13d067067fcdd251237e170d1681f1",
+      "source": 262145
+    },
+    "planted-few": {
+      "bytes": 4459381,
+      "family": "planted",
+      "m": 212992,
+      "n": 65537,
+      "recipe": "spgrid 256 256 35 -cl32000 -cm0; 4 cycles of 4096 nodes, length -1 each; potentials 0 .. 1000000",
+      "sha256": "6a8a2687c1dfdb283514021bceae0c19260376abea4944f179feb65a3eaee90b",
+      "source": 65537
+    },
+    "planted-ham": {
+      "bytes": 5489080,
+      "family": "planted",
+      "m": 262144,
+      "n": 65537,
+      "recipe": "spgrid 256 256 37 -cl32000 -cm0; 1 cycle through every node but the source, length -1; potentials 0 .. 1000000",
+      "sha256": "39c4075bfb9fa4c3165d291a559e7cd021cd3b0bfb078334b3bfc3127305c559",
+      "source": 65537
+    },
+    "planted-long": {
+      "bytes": 23542382,
+      "family": "planted",
+      "m": 1049576,
+      "n": 262144,
+      "recipe": "sprand 262144 1048576 31 -ll32000 -cl1; 1 cycle of 1000 nodes, length -1; potentials 0 .. 1000000",
+      "sha256": "899aa99a23de1205ea512b720ef7abc6b7b790e05c7160d937b3f8793e1097af",
+      "source": 1
+    },
+    "planted-zero": {
+      "bytes": 23540822,
+      "family": "planted",
+      "m": 1049576,
+      "n": 262144,
+      "recipe": "sprand 262144 1048576 33 -ll32000 -cl1; 1 cycle of 1000 nodes, length 0; potentials 0 .. 1000000",
+      "sha256": "c24a0752b07f118cd7672b0ef2ee3eabc83792e49b235edfdd301711c01111a9",
+      "source": 1
+    },
+    "rand-nc-4k": {
+      "bytes": 43253794,
+      "family": "rand-nc",
+      "m": 1310720,
+      "n": 262144,
+      "recipe": "sprand 262144 1310720 11 -lm-4000 -ll32000",
+      "sha256": "655fd69c29f941e6f225a953cfb91ff9b53929e6358b3cd34f1e475abb76765e",
+      "source": 1
+    },
+    "rand-nc-64k": {
+      "bytes": 43253794,
+      "family": "rand-nc",
+      "m": 1310720,
+      "n": 262144,
+      "recipe": "sprand 262144 1310720 13 -lm-64000 -ll32000",
+      "sha256": "9477ca04f563938d3d14e23087e5a67c10cf76e0fbcf727055ec6c155c3603ec",
+      "source": 1
+    },
+    "rand-pot-128k": {
+      "bytes": 17301538,
+      "family": "rand-pot",
+      "m": 524288,
+      "n": 131072,
+      "recipe": "sprand 131072 524288 961 -pl1000000 -cl1",
+      "sha256": "acfab77a027e9b38dbad81e21cb991d5195aeb43ce3f523ca94e991d3244ce55",
+      "source": 1
+    },
+    "rand-pot-1m": {
+      "bytes": 138412066,
+      "family": "rand-pot",
+      "m": 4194304,
+      "n": 1048576,
+      "recipe": "sprand 1048576 4194304 963 -pl10000 -cl1",
+      "sha256": "d54d5b9335435006a7cf7adeda9995f598c213f0dd2eb90bc3773b10c99a6ef5",
+      "source": 1
+    }
+  }
+}

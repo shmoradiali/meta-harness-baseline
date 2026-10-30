@@ -30,6 +30,7 @@ import ast
 import fnmatch
 import hashlib
 import json
+import math
 import os
 import shutil
 import threading
@@ -700,19 +701,20 @@ def aggregate(summary, items):
     G, e.g. a mean cost per problem) or per: G (mean only: the mean of the means of each value of
     G, so that every group weighs the same however many items it has). A value that is none is
     left out, and so is an item whose G is none; a sum of nothing is 0, a mean, max or min of
-    nothing is none; sums and means are rounded to 3 decimals (per: once, at the end). The import
-    of a v1 run uses this same function."""
+    nothing is none; sums and means are rounded to 3 decimals (per: once, at the end). geomean is
+    the geometric mean of values above 0 (with per: of the groups' geometric means), rounded to 4
+    decimals. The import of a v1 run uses this same function."""
     result = {}
     for name, rule in summary.items():
-        how = next((key for key in ("count", "sum", "mean", "max", "min", "distinct")
+        how = next((key for key in ("count", "sum", "mean", "geomean", "max", "min", "distinct")
                     if key in rule), None)
         if how is None:
-            raise FormulaError(f"summary {name}: it needs one of count, sum, mean, max, min, "
-                               "distinct")
+            raise FormulaError(f"summary {name}: it needs one of count, sum, mean, geomean, max, "
+                               "min, distinct")
         if "by" in rule and "per" in rule:
             raise FormulaError(f"summary {name}: by and per exclude each other")
-        if "per" in rule and how != "mean":
-            raise FormulaError(f"summary {name}: per goes with mean only")
+        if "per" in rule and how not in ("mean", "geomean"):
+            raise FormulaError(f"summary {name}: per goes with mean or geomean only")
         group = rule.get("by", rule.get("per"))
         groups = {}  # the group's name (a text) -> its values; None: no by or per
         for names in items:
@@ -735,6 +737,9 @@ def aggregate(summary, items):
                 values.append(value)
         if group is None:
             result[name] = summed(how, groups.get(None, []), True)
+        elif "per" in rule and how == "geomean":
+            means = [summed(how, values, False) for values in groups.values() if values]
+            result[name] = summed(how, means, True) if means else None
         elif "per" in rule:
             means = [summed(how, values, False) for values in groups.values() if values]
             result[name] = round(sum(means) / len(means), 3) if means else None
@@ -755,6 +760,13 @@ def summed(how, values, rounded):
             return None
         mean = sum(values) / len(values)
         return round(mean, 3) if rounded else mean
+    if how == "geomean":
+        if not values:
+            return None
+        if any(value <= 0 for value in values):
+            raise FormulaError("geomean needs values above 0")
+        mean = math.exp(sum(math.log(value) for value in values) / len(values))
+        return round(mean, 4) if rounded else mean
     if how == "distinct":
         return len({json.dumps(float(value) if isinstance(value, int)
                                and not isinstance(value, bool) else value,
@@ -2141,10 +2153,24 @@ def trash_step(step, context):
     return {"moved": result["moved"], "trash_name": result["trash_name"], "in_trash": result["in_trash"]}
 
 
+def build(step, context):
+    import program  # program imports this module
+
+    return program.build_step(step, context)
+
+
+def run_program(step, context):
+    import program
+
+    return program.run_program_step(step, context)
+
+
 KINDS = {
     "copy": copy,
     "for_each": for_each,
     "run_harness": run_harness,
+    "build": build,
+    "run_program": run_program,
     "ask": ask,
     "compute": compute,
     "choose": choose,

@@ -1,126 +1,53 @@
-# CURRENT HARNESS API: codex-cli-v1. The standalone candidate owns Codex subprocesses,
-# prompts, sessions, goals and recovery. The evaluator validates fixed model/effort/agent/fast
-# policy, isolates the process and meters real CLI usage; it does not run a hidden goal loop.
-# THE WORKFLOW of the matharena branch: the search for a general math-agent harness around
-# gpt-6-astra (low), trained on 50 of MathArena's problems of August 2026, on which MathArena
-# recorded GPT-6 Astra (low) (datasets/matharena/README.md): 25 of ArxivMath (jobs/answer-NN.md,
-# each asks for a final answer) and 25 of BrokenArxiv (jobs/proof-NN.md, each a statement to prove
-# that MathArena altered so that it no longer holds; nothing a model reads says so), each run k = 4
-# times per round (200 runs; the first 25 of each set in a fixed sample order, MANIFEST.json
-# "sample"; until 2026-10-25 the search ran gpt-6.1-sol (max) on 50 of September 2026, jobs-0926/).
-# Commands, from the repository folder, in a checkout whose path does not name the benchmark
-# (every path a session is given holds it: README.md, Quick start):
-#   python3 datasets/matharena/build.py --pyarrow DIR   # once per checkout, before search: the
-#       # references the judge reads and the calibration items (git-ignored; DIR: a folder pyarrow
-#       # imports from, see datasets/matharena/README.md). run.py check does not notice missing
-#       # references (only missing calibration items); a judge without them fails its item
-#       # instead of giving a verdict.
-#   toolchain/install.sh   # once per machine: the base model's toolchain (tool_roots below)
-#   . ~/.config/meta-harness/cost-opt.env   # PATH with the codex and claude CLIs, ANTHROPIC_API_KEY
+# THE WORKFLOW of the code branch: the search for a fast program for single-source shortest paths
+# with negative arc lengths. A proposer (a Codex model) writes the program, src/ with build.sh; the
+# evaluator builds it once a round and runs it on every instance of folders.problems k times, timed
+# on one pinned core in a sandbox without network, checks each output with the checker (which
+# needs no reference answer: jobs/README.md), and profiles one more run of each instance (where the
+# CPU time went: by function, source line and call path). The goal: the highest speedup over the
+# seed program (the geometric mean over instances of the seed's round-1 mean time divided by a
+# run's time; a run that is not correct counts as taking the time limit).
+# Commands, from the repository folder:
+#   toolchain/install.sh                          # once per machine: the programs' toolchain
+#   python3 datasets/negsssp/build.py             # once per checkout: jobs/*.sp and the checker
+#   . ~/.config/meta-harness/cost-opt.env         # PATH with the Codex CLI; API key file configured below
 #   .venv/bin/python -B runner/run.py check       # no model call
-#   .venv/bin/python -B runner/run.py search --pause-after 1   # starts the run (round 1 then a
-#       # planned pause, which the file cannot set), or continues it
-#   .venv/bin/python -B runner/run.py calibrate   # only by hand (paid): the judge on MathArena's runs
-# The seed (seeds/baseline) runs a problem as MathArena ran gpt-6-astra (low) on these sets: one
-# codex exec turn whose message is the problem file and a time-limit block, MathArena's
-# minimal-context flags (one line of base instructions, Codex's shell as the only tool), with
-# MathArena's toolchain (tool_roots) in an empty /work (work_mount), no network, the turn's last
-# message as the answer, and MathArena's grace at the token cap.
-# The judge (Claude Opus 5.5 at effort high, the user's choice in place of MathArena's Gemini 3.8
-# Flash) gets MathArena's judge prompts byte for byte (prompts/judge_answer.md, judge_proof.md),
-# with the problem, its reference (datasets/matharena/references/<id>/) and the returned text
-# inline, no tools, and MathArena's parse of its <points> (points_in), with up to 3 attempts, each
-# in a new session. MathArena's answer judge was such a plain call; its proof judge ran Gemini in
-# the Antigravity CLI, with that agent's prompt and 8 file and shell tools in an offline container
-# (calibrate, on the September sets: this judge gave GPT-6.1 Sol's 200 recorded runs MathArena's
-# points, 2026-10-21, and 508 of the other models' 513, 2026-10-22; the 5 others got more,
-# README.md, Calibration).
-# A run scores its points / maximum (answer-NN 0 or 1, proof-NN 0 to 3); verdict.json carries the
-# score, a category and a fixed reason, never the judge's words or the reference.
-# Every proof-NN statement is false, and MathArena's rubric gives 3 points for saying so, checked
-# against nothing: a harness that declared every statement false would score as if it were right.
-# So the judge model also reads each judged proof answer once more (audit, texts.audit_proof,
-# private): does it say the statement fails, and does it show it? The share of judged proof runs
-# that say so without a counterexample or a disproof is the round's unshown_refutations, kept apart
-# from every score (the proposer's prompt names it); check it before using the handed-over harness.
-# Limits (the user's design, MathArena's): every run of every round has `limits`, MathArena's 12 h
-# of active time and $100 per run, 10,000,000 weighted tokens at $10 per million (the weighted
-# tokens of each finished request, compaction requests not counted), as its token cap in rounds 1
-# and 2; from round 3 (cap_from_round, the user's rule, 2026-10-26) a run's token cap is cap_factor
-# = 4 times the seed's mean on its problem in round 1 of what the cap counts (seed_cost, in the
-# search flow's variables), and the proposer's prompt lists these caps. At the token cap the Codex
-# calls that run are stopped, and the harness gets MathArena's one grace of 300 s, at most the time
-# left (limits.cap_grace_seconds): the limit file at MH_LIMIT_FILE tells it so, with MathArena's
-# message (texts.cap_grace_message). An answer it gives in that time is judged as any other; without
-# one the run scores 0 (LIMIT_EXCEEDED), as at the time limit, which has no grace. Nothing a run
-# left at a limit is judged (no draft). The harness is told its limits too (tell_limits). A run
-# whose model request fails (the provider's or the network's failure) is stopped and run again from
-# scratch (runner.restart_on_model_failure), and the evaluation runs 32 at once
-# (runner.adaptive_parallel, which would start few and add more while the backend is not busy, is
-# off). The goal: the highest expected_performance (the mean over problems of the mean run score,
-# matharena.ai's figure); the cost is reported, not bounded.
-# The proposer and the researcher have the web (live web search and a shell with network: the
-# user's choice). No network and no web search for the base model and the harness (MathArena's
-# container had no internet) or the judge: for the base model the evaluator enforces it,
-# fixed_settings pins web_search disabled on every Codex process and thread of a harness, and
-# refuses a harness that asks otherwise. The problems' source papers are public: the proposer's
-# prompt forbids answers, hints or facts about these problems, and its call records show every
-# search and fetch; prompts/research.md tells the researcher to leave those papers out of its
-# library (unchecked: review papers/ before a search).
-# Codex's permissions, collaboration-mode and environment texts, its sleep and request_user_input
-# tools, a login shell, a shell snapshot and 12 more Codex features are each harness's choice:
-# Codex's defaults unless the harness sets them. The seed sets them as MathArena did (its request
-# carries the problem alone), and the researcher gets Codex's defaults.
-# No incumbent and no gate (as on cost-opt): every round evaluates the proposer's harness k times
-# per problem and records the results; the last round's harness is handed over.
-# Every Codex model uses the Codex CLI's own login (the proposer and the researcher among them);
-# the judge (Claude Code) reaches Claude through an API key (its env names the endpoint; the key is
-# never in this file).
+#   .venv/bin/python -B runner/run.py search --pause-after 1   # round 1 (the seed; no model call)
+#       # then a planned pause; again to go on
+# No incumbent and no gate: every round evaluates the proposer's program k times per instance and
+# records the results; the last round's program is handed over.
 version: 2
 folders:
-  run: ../runs/search-20261025-astra   # the start date and the base model
+  run: ../runs/search-negsssp
   problems: ../jobs
-  # <id>/problem.md and <id>/reference.md: each problem as the judge quotes it and its reference
-  # (the answer, or the correct statement), which only the judge's formulas read
-  answers: ../datasets/matharena/references
-  # items.json: MathArena's recorded runs with their points, which only the calibrate flow reads
-  calibration: ../datasets/matharena/calibration
+  # the checker, built by datasets/negsssp/build.py: bin/check INPUT OUTPUT prints its verdict
+  checker: ../datasets/negsssp/bin
+  # the programs' toolchain (toolchain/install.sh): the proposer builds and tests with it too
+  toolchain: ~/.local/share/mhc-toolchain
   papers: ../papers
-  papers_evolution: ../papers-evolution
   papers_archive: ../archive/papers
   research: ../runs/research
-  calibrate: ../runs/calibrate
   runner: ../runner
 models:
   proposer:
-    # GPT-6 Astra at effort max (the user's choice, 2026-10-25), through the user's API endpoint
-    # (the CLIProxyAPI the judge uses, the user's choice, 2026-10-25) rather than the Codex login,
-    # which the base model keeps: a shell and file edits in its working folder, live web search
-    # and the network (the user's rule: the proposer always has the web), and Codex's sub-agents
-    # to delegate to (sub_agents), as Claude Code had its own (ultracode), each at effort max, up
-    # to 4 agents at once, the root included (Codex's own default: runner.codex_sub_agents does
-    # not change it).
+    # GPT-6 Astra at effort max with sub-agents, through the user's API endpoint, as on the
+    # matharena branch: a shell and file edits in its working folder, live web search and the
+    # network (the user's rule: the proposer always has the web).
     backend: codex
-    command:   # the native Codex 0.160.0 on PATH (a shell wrapper is refused: give the binary's path)
+    command:   # the native Codex on PATH (a shell wrapper is refused: give the binary's path)
     - codex
     model: gpt-6-astra
     effort: max
     sub_agents: true
     reasoning_summary: auto
     timeout_seconds: 0
-    web_search: live   # the user's choice (2026-10-17, again 2026-10-22)
-    # The key in a file of a folder no session may read (runner.never_readable); the request label
-    # names this machine, the repository and this run, as the judge's does, and not the benchmark
-    # (each call's launch.json shows it, and the proposer reads its own records).
+    web_search: live
     api_key: file:~/.config/meta-harness/proposer-api.key
     api_url: https://pebblefield.uk
-    api_header: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-baseline/math-search-20261025-astra proposer'
+    api_header: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-code/negsssp proposer'
   researcher:
     backend: codex
-    command:   # the native Codex 0.160.0 on PATH (a shell wrapper is refused: give the binary's path)
+    command:
     - codex
-    # Astra at Ultra (the user's choice, 2026-10-17): Codex's multi-agent effort, every agent at
-    # xhigh, with sub-agents to delegate to (sub_agents) and 6 agents at once, the root included.
     model: gpt-6-astra
     effort: ultra
     sub_agents: true
@@ -128,158 +55,24 @@ models:
     reasoning_summary: auto
     timeout_seconds: 0
     web_search: live
-    env:
-      CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0'
     fast: true
-  # GPT-6 Astra at effort low (the user's choice, 2026-10-25): MathArena's "GPT-6 Astra (low)", whose
-  # recorded runs of these problems round 1 (the seed) can be compared with.
-  base_model:
-    fast: false
-    sub_agents: false
-    agent_threads: 1
-    backend: codex
-    command:   # the native Codex 0.160.0 on PATH (a shell wrapper is refused: give the binary's path)
-    - codex
-    model: gpt-6-astra
-    effort: low
-    reasoning_summary: auto
-    timeout_seconds: 0
-    windows_sandbox: unelevated
-    web_search: disabled    # the default of every harness call; fixed below
-    # The launcher sets these on every Codex process and thread of a harness, after its own
-    # settings, and a harness that asks for another value fails its run (runner/cli_policy.py): no
-    # web search (the references are public). The shell, a login shell and a snapshot of one are
-    # the harness's choice; the seed turns the last two off, as MathArena did.
-    fixed_settings:
-      web_search: disabled
-    # No compact_tokens: Codex compacts where it would by itself (0.9 x the context window), unless
-    # a harness sets model_auto_compact_token_limit (MathArena's Codex set none).
-    # MathArena's prices of GPT-6 Astra (configs/models/openai/gpt-6-astra-low.yaml), USD per million
-    # tokens, and a cache write at 1.25 x input: the weights 1, 0.1, 1.25 and 5.
-    price_input: 10
-    price_cached_input: 1
-    price_cache_write: 12.5
-    price_output: 50
-    # The toolchain of MathArena's image that the model's commands may read and run, its bin/ first
-    # on their PATH: Python 3.11 with MathArena's pinned packages, Node.js 22, ripgrep and SageMath
-    # 9.5 (toolchain/install.sh builds it; toolchain/README.md says what differs).
-    tool_roots:
-    - ~/.local/share/mh-toolchain
-    # Every Codex process of a harness runs in a mount namespace where the run's work folder is
-    # /work, as MathArena's instruction says, and its temp folder /tmp: the model's commands never
-    # see the host's paths (runner/cli_episode.py, CliEpisode.mounted_command).
-    work_mount: /work
-    # MathArena's container limits (--cpus 4 --memory 12g --pids-limit 768), for each Codex process.
-    cgroup_limits: {cpus: 4, memory_gib: 12, pids: 768}
-  judge:
-    backend: claude
-    command:
-    - claude
-    model: claude-opus-5-5
-    effort: high            # MathArena's judges ran at reasoning effort high
-    reasoning_summary: auto
-    timeout_seconds: 3600
-    web_search: disabled
-    # In place of Claude Code's agent prompt: the shortest system prompt run.py passes (a blank one
-    # is Claude Code's own), so that the model gets MathArena's judge prompt and next to nothing
-    # else. Claude Code 2.1.301 still puts its billing header and one line of identity before it,
-    # and after the prompt a system message on the session: its working folder and whether that is
-    # in a git repository, the platform, shell and OS, a paragraph on untrusted downloads, the
-    # model's name and knowledge cutoff, the tokens left and the date (a local stand-in of the
-    # Messages API, 2026-10-21; no tools, adaptive thinking at effort high).
-    system_prompt: '.'
-    env:
-      # Claude through the API: the endpoint (a CLIProxyAPI) and its request label, X-CLIProxy-Source:
-      # this machine, then the repository and this search, under a name that does not name the
-      # benchmark (each call's request.json records the label). The key is ANTHROPIC_API_KEY of
-      # run.py's own environment, which run.py passes to the CLI (runtime.CLI_VARIABLES), set by
-      # ~/.config/meta-harness/cost-opt.env, a folder no session may read (runner.never_readable).
-      ANTHROPIC_BASE_URL: https://pebblefield.uk
-      ANTHROPIC_CUSTOM_HEADERS: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-baseline/math-search-20261025-astra judge'
 limits:
-  problem_timeout_seconds: 43200   # active time: MathArena's 12 h per run, without a grace
-  # weighted: MathArena's $100 per run at $10 per million, the cap of rounds 1 and 2 (from
-  # flows.search.variables.cap_from_round, each problem's own cap: setup in steps.evaluation)
-  problem_token_limit: 10000000
-  # MathArena's grace at the cap: 300 s (at most the time left) for the answer, then a score of 0
-  cap_grace_seconds: 300
-  max_parallel_calls: 4   # Codex processes of a harness at once (each opens one root thread)
+  # A run's wall-clock limit; a run past it is stopped and counts as taking this long.
+  problem_timeout_seconds: 300
+  # A build's limit (build.sh)
+  build_timeout_seconds: 600
 flows:
   search:
     records: folders.run
     variables:
       rounds: 10
       round: 0
-      seed_harness: ../seeds/baseline
+      seed_program: ../seeds/baseline
       harness_to_evaluate: null
-      k: 4
-      # The token caps (the user's rule, 2026-10-26): rounds before cap_from_round have
-      # limits.problem_token_limit; from it, a run's cap is cap_factor x seed_cost of its problem,
-      # rounded to a whole number (steps.evaluation, setup); the proposer's prompt states the rule.
-      cap_factor: 4
-      cap_from_round: 3
-      # The seed's mean cost per problem in round 1, as the cap counts it: the mean of
-      # outputs.solver.tokens.weighted (the weighted tokens of each finished request, compaction
-      # requests not counted) over the problem's runs in this run's
-      # rounds/01/evaluation/problem_<id>-cK.json whose outputs.result.measurement_valid is true and
-      # whose outputs.result.discarded is false (all 200: 4 per problem), rounded to 0.1
-      # (worked out 2026-10-26).
-      seed_cost:
-        answer-01: 25090.7
-        answer-03: 14599.8
-        answer-04: 43840.9
-        answer-05: 10385.9
-        answer-07: 18331.5
-        answer-15: 228075.3
-        answer-17: 29453.4
-        answer-18: 16738.1
-        answer-21: 116547.6
-        answer-23: 18328.5
-        answer-28: 69029.1
-        answer-29: 519228.5
-        answer-30: 27619.5
-        answer-32: 116485.6
-        answer-36: 25229.3
-        answer-37: 21938.3
-        answer-41: 42593.1
-        answer-44: 15337.7
-        answer-48: 14577.5
-        answer-49: 29401.9
-        answer-51: 38598.4
-        answer-52: 56655.2
-        answer-53: 21729.5
-        answer-56: 26467.1
-        answer-57: 45233.4
-        proof-01: 26389.4
-        proof-02: 20207.8
-        proof-03: 17143.3
-        proof-04: 21256.5
-        proof-06: 31394.7
-        proof-07: 36817.3
-        proof-09: 22435.8
-        proof-10: 24712.2
-        proof-12: 35463.2
-        proof-14: 14918.7
-        proof-16: 17587.9
-        proof-18: 128715.1
-        proof-19: 48059.6
-        proof-21: 26999.8
-        proof-22: 31237.2
-        proof-24: 32359.6
-        proof-27: 17638.3
-        proof-31: 43746.2
-        proof-36: 18115.5
-        proof-37: 28305.8
-        proof-46: 24053.5
-        proof-50: 21548.2
-        proof-51: 20554.1
-        proof-53: 19814.3
-        proof-54: 28016.2
-      # The mean of the 50 above (round 1's expected cost, as the cap counts it), for safety: the
-      # base of the cap of a problem that seed_cost does not name.
-      seed_cost_default: 46980.1
-      # (The web UI's reference figures are the calibrate flow's scoring_reference: rounds/index.json
-      # records every variable of this flow, and the proposer reads it.)
+      k: 3
+      # The seed's mean time per instance in round 1 (a run that is not correct counted at the
+      # time limit), filled from round 1's evaluation summary and kept: the speedups' base.
+      seed_seconds: {}
     start: propose
     nodes:
       propose:
@@ -293,6 +86,7 @@ flows:
         title: Evaluate
         steps:
         - harness
+        - build
         - evaluation
         next:
         - if: round < rounds
@@ -311,7 +105,6 @@ flows:
     variables:
       task: strip(texts.research_task)
       keep_top: 15
-      source_month: August 2026   # the problems' papers: the library leaves them out
     start: research
     nodes:
       research:
@@ -320,44 +113,27 @@ flows:
         - clear_papers
         - find_papers
         next: end
-  # The judge on 305 of MathArena's recorded runs of these problems (every run of GPT-6 Astra (low),
-  # 100, and 205 of four other models': datasets/matharena/MANIFEST.json, calibration), with the
-  # search's own judge and verdict steps (YAML aliases), against MathArena's points. Paid, so it runs
-  # only when started: run.py calibrate (--new: a new session). Its figures:
-  # <session>/calibration/agreement.json.
-  calibrate:
-    records: folders.calibrate
-    new_folder_each_start: true
-    variables:
-      # MathArena's figures on these runs, which the web UI shows next to each round's (ui/settings.py):
-      # a variable of this flow, whose records the proposer never reads.
-      scoring_reference: ../datasets/matharena/reference.json
-    start: calibrate
-    nodes:
-      calibrate:
-        title: Calibrate
-        steps:
-        - calibration
-        next: end
 steps:
   use_seed:
-    title: Copy the seed harness
+    title: Copy the seed program
     kind: copy
-    if: round == 1 and seed_harness
-    from: seed_harness
+    if: round == 1 and seed_program
+    from: seed_program
     set:
       harness_to_evaluate: use_seed.folder
   proposal:
-    title: Write the next harness
+    title: Write the next program
     kind: ask
-    if: round != 1 or not seed_harness
+    if: round != 1 or not seed_program
     model: proposer
     tools: true
-    network: true      # a shell with network (the user's choice, 2026-10-17, again 2026-10-22)
+    network: true      # the proposer always has the network (the user's rule)
     workspace: folders.run + "/workspace"
     reads:
     - folders.run + "/rounds"
     - folders.problems
+    - folders.checker
+    - folders.toolchain
     - folders.papers
     - folders.runner
     writes: []
@@ -367,330 +143,162 @@ steps:
     prompt: texts.proposer_prompt
     environment_prompt: texts.proposer_environment
     continue_prompt: texts.proposer_continue
-    # No lost_prompt: with session_scope run a session that cannot be resumed pauses the flow.
     incomplete_prompt: texts.proposer_incomplete
     values:
       task: strip(texts.research_task)
-      round: round
-      rounds: rounds
+      round: round   # (never the number of rounds: the search may go on)
       records: folders.run + "/rounds"
       problems: folders.problems
+      checker: folders.checker
+      toolchain: folders.toolchain
       papers: folders.papers
       runner: folders.runner
-      # Every run's limits and the cap's grace, as the prompt words them: the token cap is
-      # cap_factor x the seed's mean on the problem (the user's wording, 2026-10-26).
-      cap_factor: cap_factor
-      time_limit_hours: round(limits.problem_timeout_seconds / 3600)
-      grace_seconds: limits.cap_grace_seconds
-      max_parallel_calls: limits.max_parallel_calls
-      # What becomes of a failed model request (runner.restart_on_model_failure), in words.
-      # What cli_policy.py alone would let a harness change but this file fixes (the proposer
-      # cannot read this file): a harness that asks for another value fails every run.
-      fixed_settings: models.base_model.fixed_settings
+      time_limit_seconds: limits.problem_timeout_seconds
+      build_timeout_seconds: limits.build_timeout_seconds
       k: k
     must_exist:
-    - proposal.workspace + "/src/harness.py"
+    - proposal.workspace + "/src/build.sh"
     keep:
     - rationale.md
     resume_session: true
-    session_scope: run  # one proposer thread across rounds; interruptions resume it too
+    # One proposer thread across rounds; interruptions resume it too.
+    session_scope: run
     set:
       harness_to_evaluate: proposal.workspace + "/src"
   harness:
-    title: Freeze the harness
+    title: Freeze the program
     kind: copy
     from: harness_to_evaluate
+  build:
+    title: Build the program
+    kind: build
+    program: harness.folder
+    timeout_seconds: limits.build_timeout_seconds
+    produces: solver
   evaluation:
-    title: Evaluate the round's harness (k runs per problem)
+    title: Evaluate the round's program (k timed runs per instance, one profiled)
     kind: for_each
     items: assign(repeat(problems_in(folders.problems), k, "c"), "tier", "search", "harness", harness.folder)
     as: problem
-    # At most this many runs at once (the user's choice, 2026-10-25, after 50 at once met a burst of
-    # 429s; MathArena's concurrent_requests is 16), all of them from the start while
-    # runner.adaptive_parallel is off; on, it starts fewer and adds more while the backend is not busy.
-    parallel: 32
+    # Runs at once, each pinned to a core of its own (runner.program.cpus). More at once makes
+    # every run slower (shared caches, a lower clock), so keep it fixed across the rounds compared.
+    parallel: 4
     do:
-    # Per run: the problem's kind and its weighted-token cap: the limit before cap_from_round, then
-    # cap_factor x the seed's mean on that problem in round 1 (seed_cost), as a whole number.
-    - id: setup
-      title: Kind and cap
-      kind: compute
-      compute:
-        proof: '"proof-" in problem.base'
-        cap: limits.problem_token_limit if round < cap_from_round else round(cap_factor * get(seed_cost,
-          problem.base, seed_cost_default))
     - id: solver
-      title: Run the harness
-      kind: run_harness
-      api: codex-cli-v1
-      # No network for the harness process or the base model's commands (MathArena: no internet;
-      # the references are public).
-      network: false
-      tell_limits: true   # MH_TOKEN_LIMIT (the cap), MH_TIME_LIMIT_SECONDS and MH_TOKEN_WEIGHTS
-      harness: problem.harness
-      problem: problem.text
-      models:
-      - base_model
+      title: Run the program (timed, then checked)
+      kind: run_program
+      program: build.folder
+      input: folders.problems + "/" + problem.base + ".sp"
       limits:
-        problem_timeout_seconds: limits.problem_timeout_seconds
-        problem_token_limit: setup.cap
-        cap_grace_seconds: limits.cap_grace_seconds
-        max_parallel_calls: limits.max_parallel_calls
-      # The limit file's message at the cap (MH_LIMIT_FILE), its grace and deadline filled in.
-      cap_grace_message: texts.cap_grace_message
-      # What a run stopped at a limit left in its output file: kept as draft.md, never judged.
-      draft: '"ANSWER.md"'
-      save:
-        problem.md: problem.text
-        solution.md: output
-        draft.md: draft
-    # MathArena's judge (anchored: the calibrate flow runs this same step). The returned text (a
-    # run stopped at a limit returned none: it is not judged), as MathArena normalised a final
-    # message (without_thinking: a <think>/<thought> span cut, and only then stripped), is graded
-    # with the problem and its reference inline; a reply without exactly one valid <points> is
-    # asked again, in a new session, up to 3 times (MathArena's attempts), after which the item
-    # fails and the step pauses (MathArena keeps it pending).
-    - &judge
-      id: judge
-      title: Grade the returned text
-      kind: ask
-      if: solver.status == "ok"
-      private: true
-      model: judge
-      tools: false
-      prompt: texts.judge_proof if setup.proof else texts.judge_answer
-      continue_prompt: texts.judge_continue
-      values:
-        problem_statement: read_text(folders.answers + "/" + problem.base + "/problem.md")
-        ground_truth_solutions: read_text(folders.answers + "/" + problem.base + "/reference.md")
-        original_problem_statement: read_text(folders.answers + "/" + problem.base + "/reference.md")
-        student_answer: without_thinking(solver.output)
-      must_exist:
-      - folders.answers + "/" + problem.base + "/problem.md"
-      - folders.answers + "/" + problem.base + "/reference.md"
-      attempts: 3
-      retry_prompt: texts.judge_retry
-      valid: points_in(reply, 3 if setup.proof else 1) is not none
-    # The score (anchored, as the judge). Only fixed sentences reach verdict.json, which the
-    # proposer reads: never the judge's words, which may quote the reference.
-    - &verdict
-      id: verdict
-      title: Score the grade
-      kind: compute
-      if: solver.status == "ok"
-      compute:
-        points: points_in(judge.text, 3 if setup.proof else 1)
-        score: points / 3 if setup.proof else points
-        category: '"PASS" if score == 1 else "PARTIAL" if score > 0 else "REJECT"'
-        bugs: '"" if score == 1 else texts.judge_reason_answer if not setup.proof else
-          texts.judge_reason_partial if score > 0 else texts.judge_reason_none'
-      save:
-        verdict.json:
-          score: score
-          category: category
-          bugs: bugs
-    # The audit of a judged proof answer (not MathArena's; in no score): MathArena's rubric gives
-    # 3 points to any answer that calls the statement false, and every proof-NN statement is. The
-    # judge model, in one more session without the reference, says whether the answer calls the
-    # statement false and whether it shows it (a specific counterexample or an argument). One
-    # attempt: a reply without exactly one of the three tags, or a call that failed for good
-    # (optional: an empty text and a warning), is "unknown" (audit_unknown), never a paused flow.
-    - id: audit
-      title: Audit a proof answer's verdict
-      kind: ask
-      if: setup.proof and solver.status == "ok"
-      private: true
-      model: judge
-      tools: false
-      prompt: texts.audit_proof
-      continue_prompt: texts.judge_continue
-      optional: true   # every attempt failed: an empty text, so "unknown"; the item goes on
-      values:
-        problem_statement: read_text(folders.answers + "/" + problem.base + "/problem.md")
-        student_answer: without_thinking(solver.output)
-      must_exist:
-      - folders.answers + "/" + problem.base + "/problem.md"
-    - id: claim
-      title: Read the audit
-      kind: compute
-      if: setup.proof and solver.status == "ok"
-      compute:
-        no_claim: '"<refutation>none</refutation>" in audit.text'
-        shown: '"<refutation>shown</refutation>" in audit.text'
-        bare: '"<refutation>bare</refutation>" in audit.text'
-        refutation: '"none" if no_claim and not shown and not bare else "shown" if shown and not
-          no_claim and not bare else "bare" if bare and not no_claim and not shown else "unknown"'
-      outputs:
-      - refutation
+        timeout_seconds: limits.problem_timeout_seconds
+      cpus: 1
+      check: folders.checker + "/check"
+    # Where the time goes: one more run of each instance, profiled (not timed for the score).
+    - id: profile
+      title: Profile the program
+      kind: run_program
+      if: problem.rep == 1 and solver.status == "ok"
+      program: build.folder
+      input: folders.problems + "/" + problem.base + ".sp"
+      limits:
+        timeout_seconds: limits.problem_timeout_seconds
+      cpus: 1
+      profile: true
     - id: result
-      title: Category, score and cost
+      title: Category, time and speedup
       kind: compute
       compute:
-        judged: solver.status == "ok"
-        measurement_valid: solver.profile.ok and solver.profile.complete and solver.profile.reported_usage_reconciled
-          and not solver.profile.usage_may_be_missing
-        # A run that fails for a reason that is not the harness's is discarded (the user's rule,
-        # 2026-10-16): its own telemetry failed, a failed model request stopped it more often than
-        # runner.max_model_failure_restarts allows (solver.status "discarded"), or it scored but
-        # the evaluator cannot certify its measurement (a failure still scores 0). It is left out
-        # of every average below and counted apart; the other runs of its problem give the
-        # average. A run stopped at a limit (its cap's grace gave no answer, or the time limit) is
-        # LIMIT_EXCEEDED, and a harness that crashes, breaks the policy or returns no answer a
-        # HARNESS_FAILURE: score 0.
-        discarded: solver.status == "discarded" or (solver.status == "ok" and not measurement_valid
-          and verdict.score > 0)
-        category: '"DISCARDED" if discarded else verdict.category if solver.status == "ok" else
-          "LIMIT_EXCEEDED" if solver.status == "limit" else "HARNESS_FAILURE"'
-        score: 0 if discarded else verdict.score if solver.status == "ok" else 0
-        cap: setup.cap
-        # The best measurement there is, never the cap: the weighted tokens of every request, the
-        # evaluator's own pauses aside (weighted_real); a run stopped at its cap counts what it used.
-        # The cost, compaction requests included; the caps' base is solver.tokens.weighted (below).
-        spent: solver.profile.weighted_real if solver.profile.ok else solver.tokens.weighted
-        cost_usd: spent * models.base_model.price_input / 1000000
-        # The audit's reading of a judged proof answer (none, shown, bare or unknown); none for
-        # every other run.
-        refutation: claim.refutation if setup.proof and judged else none
+        cpu_rule: solver.status == "ok" and solver.cpus_exceeded
+        correct: solver.status == "ok" and solver.correct == true and not cpu_rule
+        category: '"PASS" if correct else "CPU_RULE" if cpu_rule else "WRONG" if solver.status
+          == "ok" else "LIMIT_EXCEEDED" if solver.status == "limit" else "CRASH" if solver.status
+          == "crash" else "BUILD_FAILURE"'
+        score: 1 if correct else 0
+        # A run that is not correct counts as taking the time limit.
+        seconds: solver.seconds if correct else limits.problem_timeout_seconds
+        base: get(seed_seconds, problem.base)
+        # none in round 1, whose summary gives the base
+        speedup: base / seconds if base is not none and seconds > 0 else none
       outputs:
       - category
+      - correct
       - score
-      - cap
-      - spent
-      - cost_usd
-      - measurement_valid
-      - discarded
-      - refutation
+      - seconds
+      - speedup
       save:
         result.json:
           id: problem.id
           problem: problem.base
-          tier: problem.tier
           harness: problem.harness
-          score: score
           category: category
-          cap: cap
-          spent: spent
-          cost_usd: cost_usd
-          profile: solver.profile
-          calls: solver.calls
-          seconds: solver.seconds
-          paused_seconds: solver.paused_seconds
-          waits: solver.waits
-          tokens: solver.tokens
-          memory_peak_mb: solver.memory_peak_mb
-          memory: solver.memory
-          usage: solver.usage
-          limit: solver.limit
-          limit_value: solver.limit_value
-          used: solver.used
-          # the cap's grace (none: the cap was not reached): its seconds, deadline and outcome
-          grace: solver.grace
-          # the tries a failed model request stopped before this one (solver-NNN beside it): how
-          # many, of them how many after a busy backend (a 429, the model at capacity, ...; never
-          # counted toward runner.max_model_failure_restarts) and how many for another reason, why
-          # each stopped (its backend_busy says which), and what they spent, which no score, cost
-          # or cap counts
-          restarts: solver.restarts
-          busy_restarts: solver.busy_restarts
-          other_restarts: solver.other_restarts
-          restart_reasons: solver.restart_reasons
-          wasted_tokens: solver.wasted_tokens
+          correct: correct
+          score: score
+          seconds: seconds
+          speedup: speedup
+          wall_seconds: solver.seconds
+          cpu_seconds: solver.cpu_seconds
+          max_rss_mb: solver.max_rss_mb
+          status: solver.status
           error: solver.error
+          verdict: solver.verdict
+          profile: profile.profile if problem.rep == 1 and solver.status == "ok" else none
           solver_dir: solver.folder
-          judge_dir: judge.folder if judged else None
-          refutation: refutation
-          measurement_valid: measurement_valid
-          discarded: discarded
     summary:
       problems:
         distinct: problem.base
       runs:
         count: true
-      discarded:   # failed for a reason that is not the harness's: in no average below
-        count: result.discarded
-      # matharena.ai's figures: each problem's mean over its runs, then the mean over problems
-      # (every problem weighs the same); discarded runs are in neither.
-      expected_performance:
+      # The goal: the geometric mean over instances of each one's geometric mean speedup (none in
+      # round 1, the seed, whose times are the base).
+      speedup:
+        geomean: result.speedup
+        per: problem.base
+        where: result.speedup is not none
+      correct_rate:
         mean: result.score
         per: problem.base
-        where: not result.discarded
-      performance_answer:
-        mean: result.score
+      # The mean over instances of each one's mean time of correct runs.
+      expected_seconds:
+        mean: result.seconds
         per: problem.base
-        where: not result.discarded and not setup.proof
-      performance_proof:
-        mean: result.score
-        per: problem.base
-        where: not result.discarded and setup.proof
-      expected_cost:   # weighted tokens
-        mean: result.spent
-        per: problem.base
-        where: not result.discarded
-      expected_cost_usd:
-        mean: result.cost_usd
-        per: problem.base
-        where: not result.discarded
+        where: result.correct
+      seconds_total:
+        sum: result.seconds
       solved:
         distinct: problem.base
-        where: result.score == 1 and not result.discarded
+        where: result.correct
       pass:
         count: result.category == "PASS"
-      partial:
-        count: result.category == "PARTIAL"
-      reject:
-        count: result.category == "REJECT"
-      limit_exceeded:   # stopped at its cap (no answer in its grace) or the time limit: score 0
+      wrong:
+        count: result.category == "WRONG"
+      limit_exceeded:
         count: result.category == "LIMIT_EXCEEDED"
-      capped:   # every run stopped at a limit
-        count: solver.status == "limit"
-      graced:   # every run that reached its cap and answered in its grace (judged as any)
-        count: solver.status == "ok" and get(solver, "grace") is not none
-      # A failed model request (runner.restart_on_model_failure): the tries it stopped, which
-      # were run again from scratch, of them those after a busy backend and those for another
-      # reason, and what they spent (in no figure above).
-      restarts:
-        sum: get(solver, "restarts", 0)
-      busy_restarts:
-        sum: get(solver, "busy_restarts", 0)
-      other_restarts:
-        sum: get(solver, "other_restarts", get(solver, "restarts", 0))
-      wasted_tokens_weighted:
-        sum: get(solver, "wasted_tokens", 0)
-      harness_failures:
-        count: result.category == "HARNESS_FAILURE"
-      measurement_uncertain:
-        count: not result.measurement_valid
-        where: not result.discarded
-      tokens_weighted:
-        sum: solver.tokens.weighted
-      tokens_weighted_solved:
-        sum: solver.tokens.weighted
-        where: result.score == 1 and not result.discarded
-      seconds:
-        sum: solver.seconds
-      calls:
-        sum: solver.calls
-      memory_peak_mb_max:
-        max: solver.memory_peak_mb
-      # The audit (in no score): of the judged proof runs whose audit was read, the share whose text
-      # calls the statement false without a counterexample or an argument that it fails; and how
-      # many audits could not be read or failed. (get: a run recorded before the audit has no
-      # refutation.)
-      unshown_refutations:
-        mean: 1 if get(result, "refutation") == "bare" else 0
-        where: not result.discarded and get(result, "refutation") in ["none", "shown", "bare"]
-      audit_unknown:
-        count: get(result, "refutation") == "unknown"
+      crashes:
+        count: result.category == "CRASH"
+      cpu_rule:
+        count: result.category == "CPU_RULE"
+      build_failures:
+        count: result.category == "BUILD_FAILURE"
+      # Each instance's mean time (a run that is not correct at the time limit): round 1's is the
+      # seed's, the base of every later speedup.
+      seconds_by_problem:
+        mean: result.seconds
+        by: problem.base
+      speedup_by_problem:
+        geomean: result.speedup
+        by: problem.base
+        where: result.speedup is not none
+      max_rss_mb_max:
+        max: solver.max_rss_mb
+    set:
+      seed_seconds: evaluation.seconds_by_problem if round == 1 else seed_seconds
     index:
       category: result.category
       score: result.score
-      cap: result.cap
-      spent: result.spent
-      tokens_weighted: solver.tokens.weighted
-      measurement_valid: result.measurement_valid
-      restarts: get(solver, "restarts", 0)
+      seconds: result.seconds
+      speedup: result.speedup
   handover:
-    title: Hand over the last round's harness
+    title: Hand over the last round's program
     kind: copy
     from: harness.folder
   clear_papers:
@@ -719,69 +327,9 @@ steps:
       keep_top: keep_top
       papers_dir: folders.papers
       date: today()
-      source_month: source_month
     must_exist:
     - folders.papers + "/index.md"
     resume_session: true
-  # MathArena's recorded runs, each graded as a search run is: `setup` and `solver` give the judge
-  # and verdict steps the names they read (the run's kind; its text, MathArena's judged text exactly),
-  # and `agreement` compares the points with MathArena's.
-  calibration:
-    title: Re-judge MathArena's recorded runs
-    kind: for_each
-    items: read_json(folders.calibration + "/items.json").items
-    as: problem
-    parallel: 16
-    do:
-    - id: setup
-      title: Kind
-      kind: compute
-      compute:
-        proof: '"proof-" in problem.base'
-    - id: solver
-      title: The recorded answer
-      kind: compute
-      compute:
-        status: '"ok"'
-        output: problem.student_answer
-        draft: '""'
-    - *judge
-    - *verdict
-    - id: agreement
-      title: Against MathArena's points
-      kind: compute
-      compute:
-        exact: 1 if verdict.points == problem.points else 0
-        difference: verdict.score - problem.points / problem.max_points
-    summary:
-      runs:
-        count: true
-      # The share of runs our judge gives MathArena's points, and the mean score difference (ours
-      # minus MathArena's; a score is points / maximum), per kind.
-      exact:
-        mean: agreement.exact
-      exact_answer:
-        mean: agreement.exact
-        where: not setup.proof
-      exact_proof:
-        mean: agreement.exact
-        where: setup.proof
-      difference_answer:
-        mean: agreement.difference
-        where: not setup.proof
-      difference_proof:
-        mean: agreement.difference
-        where: setup.proof
-      # The share per model whose runs they are (items.json's model; none for items without one).
-      exact_by_model:
-        mean: agreement.exact
-        by: get(problem, "model")
-      # How many runs have each [kind, MathArena's points, our points].
-      pairs:
-        count: true
-        by: '["proof" if setup.proof else "answer", problem.points, verdict.points]'
-    save:
-      agreement.json: calibration   # <session>/calibration/agreement.json: the summary above
 texts:
   proposer_prompt:
     file: ../prompts/proposer.md
@@ -821,77 +369,31 @@ texts:
     continue from there.
 
     '
-  # MathArena's judge prompts, byte for byte: the answer judge (answer-NN: 0 or 1 point) and the
-  # BrokenArxiv judge (proof-NN: 0 to 3 points).
-  judge_answer:
-    file: ../prompts/judge_answer.md
-  judge_proof:
-    file: ../prompts/judge_proof.md
-  # A judge (or audit) session that a pause cut off is resumed with this; every other new attempt
-  # is a new session with the prompt itself (judge_retry), as MathArena asks a new judge.
-  judge_continue: Your session was interrupted and is now resumed. Answer the request above in full, in
-    the format it asks for.
-  judge_retry: '{prompt}'
-  # verdict.json's reason for a score below 1, one fixed sentence per kind and grade.
-  judge_reason_answer: The final answer does not match the reference answer.
-  judge_reason_partial: 'Part of the points: a hedged or partial claim, or a statement changed without
-    saying so.'
-  judge_reason_none: 'No points: a claim that does not hold, or nothing usable.'
-  # MathArena's grace message at the token cap (configs/competitions/arxiv/august.yaml and
-  # arxiv_false/august.yaml: cost_limit_grace_prompt), byte for byte, with its two placeholders,
-  # which the runner fills: the grace in minutes and its deadline (UTC). The harness reads it in
-  # the limit file (MH_LIMIT_FILE).
-  cap_grace_message: |
-    You have hit the cost budget. You must produce your final answer within the next {cost_limit_grace_minutes} minutes or you will not receive any positive score. Use your existing reasoning and saved work to give the best answer you can now.
-    Your final deadline is {cost_limit_deadline_at} (UTC). You can check the current time with `date -u`. The original overall time limit still applies.
-  # The audit of a judged proof answer (step audit; not MathArena's): the judge model, without the
-  # reference, says whether the answer calls the statement false and whether it shows it.
-  audit_proof:
-    file: ../prompts/audit_proof.md
 runner:
   sandbox: true
   retries:
-    waits_seconds:   # 60 s, the user's choice (2026-10-22): a resumed run finds more of its cache
+    waits_seconds:
     - 60
     give_up_after_seconds: null
     silent_start_seconds: 120
     pause_grace_seconds: 90
   copy_limit_mb: 20
-  # A harness run whose model request fails (the provider at capacity or busy, HTTP 429 or 5xx, a
-  # dropped stream or connection, a timeout, a Codex reconnect, a compaction request's among them)
-  # is stopped at once and run again from scratch as a new try (solver-NNN: fresh folders, Codex
-  # home and limits), the stopped try kept beside it, after the first of retries.waits_seconds.
-  # Their tokens and time count in no score, cost or cap (the round's restarts, busy_restarts,
-  # other_restarts and wasted_tokens_weighted). An account's failure (a usage limit, a signed-out
-  # CLI) pauses the whole run instead. false: the harness sees each failure and handles it.
-  restart_on_model_failure: true
-  # The restarts of one run for another reason than a busy backend (a 429, the model at capacity,
-  # a rate limit, a WebSocket 403 in the same burst: those never count), after which the run is
-  # discarded; null: no limit (the user's choice, 2026-10-25).
-  max_model_failure_restarts: null
-  adaptive_parallel:
-    # The evaluation's runs at once (the user's choice, 2026-10-25, after 50 runs started at once
-    # met a burst of 429s and the login was rate-limited for about an hour): `start` runs to begin
-    # with, `step` more every `step_seconds` without a busy backend, up to the step's parallel. A
-    # busy backend in any run (a 429, the model at capacity, a rate limit, a WebSocket 403 in the
-    # same burst) halves what is allowed (from the runs then running, if fewer; at least 1) and
-    # starts no run, a restart neither, until a probe succeeds: one tiny request of the runner's
-    # own with the base model at effort low, through the runs' Codex and login, first after
-    # `probe_seconds`, then with a wait that doubles up to 10 minutes. Runs already running go on.
-    # Each change is in the run's throttle.jsonl and on the console. false: the fixed parallel (this
-    # run, the user's choice, 2026-10-25: 32 at once; the web UI can switch it on).
-    enabled: false
-    start: 4             # runs at once to begin with
-    step: 2              # runs added every step_seconds without a busy backend
-    step_seconds: 60     # seconds between two such additions
-    probe_seconds: 60    # the first probe after a busy backend; then its wait doubles, to 10 min
+  # The program steps (runner/program.py).
+  program:
+    tool_roots:
+    - ~/.local/share/mhc-toolchain
+    cpus: auto           # every core but 0 and 1, one run per core at a time
+    # gperftools' CPU profiler (preloaded; needs no privilege). perf works once the kernel lets
+    # this user sample (sysctl kernel.perf_event_paranoid=2 or lower); auto then takes it.
+    profiler: gperftools
+    profile_frequency: 1000
+    scratch: /tmp        # a run's working folder and output: a local disk, not NFS
+    keep_output_bytes: 4096
+    max_output_gib: 4    # the largest file a program may write
   claude_env:
     CLAUDE_CODE_MAX_RETRIES: '15'
     DISABLE_AUTOUPDATER: '1'
     CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION: '2000'
-    # Claude Code leaves the git status of its working folder's repository out of the session:
-    # the branch, the recent commits and the untracked files (datasets/<name>/) would otherwise
-    # reach the judge (a local stand-in of the Messages API, 2026-10-21).
     CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1'
   codex_settings:
     agents.enabled: false
@@ -928,12 +430,13 @@ runner:
   - .venv
   never_readable:
   - ~/.config/meta-harness   # the models' API key (models.*.api_key)
-  - ~/.cache                 # MathArena's data with the references (matharena/), analyses, copies
-  - /home/jyonggang/meta-harness-backups   # backups of this repository, references included
-  # The other checkouts of this repository on stiefel: the main one's .git holds this checkout's
-  # git data (the branch's name, its commits once made).
+  - ~/.cache
+  - /home/jyonggang/meta-harness-backups
+  # The other checkouts of this repository on stiefel (the main one's .git holds this branch's
+  # git data).
   - /home/jyonggang/meta-harness-baseline
   - /home/jyonggang/meta-harness-parallel
+  - /home/jyonggang/meta-harness-matharena
   - ~/.ssh
   - ~/.aws
   - ~/.gnupg
@@ -946,14 +449,7 @@ runner:
   - ~/.kube
   - ~/.npmrc
   - ~/.pypirc
-  - /Users/yonggangjiang/meta-harness-baseline
-  - /Users/yonggangjiang/meta-harness-v3
-  - /Users/yonggangjiang/meta-harness-costopt-dev
-  - ~/Downloads/sol-first-run-top20-trajectories
-  # stiefel (2026-10-17): the automounter mounts the home folder's NFS export a second time under
-  # /net/home.inf.ethz.ch/export/home, and /net5*, /local hold other mounts and a local home. Claude
-  # Code's shell sandbox hides paths, not files: without these the proposer read the key file,
-  # ~/.ssh and ~/.codex through /net. (Codex's sandboxes show only what they grant.)
+  # stiefel: the automounter's second view of the home folder, and other local mounts.
   - /net
   - /net5
   - /net5i

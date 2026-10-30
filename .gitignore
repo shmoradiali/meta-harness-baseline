@@ -1,14 +1,10 @@
 # Everything is ignored by default. Below, only the meta-harness CODE is added back (so that it can be
-# read and checked), with the shipped seed harnesses (seeds/goal, seeds/baseline), the offline
-# regression tests listed at the end and, on the matharena branch, the active September 70 public
-# problems with their generic README (jobs-0926/), its 30 excluded problems (jobs-0926/cut/) and
-# the historical August 50 (jobs/), the dataset's README, manifests, scoring references and build script
-# (datasets/matharena/README.md, MANIFEST.json, reference.json, 0926/, build.py) and the base
-# model's toolchain installer (toolchain/install.sh,
-# toolchain/README.md). Not added: other test scripts, the UI's demo files, the private
-# references and judge-calibration items (datasets/matharena/references/, calibration/) and anything
-# else that belongs to a run (other problems, answers, papers, memory, run folders): for those, an
-# empty folder is kept with a .gitkeep file.
+# read and checked), with the shipped seed program (seeds/baseline), the offline regression tests
+# listed at the end, the instances' cards and the README the proposer reads (jobs/), the dataset's
+# sources (datasets/negsssp/: the generators, the checker, the build script and its manifest) and
+# the toolchain installer. Not added: the built graphs (jobs/*.sp), the built generators and
+# checker, and anything that belongs to a run (papers, memory, run folders): for those, an empty
+# folder is kept with a .gitkeep file.
 *
 
 # Let git look inside folders; the rules below decide which files in them count.
@@ -30,26 +26,21 @@ node_modules/
 # --- Top level -----------------------------------------------------------------------------------
 !/.gitignore
 !/README.md
-!/META_HARNESS_V3.md
-!/COST_OPT.md
-!/COST_OPT_AUDIT.md
-!/COST_OPT_PROBLEM_RANKING.md
-!/COST_OPT_TOP10_REVIEW.md
 !/pyproject.toml
 !/requirements.txt
 
 # --- The runner: the command line, the engine and every module they use -------------------------
 !/runner/*.py
 
-# --- The prompts: long texts that the workflow files refer to (proposer, researcher, judge) ------
+# --- The prompts: long texts that the workflow files refer to (proposer, researcher) -------------
 !/prompts/*.md
 !/prompts/*.json
 
 # --- Workflow files: the shipped one only (workflow.local.yaml is yours and stays out) -----------
 !/workflows/workflow.yaml
 
-# --- The base model's toolchain: the installer and its README (the toolchain itself is built
-# outside the repository, in ~/.local/share/mh-toolchain) ------------------------------------------
+# --- The programs' toolchain: the installer and its README (the toolchain itself is built outside
+# the repository, in ~/.local/share/mhc-toolchain) ------------------------------------------------
 !/toolchain/install.sh
 !/toolchain/README.md
 
@@ -67,21 +58,12 @@ node_modules/
 !/ui/tests/js/figures.mjs
 
 # --- Run-related folders: contents ignored, the empty folder kept ---------------------------------
+# jobs/: the instances' cards and the README the proposer reads; the graphs (*.sp) are built by
+# datasets/negsssp/build.py and never tracked.
 /jobs/*
 !/jobs/.gitkeep
-# The matharena branch: 50 problems of MathArena's ArxivMath and BrokenArxiv sets of August 2026
-# (public, CC BY-SA 4.0) under neutral ids, and the README the proposer reads; in jobs-0926/, the
-# 100 of September 2026 (the active 70 in jobs-0926/, the 30 excluded in cut/).
-# Their references are never tracked (datasets/matharena/build.py).
 !/jobs/README.md
-!/jobs/answer-*.md
-!/jobs/proof-*.md
-!/jobs-0926/answer-*.md
-!/jobs-0926/proof-*.md
-!/jobs-0926/cut/answer-*.md
-!/jobs-0926/cut/proof-*.md
-/answers/*
-!/answers/.gitkeep
+!/jobs/*.md
 /papers/*
 !/papers/.gitkeep
 /memory/*
@@ -90,33 +72,23 @@ node_modules/
 !/runs/.gitkeep
 /seeds/*
 !/seeds/.gitkeep
-!/seeds/goal/
-/seeds/goal/*
-!/seeds/goal/harness.py
-!/seeds/goal/README.md
 !/seeds/baseline/
 /seeds/baseline/*
-!/seeds/baseline/harness.py
 !/seeds/baseline/README.md
-!/seeds/baseline/catalog.json
-!/seeds/baseline/request_probe.py
+!/seeds/baseline/build.sh
+!/seeds/baseline/solver.cpp
 /datasets/*
 !/datasets/.gitkeep
-!/datasets/matharena/
-/datasets/matharena/*
-!/datasets/matharena/README.md
-!/datasets/matharena/MANIFEST.json
-!/datasets/matharena/build.py
-!/datasets/matharena/reference.json
-!/datasets/matharena/0926/
-/datasets/matharena/0926/*
-!/datasets/matharena/0926/MANIFEST.json
-!/datasets/matharena/0926/reference.json
-# Never tracked: the references and the judge-calibration items, which only the judge side reads.
-/datasets/matharena/references/
-/datasets/matharena/calibration/
-/papers-evolution/*
-!/papers-evolution/.gitkeep
+!/datasets/negsssp/
+/datasets/negsssp/*
+!/datasets/negsssp/README.md
+!/datasets/negsssp/MANIFEST.json
+!/datasets/negsssp/build.py
+!/datasets/negsssp/check.cpp
+!/datasets/negsssp/splib/
+!/datasets/negsssp/splib/**
+# Never tracked: the generators and the checker built from these sources.
+/datasets/negsssp/bin/
 
 # Standalone CLI contract regression tests (offline, no model calls).
 !/tests/test_cli_policy.py
@@ -128,11 +100,10 @@ node_modules/
 !/tests/test_seed_cli.py
 # The matharena branch's seed, runner extensions, workflow, judge and data (offline, no model
 # calls).
-!/tests/test_baseline_seed.py
 !/tests/test_runner_extensions.py
 !/tests/test_shipped_workflow.py
 !/tests/test_optional_ask.py
-!/tests/test_matharena_build.py
+!/tests/test_program.py
 # runner.adaptive_parallel and the restart accounting of a busy backend (offline, no model calls).
 !/tests/test_throttle.py
 
