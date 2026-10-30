@@ -5,7 +5,11 @@
 # needs no reference answer: jobs/README.md), and profiles one more run of each instance (where the
 # CPU time went: by function, source line and call path). The goal: the highest speedup over the
 # seed program (the geometric mean over instances of the seed's round-1 mean time divided by a
-# run's time; a run that is not correct counts as taking the time limit).
+# run's time; a run that is not correct counts as taking the time limit). A run's time is its CPU
+# time (user and system, all its processes), which a busy machine disturbs far less than the
+# wall-clock time (both are recorded): with the matharena search running beside it (load ~98 on 24
+# cores, 2026-10-30), three runs of the seed differed by 7% in wall-clock time and 2.4% in CPU
+# time (medians over the instances), at worst 83% and 21%.
 # Commands, from the repository folder:
 #   toolchain/install.sh                          # once per machine: the programs' toolchain
 #   python3 datasets/negsssp/build.py             # once per checkout: jobs/*.sp and the checker
@@ -70,8 +74,8 @@ flows:
       seed_program: ../seeds/baseline
       harness_to_evaluate: null
       k: 3
-      # The seed's mean time per instance in round 1 (a run that is not correct counted at the
-      # time limit), filled from round 1's evaluation summary and kept: the speedups' base.
+      # The seed's mean CPU time per instance in round 1 (a run that is not correct counted at
+      # the time limit), filled from round 1's evaluation summary and kept: the speedups' base.
       seed_seconds: {}
     start: propose
     nodes:
@@ -214,8 +218,8 @@ steps:
           == "ok" else "LIMIT_EXCEEDED" if solver.status == "limit" else "CRASH" if solver.status
           == "crash" else "BUILD_FAILURE"'
         score: 1 if correct else 0
-        # A run that is not correct counts as taking the time limit.
-        seconds: solver.seconds if correct else limits.problem_timeout_seconds
+        # The run's CPU time; a run that is not correct counts as taking the time limit.
+        seconds: solver.cpu_seconds if correct else limits.problem_timeout_seconds
         base: get(seed_seconds, problem.base)
         # none in round 1, whose summary gives the base
         speedup: base / seconds if base is not none and seconds > 0 else none
@@ -257,9 +261,14 @@ steps:
       correct_rate:
         mean: result.score
         per: problem.base
-      # The mean over instances of each one's mean time of correct runs.
+      # The mean over instances of each one's mean CPU time of correct runs, and the same of
+      # their wall-clock time.
       expected_seconds:
         mean: result.seconds
+        per: problem.base
+        where: result.correct
+      expected_wall_seconds:
+        mean: solver.seconds
         per: problem.base
         where: result.correct
       seconds_total:
@@ -296,6 +305,7 @@ steps:
       category: result.category
       score: result.score
       seconds: result.seconds
+      wall_seconds: solver.seconds
       speedup: result.speedup
   handover:
     title: Hand over the last round's program

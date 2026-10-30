@@ -7,7 +7,7 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SEED = ROOT / 'seeds/goal'
+SEED = ROOT / 'tests/harness_seeds/goal'  # the harness searches' goal seed, a fixture
 
 
 class SeedHarnessTests(unittest.TestCase):

@@ -1838,7 +1838,8 @@ class BoundaryTests(CliFolder):
         from appserver import AppServer
         shipped=workflow.load(Path(runtime.ROOT)/'workflows'/'workflow.yaml')[0]
         trims=dict(shipped.runner['codex_settings'])
-        base=shipped.models['base_model']
+        # The harness searches' base model (the code search has none): no web search, fixed.
+        base={'web_search':'disabled','fixed_settings':{'web_search':'disabled'}}
         model={**codex_student(),'web_search':base['web_search'],'fixed_settings':base['fixed_settings']}
         source=self.file('bundle/harness.py','HARNESS_API="codex-cli-v1"\n')
         texts=('include_permissions_instructions','include_collaboration_mode_instructions',

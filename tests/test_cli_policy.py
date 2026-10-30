@@ -515,7 +515,7 @@ class CatalogTests(PolicyCase):
 
     def seed(self):
         root = Path(__file__).resolve().parent.parent
-        return json.loads((root / "seeds" / "baseline" / "catalog.json").read_text(encoding="utf-8"))
+        return json.loads((root / "tests" / "harness_seeds" / "baseline" / "catalog.json").read_text(encoding="utf-8"))
 
     def check(self, catalog, policy=None):
         (policy or self.policy).check_catalog(json.dumps(catalog).encode())

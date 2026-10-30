@@ -1,5 +1,5 @@
 """The code search's evaluator: a candidate program is built once a round, then run on each
-instance, timed, checked and profiled (README.md, "The program steps"). Two step kinds:
+instance, timed, checked and profiled (README.md, "A round"). Two step kinds:
 
     build        program: F (the frozen candidate folder), timeout_seconds: F (0: none),
                  produces: the file the build must make (default solver)
@@ -10,14 +10,15 @@ instance, timed, checked and profiled (README.md, "The program steps"). Two step
 
 Both run in a bubblewrap sandbox: no network, the system's /usr and /etc and the tool roots
 (runner.program.tool_roots) read-only, the program folder read-only for a run (writable for a
-build), the instance read-only, a fresh working folder on a local disk (runner.program.scratch)
-and nothing else of the host. launch_timed.py runs the program inside it: it pins it to its cores
+build), the instance read-only under a neutral name (/input/graph.sp: a program cannot tell which
+instance it is by its path), a fresh working folder on a local disk (runner.program.scratch) and
+nothing else of the host. launch_timed.py runs the program inside it: it pins it to its cores
 (a pool of the machine's cores, runner.program.cpus, one run per core at a time), times it from
 the fork to the end of the last process it started, and sums the CPU time of all of them. A run
 that used more CPU time than its cores give (cpus_exceeded) broke the rules.
 
-The program is run as `<program>/<executable> <input> <output>`; the checker (trusted, outside the
-sandbox) as `<check> <input> <output>`, and prints one JSON object with "correct". The output is
+The program is run as `<program>/<executable> /input/graph.sp <output>`; the checker (trusted,
+outside the sandbox) as `<check> <input> <output>`, and prints one JSON object with "correct". The output is
 kept only as its first bytes (output_head.txt).
 
 A profiled run (profile: true) records where the time goes: with perf (perf record, when the
@@ -44,6 +45,7 @@ import steps
 from workflow import formula
 
 LAUNCHER = Path(__file__).resolve().parent / "launch_timed.py"
+INPUT_PATH = "/input/graph"  # where a run sees its instance (with the instance's suffix)
 SYSTEM_FOLDERS = ("usr", "etc", "bin", "sbin", "lib", "lib32", "lib64", "libx32")
 FINAL = ("ok", "limit", "crash", "failed")  # a try with one of these in result.json is finished
 LOG_TAIL_BYTES = 20_000
@@ -134,9 +136,10 @@ def bwrap():
     return found
 
 
-def sandbox_words(read, write, network=False):
+def sandbox_words(read, write, network=False, mounts=()):
     """bwrap's words for a sandbox that sees the system's folders and `read` read-only, `write`
-    writable, a private /tmp, /proc and /dev, and no network unless `network`."""
+    writable, each (host path, path inside) of `mounts` read-only at its path inside, a private
+    /tmp, /proc and /dev, and no network unless `network`."""
     # --clearenv: the runner's environment (API keys among it) stays outside; the program could
     # read the launcher's from /proc otherwise.
     words = [bwrap(), "--die-with-parent", "--new-session", "--clearenv",
@@ -157,11 +160,13 @@ def sandbox_words(read, write, network=False):
         words += ["--ro-bind", str(path), str(path)]
     for path in write:
         words += ["--bind", str(path), str(path)]
+    for host, inside in mounts:
+        words += ["--ro-bind", str(host), str(inside)]
     return words
 
 
 def launch(argv, cwd, env, read, write, *, cpus, timeout, memory_bytes, file_bytes, stdout,
-           stderr, network=False, cancel=None):
+           stderr, network=False, cancel=None, mounts=()):
     """`argv` in the sandbox under launch_timed.py: its report (launch_timed.py), or a report with
     "stopped" when a pause or a cancel stopped it."""
     reader, writer = os.pipe()
@@ -170,7 +175,7 @@ def launch(argv, cwd, env, read, write, *, cpus, timeout, memory_bytes, file_byt
                "file_bytes": file_bytes, "stdout": str(stdout), "stderr": str(stderr),
                "report_fd": writer}
     python = os.path.realpath(sys.executable)
-    words = [*sandbox_words([*read, LAUNCHER, Path(python).parent], write, network),
+    words = [*sandbox_words([*read, LAUNCHER, Path(python).parent], write, network, mounts),
              "--", python, "-I", "-S", str(LAUNCHER), json.dumps(request)]
     # bwrap itself (the namespace's PID 1, whose /proc/1/environ the program can read) gets no
     # more of the runner's environment than the program does.
@@ -201,7 +206,8 @@ def launch(argv, cwd, env, read, write, *, cpus, timeout, memory_bytes, file_byt
         time.sleep(0.05)
     collector.join(5)
     os.close(reader)
-    errors = process.stderr.read().decode(errors="replace") if process.stderr else ""
+    with process.stderr:
+        errors = process.stderr.read().decode(errors="replace")
     if stopped:
         return {"stopped": stopped}
     data = b"".join(chunks)
@@ -394,7 +400,9 @@ def execute(context, config, folder, executable, source, timeout, memory, cpus, 
     output = work / "output.txt"
     env = {"PATH": program_path(workflow), "HOME": str(work), "TMPDIR": "/tmp",
            "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
-    argv = [executable, source, output]
+    # The instance under a neutral name: a program cannot tell which one it is by its path.
+    inside = INPUT_PATH + source.suffix
+    argv = [executable, inside, output]
     tool = None
     if profiling:
         tool = profiler(config, workflow)
@@ -403,17 +411,20 @@ def execute(context, config, folder, executable, source, timeout, memory, cpus, 
             argv = [shutil.which("perf"), "record", "-q", "-F", str(frequency), "-g",
                     "-o", str(logs / "perf.data"), "--", *argv]
         elif tool == "gperftools":
+            # libunwind: whole call stacks (gperftools' default walks frame pointers, which
+            # optimized code does not keep, and loses the callers of a leaf function).
             env.update({"LD_PRELOAD": str(gperftools_library(workflow)),
                         "CPUPROFILE": str(logs / "cpu.prof"),
-                        "CPUPROFILE_FREQUENCY": str(frequency)})
+                        "CPUPROFILE_FREQUENCY": str(frequency),
+                        "TCMALLOC_STACKTRACE_METHOD": "libunwind"})
     try:
         warm(source)
         cores = CORES.take(cpus, context.cancel_event)
         if cores is None:
             interrupted({"stopped": "paused" if runtime.INTERRUPT.is_set() else "cancelled"})
         try:
-            report = launch(argv, work, env, [*tool_roots(workflow), executable.parent, source],
-                            [work, logs], cpus=cores, timeout=timeout,
+            report = launch(argv, work, env, [*tool_roots(workflow), executable.parent],
+                            [work, logs], cpus=cores, timeout=timeout, mounts=[(source, inside)],
                             memory_bytes=int(memory * 2**30),
                             file_bytes=int(number(config.get("max_output_gib"), "max_output_gib") * 2**30),
                             stdout=logs / "stdout.txt", stderr=logs / "stderr.txt",
@@ -765,7 +776,7 @@ def aggregate_stacks(stacks, maps, executable, tool, period_seconds, addr2line):
         for function in dict.fromkeys(function for function, _ in chain):
             totals[function] += count
         outer = [function for function, _ in reversed(chain)]
-        while outer and outer[0].startswith(("_start", "__libc_start", "[libc")):
+        while outer and outer[0].startswith(("_start", "__libc_start", "__libc_init_first", "[libc")):
             outer.pop(0)
         paths[" > ".join(short(function) for function in outer[-8:])] += count
 

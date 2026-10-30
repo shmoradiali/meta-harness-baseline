@@ -14,7 +14,7 @@ import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-SEED = ROOT / "seeds/goal/harness.py"
+SEED = ROOT / "tests/harness_seeds/goal/harness.py"  # the harness searches' goal seed, a fixture
 FAKE = r'''
 import json, os, pathlib, sys
 root = pathlib.Path(os.environ['FAKE_ROOT'])

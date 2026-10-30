@@ -90,6 +90,14 @@ node_modules/
 # Never tracked: the generators and the checker built from these sources.
 /datasets/negsssp/bin/
 
+# The harness searches' seeds, kept as fixtures of the runner's harness tests.
+!/tests/harness_seeds/
+!/tests/harness_seeds/**
+
+# The harness searches' seeds, kept as fixtures of the runner's harness tests.
+!/tests/harness_seeds/
+!/tests/harness_seeds/**
+
 # Standalone CLI contract regression tests (offline, no model calls).
 !/tests/test_cli_policy.py
 !/tests/test_cli_observer.py
