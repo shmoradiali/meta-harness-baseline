@@ -1,14 +1,16 @@
 """The offline demo (Overview, Run offline demo): the workflow file server.App._write_demo writes from
-the shipped one, and a whole demo search, research and calibration on the stand-ins of ui/demo
-(run.py itself, no model call, no network). It needs neither fakerun.py nor support.py.
+the shipped one, and a whole demo search and research on the stand-ins of ui/demo (run.py itself, no
+model call, no network). It needs neither fakerun.py nor support.py.
 
     cd <repository> && PYTHONPATH=runner .venv/bin/python -B -m unittest discover -s ui/tests -p test_demo.py -v
 
-Until 2026-10-21 the demo could not run the shipped workflow: its Codex stand-in was refused as the
-base model's Codex (a codex-cli-v1 run takes only a native one, unless the model is a `stand_in`),
-its seed was the goal seed (whose app-server stand-in is gone), its problems had no references in
-the judge's layout (answers/<id>/problem.md, reference.md) and its stand-ins spoke the old judge's
-JSON and wrote solve(problem, llm) harnesses.
+The shipped workflow is the code search's since 2026-10-30: a round builds a C++ program (the seed, then
+the proposer's) and runs it, timed, checked and profiled, on every instance of jobs/. The demo keeps that
+real (the build, the runs, the checker and the profiler run as in a real search: its search takes about a
+minute) and plays only the models: the proposer (stand_in.proposal builds the last round's program with
+other compiler flags) and the researcher. Its instances are copies of small ones of the repository's
+jobs/, so the tests that write a demo need them built (datasets/negsssp/build.py: the graphs and the
+checker), and are skipped where they are not.
 """
 
 import json
@@ -32,14 +34,18 @@ except ImportError:
     yaml = None
 
 if yaml is not None:
+    import scan  # noqa: E402
     import server  # noqa: E402
     import settings  # noqa: E402
 needs_yaml = unittest.skipUnless(yaml, "needs PyYAML, which the UI server needs too")
+# What the demo copies and runs: the repository's instances (each one's card and graph) and its checker.
+BUILT = all((ROOT / "jobs" / f"{name}{suffix}").is_file() for name in ("bad-gor", "grid-nhard-256", "planted-few")
+            for suffix in (".md", ".sp")) and (ROOT / "datasets" / "negsssp" / "bin" / "check").is_file()
+needs_instances = unittest.skipUnless(BUILT, "needs the instances and the checker built (python3 datasets/negsssp/build.py)")
 
 
 def run_py(base, *arguments):
-    """runner/run.py in the demo's folder, as the UI's job starts it (the stand-ins' pace 0), with
-    the user manager's bus that the base model's cgroup_limits need (systemd-run --user)."""
+    """runner/run.py in the demo's folder, as the UI's job starts it (the stand-ins' pace 0)."""
     names = ("HOME", "USER", "LANG", "PATH", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
     environment = {key: os.environ[key] for key in names if key in os.environ}
     environment.update(MH_DEMO_SPEED="0", MH_TRASH_DIR=str(base / "trash"))
@@ -53,13 +59,14 @@ class DemoTests(unittest.TestCase):
     def setUp(self):
         runs = ROOT / "runs"
         runs.mkdir(exist_ok=True)
-        # Outside /tmp, as runs/ui-demo/: a work_mount namespace shows the episode's temp folder there.
+        # Outside /tmp, as runs/ui-demo/ is.
         self.base = Path(tempfile.mkdtemp(prefix="test-ui-demo-", dir=runs)).resolve()
         self.addCleanup(shutil.rmtree, self.base, True)
 
     def written(self, **options):
         return server.App._write_demo(self.base, sys.executable, **options)
 
+    @needs_instances
     def test_the_demo_file_is_the_shipped_file_with_the_demos_values(self):
         config = self.written(rounds=3, problems=2, workers=2, speed=0)
         text = config.read_text(encoding="utf-8")
@@ -67,90 +74,122 @@ class DemoTests(unittest.TestCase):
         loaded = settings.read_config(config)
         workflow = loaded["workflow"]
         self.assertIsNone(loaded["error"])
-        # run.py check: no warning (the base model's Codex is a stand-in it can resolve).
+        shipped = settings.read_config(ROOT / "workflows" / "workflow.yaml")["workflow"]
+        # run.py check: no warning (every model is a stand-in it can resolve, and needs no key).
         runner_workflow = settings.runner_module("workflow")
         engine = settings.runner_module("engine")
         found, notes = runner_workflow.load(config)
         checked = engine.check(found, list(notes) + list(runner_workflow.check(found)))
         self.assertEqual([warning["text"] for warning in checked["warnings"]], [])
+        # The models are the shipped file's (the proposer and the researcher: no base model, no judge), each a stand-in.
+        self.assertEqual(sorted(workflow.models), sorted(shipped.models))
         for name, entry in workflow.models.items():
             self.assertEqual(entry["timeout_seconds"], 600, name)
             self.assertIn("fake_", entry["command"][-1], name)
             self.assertEqual(entry.get("stand_in"), True if entry["backend"] == "codex" else None, name)
             self.assertEqual(entry["env"]["MH_DEMO_STATE"], str(self.base / "stand-in-state"), name)
             self.assertEqual(entry["env"]["MH_DEMO_SPEED"], "0", name)
+            for key in ("api_key", "api_url", "api_header"):
+                self.assertNotIn(key, entry, name)
+            if entry.get("effort") != "ultra":
+                self.assertIs(entry.get("sub_agents", False), False, name)
         variables = workflow.flows["search"]["variables"]
-        self.assertEqual((variables["rounds"], variables["k"], variables["seed_harness"]),
+        self.assertEqual((variables["rounds"], variables["k"], variables["seed_program"]),
                          (3, 2, str(ROOT / "seeds" / "baseline")))
         self.assertEqual(workflow.steps["evaluation"]["parallel"], 2)
+        self.assertEqual(workflow.sections["limits"]["problem_timeout_seconds"], 60)
+        # The demo's own folders, and the repository's (or the machine's) for the rest: the checker, the runner, the
+        # programs' toolchain; the program steps keep their real tool roots.
+        own = ("run", "problems", "papers", "papers_archive", "research")
         for name, folder in workflow.folders.items():
-            expected = ROOT / "runner" if name == "runner" else None
-            if expected is None:
+            if name in own:
                 self.assertTrue(str(folder).startswith(str(self.base)), (name, folder))
             else:
-                self.assertEqual(Path(folder), expected)
-        self.assertEqual(sorted(path.name for path in (self.base / "jobs").iterdir()), ["answer-01.md", "proof-01.md"])
-        for ident in ("answer-01", "proof-01"):
-            self.assertEqual(sorted(path.name for path in (self.base / "answers" / ident).iterdir()),
-                             ["problem.md", "reference.md"])
-        items = json.loads((self.base / "calibration" / "items.json").read_text(encoding="utf-8"))["items"]
-        self.assertEqual([(item["id"], item["points"], item["max_points"]) for item in items],
-                         [("answer-01-r0", 1, 1), ("proof-01-r0", 3, 3)])
+                self.assertEqual(Path(folder), Path(shipped.folders[name]), name)
+        self.assertEqual(Path(workflow.folders["checker"]), ROOT / "datasets" / "negsssp" / "bin")
+        self.assertEqual(workflow.sections["runner"]["program"]["tool_roots"],
+                         shipped.sections["runner"]["program"]["tool_roots"])
+        names = ["README.md", "grid-nhard-256.md", "grid-nhard-256.sp", "planted-few.md", "planted-few.sp"]
+        self.assertEqual(sorted(path.name for path in (self.base / "jobs").iterdir()), names)
+        for name in names:
+            self.assertEqual((self.base / "jobs" / name).read_bytes(), (ROOT / "jobs" / name).read_bytes(), name)
+        self.assertFalse((self.base / "answers").exists() or (self.base / "calibration").exists())
         for name, file in workflow.text_files.items():
             self.assertEqual(file.parent, self.base / "prompts", "the prompt files are the demo's copies")
             self.assertEqual(file.read_bytes(), (ROOT / "prompts" / file.name).read_bytes())
 
-    def test_work_mount_and_tool_roots_are_left_out_where_this_machine_lacks_them(self):
-        expand, home, missing = server.os.path.expanduser, str(Path.home()), str(self.base / "no-home")
-        moved = lambda path: expand(path).replace(home, missing, 1) if str(path).startswith("~/") else expand(path)  # noqa: E731
-        with mock.patch.object(server.shutil, "which", lambda name: None), \
-                mock.patch.object(server.os.path, "expanduser", moved):
-            config = self.written(problems=1, sandbox=False)
-        model = settings.read_config(config)["workflow"].models["base_model"]
-        self.assertNotIn("work_mount", model)
-        self.assertNotIn("tool_roots", model)
-        self.assertNotIn("cgroup_limits", model)  # no systemd-run
-        # Nor without a user manager to make its scopes.
-        with mock.patch.dict(server.os.environ, {"XDG_RUNTIME_DIR": ""}):
-            config = self.written(problems=1, sandbox=False)
-        self.assertNotIn("cgroup_limits", settings.read_config(config)["workflow"].models["base_model"])
+    @needs_instances
+    def test_the_sandbox_follows_the_codex_cli_and_unbuilt_instances_are_named(self):
+        config = self.written(problems=1, sandbox=False)
         self.assertIs(settings.read_config(config)["workflow"].sections["runner"]["sandbox"], False)
+        with mock.patch.object(server.shutil, "which", lambda name: None):
+            config = self.written(problems=1)
+        self.assertIs(settings.read_config(config)["workflow"].sections["runner"]["sandbox"], False)
+        # An instance that is not built: the demo says what to build first, and writes no workflow file.
+        (self.base / "workflow.yaml").unlink()
+        with mock.patch.object(server, "DEMO_PROBLEMS", ("no-such-instance",)):
+            with self.assertRaises(server.ApiError) as raised:
+                self.written(problems=1)
+        self.assertEqual(raised.exception.status, 409)
+        self.assertIn("no-such-instance.sp", str(raised.exception))
+        self.assertIn("datasets/negsssp/build.py", str(raised.exception))
+        self.assertFalse((self.base / "workflow.yaml").exists())
 
-    @unittest.skipUnless(os.name == "posix", "the demo's stand-ins run on Linux and macOS")
-    def test_a_demo_search_research_and_calibration_run_on_the_stand_ins(self):
-        self.written(rounds=2, problems=4, workers=4, speed=0)
+    @needs_instances
+    @unittest.skipUnless(sys.platform == "linux" and shutil.which("bwrap"), "the programs run in bubblewrap (Linux)")
+    def test_a_demo_search_and_research_run_on_the_stand_ins(self):
+        self.written(rounds=2, problems=2, workers=2, speed=0)
         done = run_py(self.base, "search")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("Finished: the flow search reached its end (round 2)", done.stdout, done.stderr)
-        index = json.loads((self.base / "run" / "rounds" / "index.json").read_text(encoding="utf-8"))
+        records = self.base / "run"
+        index = json.loads((records / "rounds" / "index.json").read_text(encoding="utf-8"))
         self.assertEqual([row["round"] for row in index["rounds"]], [1, 2])
+        first, second = index["rounds"]
         for row in index["rounds"]:
             summary = row["summary"]["evaluation"]
-            self.assertEqual((summary["problems"], summary["runs"], summary["harness_failures"]), (4, 8, 0))
-            for key in ("expected_performance", "performance_answer", "performance_proof", "expected_cost",
-                        "expected_cost_usd"):
-                self.assertIsInstance(summary[key], (int, float), key)
-        # Round 1 records this run's seed measurements; round 2 preserves them for later caps.
-        first, second = index["rounds"]
-        seed_summary = first["summary"]["evaluation"]
-        self.assertEqual(first["set"]["seed_cost"], seed_summary["cap_cost_by_problem"])
-        self.assertEqual(first["set"]["seed_cost_default"], seed_summary["cap_cost_mean"])
-        self.assertEqual(len(first["set"]["seed_cost"]), 4)
-        for key in ("seed_cost", "seed_cost_default"):
-            self.assertEqual(second["set"][key], first["set"][key])
-        # Round 2's harness is the proposer's: round 1's with the draft request in its instructions.
-        harness = (self.base / "run" / "rounds" / "02" / "harness" / "harness.py").read_text(encoding="utf-8")
-        self.assertIn("Keep your best answer so far in ANSWER.md", harness)
-        self.assertIn('HARNESS_API = "codex-cli-v1"', harness)
-        cells = [cell for by_round in index["tables"]["evaluation"]["items"].values() for cell in by_round.values()]
-        self.assertTrue({cell["category"] for cell in cells} & {"PASS", "PARTIAL", "REJECT"})
+            self.assertEqual((summary["problems"], summary["runs"], summary["pass"], summary["correct_rate"]), (2, 4, 4, 1.0))
+            self.assertIsInstance(summary["expected_seconds"], (int, float))
+            self.assertEqual(index["other"]["build"][str(row["round"])]["status"], "ok")
+        # Round 1 (the seed) is the base of the speedups; round 2 has one, and keeps round 1's times.
+        self.assertIsNone(first["summary"]["evaluation"]["speedup"])
+        self.assertGreater(second["summary"]["evaluation"]["speedup"], 0)
+        self.assertEqual(first["set"]["seed_seconds"], first["summary"]["evaluation"]["seconds_by_problem"])
+        self.assertEqual(second["set"]["seed_seconds"], first["set"]["seed_seconds"])
+        # Round 2's program is the proposer's: round 1's built with other flags, with its rationale.
+        build = (records / "rounds" / "02" / "harness" / "build.sh").read_text(encoding="utf-8")
+        self.assertIn("-O3 -march=native", build)
+        self.assertTrue((records / "rounds" / "02" / "proposal" / "rationale.md").is_file())
+        table = index["tables"]["evaluation"]
+        self.assertLessEqual({"category", "score", "seconds", "speedup"}, set(table["columns"]))
+        cells = [cell for by_round in table["items"].values() for cell in by_round.values()]
+        self.assertEqual({cell["category"] for cell in cells}, {"PASS"})
+        # No warning of the stand-ins' sessions (they have no sub-agents to count).
+        warnings = (records / "warnings.jsonl").read_text(encoding="utf-8") if (records / "warnings.jsonl").exists() else ""
+        self.assertNotIn("sub_agent_tokens", warnings)
+        # What the pages read of it: the rounds view (the cells with their time and speedup) and one run in full (its
+        # result, the checker's verdict, the profile of the first run of its instance, and the instance's card).
+        programs = {"evaluation": {"solver": False, "profile": True}}
+        view = scan.rounds_view(records, [("evaluation", "problem")], programs)
+        cell = view["tables"]["evaluation"]["items"]["planted-few-c2"]["2"]
+        self.assertEqual((cell["base"], cell["category"]), ("planted-few", "PASS"))
+        self.assertGreater(cell["speedup"], 0)
+        self.assertIsNone(view["live"])
+        rows = scan.run_entry(records)["rounds"]
+        self.assertEqual([(row["round"], row["seed"], row["correct_rate"]) for row in rows], [(1, True, 1.0), (2, False, 1.0)])
+        detail = scan.evaluation_detail(records / "rounds" / "02" / "evaluation" / "problem_planted-few-c2", programs["evaluation"],
+                                        self.base / "jobs")
+        self.assertEqual((detail["kind"], detail["evaluation"]["problem"], detail["result"]["category"]), ("program", "planted-few", "PASS"))
+        program = detail["program"]
+        self.assertEqual([run["name"] for run in program["runs"]], ["solver-001"])
+        self.assertIs(program["runs"][0]["verdict"]["correct"], True)
+        self.assertTrue(program["card"]["text"].startswith("# planted-few"))
+        if program["profile"] is not None:  # the profiler of the toolchain (gperftools) or perf
+            self.assertEqual(program["profile_of"], "planted-few-c1")
+            self.assertTrue(program["profile"]["profile"]["self"])
         done = run_py(self.base, "research")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertTrue((self.base / "papers" / "index.md").is_file())
-        done = run_py(self.base, "calibrate")
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        (agreement,) = self.base.glob("calibrate/*/calibration/agreement.json")
-        self.assertEqual(json.loads(agreement.read_text(encoding="utf-8"))["exact"], 1.0)
 
 
 if __name__ == "__main__":

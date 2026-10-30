@@ -13,7 +13,7 @@ import {
 } from '../actions.js';
 import { stepOf, field, stepLine, nodeFolders, folderLabel, provisional, titleOf, walkOrder, chooseStep, chooseOrder } from '../flow.js';
 import { flowFigure, flowArrows } from '../diagram.js';
-import { expectedText, firstName, referenceLine, evaluated, EXPECTED_TIP } from '../figures.js';
+import { expectedText, firstName, referenceLine, evaluated, isProgram, runsText, figuresTip } from '../figures.js';
 import { openCall } from './drawers.js';
 import { callName, sessionOf, sessionSeconds, newSessionWords } from './call.js';
 import { researchState, researchCard, tickClocks } from './researchcard.js';
@@ -185,6 +185,7 @@ function workWords(step, now) {
     const tally = (state) => cells.filter((cell) => cell.state === state).length;
     const scored = cells.filter((cell) => cell.state === 'scored' || cell.state === 'done' || cell.category).length;
     return [`${scored} of ${cells.length} scored`, tally('solving') ? `${tally('solving')} solving` : '', tally('judging') ? `${tally('judging')} judging` : '',
+      tally('running') ? `${tally('running')} running` : '', tally('profiling') ? `${tally('profiling')} profiling` : '', tally('checking') ? `${tally('checking')} checking` : '',
       tally('waiting') ? `${tally('waiting')} waiting to resume` : '', tally('failed') ? `${tally('failed')} could not finish` : ''].filter(Boolean).join(' · ');
   }
   return step.kind === 'copy' ? 'copying' : step.kind === 'choose' ? 'choosing' : 'at work';
@@ -192,6 +193,13 @@ function workWords(step, now) {
 
 // A step that is skipped (its `if` is false) leaves no marker, so a node has run in a round when any of its steps has.
 const ranIn = (node, entry) => (node.steps || []).some((name) => entry.steps && entry.steps[name]);
+
+// A build step's outcome in one round, from the run index's figures of the steps that are not loops (the rounds view's
+// `other`): "built", "build failed".
+function buildWords(round, name) {
+  const found = ((((roundsData && roundsData.other) || {})[name]) || {})[String(round)] || {};
+  return !found.status ? 'build' : found.status === 'ok' ? 'built' : found.status === 'limit' ? 'build out of time' : 'build failed';
+}
 
 // What a node's steps did in one round of the run index, in a few words: "seed copied", "proposer session", "8/20 solved".
 function ranWords(node, entry) {
@@ -204,6 +212,7 @@ function ranWords(node, entry) {
     if (name === 'use_seed') words.push('seed copied');
     else if (step.kind === 'ask') words.push(`${field(step, 'model') || 'model'} ${field(step, 'tools') ? 'session' : 'call'}`);
     else if (step.kind === 'for_each' && totals && totals.problems) words.push(`${totals.solved}/${totals.problems} solved`);
+    else if (step.kind === 'build') words.push(buildWords(entry.round, name));
     else if (step.kind === 'choose' && handover) words.push(`chosen: round ${handover.round}`);
   }
   return words.join(' · ');
@@ -371,20 +380,22 @@ function handoverBlock() {
   const ranked = [...new Set(chooseOrder(chooseStep(outline(), searchFlow())).map((rule) => rule.what))].filter((key) => present.includes(key));
   const keys = ranked.length ? ranked : present.slice(0, 4);
   return h('div', { class: 'stack', style: { gap: '8px', marginTop: '6px' } },
-    h('div', null, badge(`handover: round ${handover.round}'s harness`, 'good', 'crown'), ' ',
-      h('span', { class: 'small' }, `chosen by the ${handoverRule() ? 'provisional ' : ''}rule in round ${handover.in_round || '?'}; a copy is in `), h('span', { class: 'mono small' }, handover.folder || '')),
+    h('div', null, badge(`handover: round ${handover.round}'s ${handover.copied ? 'program' : 'harness'}`, 'good', 'crown'), ' ',
+      h('span', { class: 'small' }, handover.copied ? `the last round's, copied by the workflow's last step in round ${handover.in_round || '?'} to `
+        : `chosen by the ${handoverRule() ? 'provisional ' : ''}rule in round ${handover.in_round || '?'}; a copy is in `), h('span', { class: 'mono small' }, handover.folder || '')),
     ranking.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'dense' },
       h('thead', null, h('tr', null, h('th', null, 'Round'), keys.map((key) => h('th', { class: 'num' }, key.replace(/_/g, ' '))))),
       h('tbody', null, ranking.map((item) => h('tr', { class: item.round === handover.round ? 'selected' : '' },
         h('td', null, item.round === handover.round ? `★ ${item.round}` : String(item.round)),
         keys.map((key) => h('td', { class: 'num' }, fmt.figure(key, item[key])))))))) : null,
     h('div', { class: 'row' },
-      named('handover-harness', button({ label: 'Open the handed-over harness', icon: 'harness', small: true, tip: `Show round ${handover.round}'s harness: its files, its rationale and its proposal.`, onClick: () => navigate('harnesses', { round: handover.round }) })),
+      named('handover-harness', button({ label: `Open the handed-over ${handover.copied ? 'program' : 'harness'}`, icon: 'harness', small: true,
+        tip: `Show round ${handover.round}'s ${handover.copied ? 'program' : 'harness'}: its files, its rationale and its proposal.`, onClick: () => navigate('harnesses', { round: handover.round }) })),
       named('handover-rounds', button({ label: 'Rounds view', icon: 'grid', small: true, tip: 'Every problem in every round.', onClick: () => navigate('rounds') }))));
 }
 
 // ------------------------------------------------------------------ rounds
-// Where a round's harness came from: the seed (its Propose copied it), a proposal, or just the harness step.
+// Where a round's harness (or program) came from: the seed (its Propose copied it), a proposal, or just the harness step.
 function harnessSource(entry, seed) {
   if (entry.steps && entry.steps.use_seed) return seed ? `seed (${seed})` : 'seed';
   return entry.steps && entry.steps.proposal ? 'proposal' : 'harness';
@@ -395,7 +406,9 @@ function roundsStrip() {
   const run = runOf() || {};
   const phase = runPhase();
   const flow = searchFlow();
-  const seed = flow && flow.variables && typeof flow.variables.seed_harness === 'string' ? flow.variables.seed_harness : '';
+  // The seed folder the flow names (seed_harness; the code search's seed_program).
+  const variables = (flow && flow.variables) || {};
+  const seed = ['seed_harness', 'seed_program'].map((key) => variables[key]).find((value) => typeof value === 'string' && value) || '';
   const handover = handoverOf();
   const now = run.now || {};
   // The scoring reference's line (a flow's variable scoring_reference), above the rounds: over the problems they evaluated.
@@ -411,14 +424,20 @@ function roundsStrip() {
     const totals = totalsOf(entry);
     const running = Boolean(runningAt()) && now.round === entry.round;
     const live = running && roundsData && roundsData.live && roundsData.live.round === entry.round ? Object.values(roundsData.live.items || {}) : null;
-    // Its expected performance and cost when the workflow's summary gives them, then what it solved and its time.
+    // Its expected performance and cost when the workflow's summary gives them, then what it solved and its time; a program's
+    // round, its speedup, correct rate and time per instance, then what it solved and its runs by category.
     const expected = totals ? expectedText(totals, entry.round === 1 ? null : base, firstName(first)) : '';
+    const program = isProgram(totals);
+    const known = (value) => Number.isFinite(value);
+    const solved = totals && totals.problems !== undefined ? `${totals.solved}/${totals.problems} solved` : '';
     const figures = totals && totals.problems !== undefined
-      ? expected ? `${expected} · ${totals.solved}/${totals.problems} solved · ${fmt.seconds(totals.seconds)}`
-        : `${totals.solved}/${totals.problems} solved · ${fmt.compact(totals.tokens_weighted)} weighted tokens (${fmt.compact(totals.tokens_weighted_solved)} on solved) · ${fmt.seconds(totals.seconds)}`
+      ? program ? [expected, solved, runsText(totals)].filter(Boolean).join(' · ')
+        : expected ? [expected, solved, known(totals.seconds) ? fmt.seconds(totals.seconds) : ''].filter(Boolean).join(' · ')
+          : [solved, known(totals.tokens_weighted) ? `${fmt.compact(totals.tokens_weighted)} weighted tokens (${fmt.compact(totals.tokens_weighted_solved)} on solved)` : '',
+            known(totals.seconds) ? fmt.seconds(totals.seconds) : ''].filter(Boolean).join(' · ')
       : live ? `${live.filter((cell) => cell.category || cell.state === 'scored').length} of ${live.length} scored` : running ? `${nodeTitle(now.node)} at work` : 'not evaluated yet';
     return h('button', { type: 'button', class: 'round-row' + (handover && entry.round === handover.round ? ' chosen' : ''), 'data-focus': 'round-' + entry.round,
-      tip: `Open the rounds view at round ${entry.round}: every problem, its category, weighted tokens and time.${expected ? ` ${EXPECTED_TIP}` : ''}`,
+      tip: `Open the rounds view at round ${entry.round}: every problem, its category, ${program ? 'time and speedup' : 'weighted tokens and time'}.${expected ? ` ${figuresTip(totals)}` : ''}`,
       onclick: () => navigate('rounds', { round: entry.round }) },
     h('strong', null, String(entry.round)), h('span', { class: 'small muted' }, harnessSource(entry, seed)), h('span', { class: 'small' }, figures),
     h('span', { class: 'row' }, running ? badge('running', 'accent live') : totals ? badge('done', 'good', 'check') : null,
@@ -558,7 +577,8 @@ export async function render(container, params) {
       h('section', { class: 'card stack' },
         h('div', { class: 'card-head', style: { marginBottom: '0' } }, h('div', null, h('h2', null, 'The search'), h('p', null, 'Its flow, as the workflow file draws it: the highlighted box is where it is now. A click on a box opens it in Settings.')), parts.figureHead),
         parts.figure, parts.now),
-      card('Rounds', 'One line per round: where its harness came from, its expected performance and cost (when the workflow\'s summary gives them; the scoring reference\'s above), how many problems it solved, what that used.', parts.rounds,
+      card('Rounds', 'One line per round: where its harness came from, its expected performance and cost (when the workflow\'s summary gives them; the scoring reference\'s above), how many problems it solved, what that used. '
+        + 'A program\'s round (the code search): its speedup over round 1, its correct rate, its time per instance and its runs.', parts.rounds,
         button({ label: 'Open the rounds view', icon: 'grid', small: true, tip: 'Every problem in every round, side by side.', onClick: () => navigate('rounds') })),
       card('Research library', 'Start research archives papers/, then one researcher session keeps the top sources there with an index.md. The proposer reads it, read-only.', parts.research),
       parts.warningsCard,

@@ -95,6 +95,9 @@ def skipped(path):
             return "a README"
         if path.is_dir() and not path.is_symlink():
             return "a folder (subfolders are not read)"
+        # The code search keeps each instance's data beside its card: <id>.sp next to <id>.md.
+        if path.suffix and any((path.parent / (path.stem + suffix)).is_file() for suffix in SUFFIXES):
+            return f"a file of the problem {path.stem} (its data, beside its card)"
         return "not a .md, .txt or .tex file, nor a file without an extension"
     if not path.is_symlink() and not path.is_file():
         return "a folder (subfolders are not read)"

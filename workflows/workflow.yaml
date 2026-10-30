@@ -239,6 +239,9 @@ steps:
           score: score
           seconds: seconds
           speedup: speedup
+          # the seed's mean time on the instance in round 1, which the speedup divides (none in
+          # round 1)
+          base_seconds: base
           wall_seconds: solver.seconds
           cpu_seconds: solver.cpu_seconds
           max_rss_mb: solver.max_rss_mb

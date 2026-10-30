@@ -4,9 +4,10 @@
     cd <repository> && PYTHONPATH=runner .venv/bin/python -B -m unittest discover -s ui/tests -p test_figures.py -v
 
 The scoring reference is the JSON file that a flow's variable `scoring_reference` names, the search
-flow's or else another flow's (settings.scoring_reference: the shipped workflow keeps it in its
+flow's or else another flow's (settings.scoring_reference: the matharena workflow kept it in its
 calibrate flow, as a search's run index records the search flow's variables and the proposer reads
-it; /api/rounds carries it). The run indexes and markers are written here by
+it; /api/rounds carries it). The code search's shipped workflow names none (its rounds' figures are a
+program's: test_program.py). The run indexes and markers are written here by
 hand, in the shapes the runner leaves: a summary of the shipped workflow's kind (expected_performance,
 expected_cost_usd, ... and cost_by_problem, a mapping of one value per problem), a `set` that holds a
 mapping, the score of a proof that earned part of the points. History (/api/runs) and the live cells
@@ -144,28 +145,18 @@ class ReferenceTests(Folder):
         with mock.patch.object(settings, "REFERENCE_LIMIT", 50):
             self.assertIsNone(settings.scoring_reference(self.workflow("../datasets/large.json")))
 
-    def test_the_shipped_reference_gives_the_figures_the_pages_read_for_every_problem(self):
-        found = settings.scoring_reference(self.workflow("../datasets/matharena/reference.json", where="a/b/w.yaml"))
+    def test_the_path_is_the_workflow_file_s_and_the_code_search_names_none(self):
+        reference = {"label": "earlier runs", "expected_performance": 0.5}
+        write_json(self.root / "datasets" / "set" / "reference.json", reference)
+        found = settings.scoring_reference(self.workflow("../datasets/set/reference.json", where="a/b/w.yaml"))
         self.assertIsNone(found, "the path is relative to the workflow file's folder")
-        workflow = types.SimpleNamespace(
-            path=str(ROOT / "workflows" / "any.yaml"),
-            flows={"search": {"variables": {"scoring_reference": "../datasets/matharena/reference.json"}}},
-            sections={},
-        )
-        found = settings.scoring_reference(workflow)
-        self.assertEqual(found, dict(json.loads(SHIPPED_REFERENCE.read_text(encoding="utf-8")),
-                                     file="../datasets/matharena/reference.json", flow="search"))
-        self.assertIsInstance(found["label"], str)
-        for key in FIGURE_KEYS:
-            self.assertIsInstance(found[key], (int, float), key)
-        for key in ("expected_performance", "performance_answer", "performance_proof"):
-            self.assertTrue(0 <= found[key] <= 1, key)
-        self.assertGreater(found["expected_cost"], found["expected_cost_usd"])
-        self.assertIsInstance(found["runs"], int)
-        jobs = sorted(path.stem for path in (ROOT / "jobs").glob("*.md") if path.name != "README.md")
-        self.assertEqual(sorted(found["per_problem"]), jobs)
-        for problem, entry in found["per_problem"].items():
-            self.assertTrue(0 <= entry["score"] <= 1 and entry["cost_usd"] > 0 and entry["runs"] >= 1, problem)
+        found = settings.scoring_reference(self.workflow("../../datasets/set/reference.json", where="a/b/w.yaml"))
+        self.assertEqual(found["label"], "earlier runs")
+        # The shipped workflow (the code search's) names no scoring reference: the pages show none.
+        loaded = settings.read_config(ROOT / "workflows" / "workflow.yaml")
+        self.assertIsNone(loaded["error"])
+        self.assertIsNone(naming_flow(loaded["workflow"]))
+        self.assertIsNone(settings.scoring_reference(loaded["workflow"]))
 
     def test_the_shipped_workflow_names_the_shipped_reference(self):
         loaded = settings.read_config(ROOT / "workflows" / "workflow.yaml")
@@ -190,8 +181,8 @@ class ScanTests(Folder):
     def test_history_takes_each_round_s_numbers_and_leaves_its_mappings(self):
         records = self.records({"state": "finished", "flow": "search", "round": 2})
         rows = scan.run_entry(records)["rounds"]
-        self.assertEqual([row["round"] for row in rows], [1, 2])
-        self.assertEqual(sorted(rows[1]), sorted(("round", *scan.FIGURES)))
+        self.assertEqual([(row["round"], row["seed"]) for row in rows], [(1, True), (2, False)])
+        self.assertEqual(sorted(rows[1]), sorted(("round", "seed", *scan.FIGURES)))
         for key in scan.FIGURES:
             self.assertEqual(rows[1][key], SUMMARY.get(key), key)
         self.assertEqual((rows[1]["expected_performance"], rows[1]["expected_cost_usd"], rows[1]["partial"]),

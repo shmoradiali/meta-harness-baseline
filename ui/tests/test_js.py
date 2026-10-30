@@ -36,7 +36,10 @@ class JavaScriptTests(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertNotIn("FAIL", done.stdout)
-        self.assertGreaterEqual(done.stdout.count("ok  "), 60, done.stdout)
+        # test.mjs skips an area whose file is not in the checkout (of this repository only figures.mjs is
+        # committed): at least 20 tests of each area that runs.
+        areas = len(list((UI / "tests" / "js").glob("*.mjs"))) - 2  # all but test.mjs and dom.mjs
+        self.assertGreaterEqual(done.stdout.count("ok  "), 20 * max(1, areas), done.stdout)
 
 
 if __name__ == "__main__":

@@ -145,8 +145,9 @@ export function sessionSeconds(record, now) {
 }
 
 // The judge's categories, in words that never rely on colour (every category of drawers.js CATEGORY). A proof judged on
-// points that earns some of them is PARTIAL; the verdict.json of workflow.v3.yaml and of the shipped workflow says LIMIT_PASS,
-// LIMIT_PASS_WITH_FIX, LIMIT_PARTIAL or LIMIT_REJECT when the judge reviewed the ANSWER.md of a run its limit stopped.
+// points that earns some of them is PARTIAL; the verdict.json of workflow.v3.yaml and of the matharena workflow says LIMIT_PASS,
+// LIMIT_PASS_WITH_FIX, LIMIT_PARTIAL or LIMIT_REJECT when the judge reviewed the ANSWER.md of a run its limit stopped. The last
+// four are the code search's, of a program's run (no judge gives them: its checker and its time do).
 export const VERDICTS = {
   PASS: 'Pass',
   PASS_WITH_FIX: 'Pass after the judge fixed the proof',
@@ -159,14 +160,19 @@ export const VERDICTS = {
   LIMIT_PASS_WITH_FIX: 'Pass after the judge fixed it (ANSWER.md at the limit)',
   LIMIT_PARTIAL: 'Part of the points (ANSWER.md at the limit)',
   LIMIT_REJECT: 'Rejected (ANSWER.md at the limit)',
+  WRONG: 'Wrong output (the checker rejected it)',
+  CRASH: 'Crashed (another exit code than 0, or a signal)',
+  CPU_RULE: 'Broke the CPU rule (more CPU time than its cores give)',
+  BUILD_FAILURE: 'Not built (the round\'s build failed)',
 };
 
-// The kind of a verdict's badge: a pass is good; a reject, a failed harness and a run its limit stopped without output are
-// warnings; part of the points, a discarded run and a category another workflow file names are neither.
+// The kind of a verdict's badge: a pass is good; a reject, a failed harness, a run its limit stopped without output and a
+// program's run that failed (wrong, crashed, broke the CPU rule, not built) are warnings; part of the points, a discarded
+// run and a category another workflow file names are neither.
 export function verdictKind(category) {
   const name = String(category || '');
   if (/^(LIMIT_)?PASS(_WITH_FIX)?$/.test(name)) return 'good';
-  return /REJECT$|^HARNESS_FAILURE$|^LIMIT_EXCEEDED$/.test(name) ? 'warn' : '';
+  return /REJECT$|^HARNESS_FAILURE$|^LIMIT_EXCEEDED$|^WRONG$|^CRASH$|^CPU_RULE$|^BUILD_FAILURE$/.test(name) ? 'warn' : '';
 }
 
 // Where the token weights of a call come from, in a few words.

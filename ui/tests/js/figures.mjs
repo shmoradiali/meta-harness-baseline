@@ -6,7 +6,13 @@
 // reference answers. The pages are driven with hand-written answers in the server's shapes: the run index of a search that runs
 // one answer-* and one proof-* problem twice in each round (its summary and `set` hold mappings, one value per problem, as the
 // shipped workflow's do), and scoring references in the schema of datasets/matharena/reference.json. What an older run or the
-// demo lacks (no expected figures, no reference) leaves the pages as they were. The last test is the money contract: a dollar
+// demo lacks (no expected figures, no reference) leaves the pages as they were. The code search's rounds evaluate a program:
+// their summary gives its speedup over round 1 (none in round 1, the base), its correct rate and its time per instance, and
+// its cells a run's time (its CPU time; the time limit for a run that is not correct), wall-clock time and speedup; the tests
+// of "a program's round" drive figures.js, the Rounds view, the drawer of one run (its result, the checker's verdict, the
+// profile, its output and the instance's card), the Overview and History on answers in those shapes (the run index of a
+// search that runs two instances twice in each round, as runner/program.py and the shipped workflow write it). The code
+// search has no scoring reference. The last test is the money contract: a dollar
 // figure is written by figures.js alone, and only from a cost_usd figure (a round's, the reference's, or in the Rounds view a
 // run's and the mean of a problem's tries).
 // Run it with `node ui/tests/js/figures.mjs` (test.mjs runs it with the other areas); ONLY=<part of a name> runs just those tests.
@@ -19,9 +25,9 @@ import { store } from '../../static/store.js';
 import { fmt } from '../../static/ui.js';
 import {
   usd, percentText, scoreText, performanceText, costText, costRatio, ratioText, firstName, expectedText, referenceLine, problemReference,
-  evaluated, referenceOver,
+  evaluated, referenceOver, isProgram, programText, programParts, secondsText, speedupText, runsText, figuresTip, PROGRAM_TIP, EXPECTED_TIP,
 } from '../../static/figures.js';
-import { CATEGORY, verdict, legend } from '../../static/views/drawers.js';
+import { CATEGORY, PROGRAM_CATEGORIES, verdict, legend, openEvaluation } from '../../static/views/drawers.js';
 import { VERDICTS, verdictKind, openCall } from '../../static/views/call.js';
 import * as roundsPage from '../../static/views/rounds.js';
 import * as overviewPage from '../../static/views/overview.js';
@@ -216,14 +222,15 @@ test('figures: the scoring reference\'s line, its tooltip, and a problem\'s figu
   for (const odd of [null, {}, { per_problem: [] }, { per_problem: { p: 'x' } }, { per_problem: { p: { runs: 2 } } }]) assert.equal(problemReference(odd, 'p'), '');
 });
 
-test('figures: the shipped scoring reference reads, with a figure for every problem of jobs/', () => {
-  const reference = JSON.parse(readFileSync(`${REPOSITORY}datasets/matharena/reference.json`, 'utf8'));
-  const line = referenceLine(reference);
-  assert.ok(line && line.textContent.startsWith(`Reference · ${reference.label}: `), line && line.textContent);
-  assert.match(line.textContent, /^Reference · .+: \d+\.\d% \(answer \d+\.\d%, proof \d+\.\d%\) · \$\d+\.\d\d per problem \(\d+(\.\d+)?K weighted tokens\)$/);
-  const problems = readdirSync(`${REPOSITORY}jobs`).filter((name) => name.endsWith('.md') && name !== 'README.md').map((name) => name.slice(0, -3)).sort();
-  assert.deepEqual(Object.keys(reference.per_problem).sort(), problems);
-  for (const id of problems) assert.match(problemReference(reference, id), /^Reference \(.+\): mean score [0-9.]+ and mean cost \$\d+\.\d{2,3} over \d+ runs?\.$/, id);
+// The code search names no scoring reference (the matharena search's datasets/matharena/reference.json is not in this
+// repository): its pages show no reference line and a problem's row no reference figures, as for any workflow without one.
+test('figures: the shipped workflow names no scoring reference, and the pages show none', () => {
+  const shipped = readFileSync(`${REPOSITORY}workflows/workflow.yaml`, 'utf8');
+  assert.doesNotMatch(shipped, /^\s*scoring_reference:/m);
+  for (const none of [null, undefined]) {
+    assert.equal(referenceLine(none, { 1: ['bad-gor', 'planted-few'] }), null);
+    assert.equal(problemReference(none, 'bad-gor'), '');
+  }
 });
 
 test('figures: the problems each round evaluated, as its summary takes them', () => {
@@ -311,24 +318,6 @@ test('figures: the reference\'s line over the problems the run evaluated', () =>
   assert.equal(referenceLine({ per_problem: FOUR.per_problem }, { 1: ['answer-01'] }).textContent, 'Reference · on the 1 problem of this run: 100.0% · $0.30 per problem');
   assert.equal(referenceLine({ per_problem: FOUR.per_problem }, { 1: ['p1'] }), null);
   assert.equal(referenceLine({ label: 'L' }, { 1: ['answer-01'] }), null);
-});
-
-test('figures: the shipped reference over the problems of the smoke and end-to-end runs', () => {
-  const reference = JSON.parse(readFileSync(`${REPOSITORY}datasets/matharena/reference.json`, 'utf8'));
-  const all = expectedText(reference);
-  // The end-to-end run of tests/test_shipped_workflow.py (answer-01, proof-01) and a run of two problems of each kind in two
-  // rounds: what MathArena's runs (GPT-6 Astra (low)) scored and cost on those problems, not on all of its 50.
-  for (const [rounds, figures] of [
-    [{ 1: ['answer-01', 'proof-01'] }, '91.7% (answer 100.0%, proof 83.3%) · $0.32 per problem (31.7K weighted tokens)'],
-    [{ 1: ['answer-01', 'answer-03', 'proof-01', 'proof-02'], 2: ['answer-01', 'answer-03', 'proof-01', 'proof-02'] }, '62.5% (answer 50.0%, proof 75.0%) · $0.36 per problem (36.3K weighted tokens)'],
-  ]) {
-    const line = referenceLine(reference, rounds);
-    assert.equal(line.textContent, `Reference · ${reference.label}, on the ${rounds[1].length} problems of this run: ${figures}`);
-    assert.ok(line.dataset.tip.includes(`Over all its 50 problems: ${all}.`), line.dataset.tip);
-  }
-  // Every problem of jobs/ in each round: its own figures.
-  const jobs = readdirSync(`${REPOSITORY}jobs`).filter((name) => name.endsWith('.md') && name !== 'README.md').map((name) => name.slice(0, -3));
-  assert.equal(referenceLine(reference, { 1: jobs, 2: jobs }).textContent, `Reference · ${reference.label}: ${all}`);
 });
 
 // ------------------------------------------------------------------ the categories and the figures of a cell
@@ -594,7 +583,7 @@ test('problems: who reads the reference answers is up to the workflow file', asy
     await settle();
     const text = page.textContent;
     assert.doesNotMatch(text, wrong);
-    assert.ok(text.includes('the shipped workflow gives them to the judge\'s step only. Nothing on this page calls a model.'), text);
+    assert.ok(text.includes('Reference answers go in the configured answers folder; the workflow controls which sessions can read them. Nothing on this page calls a model.'), text);
     assert.ok(text.includes('Reference answers may change at any time: a step that reads them takes them as they are when it runs.'), text);
     assert.ok(text.includes('Who reads these is up to the workflow file: the shipped workflow gives them to the judge\'s step only, never to the proposer, '
       + 'the harness or the base model.'), text);
@@ -620,6 +609,234 @@ test('problems: who reads the reference answers is up to the workflow file', asy
     assert.ok(empty.textContent.includes('Who reads them is up to the workflow file (the shipped workflow gives them to the judge\'s step only)'), empty.textContent);
   } finally {
     problemsPage.dispose();
+  }
+});
+
+// ------------------------------------------------------------------ a program's round (the code search)
+// Round 1 ran the seed on two instances, twice each: every run correct (the speedups' base). Round 2 ran the proposer's
+// program: bad-gor's runs 1.25 and 1.0 times as fast as the seed's mean, planted-few's first run wrong (counted at the 60 s
+// time limit), its second 1.2 times as fast.
+const PROGRAM_1 = {
+  problems: 2, runs: 4, speedup: null, correct_rate: 1, expected_seconds: 0.531, expected_wall_seconds: 0.61, seconds_total: 2.12, solved: 2, pass: 4, wrong: 0,
+  limit_exceeded: 0, crashes: 0, cpu_rule: 0, build_failures: 0, seconds_by_problem: { 'bad-gor': 0.4, 'planted-few': 0.66 }, speedup_by_problem: {}, max_rss_mb_max: 51,
+};
+const PROGRAM_2 = {
+  ...PROGRAM_1, speedup: 1.2345, correct_rate: 0.75, expected_seconds: 0.43, expected_wall_seconds: 0.5, seconds_total: 61.27, pass: 3, wrong: 1,
+  seconds_by_problem: { 'bad-gor': 0.36, 'planted-few': 30.275 }, speedup_by_problem: { 'bad-gor': 1.118, 'planted-few': 0.115 },
+};
+const run = (round, id, category, seconds, speedup, wall) => ({
+  folder: `0${round}/evaluation/problem_${id}`, sha256: 'a'.repeat(64), category, score: category === 'PASS' ? 1 : 0, seconds, wall_seconds: wall, speedup,
+  base: id.replace(/-c[0-9]+$/, ''),
+});
+const PROGRAM_ROUNDS = {
+  flow: 'search', records: '/r/mhc/run', rounds_folder: '/r/mhc/run/rounds', written: '2026-10-30T18:00:00+01:00', state: { state: 'finished', round: 2, next: null },
+  rounds: [
+    { round: 1, steps: { use_seed: '01/use_seed', harness: '01/harness', build: '01/build', evaluation: '01/evaluation' }, summary: { evaluation: PROGRAM_1 },
+      set: { seed_seconds: PROGRAM_1.seconds_by_problem } },
+    { round: 2, steps: { proposal: '02/proposal', harness: '02/harness', build: '02/build', evaluation: '02/evaluation' }, summary: { evaluation: PROGRAM_2 },
+      set: { seed_seconds: PROGRAM_1.seconds_by_problem } },
+  ],
+  tables: { evaluation: { columns: ['category', 'score', 'seconds', 'wall_seconds', 'speedup'], as: 'problem', items: {
+    'bad-gor-c1': { 1: run(1, 'bad-gor-c1', 'PASS', 0.4, null, 0.45), 2: run(2, 'bad-gor-c1', 'PASS', 0.32, 1.25, 0.36) },
+    'bad-gor-c2': { 1: run(1, 'bad-gor-c2', 'PASS', 0.4, null, 0.44), 2: run(2, 'bad-gor-c2', 'PASS', 0.4, 1, 0.41) },
+    'planted-few-c1': { 1: run(1, 'planted-few-c1', 'PASS', 0.66, null, 0.7), 2: run(2, 'planted-few-c1', 'WRONG', 60, 0.011, 0.5) },
+    'planted-few-c2': { 1: run(1, 'planted-few-c2', 'PASS', 0.66, null, 0.72), 2: run(2, 'planted-few-c2', 'PASS', 0.55, 1.2, 0.6) },
+  } } },
+  other: { build: { 1: { status: 'ok', seconds: 1.9 }, 2: { status: 'ok', seconds: 1.6 } } }, exists: true, live: null, reference: null,
+};
+const heads = (page) => page.querySelectorAll('th').filter((element) => (element.attributes.class || '').includes('round-head'));
+const groupCells = (row) => row.querySelectorAll('button').filter((element) => (element.attributes.class || '').includes('cell group'));
+
+test('figures: a program\'s round in one line, round 1 the speedups\' base, and what its figures are', () => {
+  assert.ok(isProgram(PROGRAM_1) && isProgram(PROGRAM_2) && isProgram({ correct_rate: 0 }) && isProgram({ speedup: 2 }));
+  for (const other of [null, undefined, {}, SUMMARY_1, { speedup: null }, { correct_rate: '1' }, { expected_seconds: { a: 1 } }]) assert.ok(!isProgram(other), JSON.stringify(other));
+  assert.equal(programText(PROGRAM_2, PROGRAM_1, 'seed'), 'speedup 1.23× seed · 75.0% correct · 0.43 s per instance');
+  assert.equal(expectedText(PROGRAM_2, PROGRAM_1, 'seed'), 'speedup 1.23× seed · 75.0% correct · 0.43 s per instance');
+  // Round 1 (no `first`) is the base of the speedups: the seed's when it copied the seed, else round 1's.
+  assert.equal(expectedText(PROGRAM_1, null, 'seed'), 'seed: the speedups\' base · 100.0% correct · 0.531 s per instance');
+  assert.equal(expectedText(PROGRAM_1, null), 'round 1: the speedups\' base · 100.0% correct · 0.531 s per instance');
+  assert.deepEqual(programParts(PROGRAM_2, true, 'seed'), ['speedup 1.23× seed', '75.0% correct', '0.43 s per instance']);
+  // A later round without a speedup, and a round without a correct run.
+  assert.equal(programText({ correct_rate: 0.5, expected_seconds: 2 }, PROGRAM_1, 'seed'), '50.0% correct · 2 s per instance');
+  assert.equal(programText({ correct_rate: 0, speedup: 0.004, expected_seconds: null }, PROGRAM_1, 'seed'), 'speedup 0.00× seed · 0.0% correct · no correct run');
+  assert.equal(programText(SUMMARY_2, SUMMARY_1, 'seed'), '');
+  assert.deepEqual([0.531, 0.53, 12.345, 0.0004, 300, null, '1'].map(secondsText), ['0.531 s', '0.53 s', '12.3 s', '0.0004 s', '5m 00s', '-', '-']);
+  assert.deepEqual([1.2345, 0.011, 140.4, null, '2'].map(speedupText), ['1.23×', '0.01×', '140×', '-', '-']);
+  assert.equal(runsText(PROGRAM_2), '4 runs: 3 passed, 1 wrong');
+  assert.equal(runsText({ runs: 6, pass: 2, limit_exceeded: 1, crashes: 1, cpu_rule: 1, build_failures: 1 }),
+    '6 runs: 2 passed, 1 over the time limit, 1 crashed, 1 broke the CPU rule, 1 not built');
+  assert.equal(runsText({ runs: 1, pass: 0 }), '1 run');
+  assert.equal(runsText(SUMMARY_1), '4 runs: 2 passed');
+  assert.equal(runsText({}), '');
+  // The tooltip: what the figures are (the time is the CPU time), and the wall-clock time per instance when the summary gives it.
+  assert.ok(PROGRAM_TIP.startsWith('Speedup: the geometric mean over the instances') && PROGRAM_TIP.includes('its CPU time (user and system, of all its processes)'), PROGRAM_TIP);
+  assert.equal(figuresTip(PROGRAM_2), `${PROGRAM_TIP} Wall clock: 0.5 s per instance (the same mean of the runs' wall-clock time).`);
+  assert.equal(figuresTip({ ...PROGRAM_2, expected_wall_seconds: null }), PROGRAM_TIP);
+  assert.equal(figuresTip(SUMMARY_1), EXPECTED_TIP);
+  // A program's categories: each has a glyph, a label that does not rely on colour and its words; the failures do not look like a pass.
+  for (const name of PROGRAM_CATEGORIES) {
+    assert.ok(Object.hasOwn(CATEGORY, name) && Object.hasOwn(VERDICTS, name), name);
+    if (name !== 'PASS') assert.notEqual(verdict({ state: 'scored', category: name }).cls, 'pass', name);
+  }
+  assert.deepEqual(['WRONG', 'CRASH', 'CPU_RULE', 'BUILD_FAILURE'].map(verdictKind), ['warn', 'warn', 'warn', 'warn']);
+  assert.equal(verdict({ state: 'running' }).label, 'Running (the timed run)');
+  assert.equal(verdict({ state: 'profiling' }).label, 'Profiling');
+});
+
+test('rounds: a program\'s rounds: the heads, each run\'s time and speedup, an instance\'s mean, the legend', async () => {
+  setup({ '/api/rounds': structuredClone(PROGRAM_ROUNDS), '/api/problems': { problems: [] } });
+  const page = document.createElement('div');
+  try {
+    await roundsPage.render(page);
+    const [first, second] = heads(page);
+    assert.ok(first.textContent.startsWith('round 1· seedseed: the speedups\' base100.0% correct · 0.531 s per instance2/2 · 4 runs: 4 passed'), first.textContent);
+    assert.ok(second.textContent.startsWith('round 2speedup 1.23× seed75.0% correct · 0.43 s per instance2/2 · 4 runs: 3 passed, 1 wrong'), second.textContent);
+    // No token or cost figure where the summary gives none.
+    for (const head of [first, second]) assert.ok(!/ · -|weighted|NaN/.test(head.textContent), head.textContent);
+    assert.ok(by(second, (element) => element.dataset && (element.dataset.tip || '').startsWith('Speedup: ')), 'the figures say what they are');
+    assert.ok(by(second, (element) => element.tagName === 'BUTTON' && element.textContent === 'program'), 'a button opens the round\'s program');
+    // An instance's cells: how many runs passed, then the mean time of its runs and the geometric mean of their speedups.
+    const bad = groupCells(by(page, withData('problem', 'bad-gor')));
+    assert.deepEqual(bad.map((element) => element.querySelector('span').textContent), ['✓2/2 passed', '✓2/2 passed']);
+    assert.deepEqual(bad.map((element) => (element.textContent.match(/mean .*$/) || [])[0]), ['mean 0.4 s', 'mean 0.36 s · 1.12×']);
+    assert.ok(bad[1].dataset.tip.includes('Mean of its finished tries: time 0.36 s, speedup 1.12× (their geometric mean), wall clock 0.385 s.'), bad[1].dataset.tip);
+    const planted = groupCells(by(page, withData('problem', 'planted-few')));
+    assert.ok(planted[1].attributes.class.includes('s-mixed') && planted[1].textContent.startsWith('◐1/2 passed'), planted[1].textContent);
+    assert.ok(planted[1].textContent.includes('mean 30.3 s · 0.11×'), planted[1].textContent);
+    assert.ok(planted[1].dataset.tip.includes('A run that is not correct counts as taking the time limit.'), planted[1].dataset.tip);
+    // A run's own cell: its category, its time and its speedup; its tooltip its wall clock, and the run index's columns.
+    by(page, withData('focus', 'toggle-planted-few')).click();
+    const wrong = by(page, withData('focus', 'cell-2-planted-few-c1'));
+    assert.equal(wrong.textContent, '✗Wrong output60 s · 0.01×');
+    assert.ok(wrong.dataset.tip.includes('Time 60 s (counted: the time limit, as the run was not correct). Wall clock 0.5 s. Speedup 0.01×'), wrong.dataset.tip);
+    assert.ok(wrong.dataset.tip.includes('its result, the checker\'s verdict, where its time went (the profile) and its output'), wrong.dataset.tip);
+    const passed = by(page, withData('focus', 'cell-2-planted-few-c2'));
+    assert.equal(passed.textContent, '✓Pass0.55 s · 1.20×');
+    assert.ok(passed.dataset.tip.includes('Time 0.55 s (its CPU time, as scored). Wall clock 0.6 s. Speedup 1.20×: round 1\'s mean time on the instance divided by this run\'s.'), passed.dataset.tip);
+    const base = by(page, withData('focus', 'cell-1-planted-few-c2'));
+    assert.equal(base.textContent, '✓Pass0.66 s');
+    assert.ok(base.dataset.tip.includes('No speedup: round 1\'s times are the base.'), base.dataset.tip);
+    // The legend names a program's categories, not the judge's.
+    const legendBox = by(page, (element) => element.tagName === 'DETAILS' && element.textContent.startsWith('Legend'));
+    for (const words of ['Wrong output', 'Crashed', 'Broke the CPU rule', 'Not built', 'Stopped at the limit (no output)', 'its speedup']) assert.ok(legendBox.textContent.includes(words), words);
+    assert.ok(!legendBox.textContent.includes('Pass with fix') && !legendBox.textContent.includes('ANSWER.md'), legendBox.textContent);
+    assert.ok(!page.textContent.includes('Reference · '), 'no reference line');
+  } finally {
+    roundsPage.dispose();
+  }
+});
+
+// /api/evaluation of a program's run (scan.py's evaluation_detail): bad-gor-c2 of round 2, which was not profiled (the
+// profile is bad-gor-c1's), and the WRONG run of planted-few.
+const PROFILE = {
+  ok: true, tool: 'gperftools', samples: 320, seconds: 0.32, sample_seconds: 0.001,
+  self: [{ function: 'read_graph', samples: 200, share: 0.625, seconds: 0.2, where: 'solver.cpp:47' }, { function: 'main', samples: 120, share: 0.375, seconds: 0.12, where: 'solver.cpp:102' }],
+  total: [{ function: 'main', samples: 320, share: 1, seconds: 0.32, where: 'solver.cpp:102' }],
+  lines: [{ line: 'solver.cpp:47  read_graph', samples: 200, share: 0.625, seconds: 0.2 }],
+  paths: [{ path: 'main > read_graph', samples: 200, share: 0.625 }],
+};
+const text = (body, path) => ({ text: body, truncated: false, bytes: body.length, path });
+function programDetail(item, category, seconds, speedup) {
+  const dir = `/r/mhc/run/rounds/02/evaluation/problem_${item}`;
+  const timed = { status: category === 'PASS' || category === 'WRONG' ? 'ok' : 'crash', seconds: seconds + 0.04, user_seconds: seconds - 0.02, sys_seconds: 0.02,
+    cpu_seconds: seconds, max_rss_mb: 51.2, exit_code: 0, signal: null, cores: [5], cpus_exceeded: false, timeout_seconds: 60, input: `/r/mhc/jobs/${item.slice(0, -3)}.sp`,
+    profiled: false, error: null, output_bytes: 7888898 };
+  const verdictOf = category === 'WRONG' ? { correct: false, answer: 'distances', reason: 'node 17: 4 is not its distance (3)', n: 65537, m: 212992 }
+    : { correct: true, answer: 'distances', reason: '', n: 40001, m: 59999, reachable: 40001 };
+  const result = { id: item, problem: item.slice(0, -3), category, correct: category === 'PASS', score: category === 'PASS' ? 1 : 0, seconds: category === 'PASS' ? seconds : 60,
+    speedup, wall_seconds: seconds + 0.04, cpu_seconds: seconds, max_rss_mb: 51.2, status: 'ok', error: null, verdict: verdictOf, profile: null, solver_dir: `${dir}/solver-001` };
+  return {
+    dir, kind: 'program', evaluation: { problem_id: item, round: 2, problem: item.slice(0, -3) }, result, tokens: null, memory_peak_mb: null, verdict: null,
+    problem: '', solution: '', draft: '', fixed_proof: null, solvers: [], judge_dir: null, judge_hidden: null, judges: [],
+    program: {
+      runs: [{ name: 'solver-001', step: 'solver', dir: `${dir}/solver-001`, result: { ...timed, verdict: verdictOf, correct: verdictOf.correct }, running: false, profiled: false,
+        verdict: verdictOf, stdout: text('', `${dir}/solver-001/stdout.txt`), stderr: text('warning: few arcs\n', `${dir}/solver-001/stderr.txt`),
+        output_head: text('distances\n0\n-2\n', `${dir}/solver-001/output_head.txt`), profile: null, profile_text: null }],
+      profile: { name: 'profile-001', step: 'profile', dir: '/r/mhc/run/rounds/02/evaluation/problem_bad-gor-c1/profile-001', result: { status: 'ok', profiled: true },
+        running: false, profiled: true, verdict: null, stdout: null, stderr: null, output_head: null, profile: PROFILE,
+        profile_text: text('Where solver\'s time went (gperftools: 320 samples).\n', '/r/mhc/run/rounds/02/evaluation/problem_bad-gor-c1/profile-001/profile.txt') },
+      profile_of: 'bad-gor-c1', problem: item.slice(0, -3), card: text(`# ${item.slice(0, -3)}\n\nBAD-GOR (same source).\n`, `/r/mhc/jobs/${item.slice(0, -3)}.md`),
+      input: `/r/mhc/jobs/${item.slice(0, -3)}.sp`,
+    },
+  };
+}
+
+test('drawer: a program\'s run: its result and the checker\'s verdict, where its time went, its output and the instance', async () => {
+  setup({ '/api/evaluation': (query) => (query.get('dir').includes('planted-few') ? programDetail('planted-few-c1', 'WRONG', 0.5, 0.011) : programDetail('bad-gor-c2', 'PASS', 0.32, 1.25)) });
+  const closed = openEvaluation('/r/mhc/run/rounds/02/evaluation/problem_bad-gor-c2');
+  await settle();
+  const [panel] = dialogs();
+  try {
+    assert.equal(panel.querySelector('h2').textContent, 'Round 2: bad-gor-c2');
+    const tabNames = panel.querySelectorAll('button').filter((element) => element.attributes.role === 'tab').map((element) => element.textContent);
+    assert.deepEqual(tabNames, ['Result', 'Profile', 'Output1', 'Instance']);
+    const top = panel.textContent;
+    assert.ok(top.includes('✓Passround 2bad-gortime 0.32 s · 1.25× speedup · wall clock 0.36 s · peak memory 51 MB'), top);
+    for (const words of ['Time0.32 s (its CPU time, as scored)', 'Speedup1.25×: round 1\'s mean time on bad-gor divided by this run\'s',
+      'CPU time0.32 s (user 0.3 s, system 0.02 s, of all its processes)', 'Wall clock0.36 s (from its start to the end of its last process)',
+      'Peak memory51 MB (max RSS)', 'Endedexit code 0 (status ok)', 'Cores5', 'Output7.5 MB', 'Time limit60 s',
+      'The checker\'s verdictCorrectyesAnswerdistancesn40,001m59,999reachable40,001']) assert.ok(top.includes(words), `${words} in ${top}`);
+    for (const absent of ['Proof', 'Judge', 'Tokens', 'weighted tokens', 'Base model']) assert.ok(!top.includes(absent), absent);
+    // The profile: this run was not profiled, so bad-gor-c1's, by function first.
+    by(panel, withData('focus', 'tab-profile')).click();
+    const profile = panel.textContent;
+    for (const words of ['This run was not profiled.', 'the profile of bad-gor-c1', 'Open bad-gor-c1', 'Where the CPU time went (gperftools, 320 samples, 0.32 s of CPU time)',
+      'Self time by function', '62.5%0.2 sread_graphsolver.cpp:47', 'Total time by function', 'By source line', 'Call paths', '62.5%200main > read_graph', 'profile.txt'])
+      assert.ok(profile.includes(words), `${words} in ${profile}`);
+    // Its output: how the timed run ended, what it printed and the start of its output.
+    by(panel, withData('focus', 'tab-output')).click();
+    const output = panel.textContent;
+    for (const words of ['solver-001', 'timed', 'CPU 0.32 s', 'wall clock 0.36 s', 'It printed nothing on stdout.', 'warning: few arcs', 'distances\n0\n-2']) assert.ok(output.includes(words), `${words} in ${output}`);
+    by(panel, withData('focus', 'tab-instance')).click();
+    assert.ok(panel.textContent.includes('BAD-GOR (same source).') && panel.textContent.includes('Input: /r/mhc/jobs/bad-gor.sp'), panel.textContent);
+  } finally {
+    panel.close();
+    await closed;
+  }
+  // A wrong run: what the checker said, and that it counts at the time limit.
+  const wrong = openEvaluation('/r/mhc/run/rounds/02/evaluation/problem_planted-few-c1');
+  await settle();
+  const [other] = dialogs();
+  try {
+    const words = other.textContent;
+    assert.ok(words.includes('✗Wrong output'), words);
+    assert.ok(words.includes('The checker rejected the output: node 17: 4 is not its distance (3) The run counts as taking the time limit (60 s).'), words);
+    assert.ok(words.includes('Time60 s (counted: the time limit, as the run was not correct)') && words.includes('Correctno'), words);
+  } finally {
+    other.close();
+    await wrong;
+  }
+});
+
+test('overview and history: a program\'s rounds', async () => {
+  setup({ '/api/rounds': structuredClone(PROGRAM_ROUNDS) });
+  store.run.run.rounds = structuredClone(PROGRAM_ROUNDS.rounds);
+  const page = document.createElement('div');
+  try {
+    await overviewPage.render(page, {});
+    await settle();
+    const first = by(page, (element) => (element.attributes.class || '').split(' ').includes('round-row') && element.dataset.focus === 'round-1');
+    const second = by(page, (element) => (element.attributes.class || '').split(' ').includes('round-row') && element.dataset.focus === 'round-2');
+    assert.ok(first.textContent.includes('seed: the speedups\' base · 100.0% correct · 0.531 s per instance · 2/2 solved · 4 runs: 4 passed'), first.textContent);
+    assert.ok(second.textContent.includes('speedup 1.23× seed · 75.0% correct · 0.43 s per instance · 2/2 solved · 4 runs: 3 passed, 1 wrong'), second.textContent);
+    assert.ok(second.dataset.tip.includes('its category, time and speedup') && second.dataset.tip.includes('Speedup: the geometric mean'), second.dataset.tip);
+    assert.ok(!/weighted tokens|NaN| - /.test(first.textContent + second.textContent), first.textContent + second.textContent);
+  } finally {
+    overviewPage.dispose();
+  }
+  const figures = (round, summary, seed) => ({ ...figuresOf(round, summary), seed });
+  const runs = structuredClone(RUNS);
+  runs.runs[0].rounds = [figures(1, PROGRAM_1, true), figures(2, PROGRAM_2, false)];
+  setup({ '/api/runs': runs });
+  const history = document.createElement('div');
+  try {
+    await historyPage.render(history);
+    const cell = history.querySelectorAll('tr')[1].children[5];
+    assert.equal(cell.textContent, 'R1 100.0% correct · R2 1.23× (75.0%)');
+    assert.equal(cell.dataset.tip, 'Round 1: seed: the speedups\' base · 100.0% correct · 0.531 s per instance. '
+      + 'Round 2: speedup 1.23× seed · 75.0% correct · 0.43 s per instance.');
+  } finally {
+    historyPage.dispose();
   }
 });
 

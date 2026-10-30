@@ -39,14 +39,25 @@ OLD_ROUNDS, OLD_PAUSED = "rounds.json", "paused.json"  # A run of the old format
 # names them otherwise still has its rounds and tables; only these details need the names.
 SOLVER, JUDGE, FIND_PAPERS = "solver", "judge", "find_papers"
 EVALUATION = "evaluation"  # The shipped workflow's evaluation step (a round's figures).
+USE_SEED = "use_seed"  # Copies the seed in round 1 (the base of a program's speedups).
+HANDOVER = "handover"  # The code search's last step: a copy of the last round's program.
+# What a run of a program (runner/program.py's run_program: a timed run, then the checker or the
+# profiler) leaves in its try folder (solver-001, profile-001) besides result.json; a harness run
+# leaves launch.json and state.json instead.
+PROGRAM_FILES = ("check.json", "output_head.txt", "profile.json", "profile.txt", "stdout.txt",
+                 "stderr.txt")
+HARNESS_FILES = ("launch.json", "state.json", "harness.log")
+PROFILE_ROWS = 40  # The most rows of each table of a profile.json the evaluation detail carries.
 # A try of an inner ask step (judge-001) has ended when it holds one: its answer, or why every
 # attempt failed.
 ENDED = ("result.json", "error.json")
 # The figures of a round that the History page shows (the evaluation's summary in the run index;
 # challenger_scores in a run of the old format): the counts, and the expected performance (overall
 # and per kind of problem) and expected cost (weighted tokens and US dollars per problem) that the
-# shipped workflow's summary gives. A figure the summary does not give, or gives as a mapping (one
-# value per problem), is None.
+# matharena workflow's summary gives, or the figures of a program's round that the code search's
+# gives (its speedup over the seed, none in round 1; its correct rate; its mean time per instance of
+# the correct runs; its runs and their categories). A figure the summary does not give, or gives as
+# a mapping (one value per problem), is None.
 FIGURES = (
     "problems",
     "solved",
@@ -64,6 +75,16 @@ FIGURES = (
     "performance_proof",
     "expected_cost",
     "expected_cost_usd",
+    "runs",
+    "speedup",
+    "correct_rate",
+    "expected_seconds",
+    "expected_wall_seconds",
+    "seconds_total",
+    "wrong",
+    "crashes",
+    "cpu_rule",
+    "build_failures",
 )
 WARNINGS_SHOWN = 50  # How many warnings /api/state carries (newest first).
 # A note about a pause among a harness run's warnings, as runners before this version wrote it:
@@ -392,7 +413,10 @@ def _after_round(now):
 def _handover(records):
     """{round, in_round, folder, ranking} of the newest finished `choose` step, None when there
     is none: the harness chosen to hand over (round), the round the step ran in (in_round), the
-    step's folder and every candidate's figures, best first. Found by the kind in its marker."""
+    step's folder and every candidate's figures, best first. Found by the kind in its marker. A
+    flow without a choose step that hands over the last round's program by a copy (the code
+    search's handover step) has instead that copy's, with copied: true and no ranking
+    (_copied_handover)."""
     rounds = os.path.join(records, "rounds")
     for number in sorted((n for n in _folders(rounds) if n.isdecimal()), key=int, reverse=True):
         found = []
@@ -415,6 +439,28 @@ def _handover(records):
                 "folder": copy,
                 "ranking": _list(outputs.get("ranking")),
             }
+    return _copied_handover(rounds)
+
+
+def _copied_handover(rounds):
+    """The newest finished copy step named HANDOVER that copied a round's folder of this run
+    (rounds/NN/<step>): {round (that round), in_round, folder (the copy), ranking: [], copied:
+    true}; None when there is none."""
+    for number in sorted((n for n in _folders(rounds) if n.isdecimal()), key=int, reverse=True):
+        marker = _record(rounds, number, HANDOVER + ".json")
+        if not marker or marker.get("kind") != "copy" or marker.get("status") != "done":
+            continue
+        source = str(_object(marker.get("outputs")).get("from") or "").replace("\\", "/")
+        parent = os.path.basename(os.path.dirname(source.rstrip("/")))
+        if not parent.isdecimal():
+            continue
+        return {
+            "round": int(parent),
+            "in_round": int(number),
+            "folder": os.path.join(rounds, number, HANDOVER),
+            "ranking": [],
+            "copied": True,
+        }
     return None
 
 
@@ -740,7 +786,8 @@ def _seconds(text):
 def _index_rounds(folder):
     """The figures of each round of a run of this version that has them: the summary of the round's
     evaluation in the run index (in a workflow that names that step otherwise, the first summary of
-    the round, as the Overview takes it)."""
+    the round, as the Overview takes it), and `seed`: whether the round copied the seed (its
+    use_seed step ran), which the page names as the base of a program's speedups."""
     rows = []
     for entry in _list(_object(_record(folder, "rounds", "index.json")).get("rounds")):
         summary = _object(_object(entry).get("summary"))
@@ -748,7 +795,9 @@ def _index_rounds(folder):
         if not isinstance(figures, dict):
             figures = next((value for value in summary.values() if isinstance(value, dict)), None)
         if figures:
-            rows.append(_round_figures(_object(entry).get("round"), figures))
+            row = _round_figures(_object(entry).get("round"), figures)
+            row["seed"] = USE_SEED in _object(_object(entry).get("steps"))
+            rows.append(row)
     return rows
 
 
@@ -835,14 +884,17 @@ def _old_run_text(folder, label):
 
 
 # -------------------------------------------------------------------------------- the rounds view
-def rounds_view(records, loops=()):
+def rounds_view(records, loops=(), programs=None):
     """/api/rounds: rounds/index.json as the runner wrote it, plus "exists" and "live".
 
     The index holds the rounds, the problems x rounds tables and the other steps' figures; it is
     written after every step of the flow, so it lags behind the problems being worked on. "live"
     is None, or {round, step, folder, items} for the round at work: one cell per item of its
     for_each step, {state, folder, ...} (see _item_cell). `loops` is [(step name, "as" name)] of
-    the flow's for_each steps; none given, the index's tables name them. A cell of a table carries
+    the flow's for_each steps; none given, the index's tables name them. `programs` is {for_each
+    step: {inner step: profiled}} of the inner steps that run a program (kind run_program; profiled
+    when the step's `profile` is true), from the workflow file; without it a program's run is told
+    by its files (_program_try). A cell of a table carries
     "warnings" (a count) when the item's records hold warnings. A cell, of a table or live, carries
     "base" when its item is one run of a problem with another id (see _item_problems). records and
     rounds_folder are the folder read, whatever the index says (a copied run keeps the old paths in
@@ -866,7 +918,7 @@ def rounds_view(records, loops=()):
         tables = view["tables"]
         loops = [(step, _object(tables[step]).get("as") or "item") for step in tables]
     held = bool(records) and lock_held(os.path.join(records, LOCK_FILE))
-    view["live"] = _live(records, now, loops, held, warned)
+    view["live"] = _live(records, now, loops, held, warned, _object(programs))
     return view
 
 
@@ -961,9 +1013,10 @@ def _base_of(item):
     return str(item["base"]) if str(item["base"]) != str(item["id"]) else None
 
 
-def _live(records, now, loops, held, warned):
+def _live(records, now, loops, held, warned, programs=None):
     """The cells of the round at work: for the for_each step that has an items.json but no marker
-    yet, in the round now.json names (a flow that runs, or one paused in the middle of it)."""
+    yet, in the round now.json names (a flow that runs, or one paused in the middle of it).
+    `programs`: see rounds_view."""
     if not isinstance(now, dict) or now.get("state") not in ("running", "paused"):
         return None
     number = _whole(now.get("round"))
@@ -986,7 +1039,8 @@ def _live(records, now, loops, held, warned):
             taken.add(name.lower())
             try:
                 count = warned.get((number, item_id), 0)
-                cells[item_id] = _item_cell(records, os.path.join(folder, step), name, held, count)
+                cells[item_id] = _item_cell(records, os.path.join(folder, step), name, held, count,
+                                            _object(_object(programs).get(step)))
             except Exception as error:  # noqa: BLE001 -- one odd item must not blank the page.
                 cells[item_id] = {"state": "unreadable", "folder": None, "error": str(error)[:300]}
             if _base_of(item) is not None:
@@ -995,20 +1049,25 @@ def _live(records, now, loops, held, warned):
     return None
 
 
-def _item_cell(records, step_folder, name, held, warnings):
+def _item_cell(records, step_folder, name, held, warnings, programs=None):
     """One item of the for_each step at work, from its folder and its markers:
       scored       its marker says it is done: category, score, tokens_weighted, seconds, calls
+                   (a program's run: seconds and speedup, see _figures)
       queued       listed in items.json, no folder yet
       starting     a folder, no harness run yet
       solving      a harness run (solver-NNN) whose state.json says running: calls, started,
                    active_seconds, activity
       judging      the harness returned; the judge, or the scoring, has not finished
+      running      a program's timed run is at work (see _program_run)
+      profiling    a program's profiled run is at work
+      checking     a program's run ended: the checker, or the item's last steps, at work
       paused       the harness run saved itself for a pause: Continue resumes that very run
       waiting      such a run while a run.py holds the lock again: it waits to be resumed (with
                    runner.adaptive_parallel, until the step allows one more run)
       interrupted  it was working, but no run.py holds the lock now (or it was cancelled)
       failed       failed.json: the item could not finish (error says why); Continue tries again
-    folder is relative to rounds/ (None for a queued item)."""
+    folder is relative to rounds/ (None for a queued item). An item whose inner steps run a
+    program (`programs`: {inner step: profiled}, see rounds_view) carries program: true."""
     folder = os.path.join(step_folder, name)
     relative = _relative(folder, os.path.join(records, "rounds"))
     marker = _record(step_folder, name + ".json")
@@ -1022,9 +1081,13 @@ def _item_cell(records, step_folder, name, held, warnings):
     if failure is not None:
         return dict(cell, state="failed", error=_text(failure.get("error")))
     tries = _numbered(folder, SOLVER + "-")
-    if tries:
+    programs = _object(programs) or _program_steps(folder)
+    if programs:
+        cell.update(_program_run(folder, programs))
+    elif tries:
         cell.update(_harness_run(os.path.join(folder, tries[-1]), folder, records, held))
-    if not held and cell["state"] in ("starting", "solving", "judging"):
+    at_work = ("starting", "solving", "judging", "running", "profiling", "checking")
+    if not held and cell["state"] in at_work:
         cell["state"] = "interrupted"
     elif held and cell["state"] == "paused":
         cell["state"] = "waiting"  # The run goes on: this paused try resumes when it gets a slot.
@@ -1036,7 +1099,11 @@ def _figures(outputs):
     category; a later one wins), its cost in dollars (cost_usd, where an output gives one), weighted
     tokens, seconds and calls (the step that ran the harness: its output has tokens), and the tries
     a failed model request stopped before it (restarts) with the time and weighted tokens they
-    used (wasted_seconds, wasted_tokens: in no time, cost or cap of the run)."""
+    used (wasted_seconds, wasted_tokens: in no time, cost or cap of the run). A program's run (the
+    code search: the output with its category also gives a speedup, None in round 1) has speedup,
+    and its seconds are that output's (the time scored, its CPU time; the time limit for a run that
+    is not correct); only such a run has the key speedup, and wall_seconds, the wall-clock time of
+    its first run of a program (an output with cpu_seconds and cpus_exceeded: the timed run)."""
     found = dict.fromkeys(("category", "score", "cost_usd", "tokens_weighted", "seconds", "calls",
                            "restarts", "wasted_seconds", "wasted_tokens"))
     for output in _object(outputs).values():
@@ -1044,6 +1111,12 @@ def _figures(outputs):
         if "category" in output:
             found["category"] = _text(output["category"])
             found["score"] = _number(output.get("score"))
+            if "speedup" in output:
+                found["speedup"] = _number(output["speedup"])
+                if found["seconds"] is None:
+                    found["seconds"] = _number(output.get("seconds"))
+        if "cpu_seconds" in output and "cpus_exceeded" in output and "wall_seconds" not in found:
+            found["wall_seconds"] = _number(output.get("seconds"))
         if "cost_usd" in output:
             found["cost_usd"] = _number(output["cost_usd"])
         if isinstance(output.get("tokens"), dict):
@@ -1076,6 +1149,65 @@ def _harness_run(latest, folder, records, held):
         found["state"] = "paused"
     else:
         found.update(state="solving", activity=_solving_words(latest, held))
+    return found
+
+
+def _program_try(base):
+    """Whether a try folder (solver-001) is a run of a program rather than a harness run: it holds
+    none of a harness run's records (HARNESS_FILES) and a program run's files (PROGRAM_FILES), or a
+    result.json in a program run's shape (it says whether the run was profiled, or that there was
+    no built program to run). A program's timed run that is still at work has an empty folder:
+    the workflow file says what its steps are (rounds_view's `programs`)."""
+    if any(os.path.exists(os.path.join(base, name)) for name in HARNESS_FILES):
+        return False
+    if any(os.path.isfile(os.path.join(base, name)) for name in PROGRAM_FILES):
+        return True
+    result = _object(_record(base, "result.json"))
+    return "profiled" in result or "exit_code" in result or (
+        result.get("status") == "failed" and "built program" in str(result.get("error")))
+
+
+def _program_steps(folder):
+    """{inner step: profiled} of the program runs an item folder holds, told by their files
+    (_program_try): the timed runs' steps first, then the profiled ones' (a profiled run follows
+    the timed one it explains), each in the order the item ran them; {} for an item that holds
+    none (a harness run's, or one that has not begun)."""
+    found = []
+    for name in _names(folder):
+        step, _, number = name.rpartition("-")
+        path = os.path.join(folder, name)
+        if not (step.isidentifier() and number.isdecimal() and os.path.isdir(path)):
+            continue
+        if _program_try(path):
+            result = _object(_record(path, "result.json"))
+            profiled = result.get("profiled") is True or os.path.isfile(
+                os.path.join(path, "profile.json"))
+            found.append((profiled, _mtime(path) or 0.0, step))
+    steps = {}
+    for profiled, _, step in sorted(found):
+        steps[step] = steps.get(step, False) or profiled
+    return steps
+
+
+def _program_run(folder, programs):
+    """The state of an item whose inner steps run a program (`programs`: {inner step: profiled}, in
+    their order), see _item_cell: running while its newest timed run has no result.json yet
+    (checking once what it printed is saved: the checker reads its output then), profiling while
+    a profiled one has none, else checking (its last steps, until its marker is written)."""
+    found = {"program": True, "state": "starting", "activity": "", "calls": 0}
+    for step, profiled in programs.items():
+        tries = _numbered(folder, step + "-")
+        if not tries:
+            continue
+        latest = os.path.join(folder, tries[-1])
+        if _record(latest, "result.json") is not None:
+            found.update(state="checking", activity="scoring")
+        elif profiled:
+            return dict(found, state="profiling", activity="profiled run")
+        elif os.path.isfile(os.path.join(latest, "stdout.txt")):
+            return dict(found, state="checking", activity="checking its output")
+        else:
+            return dict(found, state="running", activity="timed run")
     return found
 
 
@@ -1783,17 +1915,123 @@ def _judge_entry(base, records, held=False):
     }
 
 
-def evaluation_detail(folder):
+def _program_text(base, name):
+    """{text, truncated, bytes, path} of a text file a program's run left (at most LOG_LIMIT of
+    it), None when it is not there."""
+    path = os.path.join(base, name)
+    if not os.path.isfile(path):
+        return None
+    text, cut, size = _text_file(path, LOG_LIMIT)
+    return {"text": text, "truncated": cut, "bytes": size, "path": path}
+
+
+def _program_entry(base, held=False):
+    """One run of a program (a try folder of a run_program step: solver-001, profile-001), in
+    full: result.json as the runner wrote it (status ok, limit, crash or failed; seconds,
+    user_seconds, sys_seconds, cpu_seconds, max_rss_mb, exit_code, signal, cores, cpus_exceeded,
+    timeout_seconds, input, profiled, error, output_bytes; the checker's verdict and correct, or a
+    profiled run's profile summary), the checker's verdict (check.json), the end of what it
+    printed (stdout, stderr: the runner keeps their last 20 KB), the first bytes of its output
+    (output_head), and for a profiled run where its CPU time went: profile.json (each table cut to
+    PROFILE_ROWS rows: self and total by function, by source line, by call path) and profile.txt
+    (profile_text, the same as a table). running: no result.json yet while a run.py works."""
+    result = _record(base, "result.json")
+    profile = _record(base, "profile.json")
+    if profile is not None:
+        profile = {key: value[:PROFILE_ROWS] if isinstance(value, list) else value
+                   for key, value in profile.items()}
+    name = os.path.basename(base)
+    return {
+        "name": name,
+        "step": name.rpartition("-")[0],
+        "dir": base,
+        "result": result,
+        "running": bool(held and result is None),
+        "profiled": _object(result).get("profiled") is True or profile is not None,
+        "verdict": _record(base, "check.json") or _object(_object(result).get("verdict")) or None,
+        "stdout": _program_text(base, "stdout.txt"),
+        "stderr": _program_text(base, "stderr.txt"),
+        "output_head": _program_text(base, "output_head.txt"),
+        "profile": profile,
+        "profile_text": _program_text(base, "profile.txt"),
+    }
+
+
+def _program_runs(folder, held, programs=None):
+    """The runs of a program in an item folder (_program_entry), the inner steps in the order the
+    workflow file gives them (`programs`, see rounds_view; else in the order they ran), the tries
+    of each in order."""
+    steps = list(_object(programs)) or list(_program_steps(folder))
+    runs = []
+    for step in steps:
+        for name in _numbered(folder, step + "-"):
+            path = os.path.join(folder, name)
+            if _object(programs) or _program_try(path):
+                runs.append(_program_entry(path, held))
+    return runs
+
+
+def _profiled_sibling(folder, base, held):
+    """(id, its newest profiled run) of another item of the same step that is a run of the same
+    problem `base` and was profiled (the shipped workflow profiles the first of the k runs of each
+    problem only), None when there is none."""
+    step_folder, prefix = os.path.dirname(folder), os.path.basename(folder).partition("_")[0]
+    for position, item in enumerate(_list(read_json(os.path.join(step_folder, "items.json"))), 1):
+        if not isinstance(item, dict) or str(item.get("base", item.get("id"))) != base:
+            continue
+        other = os.path.join(step_folder, _item_folder(prefix, item, position))
+        if os.path.normcase(other) == os.path.normcase(folder) or not os.path.isdir(other):
+            continue
+        profiled = [run for run in _program_runs(other, held) if run["profile"] is not None]
+        if profiled:
+            return str(item.get("id")), profiled[-1]
+    return None
+
+
+def _program_detail(folder, records, held, identifier, result, programs=None, problems=None):
+    """What /api/evaluation adds for an item whose inner steps run a program (the code search):
+    {runs, profile, profile_of, problem, card, input}, None for an item without such a run. runs
+    are its program's runs (_program_runs); profile the newest profiled one with a profile, else
+    that of another run of the same problem in the round (profile_of names its item, see
+    _profiled_sibling); problem the problem it is a run of (result.json's problem, else the base
+    items.json gives it, else its id); card the problem's card in the problems folder
+    (`problems`: <problem>.md, as _program_text gives it), input the file the program read."""
+    runs = _program_runs(folder, held, programs)
+    if not runs and not _object(programs):
+        return None
+    rounds = os.path.join(records, "rounds")
+    bases = _item_problems(rounds, _relative(os.path.dirname(folder), rounds))
+    base = _text(_object(result).get("problem")) or bases.get(identifier) or identifier
+    profiled = [run for run in runs if run["profile"] is not None]
+    borrowed = None if profiled else _profiled_sibling(folder, base, held)
+    inputs = [_object(run["result"]).get("input") for run in runs]
+    return {
+        "runs": runs,
+        "profile": profiled[-1] if profiled else borrowed[1] if borrowed else None,
+        "profile_of": borrowed[0] if borrowed else None,
+        "problem": base,
+        # (a problem id names a file of the problems folder, never a path)
+        "card": _program_text(str(problems), base + ".md")
+        if problems and base and os.path.basename(base) == base else None,
+        "input": next((value for value in inputs if isinstance(value, str)), None),
+    }
+
+
+def evaluation_detail(folder, programs=None, problems=None):
     """/api/evaluation for one problem of a round: its folder rounds/NN/<step>/<item> (the item's
     marker is next to it, the judge's records are in the same place under private/). None for a
     folder that is not such a place. The answer:
-    {dir, evaluation {problem_id, round}, result, tokens, memory_peak_mb, verdict, problem,
-    solution, draft, fixed_proof, solvers, judge_dir, judge_hidden, judges}. result and verdict are
-    the item's result.json and verdict.json; the texts are '' when missing (fixed_proof None).
-    draft is draft.md: the file a run that returned no text left (a run_harness step's `draft`,
-    workflow.v3.yaml's ANSWER.md, which its judge reviews when the limit stopped the run). solvers
-    and judges hold one entry per try (_solver_entry, _judge_entry); judge_dir is the newest
-    review's folder."""
+    {dir, kind, evaluation {problem_id, round}, result, tokens, memory_peak_mb, verdict, problem,
+    solution, draft, fixed_proof, solvers, judge_dir, judge_hidden, judges, program}. result and
+    verdict are the item's result.json and verdict.json; the texts are '' when missing
+    (fixed_proof None). draft is draft.md: the file a run that returned no text left (a
+    run_harness step's `draft`, workflow.v3.yaml's ANSWER.md, which its judge reviews when the
+    limit stopped the run). solvers and judges hold one entry per try (_solver_entry,
+    _judge_entry); judge_dir is the newest review's folder. kind is "program" for an item whose
+    inner steps run a program (the code search: `programs`, see rounds_view, else told by its
+    files), and program then holds its runs, its profile and its problem's card (_program_detail,
+    the card from the problems folder `problems`); solvers and judges are then empty. Else kind
+    is "harness" and program None."""
     folder = os.path.abspath(str(folder)) if folder else ""
     place = _where(folder)
     if place is None:
@@ -1803,6 +2041,30 @@ def evaluation_detail(folder):
     result = _record(folder, "result.json")
     marker = _record(os.path.dirname(folder), name + ".json")
     identifier = (marker or {}).get("id") or (result or {}).get("id")
+    if identifier is None:
+        identifier = unquote(name.partition("_")[2])  # the folder's name, when nothing else says
+    held = lock_held(os.path.join(records, LOCK_FILE))
+    program = _program_detail(folder, records, held, str(identifier), result, programs, problems)
+    if program is not None:
+        return {
+            "dir": folder,
+            "kind": "program",
+            "evaluation": {"problem_id": str(identifier), "round": number,
+                           "problem": program["problem"]},
+            "result": result,
+            "tokens": None,
+            "memory_peak_mb": None,
+            "verdict": None,
+            "problem": program["card"]["text"] if program["card"] else "",
+            "solution": "",
+            "draft": "",
+            "fixed_proof": None,
+            "solvers": [],
+            "judge_dir": None,
+            "judge_hidden": None,
+            "judges": [],
+            "program": program,
+        }
     solvers = _numbered(folder, SOLVER + "-")
     # The weighted tokens are kept in result.json; before it is there, the harness run's own.
     newest = _record(folder, solvers[-1], "result.json") if solvers else None
@@ -1810,11 +2072,9 @@ def evaluation_detail(folder):
     private = os.path.join(records, "private", _relative(folder, records))
     reviews = _numbered(private, JUDGE + "-")
     fixed = os.path.join(folder, "judge-fixed-proof.md")
-    if identifier is None:
-        identifier = unquote(name.partition("_")[2])  # the folder's name, when nothing else says
-    held = lock_held(os.path.join(records, LOCK_FILE))
     return {
         "dir": folder,
+        "kind": "harness",
         "evaluation": {"problem_id": str(identifier), "round": number},
         "result": result,
         "tokens": tokens if isinstance(tokens, dict) else None,
@@ -1828,4 +2088,5 @@ def evaluation_detail(folder):
         "judge_dir": os.path.join(private, reviews[-1]) if reviews else None,
         "judge_hidden": None,
         "judges": [_judge_entry(os.path.join(private, n), records, held) for n in reviews],
+        "program": None,
     }

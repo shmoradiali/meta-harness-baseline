@@ -1130,17 +1130,13 @@ steps:
         self.assertEqual(ledger.price_books({}, None), {None: {}})
 
     @needs_yaml
-    def test_the_shipped_workflow_names_its_base_model(self):
+    def test_the_shipped_workflow_names_no_base_model(self):
+        # The code search (since 2026-10-30) evaluates a program, which calls no model: only the
+        # proposer and the researcher do, and no step runs a harness with base models.
         text = (ROOT / "workflows" / "workflow.yaml").read_text(encoding="utf-8")
-        found = ledger.workflow_students(text)
-        self.assertEqual(
-            [(s["student"], s["slot"], s["model"], s["backend"]) for s in found],
-            [(1, "base_model", "gpt-6-astra", "codex")],  # one base model since 2026-10-08
-        )
-        self.assertEqual(
-            found[0]["weights"],
-            {"fresh_input": 1.0, "cached_input": 0.1, "cache_write": 1.25, "output": 5.0},
-        )
+        self.assertEqual(ledger.workflow_students(text), [])
+        books = ledger.price_books({}, text)
+        self.assertEqual(books, {None: {}})
     def test_spend_adds_up_by_role_and_by_model(self):
         codex_call(self.proposals / "call-001", codex_events(), role="proposer", model=PROPOSER)
         codex_call(self.solver / "call-001", codex_events())

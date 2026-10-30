@@ -87,9 +87,15 @@ else:
         result["judge"] = {"ok": False, "error": ("%s: %s" % (type(error).__name__, error))[-600:]}
 print(json.dumps(result))
 """
-# The offline demo's problems (ui/demo/stand_in.py, PROBLEMS), in the order a smaller demo keeps them:
-# one of each kind first.
-DEMO_PROBLEMS = ("answer-01", "proof-01", "answer-02", "proof-02")
+# The offline demo's instances, copied from the repository's jobs/ (each one's card and graph), in the
+# order a smaller demo keeps them: small ones of three families, the quickest first (the seed solves
+# each of the first two in well under a second, bad-gor, its hard case, in some seconds).
+DEMO_PROBLEMS = ("planted-few", "grid-nhard-256", "bad-gor")
+
+
+def _object_of(value):
+    """A mapping, or {} for anything else (a part of a workflow file that may be missing or odd)."""
+    return value if isinstance(value, dict) else {}
 STOPPED = (
     "The run was paused or stopped. Everything that finished is kept, and so is every session that was in "
     "flight (its CLI session and its working folder); Continue goes on from the records and resumes them."
@@ -1092,9 +1098,28 @@ class App:
             for step in outline.get("steps") or []
             if step.get("kind") == "for_each"
         ]
-        view = scan.rounds_view(run, loops)
+        view = scan.rounds_view(run, loops, self.program_steps(context))
         view["reference"] = settings.scoring_reference(context["workflow"])
         return view
+
+    @staticmethod
+    def program_steps(context):
+        """{for_each step: {inner step: profiled}} of the inner steps of the workflow file's for_each
+        steps that run a program (kind run_program, profiled when its `profile` is true): the code
+        search's runs, which the live cells and the evaluation detail read as such (scan.rounds_view)."""
+        found = {}
+        workflow = context.get("workflow")
+        for name, step in (getattr(workflow, "steps", None) or {}).items():
+            if not isinstance(step, dict) or step.get("kind") != "for_each":
+                continue
+            inner = {}
+            for each in step.get("do") or []:
+                if isinstance(each, dict) and each.get("kind") == "run_program" and isinstance(each.get("id"), str):
+                    profile = each.get("profile")
+                    inner[each["id"]] = profile is True or str(profile).strip().lower() == "true"
+            if inner:
+                found[name] = inner
+        return found
 
     def api_library(self, query):
         """papers/ as the proposer reads it: index.md, the files, and the research session it came from."""
@@ -1634,12 +1659,18 @@ class App:
 
     def api_evaluation(self, query):
         """One problem of one round: the solver's tries and calls, the judge's tries and its answer as
-        given, the verdict. `dir` is the problem's folder, rounds/NN/evaluation/problem_<id>."""
-        self.context(one(query, "config"))  # (the folders it names are the ones `dir` may be in)
+        given, the verdict; of a program's run (the code search), its timed and profiled runs, the
+        checker's verdict, the profile and the problem's card (scan.evaluation_detail). `dir` is the
+        problem's folder, rounds/NN/evaluation/problem_<id>."""
+        context = self.context(one(query, "config"))  # (the folders it names are the ones `dir` may be in)
         folder = self.allowed(one(query, "dir", ""))
         if not os.path.isdir(folder):
             raise ApiError(404, "No evaluation is recorded in that folder yet.")
-        found = scan.evaluation_detail(folder)
+        # The for_each step whose item it is: rounds/NN/<step>/<item> (<step>-N for a later visit).
+        step = os.path.basename(os.path.dirname(os.path.abspath(folder)))
+        programs = self.program_steps(context)
+        inner = programs.get(step) or programs.get(step.rpartition("-")[0] if step.rpartition("-")[2].isdecimal() else step)
+        found = scan.evaluation_detail(folder, inner, context["paths"].get("problems") or None)
         if found is None:
             raise ApiError(404, "That folder is not a problem of a round's evaluation.")
         return found
@@ -2408,23 +2439,28 @@ class App:
         """Write the offline demo into the folder `base` and return its workflow file.
 
         The shipped workflows/workflow.yaml, copied and changed with the Settings splice (every byte that
-        is not changed stays, comments included), so the demo shows the real flows and texts: every
-        model's command is the stand-in program of its backend in ui/demo (fake_claude.py for a Claude
-        Code model, fake_codex.py for a Codex one, with `stand_in: true`, which lets a codex-cli-v1 run
-        take it as its Codex: it plays `codex exec` for the seed, seeds/baseline), every call times out
-        after 600 s, a round runs every problem twice, and the folders are the demo's own: jobs/ (the
-        first `problems` of DEMO_PROBLEMS, the stand-ins' toy problems), answers/<id>/ (each problem as
-        the judge quotes it and its reference), calibration/ (two recorded runs for `run.py
-        calibrate`), run/, papers/, research/ and the rest inside `base`; folders.runner is the
-        repository's runner. The prompt files are copied to base/prompts/, so that editing a prompt in
-        the demo never changes the repository's. The OS sandbox is on when the codex CLI is on PATH
-        (sandbox=None): `codex sandbox` itself calls no model. The base model's work_mount stays on
-        Linux with bubblewrap, its cgroup_limits on Linux with systemd-run and a user manager
-        (XDG_RUNTIME_DIR, which the demo's job inherits) and its tool_roots where they exist; else
-        they are left out. Every model's env gets MH_DEMO_STATE (base/stand-in-state, where the
-        stand-ins count each problem's runs) and `speed` (MH_DEMO_SPEED): the runner gives a
-        model's CLI the model's env of the file, not run.py's whole environment."""
-        import importlib.util
+        is not changed stays, comments included), so the demo shows the real flows and texts: the code
+        search, which builds a C++ program each round and runs it, timed, checked and profiled, on every
+        instance. Every model's command is the stand-in program of its backend in ui/demo (fake_codex.py
+        for a Codex model, with `stand_in: true`; fake_claude.py for a Claude Code one): the proposer
+        (stand_in.proposal: the last round's program built with other optimization flags) and the
+        researcher (a canned library). A stand-in calls no provider, so a model's api_key, api_url and
+        api_header are left out, nor has it sub-agents (sub_agents is off but at the effort ultra), and
+        every call times out after 600 s. The folders are the demo's own:
+        jobs/ (the first `problems` of DEMO_PROBLEMS, the cards and graphs of the repository's jobs/, and
+        its README.md), run/, papers/, papers-archive/ and research/ inside `base`; every other folder
+        (the checker, the programs' toolchain, the runner) stays the repository's or the machine's, as an
+        absolute path. The seed is the repository's seeds/baseline, a round runs every instance twice
+        (k = 2), `workers` at once, with a 60 s time limit. The program steps keep their sandbox and the
+        real toolchain (runner.program); the OS sandbox of the stand-ins' sessions is on when the codex
+        CLI is on PATH (sandbox=None): `codex sandbox` itself calls no model. A model's work_mount,
+        cgroup_limits and tool_roots, where one names them, are left out where this machine lacks what
+        they need. The prompt files are copied to base/prompts/, so that editing a prompt in the demo
+        never changes the repository's. Every model's env gets MH_DEMO_STATE (base/stand-in-state) and
+        `speed` (MH_DEMO_SPEED): the runner gives a model's CLI the model's env of the file, not run.py's
+        whole environment. An ApiError (409) says what to build first when the repository's instances
+        or checker are not built (datasets/negsssp/build.py)."""
+        import yaml
 
         base = Path(base)
         demo = UI_DIR / "demo"
@@ -2432,53 +2468,51 @@ class App:
         text, trouble = settings.read_text(shipped)
         if trouble:
             raise ApiError(500, f"The shipped workflow file cannot be read: {trouble}")
-        spec = importlib.util.spec_from_file_location("demo_stand_in", demo / "stand_in.py")
-        stand_in = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(stand_in)
-        names = ("jobs", "answers", "calibration", "papers", "papers-evolution", "run", "research", "calibrate",
-                 "prompts", "stand-in-state")
-        for name in names:
-            (base / name).mkdir(parents=True, exist_ok=True)
+        loaded = settings.runner_module("workflow").load(shipped)[0]
+        written = _object_of(yaml.safe_load(text))
+        jobs_folder = Path(loaded.folders.get("problems") or ROOT / "jobs")
         chosen = DEMO_PROBLEMS[: max(1, min(problems, len(DEMO_PROBLEMS)))]
-        recorded = []
-        for identifier in chosen:
-            problem, reference = stand_in.PROBLEMS[identifier]
-            (base / "jobs" / f"{identifier}.md").write_text(problem, encoding="utf-8", newline="")
-            statement = problem.split("\n\n", 1)[1] if "\n\n" in problem else problem
-            (base / "answers" / identifier).mkdir(exist_ok=True)
-            (base / "answers" / identifier / "problem.md").write_text(statement, encoding="utf-8", newline="")
-            (base / "answers" / identifier / "reference.md").write_text(reference, encoding="utf-8", newline="")
-            top = 3 if identifier.startswith("proof-") else 1
-            plan = {"kind": "proof" if top == 3 else "answer", "grade": top, "max": top}
-            recorded.append({"id": f"{identifier}-r0", "base": identifier, "problem": identifier, "run": 0,
-                             "points": top, "max_points": top, "student_answer": stand_in.answer_text(plan)})
-        items = {"about": "Offline demo: recorded runs of the demo's problems, with their points.",
-                 "items": recorded[:2]}
-        (base / "calibration" / "items.json").write_text(json.dumps(items, indent=1), encoding="utf-8")
+        missing = [str(jobs_folder / f"{identifier}{suffix}") for identifier in chosen for suffix in (".md", ".sp")
+                   if not (jobs_folder / f"{identifier}{suffix}").is_file()]
+        checker = loaded.folders.get("checker")
+        if checker is not None and not (Path(checker) / "check").is_file():
+            missing.append(str(Path(checker) / "check"))
+        if missing:
+            raise ApiError(409, "The demo copies the repository's instances and runs its checker, and these are not built yet: "
+                           f"{', '.join(missing)}. Build them once with `python3 datasets/negsssp/build.py` (from the repository folder).")
+        for name in ("jobs", "papers", "papers-archive", "run", "research", "prompts", "stand-in-state"):
+            (base / name).mkdir(parents=True, exist_ok=True)
+        for name in [f"{identifier}{suffix}" for identifier in chosen for suffix in (".md", ".sp")] + ["README.md"]:
+            if (jobs_folder / name).is_file():
+                shutil.copyfile(jobs_folder / name, base / "jobs" / name)
         if sandbox is None:
             sandbox = os.name != "nt" and bool(shutil.which("codex"))
         codex = [python, "-B", str(demo / "fake_codex.py")]
         claude = [python, "-B", str(demo / "fake_claude.py")]
-        loaded = settings.runner_module("workflow").load(shipped)[0]
-        changes = {
-            "folders.run": "run",
-            "folders.problems": "jobs",
-            "folders.answers": "answers",
-            "folders.calibration": "calibration",
-            "folders.papers": "papers",
-            "folders.papers_evolution": "papers-evolution",
-            "folders.papers_archive": "papers-archive",
-            "folders.research": "research",
-            "folders.calibrate": "calibrate",
-            "folders.runner": str(ROOT / "runner"),
-            "flows.search.variables.rounds": int(rounds),
-            "flows.search.variables.k": 2,
-            "flows.search.variables.seed_harness": str(ROOT / "seeds" / "baseline"),
-            "steps.evaluation.parallel": int(workers),
-            "limits.problem_timeout_seconds": 900,
-            "limits.max_parallel_calls": 2,
-            "runner.sandbox": bool(sandbox),
-        }
+        delete = settings.runner_module("yamledit").DELETE
+        # The demo's own folders; any other folder stays where the shipped file puts it (a relative path written as the
+        # absolute one, since the demo's file lives elsewhere; one under ~ or absolute as written).
+        own = {"run": "run", "problems": "jobs", "papers": "papers", "papers_archive": "papers-archive", "research": "research"}
+        changes = {}
+        for name, folder in loaded.folders.items():
+            raw = str(_object_of(written.get("folders")).get(name) or "")
+            if name in own:
+                changes[f"folders.{name}"] = own[name]
+            elif not (raw.startswith("~") or os.path.isabs(raw)):
+                changes[f"folders.{name}"] = str(folder)
+        search = _object_of(loaded.flows.get("search"))
+        variables = _object_of(search.get("variables"))
+        changes["flows.search.variables.rounds"] = int(rounds)
+        if "k" in variables:
+            changes["flows.search.variables.k"] = 2
+        for name in ("seed_program", "seed_harness"):
+            if name in variables:
+                changes[f"flows.search.variables.{name}"] = str(ROOT / "seeds" / "baseline")
+        if "evaluation" in loaded.steps:
+            changes["steps.evaluation.parallel"] = int(workers)
+        if "problem_timeout_seconds" in _object_of(loaded.sections.get("limits")):
+            changes["limits.problem_timeout_seconds"] = 60
+        changes["runner.sandbox"] = bool(sandbox)
         for name, model in loaded.models.items():  # every model: the stand-in of its backend
             stand_in_env = {"MH_DEMO_STATE": str(base / "stand-in-state")}
             if speed is not None:
@@ -2489,28 +2523,36 @@ class App:
                 changes[f"models.{name}.command"] = codex
                 changes[f"models.{name}.stand_in"] = True
             changes[f"models.{name}.timeout_seconds"] = 600
+            for key in ("api_key", "api_url", "api_header"):  # a stand-in calls no provider
+                if model.get(key) is not None:
+                    changes[f"models.{name}.{key}"] = delete
+            # A stand-in has no sub-agents, and its session leaves no Codex session file to count theirs from (the
+            # runner would warn of every call). At the effort ultra they stay on: without them it warns of that.
+            if model.get("sub_agents") is True and model.get("effort") != "ultra":
+                changes[f"models.{name}.sub_agents"] = False
             if isinstance(model.get("env"), dict):  # kept, with the stand-ins' values added
                 for key, value in stand_in_env.items():
                     changes[f"models.{name}.env.{key}"] = value
             else:
                 changes[f"models.{name}.env"] = stand_in_env
             if model.get("work_mount") is not None and (sys.platform != "linux" or not shutil.which("bwrap")):
-                changes[f"models.{name}.work_mount"] = settings.runner_module("yamledit").DELETE
+                changes[f"models.{name}.work_mount"] = delete
             if model.get("cgroup_limits") is not None and (
                     sys.platform != "linux" or not shutil.which("systemd-run")
                     or not os.environ.get("XDG_RUNTIME_DIR")):
-                changes[f"models.{name}.cgroup_limits"] = settings.runner_module("yamledit").DELETE
+                changes[f"models.{name}.cgroup_limits"] = delete
             roots = model.get("tool_roots")
             if isinstance(roots, list) and roots and not all(
                     Path(os.path.expanduser(str(root))).is_dir() for root in roots):
-                changes[f"models.{name}.tool_roots"] = settings.runner_module("yamledit").DELETE
+                changes[f"models.{name}.tool_roots"] = delete
         for name, file in loaded.text_files.items():
             shutil.copyfile(file, base / "prompts" / file.name)
             changes[f"texts.{name}.file"] = f"prompts/{file.name}"
         demo_text = (
             "# OFFLINE DEMO, written by the web UI: workflows/workflow.yaml with every model changed to a\n"
             "# local stand-in program of ui/demo, and the folders to this folder's own. Nothing is sent to a\n"
-            "# provider and no usage limit is used; the answers and the judge's points are canned text.\n"
+            "# provider and no usage limit is used; the proposer's programs and the papers are canned. The\n"
+            "# programs are really built, run, checked and profiled.\n"
             "# Everything below is the shipped file's own text.\n"
         )
         edited = settings.runner_module("yamledit").splice(text, changes)

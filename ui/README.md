@@ -49,14 +49,20 @@ So the Overview draws **Propose → Evaluate**, an arrow *next round* from Evalu
 *last round* from Evaluate to **Final evaluate**. A round is one Propose and one Evaluate; *Pause after round N* pauses
 once round N's evaluation is over, before round N + 1's Propose. Any other YAML draws from its own nodes and arrows.
 
+The code search's shipped workflow keeps that shape but evolves a **program** (a C++ solver: `build.sh` and its sources)
+instead of a harness: its Evaluate freezes the round's program (the step `harness`), builds it once (`build`) and runs it
+k times on every instance of `jobs/` (`evaluation`: a timed, sandboxed run, checked by the checker, and for the first run
+of an instance one more run under the profiler). The pages keep their names and their layout and read such a round as a
+program's: see [A program's round](#a-programs-round-the-code-search).
+
 ## Pages
 
 | Page | What it answers |
 | --- | --- |
-| Overview | The workflow drawn from the YAML's flows, with the node that works now (its clock counts on from the earlier calls of a resumed session), the rounds strip (each round's harness, its expected performance and cost with the cost's ratio to round 1's, solved problems, weighted tokens and time, the handover marked; the scoring reference's line above it), the research card, the warnings, the tokens used so far, the weekly limit, the memory (RAM), the console. **Start search**, **Continue**, **Pause (stop and save)**, **Force stop** (only after a pause that takes longer than usual), **Cancel run**, the **Pause after round** field, **Start research**, Check setup, the offline demo. |
-| Rounds | Problems × rounds: each cell holds the category, the time and the cost of that problem in that round (the cost in dollars from the run's `cost_usd`, else its weighted tokens; the run index's other columns in its tooltip; ↻n marks n tries a failed model request stopped and that ran again from scratch, whose time and tokens are in no figure). A problem with tries has the mean time and cost of its finished tries (of a problem whose tries score part of the points, their mean score); each round's head its expected performance and cost, under the scoring reference's line, and a problem's name the reference's figures for it in its tooltip; a click opens that problem's records (verdict, proof, the judge's fix, trajectory, calls, and its **Tokens** tab). While the search runs, a try that a pause saved is *waiting to resume* (grey, not the yellow *paused*) until it gets its slot back. Two cells of a row open side by side. Each round's head has **tokens** (that round: its proposer, base model and judge, by problem and over time); **Proposer tokens** shows the proposer's every round. See [Token views](#token-views). |
-| History | Every run of the runs folder, newest first: its name (the current one marked), state, when it was created and last active, the rounds done and each one's expected performance and cost (else the problems it solved). **View** shows a run's index; **Delete** moves a run to `archive/deleted-runs/`. See [Runs](#runs-names-cancel-history-delete). |
-| Harnesses | Every round's harness: files, rationale, where it came from, its round's expected performance and cost, the proposal's calls with that round's proposer tokens, and the changes against any other round's harness. |
+| Overview | The workflow drawn from the YAML's flows, with the node that works now (its clock counts on from the earlier calls of a resumed session), the rounds strip (each round's harness, its expected performance and cost with the cost's ratio to round 1's, solved problems, weighted tokens and time, the handover marked; the scoring reference's line above it; a program's round: its speedup, correct rate, time per instance and runs by category), the research card, the warnings, the tokens used so far, the weekly limit, the memory (RAM), the console. **Start search**, **Continue**, **Pause (stop and save)**, **Force stop** (only after a pause that takes longer than usual), **Cancel run**, the **Pause after round** field, **Start research**, Check setup, the offline demo. |
+| Rounds | Problems × rounds: each cell holds the category, the time and the cost of that problem in that round (the cost in dollars from the run's `cost_usd`, else its weighted tokens; the run index's other columns in its tooltip; ↻n marks n tries a failed model request stopped and that ran again from scratch, whose time and tokens are in no figure). A problem with tries has the mean time and cost of its finished tries (of a problem whose tries score part of the points, their mean score); each round's head its expected performance and cost, under the scoring reference's line, and a problem's name the reference's figures for it in its tooltip; a click opens that problem's records (verdict, proof, the judge's fix, trajectory, calls, and its **Tokens** tab). While the search runs, a try that a pause saved is *waiting to resume* (grey, not the yellow *paused*) until it gets its slot back. Two cells of a row open side by side. Each round's head has **tokens** (that round: its proposer, base model and judge, by problem and over time); **Proposer tokens** shows the proposer's every round. See [Token views](#token-views). A program's run: its category, time and speedup instead (see [A program's round](#a-programs-round-the-code-search)). |
+| History | Every run of the runs folder, newest first: its name (the current one marked), state, when it was created and last active, the rounds done and each one's expected performance and cost (a program's round: its speedup and correct rate, *R2 1.12× (100.0%)*; else the problems it solved). **View** shows a run's index; **Delete** moves a run to `archive/deleted-runs/`. See [Runs](#runs-names-cancel-history-delete). |
+| Harnesses | Every round's harness: files, rationale, where it came from, its round's expected performance and cost, the proposal's calls with that round's proposer tokens, and the changes against any other round's harness. A program's round is called *Round N's program*: its files (`build.sh` first, sources in folders too), its speedup, correct rate and time per instance, and its build (status, time, the end of `build.log`, **View** for all of it). |
 | LLM ledger | Every model call: the exact prompt, requested settings, the full event stream including what tools returned to the model, the reply, its tokens by kind (fresh input, cached input, cache write, visible output, reasoning) and weighted tokens, time; goal sessions with their thread, turns and goal status changes. Filter, chart, export. |
 | Library | `papers/`: `index.md` rendered, the papers with Open, the research session it came from. The proposer reads it read-only. Below it the archived libraries (`archive/papers/`), each with **Restore**. |
 | Problems | The problem folder (`jobs/`: one file per problem, `.md`, `.txt`, `.tex` or no extension) and the reference answers of `folders.answers` (`<id>.md`, `.txt`, `.tex`, or a folder `<id>/`, shown read-only: the shipped judge's formulas read `datasets/matharena/references/<id>/problem.md` and `reference.md`): add, edit, rename, delete. |
@@ -71,8 +77,8 @@ import next to a new run's folder, and History's View of it names the run it was
 
 ## Expected performance, expected cost and the scoring reference
 
-When the workflow's evaluation summary gives them (the shipped workflow's does; an older run, another workflow file or the
-demo may not, and then the pages show what they showed before), each round shows:
+When the workflow's evaluation summary gives them (the matharena workflow's does; an older run, another workflow file or
+the code search, whose rounds read as a program's, may not, and then the pages show what they showed before), each round shows:
 
 - **Expected performance**: the mean over the problems of each problem's mean run score (`expected_performance`), and the
   same over each kind of problem (`performance_answer`, `performance_proof`), as percentages.
@@ -84,9 +90,9 @@ The Overview's rounds strip, each round's head in the Rounds view, the Harnesses
 `seed_cost`: one value per problem) is never shown as a figure.
 
 **The scoring reference.** A flow's variable `scoring_reference` names a JSON file, resolved against the workflow file's
-folder: the search flow's, else that of the first other flow that names one. The shipped workflow names
-`../datasets/matharena/reference.json` (MathArena's recorded runs of GPT-6 Astra (low) on the search's 50 problems;
-`datasets/matharena/README.md` says how it is built) in its calibrate flow, as a search's `rounds/index.json` records every
+folder: the search flow's, else that of the first other flow that names one (the code search's shipped workflow names
+none). The matharena workflow named `../datasets/matharena/reference.json` (MathArena's recorded runs of GPT-6 Astra (low)
+on the search's 50 problems) in its calibrate flow, as a search's `rounds/index.json` records every
 variable of the search flow and the proposer reads it. No step of a search reads it. `/api/rounds` carries it as `reference`
 (with `file`, the name as written, and `flow`, the flow that names it), and the Overview and the Rounds view show it as one
 line above the rounds, its `label` and its figures *over the problems the run's rounds evaluated*, as a round's own
@@ -107,6 +113,37 @@ at the limit), its score a fraction. A problem whose tries score part of the poi
 its finished tries (a discarded try in no average) instead of *x/k passed*; a try's own cell shows its score with at most
 three decimals, as do the comparison of two rounds and a judge call's page (its verdict *Part of the points*, in a badge that
 is not a pass's; the ledger reads the score of `verdict.json` as the fraction it is).
+
+## A program's round (the code search)
+
+The code search's evaluation summary gives a program's figures instead (`figures.js`, and History through `/api/runs`):
+
+- **Speedup** (`speedup`): the geometric mean over the instances of each one's geometric-mean speedup, round 1's mean time
+  on the instance divided by a run's time (a run that is not correct counts as taking the time limit). Round 1's times are
+  the base, so it has none: *seed: the speedups' base* (*round 1: ...* when it did not copy the seed).
+- **Correct** (`correct_rate`), the mean over the instances of the share of their runs that were correct, and the **time per
+  instance** (`expected_seconds`), the mean over the instances of each one's mean time of its correct runs.
+
+A round reads *speedup 1.23× seed · 100.0% correct · 0.53 s per instance*, with its runs by category (*8 runs: 7 passed,
+1 wrong*); the tooltip says what the figures are and gives the wall-clock time per instance (`expected_wall_seconds`). A
+run's time, the one scored, is its CPU time (user and system, all its processes); its wall-clock time (`wall_seconds`) is
+shown in the tooltips and the drawer.
+
+**Cells.** A run's category is **PASS** (✓), **WRONG** (✗, the checker rejected the output), **LIMIT_EXCEEDED** (■),
+**CRASH** (!), **CPU_RULE** (⊘, more CPU time than its cores give) or **BUILD_FAILURE** (⚒, the round's program was not
+built); the legend names only these. A cell shows the run's category, its time and its speedup (*0.53 s · 1.12×*; round 1
+its time alone); an instance with several runs shows how many passed, the mean time of its runs and the geometric mean of
+their speedups. While a round runs, a cell is *running* (its timed run), *checking* (the checker) or *profiling*.
+
+**The drawer** (a click on a run) has the tabs **Result** (its category, the time scored, the speedup, the CPU time with
+user and system, the wall clock, the peak memory, how it ended, its cores, and the checker's verdict as `check.json` gives
+it: correct, answer, reason, n, m, ...), **Profile** (where the CPU time went, from the profiled run's `profile.json`: self
+time by function first, then total time by function, by source line and by call path, and `profile.txt`; a run that was not
+profiled shows the profile of the run of the same instance that was), **Output** (each run of the program on the instance:
+the ends of `stdout.txt` and `stderr.txt`, the first bytes of its output) and **Instance** (the instance's card in the
+problems folder). It has no proof, judge, tokens or memory tab: such a run calls no model. Comparing two rounds of a run puts
+their results and top functions side by side. The Overview names the handover of the last round's program (the workflow's
+last step copies it) and each round's build (*built*, *build failed*).
 
 **Money.** The UI shows no money but this one exception: the expected cost of a round and of the reference in US dollars,
 so that a round reads like the leaderboard it is compared with, and in the Rounds view each run's `cost_usd` and the mean of
@@ -385,30 +422,23 @@ ran) ended when its event stream did: a later call resumed it.
 ## The offline demo
 
 **Run offline demo** (Overview) runs the real flows of the shipped `workflows/workflow.yaml` with local stand-in programs in place
-of every model (`ui/demo/`), in its own folder under `runs/ui-demo/`: a copy of the shipped file with the Settings splice
-applied (every model's command a stand-in and its timeout 600 s, the Codex ones marked `stand_in: true` so that a codex-cli-v1
-run takes the stand-in as its Codex, the folders the demo's own but `runner`, k = 2, the rounds, parallelism and limits the
-dialog chose, `work_mount`, `cgroup_limits` and `tool_roots` left out where this machine lacks bubblewrap, systemd-run with a
-user manager (`XDG_RUNTIME_DIR`) or the toolchain), the prompt files
-copied beside it (editing a prompt there never changes the repository's), its own toy problems (`answer-01`, `proof-01`,
-`answer-02`, `proof-02`: `ui/demo/stand_in.py`, `PROBLEMS`) with their references in the judge's layout
-(`answers/<id>/problem.md`, `reference.md`), two recorded runs for `run.py calibrate`, papers and records. Nothing is sent to
-a provider; a research there archives `papers/` into the demo's own `papers-archive/`. Round 1 runs the real baseline seed
-(`seeds/baseline`), whose `codex exec` the Codex stand-in plays as Codex 0.160.0 does (its JSON events and its session files,
-so the runner meters it as it meters Codex, through the real launcher: `codex sandbox` when the codex CLI is installed, and
-`work_mount`'s bubblewrap); the Claude Code stand-in plays the judge (MathArena's judge prompts, answered with the points the
-judged answer states for itself) and the proposer (it reads `inputs.json`, the run index and the last round's harness, and
-writes that harness with one change, its instructions asking the model to keep its best answer so far in `ANSWER.md`, and a
-rationale); the Codex stand-in also plays the researcher (it fills `papers/` with `keep top N` made-up papers and an
-`index.md`). A run's tokens and grade follow the problem and its run number (one problem in four costs five times as much from
-its third run on, so later rounds show runs stopped at their caps), so a demo of a few rounds shows several categories.
-`MH_DEMO_SPEED` scales every pause (0 = none, as in the tests); `MH_DEMO_STATE` (the demo's `stand-in-state/`) is where the
-stand-ins count each problem's runs; `MH_DEMO_SCRIPT` (a JSON file, unset in the demo) sets what each run of each problem
-does (see `ui/demo/stand_in.py`: offline end-to-end checks use it). `MH_DEMO_SCENARIO` (words separated by spaces) rehearses
-failures: `failpropose2` (the round 2 proposer meets an outage, then succeeds), `invalid2` (a harness that ends without an
-answer), `crash3` (a harness that raises), `researchlimit` (the researcher meets the usage limit after a few papers: Continue
-resumes the same session) and `noindex` (the researcher ends without `index.md`: the research step is blocked, Continue
-writes it). `ui/tests/test_demo.py` writes a demo and runs its search, research and calibration.
+of its models (`ui/demo/`), in its own folder under `runs/ui-demo/`: a copy of the shipped file with the Settings splice
+applied (every model's command a stand-in and its timeout 600 s, the Codex ones marked `stand_in: true`; their `api_key`,
+`api_url` and `api_header` left out, as a stand-in calls no provider, and their `sub_agents` off but at the effort ultra; the
+folders `run`, `problems`, `papers`, `papers_archive` and `research` the demo's own, the others, the checker, the programs'
+toolchain and the runner, the repository's or the machine's; the seed `seeds/baseline`, k = 2, a 60 s time limit, the rounds
+and the runs at once the dialog chose), the prompt files copied beside it (editing a prompt there never changes the
+repository's), and up to three small instances copied from the repository's `jobs/` (`planted-few`, `grid-nhard-256`,
+`bad-gor`: each one's card and graph, with `jobs/README.md`; they and the checker are built by `datasets/negsssp/build.py`,
+and the demo says so when they are not). The programs are real: each round builds its program and runs it, timed, checked
+and profiled, in the program steps' sandbox, with the real toolchain (`runner.program`). The Codex stand-in plays the proposer
+(`stand_in.proposal`: it reads `inputs.json`, the run index and the last round's program, and writes that program with
+`build.sh`'s `-O2` changed to `-O3 -march=native`, and a rationale) and the researcher (it fills `papers/` with `keep top N`
+made-up papers and an `index.md`; a research there archives `papers/` into the demo's own `papers-archive/`). Nothing is sent
+to a provider. `MH_DEMO_SPEED` scales the stand-ins' pauses (0 = none, as in the tests); `MH_DEMO_STATE` (the demo's
+`stand-in-state/`) is where they keep their counts; `MH_DEMO_SCENARIO` rehearses the proposer's and the researcher's
+failures (`failpropose2`, `researchlimit`, `noindex`: see `ui/demo/stand_in.py`). `ui/tests/test_demo.py` writes a demo and
+runs its search and research.
 
 ## Where the information comes from
 
@@ -484,13 +514,13 @@ moves what `papers/` holds into `archive/papers/` (never a delete); Restore (Lib
 | `POST /api/workflow/preview`, `/save`, `/render` | the diff of a change (YAML and prompt files); the write (with `base_sha256`, `confirm_shipped`, `save_as`); a text with its placeholders filled by the runner's function |
 | `GET /api/plan?path=F` | `run.py check --json`: warnings, what changed since the last start, each flow's state and what Continue does next, the calls of a round |
 | `GET /api/state?config=F` | the jobs, `run` (`now.json`, rounds, handover, warnings, pause-after, `cancelled`, the old-format run next to it, `at_work`: the newest call of the ask step `now.json` names, `{step, round, folder, call, id, status, started, ended, seconds, stopped_by, session}`), `pause_late_after_seconds`, `research` (its session's `clock`, of the same shape), `research_job`, `external`, `external_research` |
-| `GET /api/rounds?config=F` | `rounds/index.json` plus the live cells of the running round (a scored cell with its `score`), and `reference`: the JSON object of the file a flow's variable `scoring_reference` names (the search flow's, else the first other flow's), with `file` (the name as written) and `flow` (the flow that names it), else null |
-| `GET /api/runs?config=F` | History: `{parent, current, runs}`, every run of the runs folder, newest first, each `{name, folder, current, format, state, now, cancelled, created, last, after_round, rounds, lock_pid, workflow}` (`rounds`: each round's problems, solved, pass, pass_with_fix, partial, reject, harness_failures, discarded, limit_exceeded, tokens_weighted, seconds, expected_performance, performance_answer, performance_proof, expected_cost, expected_cost_usd; null where the summary gives no number) |
+| `GET /api/rounds?config=F` | `rounds/index.json` plus the live cells of the running round (a scored cell with its `score`; a program's run with `program`, its state `running`, `checking` or `profiling`, and once scored its `seconds`, `wall_seconds` and `speedup`), and `reference`: the JSON object of the file a flow's variable `scoring_reference` names (the search flow's, else the first other flow's), with `file` (the name as written) and `flow` (the flow that names it), else null |
+| `GET /api/runs?config=F` | History: `{parent, current, runs}`, every run of the runs folder, newest first, each `{name, folder, current, format, state, now, cancelled, created, last, after_round, rounds, lock_pid, workflow}` (`rounds`: each round's problems, solved, pass, pass_with_fix, partial, reject, harness_failures, discarded, limit_exceeded, tokens_weighted, seconds, expected_performance, performance_answer, performance_proof, expected_cost, expected_cost_usd, and a program's runs, speedup, correct_rate, expected_seconds, expected_wall_seconds, seconds_total, wrong, crashes, cpu_rule, build_failures; null where the summary gives no number; and `seed`: whether the round copied the seed) |
 | `GET /api/runs/view?config=F&name=N` | one run as Markdown: `{name, folder, format, markdown}` (`rounds/index.md`, or a table made from an old-format run's `rounds.json` and `paused.json`) |
 | `POST /api/run/cancel {config}` | writes `<records>/cancelled.json` and answers `{cancelled, folder}`; nothing is moved; the same marker when cancelled already |
 | `POST /api/run/delete {config, name}` | moves the run's folder to `archive/deleted-runs/<name>-<YYYYMMDD-HHMMSS>/` with a `deleted.json`: `{moved_to, was_current}` |
 | `GET /api/library`, `/api/library/file`, `/api/library/archive`, `POST /api/library/restore {config, name}` | `papers/`, one file's bytes, the archived libraries (newest first), and Restore: `{restored, archived_current_as}` |
-| `GET /api/evaluation?dir=D` | one problem of one round: solver calls, judge calls (each with its `session` and `stopped_by`), the verdict |
+| `GET /api/evaluation?dir=D` | one problem of one round: solver calls, judge calls (each with its `session` and `stopped_by`), the verdict; `kind` is `program` for a program's run, and `program` then holds its runs (`result.json`, `check.json`, the ends of `stdout.txt` and `stderr.txt`, `output_head.txt`, a profiled run's `profile.json` and `profile.txt`), `profile` (its own, or `profile_of` the run of the same instance whose it is), `problem`, `card` (the instance's card) and `input` |
 | `GET /api/ledger`, `/api/call`, `/api/call/timeline`, `/api/call/line`, `/api/usage`, `/api/memory`, `POST /api/export` | calls (the call page reads its timeline in parts) and what they used. A call's `session`: what its records say (`id`, `kept`, `resume`, `from`, `replaces`, `stated`, `missing`) and its links (`short`, `resumed`, `resumed_from`, `number` of `of`, `first`, `calls`, `before`, `seconds`, `total`, `new_after {call, why}`, `attempt`); `stopped_by`: the usage limit's words |
 | `GET /api/tokens?config=F&round=N&problem=P&dir=D&role=R&series=1&calls=1` | the tokens of a part of the run, every filter optional (`dir`: an evaluation's folder): `scope` (the filters, `words`, `calls`, `roles`, `rounds`), `totals` (as `/api/usage`'s, for those calls), `calls` (in time order: id, role, round, problem, model, status, started, ended, seconds, `tokens` by kind and weighted, `live` estimate apart, `so_far`, `unreported`, `partial`, `lower_bound`, `curve`), `series` (`roles`, `weighted` and `tokens`: points `{t, <role>, total}`), `folders` (each problem's evaluation folder), `notes`; `series=0` and `calls=0` leave those out; a filter that matches nothing gives an empty scope, with a note only when it is malformed (a round that is not a whole number, a folder that is no evaluation of this run) |
 | `POST /api/run/pause-after {config, round or null}` | writes or removes `<records>/pause-after.json` |
@@ -522,15 +552,17 @@ start the real server on a free port with its state in a temporary folder (`ui/t
 | `test_usage.py`, `test_problems.py`, `test_streams.py` | the weekly limit and memory, the problem folder, event-stream parsing |
 | `test_tokens.py` | the token views (`/api/tokens`) on a run built on disk: scoped totals, sums, the curve, resumed threads, sub-agents, the reading cache; and on a real search with Codex's sub-agents on, the ledger, `/api/usage` and `/api/tokens` counting every agent of a call |
 | `test_sessions.py` | resumed sessions, on records in the shapes of Claude Code 2.1.289 and Codex 0.160.0: a proposer session stopped by the weekly limit and resumed, a resumed plain call and judge call, a retry, a new session after a lost one; the links, the clocks of `/api/state` and the research card, the evaluation's calls, every call counted once by the ledger, `/api/usage` and `/api/tokens`; and real offline runs (`run.py search` on the stand-ins): one whose proposer meets the weekly limit twice and is continued (the Overview's clock, the marks and the tokens), one whose base model call and judge call each meet the usage limit and are continued (the evaluation's calls and the tokens) |
-| `test_demo.py` | the offline demo: the file `_write_demo` writes from the shipped one (no `run.py check` warning), and a whole search, research and calibration on its stand-ins; it needs neither `fakerun.py` nor `support.py` |
+| `test_demo.py` | the offline demo: the file `_write_demo` writes from the shipped one (no `run.py check` warning), and a whole search (its programs really built, run, checked and profiled) and research on its stand-ins; it needs the instances built and neither `fakerun.py` nor `support.py` |
+| `test_program.py` | a program's round, on records written by hand: History's figures, the live cells (running, checking, profiling, scored with time and speedup), a run in full (`/api/evaluation`: its runs, the profile of its instance, the card), the copied handover |
 | `test_fixtures.py`, `test_js.py`, `test_ui_wording.py` | the recorded fixtures, the JavaScript tests, the words ("base model", no money) |
 | `test_figures.py` | a round's expected performance and cost and the scoring reference: `settings.scoring_reference` (the search flow's, else another flow's), History's figures and the live cells' score (mappings left out), `/api/rounds`' `reference` with the shipped workflow; it needs neither `fakerun.py` nor `support.py` |
 
 The JavaScript tests (`ui/tests/js/*.mjs`, one module per area, `ONLY=<part of a test name>` runs one) drive the page's own modules
 in node with a minimal DOM and the API answers in `ui/tests/js/fixtures/` (`figures.mjs`, the expected performance and cost, the
 scoring reference over the problems of a run, PARTIAL on the call page and in the comparison of two rounds, the Problems page's
-words on who reads the reference answers and the money contract, uses answers of its own and also runs alone:
-`node ui/tests/js/figures.mjs`).
+words on who reads the reference answers, a program's round (its figures, the Rounds view's cells and legend, the drawer of a
+run, the Overview and History) and the money contract, uses answers of its own and also runs alone:
+`node ui/tests/js/figures.mjs`; `test.mjs` skips an area whose file is not in the checkout).
 Those answers are recorded, not written: `python ui/tests/record_fixtures.py` runs the demo's stand-ins through the real
 runner and the real server code (a search paused after round 1 and finished, a search caught while it evaluates, a blocked
 one, every state of a research, a call record of the old format) and writes every file, with the machine's folders named
@@ -549,7 +581,7 @@ ui/ledger.py         model-call records, token accounting, live estimates, event
 ui/tokenviews.py     the token views: a part of the run's calls, their totals and their tokens over time
 ui/live.py           the weekly limit (codex app-server, Claude's rate_limit_event) and memory (RAM) files
 ui/problems.py       the problem folder and the reference answers
-ui/demo/             offline stand-ins for the model CLIs and a toy problem set
+ui/demo/             offline stand-ins for the model CLIs (the proposer, the researcher; the matharena base model and judge)
 ui/static/           the page: plain HTML, CSS and JavaScript modules, no build step
 ui/tests/            offline tests: python -m unittest discover -s ui/tests
 ```

@@ -1025,24 +1025,24 @@ export async function runCheck() {
 
 export async function runDemo() {
   const rounds = h('input', { type: 'number', min: '1', max: '12', value: '3', id: 'demoRounds' });
-  const problems = h('input', { type: 'number', min: '1', max: '4', value: '3', id: 'demoBatch' });
+  const problems = h('input', { type: 'number', min: '1', max: '3', value: '3', id: 'demoBatch' });
   const workers = h('input', { type: 'number', min: '1', max: '8', value: '3', id: 'demoWorkers' });
   const speed = h('select', { id: 'demoSpeed' },
-    h('option', { value: '1' }, 'Watchable (about a minute with these defaults)'),
+    h('option', { value: '1' }, 'Watchable (a few minutes with these defaults: the programs are really built and run)'),
     h('option', { value: '3' }, 'Slow (three times as long; follow every step)'),
     h('option', { value: '0' }, 'Instant'));
   const ok = await confirmAction({
     title: 'Run the offline demo?',
     lines: [
-      note('info', 'The demo runs the shipped workflow.yaml\'s flows (run.py, the seed harness, the judge\'s texts and rules, and the OS sandbox when the codex CLI is installed), '
-        + 'with every model (the proposer, the base model, the judge and the researcher) replaced by a small local program. '
-        + 'Nothing is sent to any provider and no usage limit is used. The answers and the judge\'s points are canned text.'),
-      h('p', null, 'It creates a new folder under runs/ui-demo/ with a copy of workflows/workflow.yaml (models, folders and limits changed for the demo), its own problems with their references, papers and records, and selects it here. '
+      note('info', 'The demo runs the shipped workflow.yaml\'s flows (run.py, the seed program, the build, the timed and sandboxed runs, the checker and the profiler), '
+        + 'with every model (the proposer and the researcher) replaced by a small local program: its proposer builds the last round\'s program with other compiler flags. '
+        + 'Nothing is sent to any provider and no usage limit is used. The programs are really built and run.'),
+      h('p', null, 'It creates a new folder under runs/ui-demo/ with a copy of workflows/workflow.yaml (models, folders and limits changed for the demo), small instances copied from jobs/ (their cards and graphs), papers and records, and selects it here. '
         + 'Start research works there too, with the local researcher.'),
       h('div', { class: 'field-grid' },
         h('div', { class: 'field' }, h('label', { for: 'demoRounds' }, 'Rounds'), rounds),
-        h('div', { class: 'field' }, h('label', { for: 'demoBatch' }, 'Problems (every round evaluates all)'), problems),
-        h('div', { class: 'field' }, h('label', { for: 'demoWorkers' }, 'Problems at once'), workers),
+        h('div', { class: 'field' }, h('label', { for: 'demoBatch' }, 'Instances (every round runs each twice)'), problems),
+        h('div', { class: 'field' }, h('label', { for: 'demoWorkers' }, 'Runs at once'), workers),
         h('div', { class: 'field' }, h('label', { for: 'demoSpeed' }, 'Speed'), speed)),
     ],
     confirm: 'Run demo',

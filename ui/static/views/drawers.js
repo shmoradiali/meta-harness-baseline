@@ -8,15 +8,19 @@ import { timeChart } from '../charts.js';
 import { MEMORY_ROLES, tokenTip, limitsText, pauseReason, stoppedAtText } from '../usage.js';
 import { openCall, viewButton, roleName, sessionMark, sessionOf, leftoversView } from './call.js';
 import { tokenPanel } from './tokens.js';
+import { percentText, secondsText, speedupText } from '../figures.js';
 
 // The call dialog lives in call.js; the pages that open a call import it from here as well.
 export { openCall, roleName };
 
 // The categories the shipped workflow files' `result` steps give (the `verdict` and `result` formulas say when):
 // [class, glyph, label]: the glyph and the label say it without relying on colour. A proof judged on points that earns
-// some of them is PARTIAL (its score a fraction). workflow.v3.yaml and the shipped workflow also judge the ANSWER.md of
+// some of them is PARTIAL (its score a fraction). workflow.v3.yaml and the matharena workflow also judge the ANSWER.md of
 // a run its limit stopped: LIMIT_PASS, LIMIT_PASS_WITH_FIX, LIMIT_PARTIAL, LIMIT_REJECT (it scores when its draft_counts
-// says so). Another workflow file may name other categories: they are shown as written, with a neutral mark (OTHER).
+// says so). The code search's runs of a program are PASS (correct), WRONG (the checker rejected the output),
+// LIMIT_EXCEEDED (past the time limit), CRASH (another exit code, or a signal), CPU_RULE (more CPU time than its cores
+// give) or BUILD_FAILURE (the round's program was not built): PROGRAM_CATEGORIES. Another workflow file may name other
+// categories: they are shown as written, with a neutral mark (OTHER).
 export const CATEGORY = {
   PASS: ['pass', '✓', 'Pass'],
   PASS_WITH_FIX: ['fix', '✎', 'Pass with fix'],
@@ -29,12 +33,22 @@ export const CATEGORY = {
   LIMIT_PASS_WITH_FIX: ['fix', '✎', 'Pass with fix (ANSWER.md at the limit)'],
   LIMIT_PARTIAL: ['mixed', '◐', 'Part of the points (ANSWER.md at the limit)'],
   LIMIT_REJECT: ['zero', '✗', 'Rejected (ANSWER.md at the limit)'],
+  WRONG: ['zero', '✗', 'Wrong output'],
+  CRASH: ['fail', '!', 'Crashed'],
+  CPU_RULE: ['fail', '⊘', 'Broke the CPU rule'],
+  BUILD_FAILURE: ['fail', '⚒', 'Not built'],
 };
 export const OTHER = ['other', '?', 'another category, as the workflow file names it'];
+export const PROGRAM_CATEGORIES = ['PASS', 'WRONG', 'LIMIT_EXCEEDED', 'CRASH', 'CPU_RULE', 'BUILD_FAILURE'];
 
 // One row of glyphs that names the categories, with any extra [class, glyph, text] entries after them.
 export function legend(...extra) {
-  const entries = Object.values(CATEGORY).map(([cls, mark, label]) => [cls, mark, label]);
+  return legendOf(Object.keys(CATEGORY), ...extra);
+}
+
+// The same for some of the categories only (`names`: keys of CATEGORY), such as a program's (PROGRAM_CATEGORIES).
+export function legendOf(names, ...extra) {
+  const entries = names.filter((name) => Object.hasOwn(CATEGORY, name)).map((name) => CATEGORY[name]);
   return h('div', { class: 'legend-row' }, [...entries, OTHER, ...extra].map(([cls, mark, text]) => h('span', null, glyph({ cls, glyph: mark }), text)));
 }
 
@@ -50,6 +64,9 @@ export function verdict(cell) {
   if (cell.interrupted) return { cls: 'wait', glyph: '‖', label: 'Interrupted' };
   if (cell.state === 'solving' || cell.state === 'starting') return { cls: 'run', glyph: '…', label: cell.calls ? `Solving (call ${cell.calls})` : 'Solving' };
   if (cell.state === 'judging') return { cls: 'run', glyph: '…', label: cell.judge_attempts > 1 ? 'Judging (second attempt)' : 'Judging' };
+  if (cell.state === 'running') return { cls: 'run', glyph: '…', label: 'Running (the timed run)' };
+  if (cell.state === 'profiling') return { cls: 'run', glyph: '…', label: 'Profiling' };
+  if (cell.state === 'checking') return { cls: 'run', glyph: '…', label: 'Checking' };
   if (cell.state === 'solver_error') return { cls: 'fail', glyph: '!', label: 'Infrastructure failure' };
   if (cell.state === 'judge_error') return { cls: 'fail', glyph: '!', label: 'Judge failed' };
   return { cls: 'wait', glyph: '·', label: 'Queued' };
@@ -247,7 +264,214 @@ function proofView(detail) {
       document_(detail.fixed_proof, { label: 'judge-fixed-proof.md', name: 'judge-fixed-proof.md' })) : null);
 }
 
-// One problem of one round in full; options.tab: the tab it opens on (verdict by default).
+// ------------------------------------------------------------------ one run of a program
+// The code search evaluates a program, not a harness: an item is one timed run of the round's built program on one instance
+// (solver-NNN: result.json, check.json, stdout.txt, stderr.txt, output_head.txt), whose output the checker judges, and for
+// the first run of each instance one more run under the profiler (profile-NNN: profile.json and profile.txt, where the CPU
+// time went). The item's result.json gives its category, its time as counted and its speedup (scan.py's _program_detail
+// brings the rest). Its drawer has no proof, judge, tokens or memory: its tabs are the result, the profile (the time
+// breakdown; a run that was not profiled shows the profile of the run of the same instance that was), what each run printed
+// and the instance's card.
+const PROGRAM_TABS = ['result', 'profile', 'output', 'instance'];
+const known = (value) => typeof value === 'number' && Number.isFinite(value);
+
+// What the Result tab says first of a run that is not correct: [kind of note, words].
+const PROGRAM_NOTES = {
+  WRONG: ['bad', 'The checker rejected the output'],
+  LIMIT_EXCEEDED: ['warn', 'Stopped at the time limit'],
+  CRASH: ['bad', 'The program crashed'],
+  CPU_RULE: ['bad', 'The run used more CPU time than its cores give (the CPU rule)'],
+  BUILD_FAILURE: ['bad', 'The round\'s program was not built, so nothing ran'],
+};
+
+// The newest timed run of an item (a run that was not profiled), or null.
+const timedRun = (program) => [...((program && program.runs) || [])].reverse().find((run) => !run.profiled) || null;
+
+// The checker's verdict ({correct, answer, reason, n, m, reachable, ...}) as rows: what it decided first, then every other
+// figure it gives as it gives it.
+function checkerRows(verdictOf) {
+  const shown = { correct: 'Correct', answer: 'Answer', reason: 'Reason' };
+  const rest = Object.entries(verdictOf).filter(([key, value]) => !Object.hasOwn(shown, key) && value !== null && typeof value !== 'object');
+  return kv([
+    ['Correct', verdictOf.correct === true ? 'yes' : verdictOf.correct === false ? 'no' : null],
+    ['Answer', verdictOf.answer === undefined || verdictOf.answer === null ? null : String(verdictOf.answer)],
+    ['Reason', verdictOf.reason ? String(verdictOf.reason) : null],
+    ...rest.map(([key, value]) => [key, typeof value === 'number' ? fmt.int(value) : String(value)]),
+  ]);
+}
+
+// The Result tab: the category, the time as counted and as run, the speedup, the CPU time, the peak memory and how the run
+// ended, then the checker's verdict. `close` closes the drawer (before its button opens another page).
+function programResult(detail, info, close) {
+  const result = detail.result || {};
+  const program = detail.program || {};
+  const timed = timedRun(program);
+  const run = (timed && timed.result) || {};
+  const category = result.category ? String(result.category) : '';
+  const counted = category && category !== 'PASS';
+  const problem = program.problem || info.problem_id || 'this instance';
+  const said = PROGRAM_NOTES[category];
+  const checked = (timed && timed.verdict) || (result.verdict && typeof result.verdict === 'object' ? result.verdict : null);
+  const error = result.error || run.error;
+  const exit = run.signal !== null && run.signal !== undefined ? `killed by signal ${run.signal}`
+    : run.exit_code !== null && run.exit_code !== undefined ? `exit code ${run.exit_code}` : null;
+  const cpuSeconds = known(result.cpu_seconds) ? result.cpu_seconds : run.cpu_seconds;
+  const wallSeconds = known(result.wall_seconds) ? result.wall_seconds : run.seconds;
+  const cpu = known(cpuSeconds) ? `${secondsText(cpuSeconds)}${known(run.user_seconds) ? ` (user ${secondsText(run.user_seconds)}, system ${secondsText(run.sys_seconds)}, of all its processes)` : ''}` : null;
+  // Which of its times the workflow scored, when the item's time is one of them (the shipped workflow scores the CPU time).
+  const scored = counted || !known(result.seconds) ? '' : result.seconds === cpuSeconds ? ' (its CPU time, as scored)'
+    : result.seconds === wallSeconds ? ' (its wall-clock time, as scored)' : '';
+  const memory = known(result.max_rss_mb) ? result.max_rss_mb : run.max_rss_mb;
+  return h('div', { class: 'stack' },
+    !detail.result ? note('info', timed && timed.running ? 'The program is running on this instance.' : 'Not scored yet.') : null,
+    said ? note(said[0], h('strong', null, `${said[1]}${error || (category === 'WRONG' && checked && checked.reason) ? ': ' : '.'}`),
+      error || (category === 'WRONG' && checked && checked.reason) || '',
+      counted ? ` The run counts as taking the time limit (${secondsText(result.seconds)}).` : '',
+      category === 'BUILD_FAILURE' && info.round ? h('div', { class: 'row', style: { marginTop: '6px' } }, button({ label: 'The round\'s build', icon: 'harness', small: true,
+        tip: `Open round ${info.round}'s program: its files, its build and its build.log.`, onClick: () => { close(); navigate('harnesses', { round: info.round }); } })) : null) : null,
+    detail.result ? kv([
+      ['Category', category ? `${verdict({ state: 'scored', category }).label} (${category})` : null],
+      ['Time', known(result.seconds) ? `${secondsText(result.seconds)}${counted ? ' (counted: the time limit, as the run was not correct)' : scored}` : null],
+      ['Speedup', known(result.speedup) ? `${speedupText(result.speedup)}: round 1's mean time on ${problem} divided by this run's`
+        : info.round === 1 ? 'none: round 1\'s times are the base of every later round\'s speedup' : 'none'],
+      ['CPU time', cpu],
+      ['Wall clock', known(wallSeconds) ? `${secondsText(wallSeconds)} (from its start to the end of its last process)` : null],
+      ['Peak memory', known(memory) ? `${fmt.mb(memory)} (max RSS)` : null],
+      ['Ended', exit ? `${exit}${run.status ? ` (status ${run.status})` : ''}` : result.status || null],
+      ['Cores', Array.isArray(run.cores) && run.cores.length ? `${run.cores.join(', ')}${run.cpus_exceeded ? ' (it used more CPU time than they give)' : ''}` : null],
+      ['Output', known(run.output_bytes) ? fmt.bytes(run.output_bytes) : null],
+      ['Time limit', known(run.timeout_seconds) && run.timeout_seconds > 0 ? secondsText(run.timeout_seconds) : null],
+    ]) : null,
+    checked ? h('div', { class: 'stack' }, h('h3', null, 'The checker\'s verdict'), checkerRows(checked),
+      h('p', { class: 'tiny muted' }, 'check.json: what the checker printed about the output (it needs no reference answer).'))
+      : detail.result ? note('info', 'The output was not checked: only a run that ends with exit code 0 within its time limit is.') : null,
+    program.input ? h('p', { class: 'tiny muted mono' }, 'Input: ', program.input) : null);
+}
+
+// One table of a profile (profile.json's self, total, lines or paths): the share of the CPU time, its seconds (else its
+// samples), what it is and, for a function, where it is. At most `most` rows.
+function profileTable(rows, name, most) {
+  const where = rows.some((row) => row.where);
+  const timed = rows.some((row) => known(row.seconds));
+  return h('div', { class: 'table-wrap' }, h('table', { class: 'dense' },
+    h('thead', null, h('tr', null, h('th', { class: 'num' }, 'Share'), h('th', { class: 'num' }, timed ? 'Time' : 'Samples'), h('th', null, name), where ? h('th', null, 'Where') : null)),
+    h('tbody', null, rows.slice(0, most).map((row) => h('tr', null,
+      h('td', { class: 'num' }, percentText(row.share)), h('td', { class: 'num' }, timed ? secondsText(row.seconds) : fmt.int(row.samples)),
+      h('td', { class: 'mono small' }, String(row.function || row.line || row.path || '')), where ? h('td', { class: 'mono small' }, row.where || '') : null)))));
+}
+
+// The Profile tab: where the CPU time of the profiled run went, by function (self time first: where the CPU was), by source
+// line and by call path, and profile.txt as the runner wrote it. A run that was not profiled shows the profile of the run of
+// the same instance that was (profile_of).
+function programProfile(detail, close) {
+  const program = detail.program || {};
+  const run = program.profile;
+  if (!run) {
+    return note('info', 'No run of this instance was profiled in this round. The workflow profiles one more run of each instance (after the first of its '
+      + 'timed runs, when that one ends with exit code 0).');
+  }
+  const profile = run.profile || {};
+  const folder = String(run.dir || '').replace(/[\\/][^\\/]*$/, '');
+  const head = [profile.tool, known(profile.samples) ? plural(profile.samples, 'sample') : '', known(profile.seconds) ? `${secondsText(profile.seconds)} of CPU time` : '']
+    .filter(Boolean).join(', ');
+  const table = (key, title, most, words) => (Array.isArray(profile[key]) && profile[key].length ? h('details', { open: key === 'self' ? true : null },
+    h('summary', null, title), h('p', { class: 'small muted' }, words), profileTable(profile[key], key === 'lines' ? 'Source line' : key === 'paths' ? 'Call path' : 'Function', most)) : null);
+  return h('div', { class: 'stack' },
+    program.profile_of ? note('info', h('strong', null, 'This run was not profiled. '), `The workflow profiles one more run of each instance; this is the profile of ${program.profile_of} `
+      + 'in this round (the same program on the same instance).',
+    h('div', { class: 'row', style: { marginTop: '6px' } }, button({ label: `Open ${program.profile_of}`, icon: 'open', small: true, tip: `Open ${program.profile_of} of this round.`,
+      onClick: () => { close(); openEvaluation(folder, { tab: 'profile' }); } }))) : null,
+    profile.ok === false ? note('warn', h('strong', null, 'The profile could not be read: '), String(profile.error || 'no reason recorded')) : null,
+    h('p', { class: 'small' }, h('strong', null, 'Where the CPU time went'), head ? ` (${head})` : '', ', on a profiled run of the program (', h('span', { class: 'mono' }, run.name),
+      '): one more run under the profiler, not the timed one.'),
+    table('self', 'Self time by function', 25, 'Where the CPU was: the time spent in each function itself (inlined functions apart).'),
+    table('total', 'Total time by function', 25, 'Each function with everything it called.'),
+    table('lines', 'By source line', 25, 'Self time by source line.'),
+    table('paths', 'Call paths', 15, 'The call paths the samples were taken in, from the program\'s entry.'),
+    run.profile_text ? h('details', null, h('summary', null, 'profile.txt', ` · ${fmt.bytes(run.profile_text.bytes)}`),
+      codeBlock(run.profile_text.text, { label: 'profile.txt', name: 'profile.txt' }),
+      h('div', { class: 'row' }, viewButton(run.profile_text.path, 'profile.txt', 'Show the whole of profile.txt.'))) : null,
+    h('p', { class: 'tiny muted mono' }, run.dir));
+}
+
+// A text a run left (stdout.txt, stderr.txt, output_head.txt): its label, its size, the text, and a button for the whole file.
+function runText(entry, label, name, empty) {
+  if (!entry) return null;
+  return h('div', null,
+    h('div', { class: 'row', style: { marginBottom: '4px' } }, h('strong', { class: 'small' }, label), h('span', { class: 'small muted' }, fmt.bytes(entry.bytes)),
+      entry.bytes ? viewButton(entry.path, name, `Show ${name}.`) : null),
+    entry.text ? codeBlock(entry.text, { label: name, name }) : h('p', { class: 'small muted' }, empty),
+    entry.truncated ? h('p', { class: 'tiny muted' }, `Showing the first ${fmt.bytes(entry.text.length)}.`) : null);
+}
+
+// The Output tab: every run of the program on this instance (the timed one and the profiled one, each try), with how it ended
+// and the ends of what it printed, and the first bytes of its output.
+function programOutput(detail) {
+  const runs = (detail.program || {}).runs || [];
+  if (!runs.length) return note('info', 'The program has not been run on this instance yet.');
+  return h('div', { class: 'stack' }, [...runs].reverse().map((run) => {
+    const result = run.result || {};
+    const status = run.running ? badge('running', 'accent live') : run.result ? badge(result.status || 'ended', result.status === 'ok' ? 'good' : 'bad') : badge('no result: running, or cut off', 'warn');
+    return h('div', { class: 'card stack' },
+      h('div', { class: 'row' }, h('h3', null, run.name), status, run.profiled ? badge('profiled', 'info') : badge('timed', ''),
+        known(result.cpu_seconds) ? h('span', { class: 'small muted' }, `CPU ${secondsText(result.cpu_seconds)}`) : null,
+        known(result.seconds) ? h('span', { class: 'small muted' }, `wall clock ${secondsText(result.seconds)}`) : null,
+        known(result.max_rss_mb) ? h('span', { class: 'small muted' }, `peak ${fmt.mb(result.max_rss_mb)}`) : null),
+      result.error ? note('bad', result.error) : null,
+      runText(run.stdout, 'What it printed (stdout.txt, its end)', 'stdout.txt', 'It printed nothing on stdout.'),
+      runText(run.stderr, 'Its errors (stderr.txt, their end)', 'stderr.txt', 'It printed nothing on stderr.'),
+      runText(run.output_head, 'The start of its output (output_head.txt)', 'output_head.txt', 'Its output was empty.'),
+      h('p', { class: 'tiny muted mono' }, run.dir));
+  }));
+}
+
+// A program's run in the evaluation drawer (detail.kind === 'program'): see above.
+function programEvaluation(detail, panel, body, options) {
+  const info = detail.evaluation || {};
+  const program = detail.program || {};
+  const result = detail.result;
+  panel.dialog.querySelector('h2').textContent = `Round ${info.round}: ${info.problem_id || ''}`;
+  const view = result && result.category ? verdict({ state: 'scored', category: result.category }) : null;
+  const timed = timedRun(program);
+  let tab = PROGRAM_TABS.includes(options.tab) ? options.tab : 'result';
+  const content = h('div');
+  const tabBox = h('div');
+  const close = () => panel.close();
+  const paint = () => {
+    replace(tabBox, tabs([
+      { id: 'result', label: 'Result', tip: 'Its category, its time and speedup, its CPU time and memory, and the checker\'s verdict.' },
+      { id: 'profile', label: 'Profile', tip: 'Where the CPU time went: by function, by source line and by call path (a profiled run of the program on this instance).' },
+      { id: 'output', label: 'Output', count: (program.runs || []).length, tip: 'Every run of the program on this instance: how it ended, what it printed and the start of its output.' },
+      { id: 'instance', label: 'Instance', tip: 'The instance\'s card in the problems folder: what kind of graph it is and how it was made.' },
+    ], tab, (next) => { tab = next; draw(); }));
+    if (tab === 'profile') replace(content, programProfile(detail, close));
+    else if (tab === 'output') replace(content, programOutput(detail));
+    else if (tab === 'instance') {
+      replace(content, h('div', { class: 'stack' },
+        program.card ? document_(program.card.text, { label: `${program.problem}.md`, name: `${program.problem}.md` })
+          : note('info', `The problems folder has no card for ${program.problem || 'this instance'} (${program.problem || 'its id'}.md).`),
+        program.input ? h('p', { class: 'tiny muted mono' }, 'Input: ', program.input) : null));
+    } else replace(content, programResult(detail, info, close));
+  };
+  const draw = () => preserve(body, paint);
+  const run = (timed && timed.result) || {};
+  const counted = result && result.category && result.category !== 'PASS';
+  const spent = result ? [known(result.seconds) ? `time ${secondsText(result.seconds)}${counted ? ' (counted at the time limit)' : ''}` : '',
+    known(result.speedup) ? `${speedupText(result.speedup)} speedup` : info.round === 1 ? 'round 1: the speedups\' base' : '',
+    known(result.wall_seconds) ? `wall clock ${secondsText(result.wall_seconds)}` : known(run.seconds) ? `wall clock ${secondsText(run.seconds)}` : '',
+    known(result.max_rss_mb) ? `peak memory ${fmt.mb(result.max_rss_mb)}` : ''].filter(Boolean).join(' · ') : '';
+  replace(body,
+    h('div', { class: 'row' },
+      view ? [glyph(view), h('strong', null, view.label)] : timed && timed.running ? badge('running', 'accent live') : badge('not scored yet', 'warn'),
+      info.round ? badge('round ' + info.round) : null, program.problem && program.problem !== info.problem_id ? badge(program.problem, 'info') : null),
+    spent ? h('p', { class: 'small' }, spent) : null,
+    h('p', { class: 'tiny muted mono' }, detail.dir),
+    tabBox, content);
+  draw();
+  return panel.closed;
+}
+
+// One problem of one round in full; options.tab: the tab it opens on (verdict by default; a program's run: result).
 export async function openEvaluation(dir, options = {}) {
   const body = h('div', { class: 'stack' }, spinner('Loading the evaluation'));
   const panel = openDialog({ title: 'Evaluation', drawer: true, body });
@@ -258,6 +482,7 @@ export async function openEvaluation(dir, options = {}) {
     replace(body, note('bad', error.message));
     return panel.closed;
   }
+  if (detail.kind === 'program') return programEvaluation(detail, panel, body, options);
   const info = detail.evaluation || {};
   const result = detail.result;
   const judged = detail.verdict || {};

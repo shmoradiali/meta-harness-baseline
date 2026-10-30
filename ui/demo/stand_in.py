@@ -12,6 +12,8 @@ of an `ask` step with tools, the runner writes inputs.json there: {"step": "<ste
 * step "proposal": the proposer. proposal() reads what a real proposer reads (the run index, the
   last round's harness and its public records) and writes src/ (that harness with one change: its
   base instructions ask the model to keep its best answer so far in ANSWER.md) and rationale.md.
+  In the code search the last round's folder is a program (build.sh and its sources): src/ is that
+  program with build.sh's -O2 changed to -O3 -march=native (with_faster_flags).
 * step "find_papers": the researcher. research() writes a small library: index.md with a ranked
   table of values["keep_top"] sources, and one PDF per source.
 * a judge prompt (the answer judge's or the proof judge's text, no inputs.json): judge_reply()
@@ -355,7 +357,8 @@ def harness_files(folder):
     """The files of a harness folder (its top level, text only): {name: text}."""
     files = {}
     for path in sorted(Path(folder).iterdir()) if Path(folder).is_dir() else []:
-        if path.is_file() and path.suffix in (".py", ".md", ".json", ".txt"):
+        if path.is_file() and path.suffix in (".py", ".md", ".json", ".txt", ".sh", ".c", ".cc",
+                                              ".cpp", ".h", ".hpp"):
             files[path.name] = read_text(path, cut=10 ** 7)
     return files
 
@@ -418,6 +421,11 @@ def figures_words(past):
                  else "no expected performance")
         if isinstance(cost, (int, float)):
             shown += f", expected cost {cost:,.0f} weighted tokens per problem"
+        if "correct_rate" in summary:  # a program's round (the code search)
+            speedup, correct = summary.get("speedup"), summary.get("correct_rate")
+            shown = (f"speedup {speedup:.3f}" if isinstance(speedup, (int, float))
+                     else "the speedups' base") + (f", correct rate {correct:.3f}"
+                                                   if isinstance(correct, (int, float)) else "")
         who = "the seed" if each["made_by"] == "seed" else "written by the proposer"
         lines.append(f"- Round {each['number']} ({who}): {shown}.")
     return lines
@@ -437,7 +445,9 @@ def public_record(past):
 def proposal(values, work, ultracode):
     """The script of the proposer's session: (steps, final message). It reads inputs.json, the run
     index and the last round's harness and one of its public records, and writes src/ (that
-    harness, with the draft request added to its instructions) and rationale.md in `work`."""
+    harness, with the draft request added to its instructions) and rationale.md in `work`; of a
+    program's round (the code search: the last round's folder has build.sh), src/ is that program
+    built with other flags (with_faster_flags) and rationale.md says so (program_rationale)."""
     work = Path(work)
     number = int(values.get("round") or 1)
     records = Path(values.get("records") or "")
@@ -451,6 +461,14 @@ def proposal(values, work, ultracode):
     if (records / "index.md").is_file():
         steps.append(read(records / "index.md", "The run index lists every round and problem."))
     files = harness_files(last["harness"]) if last else {}
+    if last and "build.sh" in files:
+        # A program (the code search): the last round's, built with other optimization flags.
+        steps.append(read(last["harness"] / "build.sh", f"Round {last['number']}'s build."))
+        files["build.sh"] = with_faster_flags(files["build.sh"], number)
+        steps += [put(work / "src" / name, text) for name, text in sorted(files.items())]
+        text = program_rationale(number, last, past)
+        steps += [put(work / "rationale.md", text), shell("sh -n src/build.sh")]
+        return steps, f"Wrote src/ ({', '.join(sorted(files))}) and rationale.md for round {number}."
     if last and "harness.py" in files:
         study = [read(last["harness"] / "harness.py", f"Round {last['number']}'s harness.")]
         record = public_record(last)
@@ -473,6 +491,25 @@ def proposal(values, work, ultracode):
     text = rationale(number, last, past)
     steps += [put(work / "rationale.md", text), shell("python3 -m py_compile src/harness.py")]
     return steps, f"Wrote src/ ({', '.join(sorted(files))}) and rationale.md for round {number}."
+
+
+def with_faster_flags(build, number):
+    """build.sh with -O3 -march=native in place of -O2 (once), and a comment naming the round."""
+    if "-O2" in build:
+        build = build.replace("-O2", "-O3 -march=native", 1)
+    return build.rstrip("\n") + f"\n# round {number} (offline demo)\n"
+
+
+def program_rationale(number, last, past):
+    """rationale.md of a program's round (the code search)."""
+    return "\n\n".join([
+        f"# Round {number} (offline demo)",
+        f"Started from: round {last['number']}'s program, in {last['harness']}.",
+        "## The change\n\nbuild.sh compiles with -O3 -march=native in place of -O2.",
+        "## What the earlier rounds measured\n\n" + ("\n".join(figures_words(past)) or "Nothing yet."),
+        "## Expected effect\n\nThe same outputs, a little faster.",
+        "## Tests\n\n`sh -n src/build.sh` printed nothing. The demo proposer does not build the program.",
+    ]) + "\n"
 
 
 def rationale(number, last, past):

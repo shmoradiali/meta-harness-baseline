@@ -1,5 +1,8 @@
 // A round's expected performance and expected cost, and the scoring reference they are compared with: the helpers the
-// Overview, Rounds, Harnesses and History pages share. ui/tests/js/figures.mjs drives them.
+// Overview, Rounds, Harnesses and History pages share. ui/tests/js/figures.mjs drives them. The code search's rounds
+// evaluate a program, not a harness, and their summary gives other figures (its speedup over the seed, its correct rate and
+// its time per instance): see "A program's round" below. A summary that gives those reads that way on every page, one
+// that gives the expected performance and cost reads as before.
 //
 // What a workflow's summary may say of a round (the shipped workflow's evaluation says it; a run of another workflow file,
 // an older run or the offline demo may not, and the pages then show their other figures): expected_performance, the mean
@@ -8,7 +11,7 @@
 // cost in weighted tokens; expected_cost_usd, the same in US dollars. Any of them may be missing, and a summary may hold
 // mappings (one figure per problem) beside them: only numbers are read. The scoring reference (/api/rounds' `reference`:
 // the JSON file a flow's variable scoring_reference names, the search flow's or else another's, `flow`: in the shipped
-// workflow its calibrate flow's, datasets/matharena/reference.json) gives the same figures of other runs, and per problem
+// matharena workflow its calibrate flow's, datasets/matharena/reference.json; the code search names none) gives the same figures of other runs, and per problem
 // their mean score and cost (per_problem). A round's figures are over the problems it evaluated, so the reference's line
 // gives its figures over the problems of the run (evaluated, referenceOver), unless they are all of its problems.
 //
@@ -82,7 +85,9 @@ export function firstName(entry) {
 
 // A round in one line: "87.0% (answer 91.0%, proof 83.0%) · $0.94 per problem (469K weighted tokens) · 1.12× seed"; '' when
 // its figures give neither an expected performance nor an expected cost. Without `first` (round 1 itself) there is no ratio.
+// A program's round (isProgram) reads as programText writes it.
 export function expectedText(figures, first, name) {
+  if (isProgram(figures)) return programText(figures, first, name);
   const parts = [performanceText(figures), costText(figures)].filter(Boolean);
   if (first && parts.length) parts.push(ratioText(figures, first, name));
   return parts.filter(Boolean).join(' · ');
@@ -92,6 +97,80 @@ export function expectedText(figures, first, name) {
 export const EXPECTED_TIP = 'Expected performance: the mean over the problems of each problem\'s mean run score, overall and for each kind '
   + 'of problem. Expected cost: the mean over the problems of each problem\'s mean run cost, in US dollars and in weighted tokens. Both as '
   + 'the workflow file\'s summary computes them; the ratio compares the expected cost with round 1\'s.';
+
+// ------------------------------------------------------------------ a program's round
+// What the code search's summary says of a round (its evaluation runs the round's program k times on every instance, timed
+// and checked): speedup, the geometric mean over the instances of each one's geometric-mean speedup (the seed's mean time on
+// the instance in round 1, divided by a run's time; a run that is not correct counts as taking the time limit), null in
+// round 1, whose times are the base; correct_rate, the mean over the instances of the share of their runs that were correct
+// (0 to 1); expected_seconds, the mean over the instances of each one's mean time of its correct runs (null when none was
+// correct), and expected_wall_seconds the same of their wall-clock time. A run's time, the one scored, is its CPU time (user
+// and system, of all its processes: a busy machine disturbs it far less than the wall-clock time). Beside them it counts the
+// runs (runs) and each category: pass, wrong, limit_exceeded, crashes, cpu_rule and build_failures. Any of them may be
+// missing; only numbers are read.
+
+// Whether a summary gives a program's figures (a correct rate, a speedup or a time per instance) rather than a harness's.
+export function isProgram(figures) {
+  const found = object(figures);
+  return known(found.correct_rate) || known(found.speedup) || known(found.expected_seconds);
+}
+
+// A program's time in seconds, three significant digits below 100 s ("0.531 s", "12.4 s"), as fmt.seconds writes longer ones
+// ("5m 00s"); '-' for anything that is not a number.
+export function secondsText(value) {
+  if (!known(value)) return '-';
+  return Math.abs(value) < 100 ? `${Number(value.toPrecision(3))} s` : fmt.seconds(value);
+}
+
+// A speedup: "1.23×", from 100 on without decimals ("140×"); '-' for anything that is not a number.
+export function speedupText(value) {
+  if (!known(value)) return '-';
+  return `${Math.abs(value) >= 100 ? Math.round(value) : value.toFixed(2)}×`;
+}
+
+// A program's round in parts: [its speedup ("speedup 1.23× seed"; in round 1, whose times are the base: "seed: the speedups'
+// base"), its correct rate ("100.0% correct"), its time ("0.53 s per instance", or "no correct run")], each '' when its
+// summary does not give it. `name` is what round 1 is called (see firstName); without `first` the round is round 1 itself.
+export function programParts(figures, first, name = 'round 1') {
+  const found = object(figures);
+  const speedup = known(found.speedup) ? `speedup ${speedupText(found.speedup)} ${name}` : !first ? `${name}: the speedups' base` : '';
+  const correct = known(found.correct_rate) ? `${percentText(found.correct_rate)} correct` : '';
+  const time = known(found.expected_seconds) ? `${secondsText(found.expected_seconds)} per instance`
+    : found.correct_rate === 0 ? 'no correct run' : '';
+  return [speedup, correct, time];
+}
+
+// A program's round in one line: "speedup 1.23× seed · 100.0% correct · 0.53 s per instance"; round 1 of a seeded run
+// "seed: the speedups' base · 100.0% correct · 0.53 s per instance". '' when its summary gives no program figure.
+export function programText(figures, first, name) {
+  return isProgram(figures) ? programParts(figures, first, name).filter(Boolean).join(' · ') : '';
+}
+
+// The runs of a program's round by category: "8 runs: 6 passed, 1 wrong, 1 crashed"; '' without a count of runs.
+const RUN_COUNTS = [['pass', 'passed'], ['wrong', 'wrong'], ['limit_exceeded', 'over the time limit'], ['crashes', 'crashed'],
+  ['cpu_rule', 'broke the CPU rule'], ['build_failures', 'not built']];
+export function runsText(figures) {
+  const found = object(figures);
+  if (!known(found.runs)) return '';
+  const parts = RUN_COUNTS.filter(([key]) => known(found[key]) && found[key] > 0).map(([key, words]) => `${found[key]} ${words}`);
+  return `${plural(found.runs, 'run')}${parts.length ? `: ${parts.join(', ')}` : ''}`;
+}
+
+// What a program's figures are, for a tooltip.
+export const PROGRAM_TIP = 'Speedup: the geometric mean over the instances of each instance\'s geometric-mean speedup, the mean time of '
+  + 'round 1\'s program on the instance (the seed\'s, when round 1 copied it) divided by a run\'s time; a run that is not correct counts as '
+  + 'taking the time limit. Round 1\'s times are the base, so it has no speedup. Correct: the mean over the instances of the share of their '
+  + 'runs that were correct. Time per instance: the mean over the instances of each one\'s mean time of its correct runs. A run\'s time is '
+  + 'its CPU time (user and system, of all its processes), which a busy machine disturbs less than its wall-clock time. All as the '
+  + 'workflow file\'s summary computes them.';
+
+// The tooltip of a round's figures: a program's (PROGRAM_TIP, with the wall-clock time per instance when the summary gives it)
+// or a harness's (EXPECTED_TIP).
+export function figuresTip(figures) {
+  if (!isProgram(figures)) return EXPECTED_TIP;
+  const wall = object(figures).expected_wall_seconds;
+  return known(wall) ? `${PROGRAM_TIP} Wall clock: ${secondsText(wall)} per instance (the same mean of the runs' wall-clock time).` : PROGRAM_TIP;
+}
 
 const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true });
 const mean = (values) => values.reduce((total, value) => total + value, 0) / values.length;

@@ -1,6 +1,6 @@
 // History: every run of the runs folder (the folder that holds folders.run), newest first: its name (the current one is
 // marked), its state, when it was created and last active, its rounds and what each solved (its expected performance and
-// cost, when its workflow's summary gives them: figures.js). View shows its run index
+// cost, when its workflow's summary gives them, or a program's speedup and correct rate: figures.js). View shows its run index
 // (rounds/index.md, or a summary of rounds.json for a run of the old format). Delete moves its folder to
 // archive/deleted-runs/<name>-<time>/, where nothing is erased: the only way a run leaves the runs folder. A cancelled run
 // stays here like any other.
@@ -9,7 +9,7 @@ import { get, post } from '../api.js';
 import { h, button, badge, note, replace, fmt, emptyState, spinner, reportError, toast, openDialog, named, preserve } from '../ui.js';
 import { document_ } from '../text.js';
 import { configPath, refreshState, refreshPlan, roundsPlanned, runOf, runPhase, isLive, placeOf, runsFolderOf } from '../store.js';
-import { expectedText, percentText, usd } from '../figures.js';
+import { expectedText, percentText, usd, isProgram, speedupText } from '../figures.js';
 
 let root = null;   // the page's parts while it is shown
 let data = null;   // the last /api/runs answer: { parent, current, runs }
@@ -62,24 +62,29 @@ function roundsText(run) {
   return planned ? `${done} of ${planned}` : String(done);
 }
 
-// Whether a round's figures (the server's FIGURES of its summary) give its expected performance.
-const expected = (entry) => Number.isFinite(entry.expected_performance);
+// Whether a round's figures (the server's FIGURES of its summary) give its expected performance, or a program's figures.
+const expected = (entry) => Number.isFinite(entry.expected_performance) || isProgram(entry);
 
 // "R1 10/20 · R2 12/20": what each round solved; a round whose figures give its expected performance shows it, with its
-// expected cost per problem: "R1 87.0% (<cost>)".
+// expected cost per problem: "R1 87.0% (<cost>)"; a program's round its speedup and its correct rate: "R2 1.12× (100.0%)",
+// round 1 (the base of the speedups) its correct rate alone.
 function solvedText(run) {
-  const words = (entry) => (expected(entry)
-    ? [percentText(entry.expected_performance), Number.isFinite(entry.expected_cost_usd) ? `(${usd(entry.expected_cost_usd)})` : ''].filter(Boolean).join(' ')
-    : `${count(entry.solved)}/${count(entry.problems)}`);
+  const words = (entry) => (isProgram(entry)
+    ? [Number.isFinite(entry.speedup) ? speedupText(entry.speedup) : '', Number.isFinite(entry.correct_rate)
+      ? (Number.isFinite(entry.speedup) ? `(${percentText(entry.correct_rate)})` : `${percentText(entry.correct_rate)} correct`) : ''].filter(Boolean).join(' ') || '-'
+    : expected(entry)
+      ? [percentText(entry.expected_performance), Number.isFinite(entry.expected_cost_usd) ? `(${usd(entry.expected_cost_usd)})` : ''].filter(Boolean).join(' ')
+      : `${count(entry.solved)}/${count(entry.problems)}`);
   return (run.rounds || []).map((entry) => `R${entry.round} ${words(entry)}`).join(' · ') || '-';
 }
 
-// Those rounds' expected performance and cost in full, with the cost against round 1's, for the cell's tooltip; null when
-// no round gives them.
+// Those rounds' expected performance and cost in full, with the cost against round 1's (a program's round: its figures, the
+// speedup over round 1, "seed" when round 1 copied the seed), for the cell's tooltip; null when no round gives them.
 function expectedTip(run) {
   const rounds = run.rounds || [];
   const first = rounds.find((entry) => entry.round === 1);
-  return rounds.filter(expected).map((entry) => `Round ${entry.round}: ${expectedText(entry, entry.round === 1 ? null : first)}.`).join(' ') || null;
+  const name = first && first.seed ? 'seed' : 'round 1';
+  return rounds.filter(expected).map((entry) => `Round ${entry.round}: ${expectedText(entry, entry.round === 1 ? null : first, name)}.`).join(' ') || null;
 }
 
 // The problems of its latest round.
