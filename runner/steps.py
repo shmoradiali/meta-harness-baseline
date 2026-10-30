@@ -44,6 +44,7 @@ from typing import Any, Dict, List, Optional
 
 import engine
 import goal
+import cli_environment
 import runtime
 import throttle
 import tokenprofile
@@ -846,8 +847,9 @@ def run_harness(step, context):
     parent, name = context.place.folder, own_name(step, context)
     limiter = context.throttle  # runner.adaptive_parallel's throttle of the for_each, or None
     slot = context.item_folder.name if context.item_folder is not None else None
+    login = current_login(models[0])
     while True:
-        folder, state = harness_try(parent, name, sandbox_root, context, restart, cap)
+        folder, state = harness_try(parent, name, sandbox_root, context, restart, cap, login)
         if state == "finished":
             record = read_json_file(folder / "result.json")
             found = record.get("profile") if isinstance(record, dict) else None
@@ -896,9 +898,11 @@ def run_harness(step, context):
             # A backend-busy failure halves the step's allowed concurrency and holds it until a
             # probe succeeds; the stopped try's slot is free while the new one waits, which keeps
             # its place before new items.
+            words = (record.get("model_failure") or {}).get("error") or record.get("error")
             if busy:
-                words = (record.get("model_failure") or {}).get("error") or record.get("error")
                 limiter.busy(slot, words)
+            else:
+                limiter.failure(slot, words)  # (only with brake_on any: throttle.py)
             limiter.give_back(slot, restarting=again)
         if not again:
             break
@@ -1033,6 +1037,15 @@ def busy_failure(result):
     return backend_busy(failure.get("error") or (result or {}).get("error"))
 
 
+def current_login(model):
+    """The ChatGPT account the base model's trusted Codex home is logged in with now (harness_try),
+    or None: not a Codex model, an API key, an offline stand-in, or no login."""
+    if model.get("backend") != "codex" or model.get("stand_in") is True or model.get("api_key") not in (None, ""):
+        return None
+    environment = {**runtime.cli_environment(), **(model.get("env") or {})}
+    return cli_environment.login_account(runtime.codex_home(environment))
+
+
 def restart_left(parent, name, restart, cap):
     """Whether a run whose latest try a failed model request stopped starts again: with
     runner.restart_on_model_failure on (`restart`), while no more than `cap` of its stopped tries
@@ -1045,13 +1058,17 @@ def restart_left(parent, name, restart, cap):
     return sum(1 for _, result in stopped_tries(parent, name) if not busy_failure(result)) <= cap
 
 
-def harness_try(parent, name, sandbox_root, context, restart=False, cap=None):
+def harness_try(parent, name, sandbox_root, context, restart=False, cap=None, login=None):
     """The try folder of a run_harness step (SPEC_v2 5.5.2 point 1) and what to do with it:
     "finished" (its result.json says ok, limit, candidate_error or discarded), "resume"
     (unfinished, and its work folder is still in the sandbox) or "new". A try that a failed model
     request stopped (model_failure) is followed by a new one while a restart is left (restart_left:
     runner.restart_on_model_failure, `restart`, and runner.max_model_failure_restarts, `cap`), else
-    it is "finished"."""
+    it is "finished". `login`: the ChatGPT account the trusted Codex home is logged in with now
+    (cli_environment.login_account; None: no such login). An unfinished try whose own Codex home
+    holds another account's login (the user switched accounts, as after a usage limit, which ends
+    the old login's session) is not resumed: its sessions belong to that account. A new try starts
+    with the current login, and the old one stays for audit (the user's rule, 2026-10-29)."""
     tries = numbered(parent, name)
     if tries:
         latest = tries[-1]
@@ -1067,8 +1084,20 @@ def harness_try(parent, name, sandbox_root, context, restart=False, cap=None):
             return folder, "new"
         state = read_json_file(latest / runtime.STATE_FILE)
         if result is None and isinstance(state, dict) and state.get("status") in ("running", "paused"):
-            if runtime.work_folder(state, sandbox_root) is not None:
+            work = runtime.work_folder(state, sandbox_root)
+            held = None if work is None or login is None else cli_environment.login_account(work.parent / "codex-home")
+            if work is not None and (held is None or held == login):
                 return latest, "resume"
+            if work is not None:
+                context.warn(
+                    f"{latest} did not end, and it was working with another Codex login than the "
+                    "current one (the account was switched since): its sessions cannot go on with "
+                    "the new login, so a new try starts with it",
+                    where=str(latest),
+                )
+                folder = next_folder(parent, name)
+                folder.mkdir(parents=True)
+                return folder, "new"
             context.warn(
                 f"{latest} did not end, but its work folder is gone, so it cannot be continued; "
                 "a new try starts",

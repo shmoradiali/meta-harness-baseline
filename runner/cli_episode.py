@@ -564,6 +564,13 @@ class CliEpisode(runtime.Episode):
             raise ValueError('The harness-only folder must not be a symlink')
         self.io.mkdir(exist_ok=True)
         (self.io / 'problem.md').write_text(self.problem, encoding='utf-8', newline='')
+        # Public account metadata for the selected model. The harness chooses its prompt/tools,
+        # while its baseline can follow the account's context and reasoning capabilities without
+        # copying model-specific constants into a candidate. Keep this episode's snapshot on resume.
+        self.model_catalog = self.io / 'model-catalog.json'
+        if not self.model_catalog.exists():
+            metadata = self.cli_environment.model_metadata(self.model)
+            runtime.write_json(self.model_catalog, {'models': [metadata] if metadata else []})
 
     def launch(self):
         # Keep Episode's resource tracking and controller protocol; only its boot/environment
@@ -604,6 +611,7 @@ class CliEpisode(runtime.Episode):
         bins = [str(root/'bin') for root in tools if (root/'bin').is_dir()]
         environment.update(PATH=os.pathsep.join([str(self.episode/'cli-bin'),*bins,environment.get('PATH','')]),
             TMPDIR=str(self.temp),MH_CLI_REQUESTS=str(self.request_root),MH_CLI_RESPONSES=str(self.response_root),
+            MH_MODEL_CATALOG=str(self.model_catalog),
             **(self.told_limits() if self.tell_limits else {}),
             **({'MH_LIMIT_FILE':str(self.io/LIMIT_FILE)} if self.cap_grace_seconds else {}),
             **runtime.process_tags(episode=self.directory,call=self.harness_tag))
@@ -721,7 +729,7 @@ class CliEpisode(runtime.Episode):
                 'interface':'codex-cli-v1','fixed_parameters':policy.public_parameters(),
                 'agent_settings':policy.agent_settings()})
             route=self.cli_environment.route()  # the provider and base URL, never a key
-            runtime.write_json(directory/'launch.json',{'command':command,'cwd':str(cwd),'tag':environment.get('MH_CALL'),
+            runtime.write_json(directory/'launch.json',{'command':self.cli_environment.recorded_command(command),'cwd':str(cwd),'tag':environment.get('MH_CALL'),
                 'route':route})
             observer=Observer(directory,self.model,self.home,time.time(),
                               on_usage=lambda u:self.add_usage(number,u),transport=transport)
@@ -736,7 +744,7 @@ class CliEpisode(runtime.Episode):
             with self.cli_lock: self.cli_processes[number]=process
             self.model_started(process,[])
             self.observed_calls+=1
-            runtime.write_json(directory/'launch.json',{'command':command,'cwd':str(cwd),'pid':process.pid,
+            runtime.write_json(directory/'launch.json',{'command':self.cli_environment.recorded_command(command),'cwd':str(cwd),'pid':process.pid,
                 'started':runtime.process_start(process.pid),'tag':environment.get('MH_CALL'),'route':route})
             errors=[]
             pending={};rpc_lock=threading.RLock();root_session=RootSession()

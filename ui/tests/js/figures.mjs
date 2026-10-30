@@ -7,7 +7,8 @@
 // one answer-* and one proof-* problem twice in each round (its summary and `set` hold mappings, one value per problem, as the
 // shipped workflow's do), and scoring references in the schema of datasets/matharena/reference.json. What an older run or the
 // demo lacks (no expected figures, no reference) leaves the pages as they were. The last test is the money contract: a dollar
-// figure is written by figures.js alone, and only from a cost_usd figure.
+// figure is written by figures.js alone, and only from a cost_usd figure (a round's, the reference's, or in the Rounds view a
+// run's and the mean of a problem's tries).
 // Run it with `node ui/tests/js/figures.mjs` (test.mjs runs it with the other areas); ONLY=<part of a name> runs just those tests.
 
 import assert from 'node:assert/strict';
@@ -407,11 +408,14 @@ test('rounds: the heads, the reference, and the mean score of tries that score p
     // The problem's name: what the reference says of it, then its statement.
     const name = by(proof, (element) => element.tagName === 'TH');
     assert.equal(name.dataset.tip, `Reference (${LABEL}): mean score 0.667 and mean cost $1.39 over 2 runs. Prove that every tournament has a Hamiltonian path.`);
-    // A try's own cell: its score with three decimals, its cap and cost compact.
+    // A try's own cell: its verdict and its score with three decimals, then its time and cost (here the run index's weighted
+    // tokens: these cells give no dollars); the index's other columns in its tooltip.
     proof.querySelector('button').click();
     const tryRow = by(page, withData('item', 'proof-52-c1'));
-    assert.ok(tryRow.textContent.includes('Part of the points0.667 · 50M · 450K · 450K · true'), tryRow.textContent);
-    assert.ok(tryRow.textContent.includes('Part of the points (ANSWER.md at the limit)0.333 · 1.5M · 1.6M · 1.6M · true'), tryRow.textContent);
+    assert.ok(tryRow.textContent.includes('Part of the points0.667450K tokens'), tryRow.textContent);
+    assert.ok(tryRow.textContent.includes('Part of the points (ANSWER.md at the limit)0.3331.6M tokens'), tryRow.textContent);
+    const tryCell = by(tryRow, withData('focus', 'cell-1-proof-52-c1'));
+    assert.ok(tryCell.dataset.tip.endsWith('Cost 450K weighted tokens. Run index: score 0.667, cap 50M, spent 450K, tokens_weighted 450K, measurement_valid true.'), tryCell.dataset.tip);
     assert.ok(by(page, (element) => element.tagName === 'DETAILS' && element.textContent.includes('some of a problem\'s tries passed or scored part of the points')));
   } finally {
     roundsPage.dispose();
@@ -621,8 +625,9 @@ test('problems: who reads the reference answers is up to the workflow file', asy
 
 // ------------------------------------------------------------------ the contract
 // The pages show no money but this exception: the expected cost in dollars of a round and of the scoring reference (and the
-// reference's mean cost of a problem). figures.js writes every dollar figure, and its usd is given only cost_usd figures.
-test('contract: the only money is the expected cost, and figures.js writes it', () => {
+// reference's mean cost of a problem), and in the Rounds view the cost of a run (its cost_usd) and the mean of a problem's
+// tries. figures.js writes every dollar figure, and its usd is given only cost_usd figures.
+test('contract: the only money is the cost_usd figures, and figures.js writes them', () => {
   const sources = [];
   const walk = (folder) => {
     for (const entry of readdirSync(folder, { withFileTypes: true })) {

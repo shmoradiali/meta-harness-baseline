@@ -131,6 +131,83 @@ class ThrottleTests(unittest.TestCase):
         self.assertEqual(busy[0]["next_probe_seconds"], 60)
         self.assertEqual(busy[1]["next_probe_seconds"], 1)  # the probes' schedule is kept
 
+    def test_step_back_takes_back_the_last_growth_and_stops_growing(self):
+        # The user's rule (2026-10-28): at a busy backend, back to the level before the last
+        # growth, no growth for hold_seconds (from the latest failure), no probe and no hold on
+        # starts; runs already running go on.
+        made = self.make(ceiling=20, start=4, step=4, on_busy="step_back", hold_seconds=3600)
+        self.take(made, 4)
+        made.busy("item-0", WEBSOCKET_403)  # before any growth: nothing to take back
+        self.assertEqual((made.allowed, made.held), (4, None))
+        made.give_back("item-0", restarting=True)
+        self.assertTrue(made.wait_for_slot("item-0"))  # no probe gate: the stopped run starts again
+        self.clock.now += 3600
+        made.tick()
+        self.assertEqual(made.allowed, 8)  # the hour without a failure is over: it grows again
+        self.assertEqual(self.take(made, 4, "more"), [True] * 4)
+        self.clock.now += 60
+        made.tick()
+        self.assertEqual(made.allowed, 12)
+        self.take(made, 2, "late")
+        made.busy("late-0", WEBSOCKET_403)
+        self.assertEqual(made.allowed, 8)  # the 4 the last growth added are taken back
+        self.assertEqual(made.running, 10)  # nothing that runs is stopped
+        made.busy("late-1", BUSY)  # the rest of the burst: no growth to take back; the hour starts again
+        self.assertEqual(made.allowed, 8)
+        self.clock.now += 3599
+        made.tick()
+        self.assertEqual(made.allowed, 8)
+        self.clock.now += 1
+        made.tick()
+        self.assertEqual(made.allowed, 12)
+        self.assertEqual(self.probed, [])
+        events = [(entry["event"], entry["allowed"], entry.get("taken_back")) for entry in self.log()]
+        self.assertEqual(events, [("start", 4, None), ("busy", 4, 0), ("hold_end", 4, None), ("grow", 8, None),
+                                  ("grow", 12, None), ("busy", 8, 4), ("busy", 8, 0), ("hold_end", 8, None),
+                                  ("grow", 12, None)])
+        busy = [entry for entry in self.log() if entry["event"] == "busy"]
+        self.assertEqual([(entry["running"], entry["growth_held_seconds"]) for entry in busy],
+                         [(4, 3600), (10, 3600), (10, 3600)])
+        self.assertIn("back by 4 to 8", throttle.words(busy[1]))
+        state = json.loads((self.records / throttle.STATE).read_text())
+        self.assertEqual((state["on_busy"], state["held"], state["growth_held_until"]), ("step_back", False, None))
+
+    def test_brake_on_any_failure_and_on_low_memory(self):
+        # The user's trial (2026-10-29): growth past 64 that any failed model request stops, and
+        # that waits while the machine's available memory is low; nothing that runs is stopped.
+        made = self.make(ceiling=100, start=4, step=4, on_busy="step_back", hold_seconds=864000,
+                         brake_on="any", min_available_gib=64)
+        free = [500 * 1024 ** 3]
+        original = throttle.available_memory
+        throttle.available_memory = lambda: free[0]
+        self.addCleanup(setattr, throttle, "available_memory", original)
+        self.take(made, 4)
+        self.clock.now += 60
+        made.tick()
+        self.assertEqual(made.allowed, 8)
+        free[0] = 10 * 1024 ** 3
+        self.clock.now += 60
+        made.tick()
+        made.tick()
+        self.assertEqual(made.allowed, 8)  # low memory: no growth
+        free[0] = 200 * 1024 ** 3
+        made.tick()
+        self.assertEqual(made.allowed, 12)
+        made.failure("item-1", "stream disconnected before completion: stream closed before response.completed")
+        self.assertEqual(made.allowed, 8)  # not a busy backend's failure, and it steps back all the same
+        self.clock.now += 86400
+        made.tick()
+        self.assertEqual(made.allowed, 8)  # held for the rest of the step
+        events = [(entry["event"], entry["allowed"]) for entry in self.log()]
+        self.assertEqual(events, [("start", 4), ("grow", 8), ("memory", 8), ("memory", 8), ("grow", 12), ("failure", 8)])
+        self.assertIn("a model request failed", throttle.words(self.log()[-1]))
+        # brake_on busy (the default): such a failure changes nothing.
+        quiet = self.make(ceiling=100, start=4, step=4, on_busy="step_back")
+        self.clock.now += 60
+        quiet.tick()
+        quiet.failure("item-1", "stream disconnected")
+        self.assertEqual(quiet.allowed, 8)
+
     def test_the_probe_gate(self):
         made = self.make(ceiling=10, start=8)
         self.take(made, 8)
@@ -228,7 +305,14 @@ class ThrottleTests(unittest.TestCase):
         loaded = SimpleNamespace(runner={"adaptive_parallel": {"enabled": True, "start": 0, "step": 3,
                                                                "probe_seconds": "soon"}})
         self.assertEqual(workflow.adaptive_parallel(loaded),
-                         {"enabled": True, "start": 4, "step": 3, "step_seconds": 60, "probe_seconds": 60})
+                         {"enabled": True, "start": 4, "step": 3, "step_seconds": 60, "probe_seconds": 60,
+                          "on_busy": "halve", "hold_seconds": 3600, "brake_on": "busy", "min_available_gib": 0})
+        found = []
+        workflow.check_adaptive_parallel({"adaptive_parallel": {"on_busy": "pause", "hold_seconds": 0}},
+                                         lambda text, where: found.append(text))
+        self.assertEqual(found, ["runner.adaptive_parallel.on_busy must be halve or step_back: taken as halve",
+                                 "runner.adaptive_parallel.hold_seconds must be a number of seconds > 0: "
+                                 "taken as 3600"])
         self.assertIsNone(throttle.settings_of(SimpleNamespace(runner={})))  # off unless the file says
         found = []
         workflow.check_adaptive_parallel({"adaptive_parallel": {"enabled": "yes", "start": 0, "steps": 1,

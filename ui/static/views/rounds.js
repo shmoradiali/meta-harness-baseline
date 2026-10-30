@@ -1,11 +1,12 @@
 // Rounds: every problem in every round of the search, side by side (the run index, rounds/index.json, and the live
-// cells of the round that runs). A cell shows the problem's category, weighted tokens and time in that round; a click
-// opens that evaluation (verdict, proof, judge-fixed proof, trajectory and calls). Compare puts two rounds of one
+// cells of the round that runs). A cell shows the problem's category, its time and its cost in that round (its cost_usd, else
+// its weighted tokens; the run index's other columns in its tooltip); a click opens that evaluation (verdict, proof,
+// judge-fixed proof, trajectory and calls). Compare puts two rounds of one
 // problem next to each other: the "same problem, different rounds" comparison the proposer is asked to make.
 // A problem that a round runs several times (repeat(): its tries, the items <problem>-<tag><n>) is one row: each of its
 // cells sums up its tries in that round (how many passed, or their mean score when they score part of the points, their
-// categories, the cost of the passes, the weighted tokens and the time of all of them), and ▸ shows the tries as rows
-// under it, each cell as a single run's. A round's head carries its expected performance and cost when the workflow's
+// categories, and their mean time and cost), and ▸ shows the tries as rows under it, each cell as a single run's. ↻ marks
+// tries that a failed model request stopped and that ran again from scratch. A round's head carries its expected performance and cost when the workflow's
 // summary gives them, and the scoring reference is the line above the table, over the problems the rounds evaluated
 // (figures.js).
 
@@ -15,7 +16,7 @@ import { document_ } from '../text.js';
 import { store, configPath, isLive, navigate, folderName, handoverOf } from '../store.js';
 import { openEvaluation, verdict, glyph, legend, CATEGORY } from './drawers.js';
 import { openTokens, openProposerTokens, tries, tryLabel } from './tokens.js';
-import { performanceText, costText, ratioText, firstName, referenceLine, evaluated, problemReference, scoreText, EXPECTED_TIP } from '../figures.js';
+import { performanceText, costText, ratioText, firstName, referenceLine, evaluated, problemReference, scoreText, usd, EXPECTED_TIP } from '../figures.js';
 
 let root = null;
 let data = null;        // /api/rounds: index.json and the live cells of the running round
@@ -34,6 +35,7 @@ let focused = null;       // the item the address asked for, once the tries of i
 const LIVE = {
   queued: ['wait', '·', 'queued'], starting: ['run', '…', 'starting'], solving: ['run', '…', 'solving'], judging: ['run', '…', 'judging'],
   failed: ['fail', '!', 'could not finish'], paused: ['pause', '‖', 'paused'], interrupted: ['wait', '‖', 'interrupted'],
+  waiting: ['wait', '·', 'waiting to resume'],
   'could not finish': ['fail', '!', 'could not finish'], 'not finished': ['wait', '·', 'not finished'],
 };
 
@@ -137,6 +139,37 @@ function costOf(cell) {
 
 // Whether a try scored part of the points (a score between 0 and 1: a proof judged on points, PARTIAL).
 const fractional = (cell) => numeric(cell.score) && cell.score > 0 && cell.score < 1;
+
+const average = (values) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
+
+// The time and the cost of finished runs: one run's own, or the mean of several (a problem's tries in a round, as the
+// expected cost takes a problem's). The time is the run's own (the server adds it from the item's marker: the run index
+// has no such column), without the tries a failed model request stopped; the cost is the runs' cost_usd where every run gives
+// one (figures.js's usd writes it), else the run index's weighted tokens (costOf). words: the time, then the
+// cost ("1h 02m · " and usd's figure); '' when neither is known.
+function timeAndCost(runs) {
+  const found = {
+    seconds: average(runs.map((cell) => cell.seconds).filter(numeric)),
+    cost_usd: runs.length && runs.every((cell) => numeric(cell.cost_usd)) ? average(runs.map((cell) => cell.cost_usd)) : null,
+    tokens: average(runs.map(costOf).filter(Boolean).map(([, value]) => value)),
+  };
+  found.time = found.seconds !== null ? fmt.seconds(found.seconds) : '';
+  found.cost = found.cost_usd !== null ? usd(found.cost_usd) : found.tokens !== null ? `${fmt.compact(found.tokens)} tokens` : '';
+  found.words = [found.time, found.cost].filter(Boolean).join(' · ');
+  return found;
+}
+
+// The tries a failed model request stopped before these runs finished (each run again from scratch), as a mark: "↻3", and
+// in words what they used, which no time, cost or cap counts. null when there were none.
+function restartMark(runs) {
+  const count = sum(runs, 'restarts') || 0;
+  if (!count) return null;
+  const lost = [sum(runs, 'wasted_seconds'), sum(runs, 'wasted_tokens')];
+  const used = [lost[0] ? fmt.seconds(lost[0]) : '', lost[1] ? `${fmt.compact(lost[1])} weighted tokens` : ''].filter(Boolean).join(' and ');
+  const tip = `A failed model request stopped ${count} earlier ${count === 1 ? 'try' : 'tries'}, each run again from scratch`
+    + `${used ? `: ${used} lost` : ''}, in no time or cost shown here.`;
+  return { tip, mark: h('span', { class: 'restart-mark', tip }, `↻${count}`) };
+}
 
 // The mean score of finished tries, as the expected performance takes a problem's (a discarded try is in no average); null
 // when none of them has a score.
@@ -306,17 +339,19 @@ function groupCell(cells, group, round, firstShas, partial) {
   const lowest = values.length ? Math.min(...values) : null;
   const highest = values.length ? Math.max(...values) : null;
   const columns = [...new Set(costs.map(([column]) => (column === 'tokens_weighted' ? 'weighted tokens' : column)))].join(', ');
-  // One pass: its cost; more: the lowest–the highest (one figure when they read the same), and the median of three or more.
-  const same = fmt.compact(lowest) === fmt.compact(highest);
-  const costLine = !values.length ? (done.length ? 'no pass' : '')
-    : same ? `pass ${fmt.compact(lowest)}`
-      : `pass ${fmt.compact(lowest)}–${fmt.compact(highest)}${values.length > 2 ? ` · median ${fmt.compact(median(values))}` : ''}`;
   const weighted = sum(done, 'tokens_weighted');
   const seconds = sum(done, 'seconds');
   const totals = [weighted !== null ? fmt.compact(weighted) : '', seconds !== null ? fmt.seconds(seconds) : ''].filter(Boolean).join(' · ');
+  // The mean time and cost of its finished tries, a discarded one in no mean (as in the expected cost).
+  const counted = done.filter((cell) => cell.category !== 'DISCARDED');
+  const each = timeAndCost(counted.length ? counted : done);
+  const restarted = restartMark(done);
   const shown = opened.has(group.key);
   const tip = [
     `${name} in round ${round}: ${tries(had.length)}, ${passes.length} passed${mean !== null ? `, mean score ${scoreText(mean)}` : ''}${live.length ? `, ${liveWords(live)}` : ''}.`,
+    each.words ? `Mean of its finished tries${counted.length < done.length && counted.length ? ' (the discarded ones aside)' : ''}: `
+      + `${[each.time ? `time ${each.time}` : '', each.cost ? `cost ${each.cost}` : ''].filter(Boolean).join(', ')}.` : '',
+    restarted ? restarted.tip : '',
     tally.length ? `Categories: ${tally.map(([, count, category]) => `${category} ×${count}`).join(', ')}.` : '',
     values.length === 1 ? `Cost of its pass (${columns}): ${fmt.compact(lowest)}.` : '',
     values.length > 1 ? `Cost of each pass (${columns}): lowest ${fmt.compact(lowest)}, median ${fmt.compact(median(values))}, highest ${fmt.compact(highest)}`
@@ -329,11 +364,11 @@ function groupCell(cells, group, round, firstShas, partial) {
   const first = [marks, done.length && live.length ? h('span', null, liveWords(live)) : null].filter(Boolean);
   return h('td', null, h('button', { type: 'button', class: `cell group s-${view.cls}`, 'aria-expanded': String(shown), 'data-focus': `group-${round}-${group.key}`,
     'data-problem': group.problem, tip, onclick: () => toggle(group.key) },
-  h('span', { class: 'cell-top' }, glyph(view), h('span', null, top), warned ? h('span', { class: 'warn-mark', tip: 'The records of one of its tries hold warnings: the Overview\'s Warnings card lists them.' }, '⚠') : null),
+  h('span', { class: 'cell-top' }, glyph(view), h('span', null, top), restarted ? restarted.mark : null,
+    warned ? h('span', { class: 'warn-mark', tip: 'The records of one of its tries hold warnings: the Overview\'s Warnings card lists them.' }, '⚠') : null),
   first.length ? h('small', { class: 'tally-line' }, first.flatMap((part, index) => (index ? [' · ', part] : [part]))) : null,
-  costLine ? h('small', null, costLine) : null,
-  totals ? h('small', null, `Σ ${totals}`) : null,
-  !first.length && !costLine && !totals ? h('small', null, ' ') : null,
+  each.words ? h('small', null, `mean ${each.words}`) : null,
+  !first.length && !each.words ? h('small', null, ' ') : null,
   changed ? h('small', { class: 'changed', tip: 'The statement\'s file of one of its tries is not the same as in the first round that had it (its sha256 differs).' }, '(text changed)') : null));
 }
 
@@ -353,10 +388,25 @@ function bodyCell(cells, id, round, firstSha) {
   const chosen = picked && picked.id === id && picked.round === round;
   let top;
   let sub;
+  let about = '';
+  let restarted = null;
   if (cell.kind === 'done') {
+    // Its verdict (with its score when it earned part of the points), then its time and cost; the run index's other
+    // columns are in its tooltip.
     const view = verdict({ state: 'scored', category: cell.category });
-    top = [glyph(view), h('span', null, cell.category ? view.label : 'done')];
-    sub = columns.filter((column) => column !== 'category').map((column) => figure(column, cell[column])).join(' · ');
+    top = [glyph(view), h('span', null, cell.category ? view.label : 'done'), fractional(cell) ? h('span', null, scoreText(cell.score)) : null];
+    const found = timeAndCost([cell]);
+    sub = found.words;
+    restarted = restartMark([cell]);
+    const weighted = numeric(cell.tokens_weighted) ? cell.tokens_weighted : found.tokens;
+    const rest = columns.filter((column) => column !== 'category' && cell[column] !== undefined).map((column) => `${column} ${figure(column, cell[column])}`);
+    about = [
+      found.seconds !== null ? `Time ${fmt.seconds(found.seconds)}${numeric(cell.calls) ? ` (${cell.calls} call${cell.calls === 1 ? '' : 's'})` : ''}.` : '',
+      found.cost_usd !== null ? `Cost ${usd(found.cost_usd)}${weighted !== null ? ` (${fmt.compact(weighted)} weighted tokens)` : ''}.`
+        : weighted !== null ? `Cost ${fmt.compact(weighted)} weighted tokens.` : '',
+      restarted ? restarted.tip : '',
+      rest.length ? `Run index: ${rest.join(', ')}.` : '',
+    ].filter(Boolean).join(' ');
   } else {
     const [cls, mark, words] = LIVE[cell.state] || ['wait', '·', cell.state || 'queued'];
     top = [glyph({ cls, glyph: mark }), h('span', null, words)];
@@ -365,9 +415,10 @@ function bodyCell(cells, id, round, firstSha) {
   const open = Boolean(cell.folder);
   return h('td', null, h('button', { type: 'button', class: 'cell' + (cell.kind === 'done' ? ` s-${verdict({ state: 'scored', category: cell.category }).cls}` : ` s-${(LIVE[cell.state] || ['wait'])[0]}`) + (chosen ? ' picked' : ''),
     'aria-disabled': open ? null : 'true', 'data-focus': `cell-${round}-${id}`,
-    tip: !open ? 'Not started yet.' : comparing ? `Pick round ${round} of ${id} for the comparison.` : `Open ${id} in round ${round}: verdict, proof, judge-fixed proof, the trajectory and every call.`,
+    tip: [!open ? 'Not started yet.' : comparing ? `Pick round ${round} of ${id} for the comparison.` : `Open ${id} in round ${round}: verdict, proof, judge-fixed proof, the trajectory and every call.`, about].filter(Boolean).join(' '),
     onclick: () => { if (open) pick(id, round, absolute(cell.folder)); } },
-  h('span', { class: 'cell-top' }, top, warned ? h('span', { class: 'warn-mark', tip: 'Its records hold warnings: the Overview\'s Warnings card lists them.' }, '⚠') : null),
+  h('span', { class: 'cell-top' }, top, restarted ? restarted.mark : null,
+    warned ? h('span', { class: 'warn-mark', tip: 'Its records hold warnings: the Overview\'s Warnings card lists them.' }, '⚠') : null),
   h('small', null, sub || ' '),
   changedText ? h('small', { class: 'changed', tip: 'The statement\'s file is not the same as in the first round that had this problem (its sha256 differs).' }, '(text changed)') : null));
 }
@@ -519,13 +570,15 @@ function draw() {
       h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'problem'), rounds.map((round) => headCell(round, cells)))),
       h('tbody', null, rows.length ? rows : h('tr', null, h('td', { colspan: String(rounds.length + 1), class: 'muted' }, onlyDiffer ? 'Every problem has the same category in every round.' : 'No problem yet.'))))),
     h('details', null, h('summary', { class: 'small' }, 'Legend'),
-      legend(['run', '…', 'running (solving or judging)'], ['wait', '·', 'queued'], ['fail', '!', 'could not finish (Continue runs it again)'], ['pause', '‖', 'paused mid-way'],
+      legend(['run', '…', 'running (solving or judging)'], ['wait', '·', 'queued, or a paused try waiting to resume'], ['fail', '!', 'could not finish (Continue runs it again)'], ['pause', '‖', 'paused mid-way'],
         ...(withTries.length ? [['mixed', '◐', 'some of a problem\'s tries passed or scored part of the points']] : [])),
-      h('p', { class: 'small muted' }, '- the round did not have the problem; · the round\'s evaluation has not run yet; ⚠ its records hold warnings; (text changed) its statement file differs from the first round\'s; ans a reference answer exists.'),
+      h('p', { class: 'small muted' }, 'A finished run\'s cell: its verdict, then its time and its cost (else its weighted tokens); its tooltip has the rest. '
+        + '↻n: a failed model request stopped n earlier tries, each run again from scratch (their time and tokens are in no figure). '
+        + '- the round did not have the problem; · the round\'s evaluation has not run yet; ⚠ its records hold warnings; (text changed) its statement file differs from the first round\'s; ans a reference answer exists.'),
       withTries.length ? h('p', { class: 'small muted' }, 'A problem that each round runs several times is one row, its tries under it (▸). Its cell in a round: how many of its tries passed '
         + '(PASS or PASS_WITH_FIX; for a problem whose tries score part of the points, the mean score of its finished tries, as the expected performance takes it), '
-        + 'one glyph per category with its count, the cost of the passes (the lowest–the highest, and the median of three or more: the run '
-        + 'index\'s effective_tokens or spent, or the weighted tokens of the round at work), and Σ: the weighted tokens and the time of all its finished tries added up.') : null),
+        + 'one glyph per category with its count, and the mean time and mean cost of its finished tries (a discarded one aside, as in the expected cost). '
+        + 'Its tooltip adds the cost of each pass and its tries added up.') : null),
     h('p', { class: 'tiny muted' }, `Read from ${data.rounds_folder ? `${folderName(data.records)}/rounds/index.json` : 'the run index'}${data.written ? `, written ${fmt.time(fmt.epoch(data.written))}` : ''}${data.live ? ', and the live cells of the round that runs' : ''}.`)));
 }
 
@@ -556,7 +609,7 @@ export async function render(container) {
   root = { body: h('div', { class: 'stack' }) };
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Rounds'),
-      h('p', null, 'Every problem in every round: its category, weighted tokens and time. Problems change between runs, so what counts is the same problem across this run\'s rounds. A click opens that evaluation; "compare two rounds" puts two of them side by side. '
+      h('p', null, 'Every problem in every round: its category, time and cost. Problems change between runs, so what counts is the same problem across this run\'s rounds. A click opens that evaluation; "compare two rounds" puts two of them side by side. '
         + 'A problem that each round runs several times is one row that sums up its tries; ▸ shows the tries under it. A round\'s head gives its expected '
         + 'performance and cost when the workflow\'s summary has them, to compare with the scoring reference\'s line above the table.'))),
     root.body);

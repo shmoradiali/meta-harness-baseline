@@ -1,5 +1,5 @@
 """The matharena branch's shipped workflow file, prompts and data, offline: a clean `run.py check`
-with 50 problems and 200 runs a round; the base model's fixed settings, and the seed against them;
+with 70 problems and 280 runs a round; the base model's fixed settings, and the seed against them;
 the proposer (a Codex model) and what its prompt says of the rules the evaluator enforces; the judge
 (MathArena's prompts byte for byte, rendered as MathArena rendered them, its parse and its
 attempts); the verdict, result and summary formulas (fractional scores, categories, the fixed
@@ -34,16 +34,17 @@ from workflow import SKIPPED
 ROOT = Path(__file__).resolve().parents[1]
 SHIPPED = ROOT / "workflows" / "workflow.yaml"
 DATA = ROOT / "datasets" / "matharena"
-REFERENCES = DATA / "references"
-CALIBRATION = DATA / "calibration" / "items.json"
-MANIFEST = DATA / "MANIFEST.json"
+SEPTEMBER = DATA / "0926"
+JOBS = ROOT / "jobs-0926"
+REFERENCES = SEPTEMBER / "references"
+CALIBRATION = SEPTEMBER / "calibration" / "items.json"
+MANIFEST = SEPTEMBER / "MANIFEST.json"
 TOOLCHAIN = Path("~/.local/share/mh-toolchain").expanduser()
 BUILT = REFERENCES.is_dir() and CALIBRATION.is_file()
 NOT_BUILT = "the references and calibration items are built locally (datasets/matharena/build.py)"
-SEARCHED = "openai/gpt-6-astra-low"  # the model whose recorded runs the calibration holds every one of
+SEARCHED = "openai/gpt-61-sol"  # the historical Sol (max) runs in the September calibration
 # The September edition's references and calibration items (build.py --edition 0926), where the
 # judge prompts' examples below are.
-SEPTEMBER = DATA / "0926"
 SEPTEMBER_BUILT = (SEPTEMBER / "references").is_dir() and (SEPTEMBER / "calibration" / "items.json").is_file()
 NOT_BUILT_0926 = "the September references and calibration items are built locally (build.py --edition 0926)"
 # MathArena's judge templates (configs/judges/answer_judge.yaml, arxiv_judge_gemini_38_flash.yaml)
@@ -95,7 +96,7 @@ def covered(path, hidden):
 
 
 class ShippedCheckTests(unittest.TestCase):
-    def test_run_py_check_is_clean_with_50_problems_and_200_runs_a_round(self):
+    def test_run_py_check_is_clean_with_70_problems_and_280_runs_a_round(self):
         loaded, notes = workflow.load(SHIPPED)
         result = engine.check(loaded, list(notes) + list(workflow.check(loaded)))
         self.assertTrue(result["ok"], result.get("error"))
@@ -110,38 +111,42 @@ class ShippedCheckTests(unittest.TestCase):
                     or (where == "models.base_model.cgroup_limits" and shutil.which("systemd-run") is None)
                     or (where == "steps.calibration.items" and not CALIBRATION.is_file()))
         self.assertEqual([w["text"] for w in result["warnings"] if not machine(w)], [])
-        self.assertEqual(result["problems"]["count"], 50)
+        self.assertEqual(result["problems"]["count"], 70)
         calls = {entry["step"]: entry for entry in result["calls"]["per_round"]}
-        self.assertEqual(calls["evaluation.solver"]["count"], 200)  # 50 problems (the cut) x k = 4
+        self.assertEqual(calls["evaluation.solver"]["count"], 280)  # 70 selected problems x k = 4
         self.assertEqual((calls["evaluation.judge"]["per_item"], calls["evaluation.judge"]["model"]), (3, "judge"))
         search = loaded.flows["search"]["variables"]
         self.assertEqual((search["k"], search["rounds"], search["seed_harness"]), (4, 10, "../seeds/baseline"))
-        # No bound on the cost, nothing judged that a stopped run left; the limit is the cap of
-        # rounds 1 and 2, then 4 x the seed's mean cost on each problem (CapTests).
-        for name in ("draft_counts", "cost_ratio"):
+        # No bound on the cost, nothing judged that a stopped run left, and no token cap (the
+        # user's choice for this run, 2026-10-28: CapTests).
+        for name in ("draft_counts", "cost_ratio", "cap_factor", "cap_from_round"):
             self.assertNotIn(name, search)
-        self.assertEqual((search["cap_factor"], search["cap_from_round"]), (4, 3))
         self.assertNotIn("draft_counts", loaded.flows["calibrate"]["variables"])
-        self.assertEqual(loaded.sections["limits"], {"problem_timeout_seconds": 43200,
-                                                    "problem_token_limit": 10000000,
+        self.assertEqual(loaded.sections["limits"], {"problem_timeout_seconds": 21600,
+                                                    "problem_token_limit": 0,
                                                     "cap_grace_seconds": 300, "max_parallel_calls": 4})
-        self.assertEqual(loaded.steps["evaluation"]["parallel"], 32)  # the user's choice, 2026-10-25
-        self.assertNotIn("set", loaded.steps["evaluation"])
-        self.assertEqual(Path(loaded.folders["run"]), (SHIPPED.parent / "../runs/search-20261025-astra").resolve())
+        self.assertEqual(loaded.steps["evaluation"]["parallel"], 64)  # the user's choice, 2026-10-27
+        self.assertEqual(set(loaded.steps["evaluation"]["set"]), {"seed_cost", "seed_cost_default"})
+        self.assertEqual(Path(loaded.folders["run"]), (SHIPPED.parent / "../runs/search-20261027-luna-max-0926").resolve())
+        self.assertEqual(Path(loaded.folders["problems"]), JOBS)
+        self.assertEqual(Path(loaded.folders["answers"]), REFERENCES)
+        self.assertEqual(Path(loaded.folders["calibration"]), CALIBRATION.parent)
+        self.assertEqual(loaded.flows["research"]["variables"]["source_month"], "September 2026")
         # A failed model request restarts the run from scratch, with no limit (the user's choice,
         # 2026-10-25; a busy backend's restarts would never count toward one).
         self.assertEqual((loaded.runner["restart_on_model_failure"], loaded.runner["max_model_failure_restarts"]),
                          (True, None))
-        # The evaluation's runs at once: its parallel from the start (the user's choice for this run,
-        # 2026-10-25); switched on, 4 to start, 2 more a minute up to its parallel, halved at a busy
-        # backend until a probe a minute later (then backing off) succeeds.
-        self.assertEqual(loaded.runner["adaptive_parallel"], {"enabled": False, "start": 4, "step": 2,
-                                                              "step_seconds": 60, "probe_seconds": 60})
+        # The evaluation's runs at once, up to its parallel of 64 (the user's choice, 2026-10-27),
+        # reached step by step (the user's choice, 2026-10-28): 4 to start, 4 more a minute; at a
+        # busy backend back to the level before the last growth, and no growth for an hour.
+        self.assertEqual(loaded.runner["adaptive_parallel"], {"enabled": True, "start": 4, "step": 4,
+                                                              "step_seconds": 60, "probe_seconds": 60,
+                                                              "on_busy": "step_back", "hold_seconds": 3600})
         # The web UI's reference figures: a variable of the calibrate flow, never of the search flow,
         # whose variables rounds/index.json records for the proposer to read.
         self.assertNotIn("scoring_reference", search)
         reference = loaded.flows["calibrate"]["variables"]["scoring_reference"]
-        self.assertEqual(reference, "../datasets/matharena/reference.json")
+        self.assertEqual(reference, "../datasets/matharena/0926/reference.json")
         self.assertTrue((SHIPPED.parent / reference).resolve().is_file())
 
     def test_the_legacy_texts_and_solver_keys_are_gone(self):
@@ -152,9 +157,7 @@ class ShippedCheckTests(unittest.TestCase):
         self.assertEqual([name for name in loaded.texts if re.match(r"(goal|call)_", name)], [])
         self.assertTrue(solver["tell_limits"])
         self.assertEqual(solver["limits"]["problem_token_limit"], "setup.cap")
-        self.assertEqual(inner(loaded, "evaluation", "setup")["compute"]["cap"],
-                         "limits.problem_token_limit if round < cap_from_round else round(cap_factor * "
-                         "get(seed_cost, problem.base, seed_cost_default))")
+        self.assertEqual(inner(loaded, "evaluation", "setup")["compute"]["cap"], "limits.problem_token_limit")
         self.assertEqual(solver["limits"]["cap_grace_seconds"], "limits.cap_grace_seconds")
         self.assertEqual(solver["cap_grace_message"], "texts.cap_grace_message")
         for name in ("judge.md", "judge_schema.json", "research_costopt.md"):
@@ -201,13 +204,13 @@ class BaseModelTests(unittest.TestCase):
     def test_the_model_its_toolchain_and_its_working_folder(self):
         model = self.model
         self.assertEqual((model["model"], model["effort"], model["fast"], model["sub_agents"], model["agent_threads"]),
-                         ("gpt-6-astra", "low", False, False, 1))
+                         ("gpt-6-luna", "max", False, False, 1))
         self.assertEqual((model["tool_roots"], model["work_mount"]), (["~/.local/share/mh-toolchain"], "/work"))
         self.assertNotIn("compact_tokens", model)  # Codex compacts where it would, as MathArena's did
         # MathArena's container: docker run --cpus 4 --memory 12g --pids-limit 768.
         self.assertEqual(model["cgroup_limits"], {"cpus": 4, "memory_gib": 12, "pids": 768})
-        # MathArena's prices of GPT-6 Astra: the weights 1, 0.1, 1.25 and 5.
-        self.assertEqual([model[key] for key in workflow.PRICES], [10, 1, 12.5, 50])
+        # GPT-6 Luna's prices give the weights 1, 0.1, 1.25 and 5.
+        self.assertEqual([model[key] for key in workflow.PRICES], [0.1, 0.01, 0.125, 0.5])
         self.assertNotIn("shell_env", model)
         # Codex's context texts and its sleep and request_user_input tools: Codex's defaults for
         # every call; a harness sets them itself (the seed turns them off, as MathArena did).
@@ -223,6 +226,7 @@ class BaseModelTests(unittest.TestCase):
                          ROOT / "seeds" / "baseline")
         run = object.__new__(seed.Run)  # only its command: no problem file, no checkpoint
         run.args = SimpleNamespace(model=self.model["model"], reasoning_effort=self.model["effort"])
+        run.catalog = seed.model_catalog(self.model["model"], "")
         # Its files beside the output, in the harness-only folder; Codex in the work folder.
         io, work = self.work / "io", self.work / "work"
         run.folder = io / ".ANSWER.md.harness"
@@ -237,10 +241,22 @@ class BaseModelTests(unittest.TestCase):
                 self.assertEqual(argv[argv.index("code_mode_host") - 1], "--enable")
                 self.assertNotIn("--dangerously-bypass-approvals-and-sandbox", argv)
 
+    def test_changing_only_the_model_selects_its_price_policy(self):
+        loaded = shipped()
+        changes = {f"folders.{name}": str(path) for name, path in loaded.folders.items()}
+        changes.update({f"texts.{name}.file": str(path) for name, path in loaded.text_files.items()})
+        changes["models.base_model.model"] = "gpt-6-astra"
+        path = self.work / "workflow.yaml"
+        path.write_text(yamledit.splice(SHIPPED.read_text(encoding="utf-8"), changes), encoding="utf-8")
+        switched, _ = workflow.load(path)
+        model = switched.models["base_model"]
+        self.assertEqual((model["model"], model["effort"]), ("gpt-6-astra", "max"))
+        self.assertEqual([model[key] for key in workflow.PRICES], [10, 1, 12.5, 50])
+
 
 class ProposerModelTests(unittest.TestCase):
-    """The proposer: GPT-6 Astra at effort max through the Codex CLI's login (the user's choice,
-    2026-10-25), with what Claude Code's proposer had: a shell and file edits in its working folder,
+    """The proposer: GPT-6 Astra at effort max through the configured API (the user's choice,
+    2026-10-27), with what Claude Code's proposer had: a shell and file edits in its working folder,
     the web (live web search and the network), sub-agents, one session across rounds, the same
     folders to read and the same prompt; nothing of Claude Code's in its settings or texts."""
 
@@ -262,7 +278,8 @@ class ProposerModelTests(unittest.TestCase):
                           step["resume_session"], step["writes"]), ("proposer", True, True, "run", True, []))
         self.assertNotIn("ultracode", step)  # Claude Code's own (Codex's sub-agents are the model's)
         self.assertEqual(step["reads"], ['folders.run + "/rounds"', "folders.problems", "folders.papers",
-                                         "folders.runner"])
+                                         "folders.runner",
+                                         "folders.answers if proposer_access.answers else folders.problems"])
         self.assertEqual(step["prompt"], "texts.proposer_prompt")
         for name in ("proposer_prompt", "proposer_environment", "proposer_continue", "proposer_incomplete"):
             with self.subTest(text=name):
@@ -359,11 +376,11 @@ class ProposerPromptTests(unittest.TestCase):
 
     def test_the_goal_the_limits_the_grace_and_where_a_harness_runs(self):
         text = self.sent()
-        for words in ("The goal is the highest expected score.", "it is not bounded",
-                      "Every run has a token cap and a time limit of 12 hours of active time. The token cap "
-                      "is now 4 times the seed's mean cost on that problem in round 01.",
-                      "MH_TOKEN_LIMIT (the cap, in weighted tokens)",
-                      "one grace period of 300 seconds", "MH_LIMIT_FILE", "scores 0, with no grace",
+        for words in ("The fixed base model is gpt-6-luna, at reasoning effort max.",
+                      "The goal is the highest expected score.", "it is not bounded",
+                      "Every run has a time limit of 6 hours of active time and no token cap.",
+                      "MH_TOKEN_LIMIT, which is 0 because there is no token cap.",
+                      "A run that reaches its time limit is stopped at once and scores 0.",
                       "Nothing that a stopped run left in its output file is judged.",
                       "draft.md (what a run stopped at a limit left in its output file, which is not judged)",
                       "At most 4 Codex processes run at once", "/work starts empty",
@@ -376,11 +393,12 @@ class ProposerPromptTests(unittest.TestCase):
         self.assertEqual(workflow.placeholders(text), [])
 
     def test_the_weights_it_is_told_are_the_base_models(self):
-        # The prompt's token weights are the base model's price ratios (GPT-6 Astra's: 1, 0.1, 1.25
+        # The prompt's token weights are the base model's price ratios (GPT-6 Luna's: 1, 0.1, 1.25
         # and 5), which MH_TOKEN_WEIGHTS gives the harness too.
         model = shipped().models["base_model"]
         weights = [model[key] / model["price_input"] for key in workflow.PRICES]
-        self.assertEqual(weights, [1, 0.1, 1.25, 5])
+        for actual, expected in zip(weights, [1, 0.1, 1.25, 5]):
+            self.assertAlmostEqual(actual, expected)
         self.assertIn(f"A fresh input token counts {weights[0]:g}, a cached input token {weights[1]:g}, a "
                       f"cache-write token {weights[2]:g}, and an output or reasoning token {weights[3]:g}.",
                       self.sent())
@@ -405,7 +423,7 @@ class ProposerPromptTests(unittest.TestCase):
 class JudgeTests(unittest.TestCase):
     """The judge step: MathArena's two prompts as files, byte for byte, filled with the problem, its
     reference and the returned text, MathArena's parse of the reply (valid) and its 3 attempts, each
-    a new session with the prompt itself; Claude Opus 5.5 without tools or Claude Code's prompt."""
+    a new session with the prompt itself; GPT-6.1 Sol without tools, through the proposer's API."""
 
     def test_the_prompts_are_matharenas_byte_for_byte(self):
         loaded = shipped()
@@ -436,11 +454,14 @@ class JudgeTests(unittest.TestCase):
                                                'folders.answers + "/" + problem.base + "/reference.md"'])
         model = loaded.models["judge"]
         self.assertEqual((model["backend"], model["model"], model["effort"], model["web_search"], model["timeout_seconds"]),
-                         ("claude", "claude-opus-5-5", "high", "disabled", 3600))
-        self.assertEqual(model["system_prompt"], ".")  # the shortest one run.py passes
-        self.assertEqual(model["env"], {"ANTHROPIC_BASE_URL": "https://pebblefield.uk",
-                                        "ANTHROPIC_CUSTOM_HEADERS": "X-CLIProxy-Source: stiefel.inf.ethz.ch "
-                                                                    "meta-harness-baseline/math-search-20261025-astra judge"})
+                         ("codex", "gpt-6.1-sol", "max", "disabled", 3600))
+        self.assertEqual((model["command"], model["sub_agents"], model["agent_threads"]), (["codex"], False, 1))
+        proposer = loaded.models["proposer"]
+        self.assertEqual((model["api_key"], model["api_url"]), (proposer["api_key"], proposer["api_url"]))
+        self.assertTrue(model["api_key"].startswith("file:"))
+        self.assertEqual(model["api_header"], proposer["api_header"].removesuffix("proposer") + "judge")
+        self.assertNotIn("system_prompt", model)
+        self.assertNotIn("env", model)
 
     def test_a_reply_holds_with_exactly_one_valid_points_tag(self):
         valid = inner(shipped(), "evaluation", "judge")["valid"]
@@ -607,7 +628,7 @@ class ResultTests(unittest.TestCase):
                 values = self.result(solver, verdict)
                 self.assertEqual((values["category"], values["score"], values["discarded"], values["spent"]), expected)
                 self.assertEqual(values["cap"], 3000)  # spent above it is what the run used, never the cap
-                self.assertAlmostEqual(values["cost_usd"], values["spent"] * 10 / 1e6)  # $10 per million
+                self.assertAlmostEqual(values["cost_usd"], values["spent"] * 0.1 / 1e6)  # $0.10 per million
 
 
 class AuditTests(unittest.TestCase):
@@ -718,7 +739,8 @@ class SummaryTests(unittest.TestCase):
                          (1.0, round((1 / 9 + 0) / 2, 3)))
         self.assertEqual(summary["expected_cost"], round((400000 + 61400000 / 3 + 70000000) / 3, 3))
         self.assertEqual(summary["expected_cost_usd"], round((0.8 + 122.8 / 3 + 140) / 3, 3))
-        self.assertNotIn("cost_by_problem", summary)  # no round sets caps (seed_cost is in the file)
+        self.assertEqual(summary["cap_cost_by_problem"], {"answer-01": 400000, "proof-02": 30280000})
+        self.assertEqual(summary["cap_cost_mean"], 15340000)  # mean of the two valid problem means
         self.assertEqual({key: summary[key] for key in ("problems", "runs", "discarded", "solved", "pass", "partial",
                                                         "reject", "capped", "limit_exceeded", "graced",
                                                         "measurement_uncertain", "restarts", "busy_restarts",
@@ -734,55 +756,86 @@ class SummaryTests(unittest.TestCase):
 
 
 class CapTests(unittest.TestCase):
-    """The runs of rounds 1 and 2 have the limit (MathArena's $100) as their cap; from round 3 a
-    run's cap is 4 times the seed's mean cost on its problem in round 1, as the cap counts it (the
-    user's rule, 2026-10-26), which the proposer's prompt lists; every cap has its grace, whose
-    message is MathArena's, as the engine works out the step's formulas."""
+    """No run has a token cap (limits.problem_token_limit 0, the user's choice for this run,
+    2026-10-28: the 4x-seed caps from round 3 were the Astra run's rule), in any round, and the
+    proposer's prompt says so; round 1 still records the seed's mean cost per problem (seed_cost).
+    The cap and its grace, which a file with a cap gets, are exercised by SearchTests' two rounds."""
 
-    SEARCH_RECORDS = ROOT / "runs" / "search-20261025-astra" / "rounds" / "01" / "evaluation"
+    SEARCH_RECORDS = ROOT / "runs" / "search-20261027-luna-max-0926" / "rounds" / "01" / "evaluation"
 
-    def test_the_limit_in_rounds_1_and_2_then_4_times_the_seeds_cost(self):
+    def test_only_round_1_sets_the_seeds_costs_from_its_valid_measurements(self):
+        loaded = shipped()
+        evaluation = loaded.steps["evaluation"]
+        first = [SummaryTests.item("answer-01", 1, 1, 200, metered=100),
+                 SummaryTests.item("answer-01", 2, 0, 600, metered=300),
+                 SummaryTests.item("answer-01", 3, 0, 999999, valid=False),
+                 SummaryTests.item("answer-01", 4, 0, 999999, discarded=True),
+                 SummaryTests.item("proof-02", 1, 1, 1000, metered=800)]
+        summary = steps.aggregate(evaluation["summary"], first)
+        names = {**loaded.flows["search"]["variables"], "round": 1, "evaluation": summary}
+        seeded = {key: workflow.formula(text, names) for key, text in evaluation["set"].items()}
+        self.assertEqual(seeded, {"seed_cost": {"answer-01": 200, "proof-02": 800}, "seed_cost_default": 500})
+        for number in (2, 3, 10):
+            with self.subTest(round=number):
+                other = steps.aggregate(evaluation["summary"], [SummaryTests.item("answer-01", 1, 1, 99999)])
+                names = {**names, **seeded, "round": number, "evaluation": other}
+                self.assertEqual({key: workflow.formula(text, names) for key, text in evaluation["set"].items()}, seeded)
+
+    def test_no_token_cap_in_any_round(self):
         loaded = shipped()
         variables = loaded.flows["search"]["variables"]
-        seed_cost, default = variables["seed_cost"], variables["seed_cost_default"]
+        self.assertEqual(variables["seed_cost"], {})
+        self.assertIsNone(variables["seed_cost_default"])
+        # Round-1 means, as a run records them, change no cap.
+        variables = {**variables, "seed_cost": {"answer-01": 25090.7, "proof-54": 28016.2}, "seed_cost_default": 26553.5}
         setup, solver = inner(loaded, "evaluation", "setup"), inner(loaded, "evaluation", "solver")
-        # One seed cost for each of the 50 problems, and their mean for any other.
-        self.assertEqual(list(seed_cost), [p["id"] for p in workflow.problems_in(ROOT / "jobs")])
-        self.assertEqual(default, round(sum(seed_cost.values()) / len(seed_cost), 1))
-        self.assertEqual((seed_cost["answer-01"], seed_cost["answer-29"], seed_cost["proof-54"], default),
-                         (25090.7, 519228.5, 28016.2, 46980.1))
-        expected = {(number, base): 10000000 for number in (1, 2)
-                    for base in ("answer-01", "answer-29", "proof-54", "answer-99")}
-        for number in (3, 4, 10):
-            expected.update({(number, "answer-01"): 100363, (number, "answer-29"): 2076914,
-                             (number, "proof-54"): 112065, (number, "answer-99"): 187920})  # 4 x the mean
-        for (number, base), cap in expected.items():
-            with self.subTest(round=number, base=base):
-                scope = {**loaded.sections, **variables, "round": number, "problem": {"base": base}}
-                found = compute(setup, scope)["cap"]
-                self.assertEqual((found, type(found)), (cap, int))
-                limits = workflow.formula(solver["limits"], {**scope, "setup": {"cap": found}})
-                self.assertEqual(limits, {"problem_timeout_seconds": 43200, "problem_token_limit": cap,
-                                          "cap_grace_seconds": 300, "max_parallel_calls": 4})
-        for base, cost in seed_cost.items():
-            scope = {**loaded.sections, **variables, "round": 3, "problem": {"base": base}}
-            self.assertEqual(compute(setup, scope)["cap"], round(4 * cost), base)
+        for number in (1, 2, 3, 10):
+            for base in ("answer-01", "proof-54", "answer-99"):
+                with self.subTest(round=number, base=base):
+                    scope = {**loaded.sections, **variables, "round": number, "problem": {"base": base}}
+                    found = compute(setup, scope)["cap"]
+                    self.assertEqual((found, type(found)), (0, int))
+                    limits = workflow.formula(solver["limits"], {**scope, "setup": {"cap": found}})
+                    self.assertEqual(limits, {"problem_timeout_seconds": 21600, "problem_token_limit": 0,
+                                              "cap_grace_seconds": 300, "max_parallel_calls": 4})
 
-    def test_the_prompt_states_the_cap_rule(self):
-        # The user's wording (2026-10-26): one sentence, no list of the caps.
+    def test_the_prompt_says_there_is_no_token_cap(self):
         loaded = shipped()
         variables = loaded.flows["search"]["variables"]
         names = {**loaded.sections, **variables, "round": 3}
         values = {key: workflow.formula(text, names) for key, text in loaded.steps["proposal"]["values"].items()}
         text = workflow.render(loaded.texts["proposer_prompt"], values)
-        self.assertIn("The token cap is now 4 times the seed's mean cost on that problem in round 01.", text)
-        self.assertNotIn("answer-01: ", text)
+        self.assertIn("Every run has a time limit of 6 hours of active time and no token cap.", text)
+        self.assertIn("MH_TOKEN_LIMIT, which is 0 because there is no token cap.", text)
+        for words in ("cap of", "times this run's seed's", "grace period", "MH_LIMIT_FILE"):
+            self.assertNotIn(words, text)
         self.assertEqual(workflow.placeholders(text), [])
+
+    def test_the_prompt_does_not_tell_the_number_of_rounds(self):
+        # The user's choice (2026-10-29): the search may go on past flows.search.variables.rounds,
+        # so the proposer learns only which round it is in.
+        loaded = shipped()
+        self.assertNotIn("rounds", loaded.steps["proposal"]["values"])
+        variables = loaded.flows["search"]["variables"]
+        names = {**loaded.sections, **variables, "round": 3}
+        values = {key: workflow.formula(text, names) for key, text in loaded.steps["proposal"]["values"].items()}
+        text = workflow.render(loaded.texts["proposer_prompt"], values)
+        self.assertTrue(text.startswith("Round 3. Your task:"), text[:80])
+        self.assertIn("with no fixed last round: keep improving the harness.", text)
+        for words in (f"of {variables['rounds']}", f"round {variables['rounds']}", "handed over"):
+            self.assertNotIn(words, text)
 
     @unittest.skipUnless(SEARCH_RECORDS.is_dir(), "the search's round 1 records are in the main checkout")
     def test_the_seed_costs_are_round_1s(self):
         # Each problem's mean of what its cap counted (tokens.weighted) over round 1's runs whose
-        # measurement is valid and which were not discarded, to 0.1.
+        # measurement is valid and which were not discarded, to the summary's three decimals.
+        marker = self.SEARCH_RECORDS.parent / "evaluation.json"
+        if not marker.is_file():
+            self.skipTest("the new search has not finished its seed evaluation yet")
+        state = json.loads(marker.read_text(encoding="utf-8"))
+        seed_cost = state.get("set", {}).get("seed_cost") or {}
+        if not seed_cost:
+            self.skipTest("the new search has not recorded its seed costs yet")
         runs = {}
         for path in sorted(self.SEARCH_RECORDS.glob("problem_*-c*.json")):
             record = json.loads(path.read_text(encoding="utf-8"))
@@ -792,9 +845,9 @@ class CapTests(unittest.TestCase):
                 base = re.fullmatch(r"problem_(.+)-c\d+\.json", path.name).group(1)
                 runs.setdefault(base, []).append(outputs["solver"]["tokens"]["weighted"])
         means = {base: sum(found) / len(found) for base, found in runs.items()}
-        seed_cost = shipped().flows["search"]["variables"]["seed_cost"]
-        self.assertEqual(seed_cost, {base: round(means[base], 1) for base in seed_cost})
+        self.assertEqual(seed_cost, {base: round(means[base], 3) for base in seed_cost})
         self.assertEqual(set(means), set(seed_cost))
+        self.assertEqual(state["set"]["seed_cost_default"], round(sum(means.values()) / len(means), 3))
 
     def test_the_grace_message_is_matharenas(self):
         # MathArena's cost_limit_grace_prompt (configs/competitions/arxiv/august.yaml and
@@ -832,7 +885,7 @@ class CalibrateTests(unittest.TestCase):
 
     @unittest.skipUnless(BUILT, NOT_BUILT)
     def test_the_recorded_runs(self):
-        """Every recorded run of GPT-6 Astra (low) (id <problem>-r<run>), and the sample of other
+        """Every recorded run of GPT-6.1 Sol (max) (id <problem>-r<run>), and the sample of other
         models' runs that MANIFEST.json's `calibration` counts (id <problem>-<tag>-r<run>)."""
         items = json.loads(CALIBRATION.read_text(encoding="utf-8"))["items"]
         rule = json.loads(MANIFEST.read_text(encoding="utf-8")).get("calibration") or {}
@@ -840,7 +893,7 @@ class CalibrateTests(unittest.TestCase):
         # The sample's problems (MANIFEST.json): the calibration's and jobs/'s.
         problems = {p["id"] for p in json.loads(MANIFEST.read_text(encoding="utf-8"))["problems"]}
         searched = [item for item in items if item.get("model", SEARCHED) == SEARCHED]
-        self.assertEqual(len(searched), 100)  # 2 runs of each of the 50 problems
+        self.assertEqual(len(searched), 200)  # 2 runs of each of the 100 reference problems
         if "runs" in rule:
             self.assertEqual(len(items), sum(sum(models.values()) for models in rule["runs"].values()))
         for item in items:
@@ -914,7 +967,7 @@ class CalibrateTests(unittest.TestCase):
         retried = [s for s in sent if "TWICE" in s["prompt"]]
         self.assertEqual([s["prompt"] for s in retried], [retried[0]["prompt"]] * 2)
         self.assertTrue(all(s["session"].resume is False for s in sent))
-        self.assertEqual({(s["model"]["model"], s["model"]["system_prompt"]) for s in sent}, {("claude-opus-5-5", ".")})
+        self.assertEqual({(s["model"]["backend"], s["model"]["model"]) for s in sent}, {("codex", "gpt-6.1-sol")})
         answer = next(s["prompt"] for s in sent if "answer-01" in s["prompt"])
         self.assertTrue(answer.startswith("You are a strict mathematical answer checker."))
         self.assertIn("## Question\nProblem answer-01.\n\n\n## Ground-truth answer\nReference answer-01.\n\n\n"
@@ -926,7 +979,7 @@ class EndToEndTests(unittest.TestCase):
     rounds of k = 2 runs of one answer and one proof problem, its records and references in a
     folder of the test's own) with the web UI demo's stand-ins as every model (ui/demo: the base
     model's and the proposer's Codex a `stand_in` that plays `codex exec --json` as Codex 0.160.0
-    does and writes its session files, the Claude Code judge), the real seed, the real launcher (its
+    does and writes its session files, and the Codex judge), the real seed, the real launcher (its
     `codex sandbox` and work_mount's bubblewrap where this machine has them) and the real judge,
     verdict and result steps. The stand-ins' script says what each run does: in round 2 two runs
     pass the token cap (the shipped 10,000,000 weighted tokens of rounds 1 and 2), one answers in its
@@ -966,6 +1019,7 @@ class EndToEndTests(unittest.TestCase):
         names = ("HOME", "USER", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
         environment = {key: os.environ[key] for key in names if key in os.environ}
         environment["PATH"] = f"{self.base / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"
+        environment["CODEX_HOME"] = str(self.base / "codex-home")  # no trusted provider or login for stand-ins
         return environment
 
     def write_run(self):
@@ -976,8 +1030,8 @@ class EndToEndTests(unittest.TestCase):
         script = {}
         for ident, runs in self.SCRIPT_RUNS.items():
             (base / "jobs").mkdir(exist_ok=True)
-            shutil.copyfile(ROOT / "jobs" / f"{ident}.md", base / "jobs" / f"{ident}.md")
-            text = (ROOT / "jobs" / f"{ident}.md").read_bytes().decode("utf-8")
+            shutil.copyfile(JOBS / f"{ident}.md", base / "jobs" / f"{ident}.md")
+            text = (JOBS / f"{ident}.md").read_bytes().decode("utf-8")
             script[hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]] = runs
             (data / "references" / ident).mkdir(parents=True)
             (data / "references" / ident / "problem.md").write_text(f"Problem {ident}.\n", encoding="utf-8")
@@ -985,9 +1039,7 @@ class EndToEndTests(unittest.TestCase):
         (data / "calibration").mkdir()
         (base / "script.json").write_text(json.dumps(script), encoding="utf-8")
         (base / "bin").mkdir()
-        claude = base / "bin" / "claude"  # the judge's `claude`, as PATH names it
-        claude.write_text(f'#!/bin/sh\nexec "{sys.executable}" -B "{demo / "fake_claude.py"}" "$@"\n', encoding="utf-8")
-        claude.chmod(0o755)
+        (base / "codex-home").mkdir()
         loaded = shipped()
         state = str(base / "state")
         changes = {f"folders.{name}": str(base / name) for name in loaded.folders}
@@ -999,6 +1051,10 @@ class EndToEndTests(unittest.TestCase):
                         "folders.calibration": str(data / "calibration"),
                         "folders.runner": str(ROOT / "runner"),
                         "flows.search.variables.rounds": 2, "flows.search.variables.k": 2,
+                        # The shipped file has no token cap: this run has one, so that the cap and
+                        # its grace are exercised.
+                        "limits.problem_token_limit": 10000000,
+                        "proposer_access.answers": False,
                         "flows.search.variables.seed_harness": str(ROOT / "seeds" / "baseline"),
                         "models.base_model.command": stand_in,
                         "models.base_model.stand_in": True,
@@ -1007,7 +1063,12 @@ class EndToEndTests(unittest.TestCase):
                         "models.proposer.command": stand_in,
                         "models.proposer.stand_in": True,
                         "models.proposer.env": {"MH_DEMO_SPEED": "0", "MH_DEMO_STATE": state},
-                        "models.judge.env.MH_DEMO_STATE": state, "models.judge.env.MH_DEMO_SPEED": "0"})
+                        "models.judge.command": stand_in,
+                        "models.judge.stand_in": True,
+                        "models.judge.env": {"MH_DEMO_SPEED": "0", "MH_DEMO_STATE": state}})
+        for role in ("proposer", "judge"):
+            for field in ("api_key", "api_url", "api_header"):
+                changes[f"models.{role}.{field}"] = yamledit.DELETE
         native = False
         if shutil.which("codex"):
             with Path(shutil.which("codex")).resolve().open("rb") as stream:
@@ -1037,7 +1098,9 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn("Finished: the flow search reached its end (round 2)", done.stdout, done.stderr)
         run = self.base / "run"
         variables = json.loads((run / "now.json").read_text(encoding="utf-8"))["variables"]
-        self.assertEqual(variables["cap_from_round"], 3)  # both rounds' caps are the limit (below)
+        # The engine persists round 1's seed means through round 2, whose two costly runs differ.
+        self.assertEqual(variables["seed_cost"], {"answer-01": 429000, "proof-01": 742500})
+        self.assertEqual(variables["seed_cost_default"], 585750)
         index = json.loads((run / "rounds" / "index.json").read_text(encoding="utf-8"))
         first, second = (row["summary"]["evaluation"] for row in index["rounds"])
         figures = ("expected_performance", "performance_answer", "performance_proof", "pass", "partial", "reject",
@@ -1046,9 +1109,9 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual({key: first[key] for key in ("expected_cost", "expected_cost_usd", *figures)},
                          {"expected_performance": 0.667, "performance_answer": 0.5, "performance_proof": 0.833,
                           # The stand-in sizes its requests at a cached input weight of 0.05: at GPT-6
-                          # Astra's 0.1 each run weighs 16.5 / 15.75 of its script's figure (round 1's
-                          # 315,000 is 330,000), and a dollar is 100,000 weighted tokens.
-                          "expected_cost": 585750.0, "expected_cost_usd": 5.857,
+                          # Luna's 0.1 each run weighs 16.5 / 15.75 of its script's figure (round 1's
+                          # 315,000 is 330,000), and a dollar is 10,000,000 weighted tokens.
+                          "expected_cost": 585750.0, "expected_cost_usd": 0.059,
                           "pass": 2, "partial": 1, "reject": 1, "limit_exceeded": 0, "capped": 0, "graced": 0,
                           "restarts": 0, "busy_restarts": 0, "other_restarts": 0, "wasted_tokens_weighted": 0})
         # Round 2: the run that answered in its grace scores as any; the one that did not, 0.
@@ -1077,11 +1140,14 @@ class EndToEndTests(unittest.TestCase):
                     told = json.loads((item / "solver-001" / "io" / ".ANSWER.md.harness" / "state.json")
                                       .read_text(encoding="utf-8"))["limits"]
                     self.assertEqual(told["MH_TOKEN_LIMIT"], "10000000")
-                    self.assertEqual(told["MH_TIME_LIMIT_SECONDS"], "43200")
-                    self.assertEqual(json.loads(told["MH_TOKEN_WEIGHTS"]),
-                                     {"input": 1.0, "cached_input": 0.1, "cache_write": 1.25, "output": 5.0})
+                    self.assertEqual(told["MH_TIME_LIMIT_SECONDS"], "21600")
+                    weights = json.loads(told["MH_TOKEN_WEIGHTS"])
+                    expected_weights = {"input": 1.0, "cached_input": 0.1, "cache_write": 1.25, "output": 5.0}
+                    self.assertEqual(set(weights), set(expected_weights))
+                    for key, expected in expected_weights.items():
+                        self.assertAlmostEqual(weights[key], expected)
                     self.assertEqual((item / "solver-001" / "io" / "problem.md").read_bytes(),
-                                     (ROOT / "jobs" / f"{ident}.md").read_bytes())
+                                     (JOBS / f"{ident}.md").read_bytes())
                     result = json.loads((item / "result.json").read_text(encoding="utf-8"))
                     self.assertEqual((result["cap"], result["restarts"], result["busy_restarts"],
                                       result["other_restarts"]), (10000000, 0, 0, 0))
@@ -1130,10 +1196,13 @@ class EndToEndTests(unittest.TestCase):
         retried = [json.loads(path.read_text(encoding="utf-8"))
                    for path in (run / "private").glob("rounds/*/evaluation/*/judge-001/result.json")]
         self.assertEqual(sorted(found["attempts"] for found in retried), [1] * 6 + [2])
-        # Claude Code left its git status out of the judge's sessions (runner.claude_env).
+        # The judge uses the requested Codex model with local tools and web search disabled.
         judged = next((run / "private").glob("rounds/*/evaluation/*/judge-001/call-001/request.json"))
-        self.assertEqual(json.loads(judged.read_text(encoding="utf-8"))["environment"]
-                         ["CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS"], "1")
+        request = json.loads(judged.read_text(encoding="utf-8"))
+        self.assertEqual((request["backend"], request["model"]["model"]), ("codex", "gpt-6.1-sol"))
+        launch = json.loads((judged.parent / "launch.json").read_text(encoding="utf-8"))
+        self.assertIn("features.shell_tool=false", launch["command"])
+        self.assertEqual(request["model"]["web_search"], "disabled")
         # The proposer of round 2 (the Codex stand-in) reads neither the judge's records nor the
         # references. Its call's request.json, in rounds/, leaves the folders it may not read to the
         # private copy.
@@ -1179,13 +1248,13 @@ class AccessTests(unittest.TestCase):
     """What the proposer may read: the shipped file with its records moved to a temporary folder
     (yamledit.splice changes only those values)."""
 
-    def test_the_proposer_reads_no_reference_no_calibration_and_no_cache(self):
+    def plan(self, enabled):
         temporary = tempfile.TemporaryDirectory(prefix="mh-shipped-access-")
         self.addCleanup(temporary.cleanup)
         temp = Path(temporary.name).resolve()
         loaded = shipped()
         changes = {f"folders.{name}": str(path) for name, path in loaded.folders.items()}
-        changes["folders.run"] = str(temp / "run")
+        changes.update({"folders.run": str(temp / "run"), "proposer_access.answers": enabled})
         for name, file in loaded.text_files.items():
             changes[f"texts.{name}.file"] = str(file)
         path = temp / "workflow.yaml"
@@ -1200,23 +1269,61 @@ class AccessTests(unittest.TestCase):
                                 outputs={}, step_name="proposal")
         place.folder.mkdir(parents=True)
         plan = steps.ask_plan(step, context, "proposal", place.folder, "proposer", loaded.models["proposer"])
-        self.assertTrue(plan.network)  # the web, as the user chose; the local references stay hidden
-        cache = Path("~/.cache").expanduser().resolve()
-        for hidden in (REFERENCES, CALIBRATION.parent, MANIFEST, DATA / "reference.json", ROOT / "runs" / "calibrate",
-                       ROOT / "toolchain", Path("/home/jyonggang/meta-harness-backups")):
-            with self.subTest(path=hidden):
-                self.assertTrue(covered(hidden, plan.hidden))
-        if cache not in ROOT.parents and cache not in temp.parents:
-            self.assertTrue(covered(cache / "matharena", plan.hidden))
-        # The repository's other checkouts on stiefel: the main one's .git holds this branch's name
-        # and, once made, its commits.
-        for other in (Path("/home/jyonggang/meta-harness-baseline"), Path("/home/jyonggang/meta-harness-parallel")):
-            if other != ROOT and other not in ROOT.parents:
-                with self.subTest(path=other):
-                    self.assertTrue(covered(other / ".git", plan.hidden))
-        for readable in (ROOT / "jobs" / "README.md", ROOT / "jobs" / "proof-01.md", ROOT / "runner" / "steps.py"):
-            with self.subTest(path=readable):
-                self.assertFalse(covered(readable, plan.hidden))
+        return loaded, plan, temp
+
+    def test_one_switch_controls_proposer_reference_permissions_and_prompt(self):
+        self.assertIs(shipped().sections["proposer_access"]["answers"], True)
+        for enabled in (True, False):
+            with self.subTest(answers=enabled):
+                loaded, plan, _ = self.plan(enabled)
+                self.assertTrue(plan.network)
+                self.assertEqual(REFERENCES in plan.reads, enabled)
+                self.assertEqual(covered(REFERENCES / "answer-01" / "reference.md", plan.hidden), not enabled)
+                if enabled:
+                    self.assertIn(str(REFERENCES) + "/<problem-id>/reference.md", plan.prompt)
+                    self.assertIn("compare failed runs", plan.prompt)
+                    self.assertIn("avoiding overfitting", plan.prompt)
+                else:
+                    self.assertNotIn(str(REFERENCES), plan.prompt)
+                    self.assertIn("not available in this session", plan.prompt)
+                # Answer access grants no writes and never opens the judge's private records.
+                self.assertEqual(plan.writes, [])
+                self.assertTrue(covered(Path(loaded.folders["run"]) / "private", plan.hidden))
+
+    def test_calibration_metadata_cache_and_other_checkouts_stay_hidden_in_both_modes(self):
+        for enabled in (True, False):
+            with self.subTest(answers=enabled):
+                _, plan, temp = self.plan(enabled)
+                cache = Path("~/.cache").expanduser().resolve()
+                for hidden in (CALIBRATION.parent, MANIFEST, SEPTEMBER / "reference.json", ROOT / "runs" / "calibrate",
+                               ROOT / "toolchain", Path("/home/jyonggang/meta-harness-backups")):
+                    with self.subTest(path=hidden):
+                        self.assertTrue(covered(hidden, plan.hidden))
+                if cache not in ROOT.parents and cache not in temp.parents:
+                    self.assertTrue(covered(cache / "matharena", plan.hidden))
+                for other in (Path("/home/jyonggang/meta-harness-baseline"), Path("/home/jyonggang/meta-harness-parallel")):
+                    if other != ROOT and other not in ROOT.parents:
+                        with self.subTest(path=other):
+                            self.assertTrue(covered(other / ".git", plan.hidden))
+                for readable in (JOBS / "answer-01.md", JOBS / "proof-01.md", ROOT / "runner" / "steps.py"):
+                    with self.subTest(path=readable):
+                        self.assertFalse(covered(readable, plan.hidden))
+
+    def test_proposer_reference_access_never_grants_the_base_model_reference_access(self):
+        for enabled in (True, False):
+            with self.subTest(answers=enabled):
+                loaded, _, temp = self.plan(enabled)
+                # Build the actual base command profile without launching Codex or a model call.
+                episode = cli_episode.CliEpisode.__new__(cli_episode.CliEpisode)
+                episode.model = loaded.models["base_model"]
+                episode.cli_environment = SimpleNamespace(command=[shutil.which("codex") or sys.executable])
+                episode.work_mount = episode.model.get("work_mount")
+                episode.cgroup_limits = episode.model.get("cgroup_limits")
+                episode.work, episode.temp, episode.network = temp / "work", temp / "tmp", False
+                entries = episode.base_entries()
+                granted = [Path(path) for path, mode in entries.items()
+                           if path.startswith("/") and mode in ("read", "write")]
+                self.assertFalse(covered(REFERENCES / "answer-01" / "reference.md", granted))
 
 
 class NeutralTextTests(unittest.TestCase):
@@ -1226,7 +1333,7 @@ class NeutralTextTests(unittest.TestCase):
 
     def files(self):
         found = [ROOT / "prompts" / name for name in ("proposer.md", "research.md", "research_task.md")]
-        found += sorted((ROOT / "jobs").iterdir()) + sorted((ROOT / "seeds" / "baseline").iterdir())
+        found += sorted(JOBS.iterdir()) + sorted((ROOT / "seeds" / "baseline").iterdir())
         found += sorted((ROOT / "runner").glob("*.py"))
         found += [path for path in (ROOT / "papers" / "index.md", TOOLCHAIN / "README.md") if path.is_file()]
         return [path for path in found if path.is_file()]
@@ -1271,6 +1378,9 @@ class NeutralTextTests(unittest.TestCase):
         for text in texts:
             self.assertEqual(workflow.placeholders(text), [])
             # The repository's folder name is the checkout's, not the file's.
+            # Explicitly granted reference answers can live under a provenance-named folder;
+            # its path is the one permitted exception when answer access is enabled.
+            text = text.replace(str(REFERENCES), "<reference-answers>")
             self.assertIsNone(NAMES.search(text.replace(str(ROOT), "<repository>")), text[:200])
 
 
@@ -1283,39 +1393,42 @@ class DataTests(unittest.TestCase):
         self.problems = {p["id"]: p for p in self.manifest["problems"]}
 
     def test_the_problem_files_are_the_manifests(self):
-        # jobs/ holds the whole sample: the first 25 of each August set in the sample's order, no cut.
-        found = workflow.problems_in(ROOT / "jobs")
-        self.assertNotIn("cut", self.manifest)
-        self.assertEqual(sorted(p["id"] for p in found), sorted(self.problems))
-        self.assertEqual(len(found), 50)
-        self.assertEqual(sum(ident.startswith("proof-") for ident in self.problems), 25)
-        self.assertEqual({p["set"] for p in self.problems.values()}, {"arxivmath-0826", "brokenarxiv-0826"})
+        # The historical 35 + 35 selection is distinct from the full 100 reference problems.
+        found = workflow.problems_in(JOBS)
+        self.assertEqual(sorted(p["id"] for p in found), sorted(self.manifest["cut"]["kept"]))
+        self.assertEqual(len(found), 70)
+        self.assertEqual(sum(p["id"].startswith("proof-") for p in found), 35)
+        self.assertEqual(len(self.problems), 100)
+        self.assertEqual({p["set"] for p in self.problems.values()}, {"arxivmath-0926", "brokenarxiv-0926"})
         for problem in found:
             with self.subTest(problem=problem["id"]):
                 self.assertEqual(problem["sha256"], self.problems[problem["id"]]["jobs_sha256"])
 
     def test_the_problem_files_are_what_build_py_makes(self):
-        """Each of the 50 is build.py's text for its problem: the sample's ids of its set (sha256
-        order, the first 25), MathArena's instruction for its kind, "\n\n" and the dataset's problem
+        """Each of the 100 reference problems is build.py's text: the sample's ids of its set
+        (sha256 order, the first 50), MathArena's instruction for its kind, "\n\n" and the dataset's problem
         (the one MANIFEST.json hashes, which references/<id>/problem.md holds when built)."""
         spec = importlib.util.spec_from_file_location("matharena_build_for_jobs", DATA / "build.py")
         build = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(build)
-        self.assertEqual((build.EDITION, build.KEEP, build.CUT, build.JOBS), ("0826", 25, None, ROOT / "jobs"))
+        build.use("0926")
+        self.assertEqual((build.EDITION, build.KEEP, build.JOBS), ("0926", 50, JOBS))
+        self.assertEqual(list(build.CUT), self.manifest["cut"]["kept"])
         sample = self.manifest["sample"]
         for prefix, name in build.FAMILIES.items():
             with self.subTest(set=name):
                 ids = sample["kept"][name] + sample["dropped"][name]
                 self.assertEqual(build.sample(ids), (sample["kept"][name], sample["dropped"][name]))
-                self.assertEqual(len(sample["kept"][name]), 25)
-                self.assertEqual(sorted(path.stem for path in (ROOT / "jobs").glob(f"{prefix}-*.md")),
-                                 [f"{prefix}-{ident.rsplit('-', 1)[1]}" for ident in sample["kept"][name]])
+                self.assertEqual(len(sample["kept"][name]), 50)
+                self.assertEqual(sorted(path.stem for path in JOBS.glob(f"{prefix}-*.md")),
+                                 sorted(ident for ident in build.CUT if ident.startswith(prefix + "-")))
         self.assertEqual(self.manifest["message"]["instruction_sha256"],
                          {prefix: hashlib.sha256(text.encode("utf-8")).hexdigest()
                           for prefix, text in build.INSTRUCTIONS.items()})
         for ident, problem in self.problems.items():
             with self.subTest(problem=ident):
-                text = (ROOT / "jobs" / f"{ident}.md").read_bytes().decode("utf-8")
+                path = JOBS / f"{ident}.md" if ident in build.CUT else JOBS / "cut" / f"{ident}.md"
+                text = path.read_bytes().decode("utf-8")
                 head = build.INSTRUCTIONS[problem["family"]] + "\n\n"
                 self.assertTrue(text.startswith(head))
                 self.assertEqual(hashlib.sha256(text[len(head):].encode("utf-8")).hexdigest(),
@@ -1324,15 +1437,14 @@ class DataTests(unittest.TestCase):
                     self.assertEqual(text, head + (REFERENCES / ident / "problem.md").read_text(encoding="utf-8"))
 
     def test_the_september_problem_files_are_its_manifests(self):
-        # jobs-0926/: the 50 the search used until 2026-10-25 (the cut), and in cut/ the others of
-        # the September sample (build.py --edition 0926; datasets/matharena/0926/MANIFEST.json).
+        # jobs-0926/: the selected 70, and in cut/ the remaining 30 of the September sample.
         manifest = json.loads((SEPTEMBER / "MANIFEST.json").read_text(encoding="utf-8"))
         problems = {p["id"]: p for p in manifest["problems"]}
         used = workflow.problems_in(ROOT / "jobs-0926")
         cut = workflow.problems_in(ROOT / "jobs-0926" / "cut")
         self.assertEqual(sorted(p["id"] for p in used), sorted(manifest["cut"]["kept"]))
         self.assertEqual(sorted(p["id"] for p in used + cut), sorted(problems))
-        self.assertEqual((len(used), len(cut)), (50, 50))
+        self.assertEqual((len(used), len(cut)), (70, 30))
         for problem in used + cut:
             with self.subTest(problem=problem["id"]):
                 self.assertEqual(problem["sha256"], problems[problem["id"]]["jobs_sha256"])

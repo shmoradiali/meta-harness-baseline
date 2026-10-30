@@ -185,7 +185,7 @@ function workWords(step, now) {
     const tally = (state) => cells.filter((cell) => cell.state === state).length;
     const scored = cells.filter((cell) => cell.state === 'scored' || cell.state === 'done' || cell.category).length;
     return [`${scored} of ${cells.length} scored`, tally('solving') ? `${tally('solving')} solving` : '', tally('judging') ? `${tally('judging')} judging` : '',
-      tally('failed') ? `${tally('failed')} could not finish` : ''].filter(Boolean).join(' · ');
+      tally('waiting') ? `${tally('waiting')} waiting to resume` : '', tally('failed') ? `${tally('failed')} could not finish` : ''].filter(Boolean).join(' · ');
   }
   return step.kind === 'copy' ? 'copying' : step.kind === 'choose' ? 'choosing' : 'at work';
 }
@@ -497,6 +497,7 @@ function warningsBody() {
   const newest = warnings.newest || [];
   const earlier = warnings.earlier || { count: 0, newest: [] };
   const notes = warnings.notes || { count: 0, newest: [] };
+  const replaced = warnings.replaced || { count: 0, newest: [] };
   const folded = [
     earlier.count ? h('details', null, h('summary', { class: 'small muted', style: { cursor: 'pointer' } }, `From earlier starts (${earlier.count})`),
       h('p', { class: 'tiny muted' }, 'Notes about the workflow file that an earlier start recorded. Each start records again those that still hold, so these are not counted.'),
@@ -504,6 +505,9 @@ function warningsBody() {
     notes.count ? h('details', null, h('summary', { class: 'small muted', style: { cursor: 'pointer' } }, `Notes (${notes.count})`),
       h('p', { class: 'tiny muted' }, 'A harness run that was resumed after a pause: no warning, only that the run was paused.'),
       warningTable(notes.newest || [], run, true, 'warnings-notes')) : null,
+    replaced.count ? h('details', null, h('summary', { class: 'small muted', style: { cursor: 'pointer' } }, `About replaced tries (${replaced.count})`),
+      h('p', { class: 'tiny muted' }, 'About a try of a harness run that the runner started again (a failed model request, a paused try that could not go on): the new try replaced it, so these no longer apply and mark no cell.'),
+      warningTable(replaced.newest || [], run, true, 'warnings-replaced')) : null,
   ].filter(Boolean);
   if (!newest.length) {
     return h('div', { class: 'stack', style: { gap: '6px' } },
