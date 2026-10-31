@@ -62,7 +62,7 @@ class ProposerTests(unittest.TestCase):
     def rendered(self, round_number=4):
         wf = shipped()
         values = {"task": wf.texts["research_task"].strip(), "round": round_number,
-                  "records": "/R", "problems": "/P", "data": "/D", "checker": "/C", "toolchain": "/T",
+                  "records": "/R", "statement": "/S", "checker": "/C", "toolchain": "/T",
                   "papers": "/A", "runner": "/U", "guarantee": wf.texts["guarantee"].strip(),
                   "feedback": "",
                   "time_limit_seconds": wf.sections["limits"]["problem_timeout_seconds"],
@@ -86,8 +86,9 @@ class ProposerTests(unittest.TestCase):
         for words in (f"time limit of {wf.sections['limits']['problem_timeout_seconds']} seconds",
                       f"after {wf.sections['limits']['build_timeout_seconds']} seconds",
                       "one CPU core", "without network", "`solver INPUT OUTPUT`", "/C/check",
-                      "geometric mean", "profile.txt", "rationale.md", "/T", "/D",
+                      "geometric mean", "profile.txt", "rationale.md", "/T", "/S", "spgrid",
                       "O((m + n) · polylog(n) · log W)", "a reviewer reads src/ and rationale.md",
+                      "solves the problem on every input", "graphs of your own",
                       "6. Guarantee", "geomean_seconds", "possibly more than a hundred",
                       "differ substantially", "none yet in round 1"):
             self.assertIn(words, text)
@@ -96,9 +97,12 @@ class ProposerTests(unittest.TestCase):
     def test_the_proposer_reads_what_it_needs_and_keeps_the_network(self):
         step = shipped().steps["proposal"]
         self.assertTrue(step["network"])
-        self.assertEqual(step["reads"], ['folders.run + "/rounds"', "folders.problems", "folders.data",
+        # Not the instances (folders.problems, nor folders.data, which holds the same graphs):
+        # only the problem's statement.
+        self.assertEqual(step["reads"], ['folders.run + "/rounds"', 'folders.problems + "/README.md"',
                                          "folders.checker", "folders.toolchain", "folders.papers",
                                          "folders.runner"])
+        self.assertNotIn("folders.data", step["values"].values())
         self.assertEqual(step["must_exist"], ['proposal.workspace + "/src/build.sh"'])
         never = shipped().runner["never_readable"]
         for path in ("~/.config/meta-harness", "~/.codex", "/home/jyonggang/meta-harness-matharena"):
@@ -114,6 +118,10 @@ class CheckerTests(unittest.TestCase):
         guarantee = wf.texts["guarantee"].strip()
         self.assertIn("O((m + n) · polylog(n) · log W)", guarantee)
         self.assertIn("any fixed power of log n", guarantee)
+        # The guarantee states the problem too; the checker's prompt names none of its own.
+        self.assertIn("cycle of negative length", guarantee.split("The running time.")[0])
+        self.assertNotIn("shortest", wf.texts["checker_prompt"])
+        self.assertIn("both parts of the guarantee", wf.texts["checker_prompt"])
         step = wf.steps["guarantee"]
         self.assertEqual((step["model"], step["network"], step["writes"]), ("checker", False, []))
         self.assertEqual(wf.models["checker"]["model"], "gpt-6.1-sol")

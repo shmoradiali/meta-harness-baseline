@@ -5,9 +5,9 @@
 20 instances of one scale (m about 10⁶), as second names (hard links) of data/'s files. Each
 instance is a card `<id>.md` (tracked) and a graph `<id>.sp` (built here, never tracked), with id
 `<family>-<scale>-<instance>`, e.g. `bad-gor-1e6-2`; `README.md` beside them (a copy of
-`README-instances.md`) states the problem. The proposer reads both folders: it may test how its
-program scales on data/, and only train/ counts. Build them once per checkout, after the toolchain
-(`toolchain/install.sh`):
+`README-instances.md`) states the problem. Only train/ counts. The proposer reads neither folder,
+only train/README.md, and tests on graphs of its own. Build them once per checkout, after
+the toolchain (`toolchain/install.sh`):
 
 ```bash
 python3 datasets/negsssp/build.py              # data/, train/, bin/{spgrid,sprand,spacyc,check}

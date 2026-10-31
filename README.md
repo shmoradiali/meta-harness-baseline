@@ -47,8 +47,9 @@ PyYAML.
 PATH, no network, at most `limits.build_timeout_seconds`) and must make an executable `solver`.
 The evaluator runs it as `solver INPUT OUTPUT`: INPUT is a graph in the DIMACS shortest-path
 format, and OUTPUT gets `distances` and the N distances (`inf` for an unreachable node), or
-`negative-cycle` and the nodes of one negative cycle in order. `train/README.md` (a copy of
-`datasets/negsssp/README-instances.md`) states the problem as the proposer reads it.
+`negative-cycle` and the nodes of one negative cycle in order. `datasets/negsssp/README-instances.md`
+(copied to `train/README.md`) states the problem; the proposer reads that copy alone, none of the
+graphs.
 
 ## A round
 
@@ -80,8 +81,9 @@ heavy work, such as a harness search, off the machine while a round is evaluated
 
 ## The guarantee check
 
-A program must have a running-time guarantee (`prompts/guarantee.md`, `texts.guarantee`, the
-user's choice of 2026-10-31): expected time O((m + n) · polylog(n) · log W) on every input, W
+A program must meet a guarantee (`prompts/guarantee.md`, `texts.guarantee`, the user's choice of
+2026-10-31) of two parts: the problem it must solve, with a correct answer on every input, and a
+bound on its running time: expected time O((m + n) · polylog(n) · log W) on every input, W
 bounding the negative arc lengths; any near-linear bound, whatever the power of log n. Known
 algorithms with such bounds: Bernstein, Nanongkai and Wulff-Nilsen (FOCS 2022, O(m log⁸ n log W));
 Bringmann, Cassis and Fischer (FOCS 2023, O(m log² n log(nW) log log n)); and the best known, Li,
@@ -89,12 +91,14 @@ Mowry and Rao (SODA 2026, arXiv:2510.22721, O((m + n log log n) log n log(nW) lo
 log-factor improvement over BCF. (Bounds without W are known too, but larger for polynomial W:
 m^{1+o(1)}, arXiv:2607.19346; the best deterministic one is O((m + n log log n) log² n log(nW)),
 arXiv:2609.05590.) The proposer's prompt states the guarantee and asks for a sixth part of
-`rationale.md`, the argument with each part's bound and where it is in the code.
+`rationale.md`, the argument for both parts: why the answer is correct on every input, and each
+part's bound, with where it is in the code.
 
 After each proposal, step `guarantee` asks the checker, GPT-6.1 Sol at effort max
 (`models.checker`, on the proposer's API endpoint with its own request label), in a fresh session
-with read-only access to `src/` and `rationale.md` and no network, whether the code has the
-guarantee (`prompts/checker.md`). It replies `<verdict>accept</verdict>`, or
+with read-only access to `src/` and `rationale.md` and no network, whether the code meets both
+parts of the guarantee (`prompts/checker.md`, which names no problem of its own: the guarantee
+states it). It replies `<verdict>accept</verdict>`, or
 `<verdict>reject</verdict>` with `<reasons>`; a reply without them is asked again in a new
 session, up to 3 times. On a rejection the reasons become the flow variable `feedback`, and node
 Revise runs step `proposal` again: the same Codex thread, the prompt `prompts/proposer_revision.md`
@@ -160,7 +164,9 @@ A program's build should keep `-g` for source lines; it costs nothing at run tim
 and random-with-negative-cycles networks; BAD-BFCT and BAD-GOR; AUG-GOR and AUG-RD; planted hidden
 negative and zero cycles) at m ≈ 10⁴, 10⁵, 10⁶ and 10⁷ arcs, two instances of each: 80 graphs,
 3.3 GB. `train/` is what the search evaluates: the 20 graphs at m ≈ 10⁶ (hard links into data/).
-The proposer may read both, to test how its program scales on data/. `datasets/negsssp/README.md`
+The proposer reads neither (against overfitting, the user's choice of 2026-10-31): it tests on
+graphs of its own, made with the SPLIB generators beside the checker (`datasets/negsssp/bin/`), and
+learns of the instances only from the records. `datasets/negsssp/README.md`
 gives their sources and recipes. The graphs are built (deterministic, checked against
 `MANIFEST.json`) and never tracked; the cards are.
 

@@ -1,10 +1,10 @@
 # THE WORKFLOW of the code branch: the search for a fast program for single-source shortest paths
 # with negative arc lengths. A proposer (a Codex model) writes the program, src/ with build.sh,
 # from round 1 on (there is no seed: the user's choice, 2026-10-31). Before a program is
-# evaluated, a checker (another model, in a fresh session) reads it and decides whether it has the
-# required running-time guarantee (texts.guarantee); a rejection's reasons go back to the
-# proposer's own session, which revises the program, and the checker checks it again, until it
-# accepts. The evaluator builds the program once a round and runs it on every instance of
+# evaluated, a checker (another model, in a fresh session) reads it and decides whether it meets
+# the guarantee (texts.guarantee: the problem it must solve and a bound on its running time); a
+# rejection's reasons go back to the proposer's own session, which revises the program, and the
+# checker checks it again, until it accepts. The evaluator builds the program once a round and runs it on every instance of
 # folders.problems k times, timed on one pinned core in a sandbox without network, checks each
 # output with the checker (which needs no reference answer: train/README.md), and profiles one
 # more run of each instance (where the CPU time went: by function, source line and call path).
@@ -29,7 +29,8 @@ folders:
   run: ../runs/search-negsssp
   # the evaluated instances: one scale (m about 10^6) of the collection
   problems: ../train
-  # the collection: every family at m about 10^4 .. 10^7, two of each; the proposer may test on it
+  # the collection: every family at m about 10^4 .. 10^7, two of each (the proposer reads none of
+  # its graphs, nor problems', against overfitting: of problems only README.md, the statement)
   data: ../data
   # the checker, built by datasets/negsssp/build.py: bin/check INPUT OUTPUT prints its verdict
   checker: ../datasets/negsssp/bin
@@ -171,8 +172,7 @@ steps:
     workspace: folders.run + "/workspace"
     reads:
     - folders.run + "/rounds"
-    - folders.problems
-    - folders.data
+    - folders.problems + "/README.md"   # the statement alone: the graphs stay hidden
     - folders.checker
     - folders.toolchain
     - folders.papers
@@ -192,8 +192,7 @@ steps:
       task: strip(texts.research_task)
       round: round   # (never the number of rounds: the search may go on)
       records: folders.run + "/rounds"
-      problems: folders.problems
-      data: folders.data
+      statement: folders.problems + "/README.md"
       checker: folders.checker
       toolchain: folders.toolchain
       papers: folders.papers

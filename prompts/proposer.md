@@ -7,9 +7,8 @@ This session continues from round to round, with no fixed last round: keep impro
 ## What you have
 
 - {records}: the records of the earlier rounds (none yet in round 1). index.md summarises every round's figures and every run's result. For each round NN there is harness/ (the program that was evaluated), build/build-NNN/ (build.log, and program/, the folder that was built), proposal/rationale.md (the notes written with that program) and evaluation/. Each run has its own folder, evaluation/problem_<id>-cN/, with result.json and solver-NNN/, which holds the run's time and the checker's verdict (result.json, check.json), what the program printed (stdout.txt, stderr.txt) and the start of its output (output_head.txt). The first run of each instance also has profile-NNN/: profile.txt and profile.json say where the CPU time went in one more, profiled run, by function, by source line and by call path. Where a folder has more than one -NNN, the last one counts.
-- {problems}: the instances that are evaluated. README.md states the problem, the input and output formats and how an output is checked; <id>.md describes an instance and <id>.sp is its graph. Each instance is run {k} times per round.
-- {data}: the same kinds of graphs at four sizes, with about 10⁴, 10⁵, 10⁶ and 10⁷ arcs, for testing how the program scales. Only {problems} is evaluated.
-- {checker}/check: the evaluator's checker. `check INPUT OUTPUT` prints its verdict.
+- {statement}: the problem, the input and output formats and how an output is checked. The instances that are evaluated are not readable; the records name each one and give its results. Each instance is run {k} times per round.
+- {checker}/check: the evaluator's checker. `check INPUT OUTPUT` prints its verdict. Beside it are the graph generators of SPLIB (spgrid, sprand and spacyc), for making test graphs.
 - {toolchain}: the toolchain. Its bin/ has gcc and g++ 16.2, make, CMake, Ninja and binutils. libprofiler.so is gperftools' CPU profiler: run a program with LD_PRELOAD set to it and CPUPROFILE set to a file name.
 - {papers}: related work (start with index.md).
 - {runner}: the evaluator's code (program.py builds, runs and profiles the program).
@@ -28,11 +27,11 @@ The goal is the shortest time: the geometric mean over the instances of each ins
 
 ## Guarantee
 
-The program must also have this guarantee:
+The program must also meet this guarantee, which states the problem and a bound on the running time:
 
 {guarantee}
 
-Before a program is evaluated, a reviewer reads src/ and rationale.md and checks the guarantee against the code. If the reviewer finds that the program does not have it, the program is not evaluated: you receive the reviewer's reasons in this session, revise src/ and rationale.md, and the reviewer checks the new version. Faster methods without the guarantee may still be used where the code bounds them, for example by switching to a guaranteed method after an operation budget.
+Before a program is evaluated, a reviewer reads src/ and rationale.md and checks both parts against the code: that the program solves the problem on every input, and that its running time stays within the bound. If the reviewer finds that the program does not meet the guarantee, the program is not evaluated: you receive the reviewer's reasons in this session, revise src/ and rationale.md, and the reviewer checks the new version. Faster methods without the bound may still be used where the code bounds them, for example by switching to a guaranteed method after an operation budget.
 
 ## Exploring
 
@@ -40,7 +39,7 @@ The search has many rounds ahead, possibly more than a hundred, so wide explorat
 
 ## What you write
 
-Each round starts without src/ and rationale.md in your working folder: write both. src/ holds the program's source and src/build.sh, which builds it. The evaluator runs `sh build.sh` in a copy of src/, with the toolchain's bin/ first on the PATH and without network, and stops it after {build_timeout_seconds} seconds. build.sh must make an executable named solver in that folder, which is run as `solver INPUT OUTPUT`. Build and test the program yourself before you finish: run it on the instances, check every output with the checker, and measure its times.
+Each round starts without src/ and rationale.md in your working folder: write both. src/ holds the program's source and src/build.sh, which builds it. The evaluator runs `sh build.sh` in a copy of src/, with the toolchain's bin/ first on the PATH and without network, and stops it after {build_timeout_seconds} seconds. build.sh must make an executable named solver in that folder, which is run as `solver INPUT OUTPUT`. Build and test the program yourself before you finish: run it on graphs of your own, of several kinds and sizes, check every output with the checker, and measure its times.
 
 rationale.md has six parts:
 
@@ -49,4 +48,4 @@ rationale.md has six parts:
 3. Earlier changes: how each one measured up against its expected effect (paths in the records), and whether to keep, change or drop it.
 4. Overfitting check: what you checked and what you removed.
 5. Tests: how you built and tested the program, and what it showed.
-6. Guarantee: the argument that the program has the guarantee: each part of the program with its bound and where it is in the code (file and function).
+6. Guarantee: the argument that the program meets the guarantee: why it gives a correct answer on every input, and each part of the program with its bound; for both, where it is in the code (file and function).
