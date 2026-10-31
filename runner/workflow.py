@@ -207,6 +207,7 @@ KIND_KEYS = {
                     "lost_prompt": None, "draft": None, "carry": {}, "cap_grace_message": None},
     "ask": {"model": REQUIRED, "prompt": REQUIRED, "values": {}, "tools": False, "ultracode": False,
             "network": False, "workspace": None, "reads": [], "writes": [], "move_aside": [],
+            "move_aside_if": None,
             "must_exist": [], "keep": [], "schema": None, "valid": None, "attempts": 1,
             "retry_prompt": None, "optional": False,
             "retry_previous": None, "resume_session": True, "session_scope": "step", "continue_prompt": None,
@@ -228,6 +229,7 @@ WORKED_OUT = {
     "environment_prompt": "none",
     "only": "every file",
     "outputs": "every name it computes",
+    "move_aside_if": "always",
     "copy": "nothing is copied",
     "goal_session": "none (llm(..., goal=True) then pauses the step)",
     "draft": "none (the output draft is empty)",
@@ -371,7 +373,7 @@ ITEM_FIELDS = ("id", "file", "sha256", "text")  # an item of problems_in(...)
 OPEN_ITEM_CALLS = ("repeat(", "assign(")
 # The fields of a step that hold formulas (README.md, "Formulas"); lists and mappings of them too.
 FORMULA_FIELDS = ("if", "items", "from", "harness", "problem", "limits", "workspace", "folder",
-                  "program", "input", "check", "profile", "cpus", "timeout_seconds",
+                  "program", "input", "check", "profile", "cpus", "timeout_seconds", "move_aside_if",
                   "prompt", "continue_prompt", "lost_prompt", "incomplete_prompt",
                   "environment_prompt", "schema", "retry_prompt", "draft", "cap_grace_message")
 FORMULA_LISTS = ("reads", "writes", "must_exist")
@@ -2860,6 +2862,27 @@ def without_thinking_text(text):
     return without_thinking(text)
 
 
+def lower(text):
+    """lower(t): the text t in lower case; none stays none (tag_in found nothing)."""
+    if text is None:
+        return None
+    if not isinstance(text, str):
+        raise FormulaError(f"lower() needs a text, not {kind_of(text)}")
+    return text.lower()
+
+
+def tag_in(text, name):
+    """tag_in(t, n): what exactly one <n>...</n> (any case) of the text t holds, stripped, after
+    the text's thinking is cut (without_thinking); else none: a reviewer's <verdict> or
+    <reasons>."""
+    if not isinstance(text, str):
+        raise FormulaError(f"tag_in() needs a text, not {kind_of(text)}")
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", name):
+        raise FormulaError(f"tag_in() needs a tag name, not {short(name)}")
+    fields = re.findall(rf"<{name}>(.*?)</{name}>", without_thinking(text), re.IGNORECASE | re.DOTALL)
+    return fields[0].strip() if len(fields) == 1 else None
+
+
 def points_in(text, maximum):
     """points_in(t, m): the points a judge's reply t gives: without its thinking (without_thinking),
     exactly one <points>...</points> (any case) holding a whole number (optionally after "Final
@@ -2963,6 +2986,8 @@ FUNCTIONS: Dict[str, Callable] = {
     "read_text": read_text,
     "read_json": read_json,
     "points_in": points_in,
+    "tag_in": tag_in,
+    "lower": lower,
     "without_thinking": without_thinking_text,
 }
 

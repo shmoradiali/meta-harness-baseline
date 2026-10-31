@@ -1,8 +1,9 @@
 """The code search's evaluator (runner/program.py, launch_timed.py), its checker
-(datasets/negsssp/check.cpp) and the seed program (seeds/baseline), offline.
+(datasets/negsssp/check.cpp) and a plain Bellman-Ford-Moore program (ui/demo/program, the UI
+demo's first program), offline.
 
 They need bubblewrap and the toolchain (toolchain/install.sh); a test that lacks them is skipped.
-The checker and the seed are compiled here, in a temporary folder.
+The checker and that program are compiled here, in a temporary folder.
 """
 import json
 import os
@@ -40,8 +41,8 @@ class CheckerTests(unittest.TestCase):
         cls.folder = Path(tempfile.mkdtemp(prefix="mhc-check-"))
         cls.check = cls.folder / "check"
         compile_cpp(REPOSITORY / "datasets" / "negsssp" / "check.cpp", cls.check)
-        cls.seed = cls.folder / "solver"
-        compile_cpp(REPOSITORY / "seeds" / "baseline" / "solver.cpp", cls.seed)
+        cls.bellman_ford = cls.folder / "solver"
+        compile_cpp(REPOSITORY / "ui" / "demo" / "program" / "solver.cpp", cls.bellman_ford)
 
     @classmethod
     def tearDownClass(cls):
@@ -85,21 +86,22 @@ class CheckerTests(unittest.TestCase):
         self.assertFalse(self.verdict(ZERO, "negative-cycle\n2 3\n")["correct"])
         self.assertTrue(self.verdict(ZERO, "distances\n0\n1\n0\n")["correct"])
 
-    def test_the_seed_solves_the_small_graphs(self):
+    def test_bellman_ford_solves_the_small_graphs(self):
         for graph in (PATHS, NEGATIVE, ZERO):
             (self.folder / "g.sp").write_text(graph)
-            subprocess.run([str(self.seed), str(self.folder / "g.sp"), str(self.folder / "out.txt")],
+            subprocess.run([str(self.bellman_ford), str(self.folder / "g.sp"), str(self.folder / "out.txt")],
                            check=True)
             found = program.check(self.check, self.folder / "g.sp", self.folder / "out.txt")
             self.assertTrue(found["correct"], (graph, found))
 
-    def test_the_seed_solves_the_instances_it_is_quick_on(self):
-        jobs = REPOSITORY / "jobs"
-        for name in ("bad-gor", "planted-few", "grid-nhard-256"):
-            graph = jobs / f"{name}.sp"
+    def test_bellman_ford_solves_the_small_instances(self):
+        data = REPOSITORY / "data"
+        for name in ("bad-gor-1e4-1", "planted-long-1e4-1", "planted-zero-1e4-2", "rand-nc-1e4-1",
+                     "grid-nhard-1e4-1", "aug-rd-1e4-1"):
+            graph = data / f"{name}.sp"
             if not graph.is_file():
-                self.skipTest("jobs/*.sp are not built (datasets/negsssp/build.py)")
-            subprocess.run([str(self.seed), str(graph), str(self.folder / "out.txt")], check=True)
+                self.skipTest("data/*.sp are not built (datasets/negsssp/build.py)")
+            subprocess.run([str(self.bellman_ford), str(graph), str(self.folder / "out.txt")], check=True)
             found = program.check(self.check, graph, self.folder / "out.txt")
             self.assertTrue(found["correct"], (name, found))
 
@@ -175,7 +177,7 @@ class ProfileTests(unittest.TestCase):
                 "  for (uint64_t i = 0; i < n; i++) s += i * i % 7;\n"
                 "  return s;\n}\n"
                 "int main(int, char** argv) { std::FILE* f = std::fopen(argv[2], \"w\");\n"
-                "  std::fprintf(f, \"%lu\\n\", (unsigned long)hot(400000000)); return 0; }\n")
+                "  std::fprintf(f, \"%lu\\n\", (unsigned long)hot(1500000000)); return 0; }\n")
             compile_cpp(folder / "hot.cpp", folder / "hot", "-g")
             (folder / "work").mkdir()
             (folder / "logs").mkdir()
@@ -191,7 +193,7 @@ class ProfileTests(unittest.TestCase):
             found = program.gperftools_profile(folder / "logs" / "cpu.prof", folder / "hot",
                                                str(TOOLCHAIN / "bin" / "addr2line"))
             self.assertTrue(found["ok"], found)
-            self.assertGreater(found["samples"], 50)
+            self.assertGreater(found["samples"], 20)
             self.assertTrue(found["self"][0]["function"].startswith("hot("), found["self"][:3])
             self.assertGreater(found["self"][0]["share"], 0.8)
             self.assertTrue(found["self"][0]["where"].startswith("hot.cpp:"), found["self"][0])

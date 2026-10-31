@@ -1,28 +1,36 @@
 # THE WORKFLOW of the code branch: the search for a fast program for single-source shortest paths
-# with negative arc lengths. A proposer (a Codex model) writes the program, src/ with build.sh; the
-# evaluator builds it once a round and runs it on every instance of folders.problems k times, timed
-# on one pinned core in a sandbox without network, checks each output with the checker (which
-# needs no reference answer: jobs/README.md), and profiles one more run of each instance (where the
-# CPU time went: by function, source line and call path). The goal: the highest speedup over the
-# seed program (the geometric mean over instances of the seed's round-1 mean time divided by a
-# run's time; a run that is not correct counts as taking the time limit). A run's time is its CPU
-# time (user and system, all its processes), which a busy machine disturbs far less than the
-# wall-clock time (both are recorded): with the matharena search running beside it (load ~98 on 24
-# cores, 2026-10-30), three runs of the seed differed by 7% in wall-clock time and 2.4% in CPU
-# time (medians over the instances), at worst 83% and 21%.
+# with negative arc lengths. A proposer (a Codex model) writes the program, src/ with build.sh,
+# from round 1 on (there is no seed: the user's choice, 2026-10-31). Before a program is
+# evaluated, a checker (another model, in a fresh session) reads it and decides whether it has the
+# required running-time guarantee (texts.guarantee); a rejection's reasons go back to the
+# proposer's own session, which revises the program, and the checker checks it again, until it
+# accepts. The evaluator builds the program once a round and runs it on every instance of
+# folders.problems k times, timed on one pinned core in a sandbox without network, checks each
+# output with the checker (which needs no reference answer: train/README.md), and profiles one
+# more run of each instance (where the CPU time went: by function, source line and call path).
+# The goal: the shortest time, the geometric mean over instances of each one's geometric-mean time
+# (a run that is not correct counts as taking the time limit); the same as the highest speedup
+# over round 1's program (each instance's round-1 mean time divided by a run's time). A run's time
+# is its CPU time (user and system, all its processes), which a busy machine disturbs far less
+# than the wall-clock time (both are recorded): with the matharena search running beside it (load
+# ~98 on 24 cores, 2026-10-30), three runs of a Bellman-Ford program differed by 7% in wall-clock
+# time and 2.4% in CPU time (medians over the instances), at worst 83% and 21%.
 # Commands, from the repository folder:
 #   toolchain/install.sh                          # once per machine: the programs' toolchain
-#   python3 datasets/negsssp/build.py             # once per checkout: jobs/*.sp and the checker
+#   python3 datasets/negsssp/build.py             # once per checkout: data/, train/ and the checker
 #   . ~/.config/meta-harness/cost-opt.env         # PATH with the Codex CLI; API key file configured below
 #   .venv/bin/python -B runner/run.py check       # no model call
-#   .venv/bin/python -B runner/run.py search --pause-after 1   # round 1 (the seed; no model call)
-#       # then a planned pause; again to go on
+#   .venv/bin/python -B runner/run.py search --pause-after 1   # round 1, then a planned pause;
+#       # again to go on
 # No incumbent and no gate: every round evaluates the proposer's program k times per instance and
 # records the results; the last round's program is handed over.
 version: 2
 folders:
   run: ../runs/search-negsssp
-  problems: ../jobs
+  # the evaluated instances: one scale (m about 10^6) of the collection
+  problems: ../train
+  # the collection: every family at m about 10^4 .. 10^7, two of each; the proposer may test on it
+  data: ../data
   # the checker, built by datasets/negsssp/build.py: bin/check INPUT OUTPUT prints its verdict
   checker: ../datasets/negsssp/bin
   # the programs' toolchain (toolchain/install.sh): the proposer builds and tests with it too
@@ -60,6 +68,23 @@ models:
     timeout_seconds: 0
     web_search: live
     fast: true
+  # The guarantee checker (step guarantee): GPT-6.1 Sol at effort max (the user's choice,
+  # 2026-10-31), through the proposer's API endpoint with a request label of its own, a fresh
+  # session for every check, its tools only to read the program and its notes.
+  checker:
+    backend: codex
+    command:
+    - codex
+    model: gpt-6.1-sol
+    effort: max
+    sub_agents: false
+    agent_threads: 1
+    reasoning_summary: auto
+    timeout_seconds: 0
+    web_search: disabled
+    api_key: file:~/.config/meta-harness/proposer-api.key
+    api_url: https://pebblefield.uk
+    api_header: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-code/negsssp checker'
 limits:
   # A run's wall-clock limit; a run past it is stopped and counts as taking this long.
   problem_timeout_seconds: 300
@@ -69,23 +94,42 @@ flows:
   search:
     records: folders.run
     variables:
-      rounds: 10
+      # The search may go on for more than a hundred rounds (the user, 2026-10-31); the proposer
+      # is never told the number.
+      rounds: 200
       round: 0
-      seed_program: ../seeds/baseline
       harness_to_evaluate: null
       k: 3
-      # The seed's mean CPU time per instance in round 1 (a run that is not correct counted at
-      # the time limit), filled from round 1's evaluation summary and kept: the speedups' base.
-      seed_seconds: {}
+      # The checker's reasons for rejecting the round's latest program ("": none): the proposal
+      # step revises it in the same session, the check node loops until it is empty.
+      feedback: ""
+      # Round 1's mean CPU time per instance (a run that is not correct counted at the time
+      # limit), filled from round 1's evaluation summary and kept: the speedups' base.
+      base_seconds: {}
     start: propose
     nodes:
       propose:
         title: Propose
         new_round: round
         steps:
-        - use_seed
         - proposal
-        next: evaluate
+        next: check
+      # The guarantee check of every program, round 1's too.
+      check:
+        title: Check the guarantee
+        steps:
+        - guarantee
+        next:
+        - if: feedback
+          go: revise
+          label: rejected
+        - go: evaluate
+          label: accepted
+      revise:
+        title: Revise
+        steps:
+        - proposal
+        next: check
       evaluate:
         title: Evaluate
         steps:
@@ -118,17 +162,9 @@ flows:
         - find_papers
         next: end
 steps:
-  use_seed:
-    title: Copy the seed program
-    kind: copy
-    if: round == 1 and seed_program
-    from: seed_program
-    set:
-      harness_to_evaluate: use_seed.folder
   proposal:
     title: Write the next program
     kind: ask
-    if: round != 1 or not seed_program
     model: proposer
     tools: true
     network: true      # the proposer always has the network (the user's rule)
@@ -136,6 +172,7 @@ steps:
     reads:
     - folders.run + "/rounds"
     - folders.problems
+    - folders.data
     - folders.checker
     - folders.toolchain
     - folders.papers
@@ -144,7 +181,10 @@ steps:
     move_aside:
     - src
     - rationale.md
-    prompt: texts.proposer_prompt
+    # A revision (the checker rejected the program) continues the same session with the
+    # checker's reasons, and keeps src/ and rationale.md where they are.
+    prompt: texts.proposer_revision if feedback else texts.proposer_prompt
+    move_aside_if: not feedback
     environment_prompt: texts.proposer_environment
     continue_prompt: texts.proposer_continue
     incomplete_prompt: texts.proposer_incomplete
@@ -153,6 +193,7 @@ steps:
       round: round   # (never the number of rounds: the search may go on)
       records: folders.run + "/rounds"
       problems: folders.problems
+      data: folders.data
       checker: folders.checker
       toolchain: folders.toolchain
       papers: folders.papers
@@ -160,6 +201,8 @@ steps:
       time_limit_seconds: limits.problem_timeout_seconds
       build_timeout_seconds: limits.build_timeout_seconds
       k: k
+      guarantee: strip(texts.guarantee)
+      feedback: feedback
     must_exist:
     - proposal.workspace + "/src/build.sh"
     keep:
@@ -169,6 +212,36 @@ steps:
     session_scope: run
     set:
       harness_to_evaluate: proposal.workspace + "/src"
+  # The checker reads the program and its notes where the proposer wrote them, in a session of
+  # its own (every check afresh), and replies with a verdict: accept, or reject with reasons,
+  # which become `feedback`. A reply without exactly one verdict (and, with reject, reasons) is
+  # asked again in a new session, up to 3 times; then the step pauses.
+  guarantee:
+    title: Check the program's guarantee
+    kind: ask
+    model: checker
+    tools: true
+    network: false
+    reads:
+    - proposal.workspace + "/src"
+    - proposal.workspace + "/rationale.md"
+    writes: []
+    prompt: texts.checker_prompt
+    continue_prompt: texts.checker_continue
+    values:
+      guarantee: strip(texts.guarantee)
+      src: proposal.workspace + "/src"
+      rationale: proposal.workspace + "/rationale.md"
+      previous: '"\nAn earlier version of this program was rejected for these reasons; check whether
+        they are resolved, and check everything else afresh:\n\n" + feedback + "\n" if feedback
+        else ""'
+    attempts: 3
+    retry_prompt: texts.checker_retry
+    valid: lower(tag_in(reply, "verdict")) == "accept" or (lower(tag_in(reply, "verdict")) ==
+      "reject" and tag_in(reply, "reasons") is not none)
+    set:
+      feedback: '"" if lower(tag_in(guarantee.text, "verdict")) == "accept" else
+        tag_in(guarantee.text, "reasons")'
   harness:
     title: Freeze the program
     kind: copy
@@ -220,7 +293,7 @@ steps:
         score: 1 if correct else 0
         # The run's CPU time; a run that is not correct counts as taking the time limit.
         seconds: solver.cpu_seconds if correct else limits.problem_timeout_seconds
-        base: get(seed_seconds, problem.base)
+        base: get(base_seconds, problem.base)
         # none in round 1, whose summary gives the base
         speedup: base / seconds if base is not none and seconds > 0 else none
       outputs:
@@ -239,8 +312,7 @@ steps:
           score: score
           seconds: seconds
           speedup: speedup
-          # the seed's mean time on the instance in round 1, which the speedup divides (none in
-          # round 1)
+          # round 1's mean time on the instance, which the speedup divides (none in round 1)
           base_seconds: base
           wall_seconds: solver.seconds
           cpu_seconds: solver.cpu_seconds
@@ -255,8 +327,11 @@ steps:
         distinct: problem.base
       runs:
         count: true
-      # The goal: the geometric mean over instances of each one's geometric mean speedup (none in
-      # round 1, the seed, whose times are the base).
+      # The goal: the geometric mean over instances of each one's geometric-mean time, and the same
+      # as a speedup over round 1's program (none in round 1, whose times are the base).
+      geomean_seconds:
+        geomean: result.seconds
+        per: problem.base
       speedup:
         geomean: result.speedup
         per: problem.base
@@ -292,7 +367,7 @@ steps:
       build_failures:
         count: result.category == "BUILD_FAILURE"
       # Each instance's mean time (a run that is not correct at the time limit): round 1's is the
-      # seed's, the base of every later speedup.
+      # base of every later speedup.
       seconds_by_problem:
         mean: result.seconds
         by: problem.base
@@ -303,7 +378,7 @@ steps:
       max_rss_mb_max:
         max: solver.max_rss_mb
     set:
-      seed_seconds: evaluation.seconds_by_problem if round == 1 else seed_seconds
+      base_seconds: evaluation.seconds_by_problem if round == 1 else base_seconds
     index:
       category: result.category
       score: result.score
@@ -346,6 +421,17 @@ steps:
 texts:
   proposer_prompt:
     file: ../prompts/proposer.md
+  proposer_revision:
+    file: ../prompts/proposer_revision.md
+  guarantee:
+    file: ../prompts/guarantee.md
+  checker_prompt:
+    file: ../prompts/checker.md
+  # A check that a pause cut off is resumed with this; a new attempt is a new session with the
+  # prompt itself.
+  checker_continue: Your session was interrupted and is now resumed. Answer the request above in full,
+    in the format it asks for.
+  checker_retry: '{prompt}'
   proposer_continue: 'Your session was interrupted and is now resumed. Your working folder is as you left
     it. Continue the task.
 

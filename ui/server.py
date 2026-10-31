@@ -87,10 +87,10 @@ else:
         result["judge"] = {"ok": False, "error": ("%s: %s" % (type(error).__name__, error))[-600:]}
 print(json.dumps(result))
 """
-# The offline demo's instances, copied from the repository's jobs/ (each one's card and graph), in the
-# order a smaller demo keeps them: small ones of three families, the quickest first (the seed solves
-# each of the first two in well under a second, bad-gor, its hard case, in some seconds).
-DEMO_PROBLEMS = ("planted-few", "grid-nhard-256", "bad-gor")
+# The offline demo's instances, copied from the repository's data/ (each one's card and graph), in the
+# order a smaller demo keeps them: the smallest scale (m about 10^4) of three families, which the seed
+# solves in about a second each.
+DEMO_PROBLEMS = ("planted-long-1e4-1", "grid-nhard-1e4-1", "bad-gor-1e4-1")
 
 
 def _object_of(value):
@@ -1702,7 +1702,7 @@ class App:
 
     def _writable(self, folder, what):
         """Why the Problems page may not write in this folder ('' when it may). Inside the repository only
-        jobs/, answers/ and runs/ are written; elsewhere any folder an opened workflow may name (see allow)."""
+        train/, data/, jobs/, answers/ and runs/ are written; elsewhere any folder an opened workflow may name (see allow)."""
         if not folder:
             return f"No {what} folder is set in this workflow."
         real = os.path.realpath(folder)
@@ -1711,8 +1711,9 @@ class App:
         except ValueError:  # Another drive on Windows.
             inside = os.pardir
         top = inside.split(os.sep)[0]
-        if top != os.pardir and top not in ("jobs", "answers", "runs"):
-            return (f"For safety the UI writes {what} inside this repository only in jobs/, answers/ and runs/; "
+        if top != os.pardir and top not in ("jobs", "train", "data", "answers", "runs"):
+            return (f"For safety the UI writes {what} inside this repository only in train/, data/, jobs/, answers/ "
+                    f"and runs/; "
                     f"{real} is elsewhere in it.")
         if not self.allow(real):
             return (
@@ -1724,7 +1725,7 @@ class App:
     def _problems_read_only(self, context, found):
         """Why problem files cannot be added or changed here ('' when they can)."""
         if found["mode"] == "unset":
-            return "No problem folder is set. Set folders.problems in Settings; the shipped workflows use ../jobs."
+            return "No problem folder is set. Set folders.problems in Settings; the shipped workflow uses ../train."
         path = found["path"]
         if found["mode"] == "missing" and not os.path.isdir(os.path.dirname(path)):
             return f"The problem folder {path} does not exist."
@@ -2447,10 +2448,11 @@ class App:
         researcher (a canned library). A stand-in calls no provider, so a model's api_key, api_url and
         api_header are left out, nor has it sub-agents (sub_agents is off but at the effort ultra), and
         every call times out after 600 s. The folders are the demo's own:
-        jobs/ (the first `problems` of DEMO_PROBLEMS, the cards and graphs of the repository's jobs/, and
-        its README.md), run/, papers/, papers-archive/ and research/ inside `base`; every other folder
+        jobs/ and data/ (the first `problems` of DEMO_PROBLEMS, the cards and graphs of the repository's
+        data/, and its README.md), run/, papers/, papers-archive/ and research/ inside `base`; every other folder
         (the checker, the programs' toolchain, the runner) stays the repository's or the machine's, as an
-        absolute path. The seed is the repository's seeds/baseline, a round runs every instance twice
+        absolute path. A seed variable (seed_program, seed_harness), where a workflow has one, names
+        the stand-in's own first program, ui/demo/program; a round runs every instance twice
         (k = 2), `workers` at once, with a 60 s time limit. The program steps keep their sandbox and the
         real toolchain (runner.program); the OS sandbox of the stand-ins' sessions is on when the codex
         CLI is on PATH (sandbox=None): `codex sandbox` itself calls no model. A model's work_mount,
@@ -2470,7 +2472,7 @@ class App:
             raise ApiError(500, f"The shipped workflow file cannot be read: {trouble}")
         loaded = settings.runner_module("workflow").load(shipped)[0]
         written = _object_of(yaml.safe_load(text))
-        jobs_folder = Path(loaded.folders.get("problems") or ROOT / "jobs")
+        jobs_folder = Path(loaded.folders.get("data") or ROOT / "data")
         chosen = DEMO_PROBLEMS[: max(1, min(problems, len(DEMO_PROBLEMS)))]
         missing = [str(jobs_folder / f"{identifier}{suffix}") for identifier in chosen for suffix in (".md", ".sp")
                    if not (jobs_folder / f"{identifier}{suffix}").is_file()]
@@ -2480,11 +2482,13 @@ class App:
         if missing:
             raise ApiError(409, "The demo copies the repository's instances and runs its checker, and these are not built yet: "
                            f"{', '.join(missing)}. Build them once with `python3 datasets/negsssp/build.py` (from the repository folder).")
-        for name in ("jobs", "papers", "papers-archive", "run", "research", "prompts", "stand-in-state"):
+        for name in ("jobs", "data", "papers", "papers-archive", "run", "research", "prompts", "stand-in-state"):
             (base / name).mkdir(parents=True, exist_ok=True)
         for name in [f"{identifier}{suffix}" for identifier in chosen for suffix in (".md", ".sp")] + ["README.md"]:
             if (jobs_folder / name).is_file():
+                # The demo evaluates them (jobs/) and gives them as its collection too (data/).
                 shutil.copyfile(jobs_folder / name, base / "jobs" / name)
+                shutil.copyfile(jobs_folder / name, base / "data" / name)
         if sandbox is None:
             sandbox = os.name != "nt" and bool(shutil.which("codex"))
         codex = [python, "-B", str(demo / "fake_codex.py")]
@@ -2492,7 +2496,8 @@ class App:
         delete = settings.runner_module("yamledit").DELETE
         # The demo's own folders; any other folder stays where the shipped file puts it (a relative path written as the
         # absolute one, since the demo's file lives elsewhere; one under ~ or absolute as written).
-        own = {"run": "run", "problems": "jobs", "papers": "papers", "papers_archive": "papers-archive", "research": "research"}
+        own = {"run": "run", "problems": "jobs", "data": "data", "papers": "papers", "papers_archive": "papers-archive",
+               "research": "research"}
         changes = {}
         for name, folder in loaded.folders.items():
             raw = str(_object_of(written.get("folders")).get(name) or "")
@@ -2507,7 +2512,7 @@ class App:
             changes["flows.search.variables.k"] = 2
         for name in ("seed_program", "seed_harness"):
             if name in variables:
-                changes[f"flows.search.variables.{name}"] = str(ROOT / "seeds" / "baseline")
+                changes[f"flows.search.variables.{name}"] = str(UI_DIR / "demo" / "program")
         if "evaluation" in loaded.steps:
             changes["steps.evaluation.parallel"] = int(workers)
         if "problem_timeout_seconds" in _object_of(loaded.sections.get("limits")):

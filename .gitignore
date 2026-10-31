@@ -1,8 +1,8 @@
 # Everything is ignored by default. Below, only the meta-harness CODE is added back (so that it can be
-# read and checked), with the shipped seed program (seeds/baseline), the offline regression tests
-# listed at the end, the instances' cards and the README the proposer reads (jobs/), the dataset's
+# read and checked), with the UI demo's first program (ui/demo/program), the offline regression tests
+# listed at the end, the instances' cards (train/, data/), the dataset's
 # sources (datasets/negsssp/: the generators, the checker, the build script and its manifest) and
-# the toolchain installer. Not added: the built graphs (jobs/*.sp), the built generators and
+# the toolchain installer. Not added: the built graphs (*.sp), the built generators and
 # checker, and anything that belongs to a run (papers, memory, run folders): for those, an empty
 # folder is kept with a .gitkeep file.
 *
@@ -59,12 +59,15 @@ node_modules/
 !/ui/tests/js/figures.mjs
 
 # --- Run-related folders: contents ignored, the empty folder kept ---------------------------------
-# jobs/: the instances' cards and the README the proposer reads; the graphs (*.sp) are built by
-# datasets/negsssp/build.py and never tracked.
-/jobs/*
-!/jobs/.gitkeep
-!/jobs/README.md
-!/jobs/*.md
+# train/ (the evaluated instances) and data/ (the whole collection): the instances' cards, which
+# datasets/negsssp/build.py writes with the graphs (*.sp, never tracked) and README.md (a copy of
+# datasets/negsssp/README-instances.md, not tracked either).
+/train/*
+!/train/*.md
+/train/README.md
+/data/*
+!/data/*.md
+/data/README.md
 /papers/*
 !/papers/.gitkeep
 /memory/*
@@ -73,16 +76,12 @@ node_modules/
 !/runs/.gitkeep
 /seeds/*
 !/seeds/.gitkeep
-!/seeds/baseline/
-/seeds/baseline/*
-!/seeds/baseline/README.md
-!/seeds/baseline/build.sh
-!/seeds/baseline/solver.cpp
 /datasets/*
 !/datasets/.gitkeep
 !/datasets/negsssp/
 /datasets/negsssp/*
 !/datasets/negsssp/README.md
+!/datasets/negsssp/README-instances.md
 !/datasets/negsssp/MANIFEST.json
 !/datasets/negsssp/build.py
 !/datasets/negsssp/check.cpp

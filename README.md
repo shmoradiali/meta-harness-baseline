@@ -1,10 +1,11 @@
 # Code meta-harness
 
-This project searches for a faster program. A proposer (a Codex model) writes a program; the
-evaluator builds it, runs it on a set of instances, times every run, checks every output, and
-records where the time goes; the proposer of the next round reads those records and writes a
-better program. The current task is **single-source shortest paths with negative arc lengths**:
-the distances from a source to every node, or a negative cycle the source reaches.
+This project searches for a faster program. A proposer (a Codex model) writes a program; a checker
+(another model) reviews its running-time guarantee and sends a rejected program back; the
+evaluator builds an accepted one, runs it on a set of instances, times every run, checks every
+output, and records where the time goes; in the next round the proposer reads those records and
+writes another program. The current task is **single-source shortest paths with negative arc
+lengths**: the distances from a source to every node, or a negative cycle the source reaches.
 
 It is the `code` branch of the meta-harness repository, made from the `matharena` branch's
 checkout of 2026-10-29: the runner, the workflow file's format, the records and the web UI are
@@ -13,12 +14,14 @@ the same. What differs is what a round evaluates:
 | | harness search (matharena) | code search (this branch) |
 | --- | --- | --- |
 | candidate | `harness.py`, a program that drives a base model | `src/` with `build.sh`, which makes `solver` |
+| round 1 | the seed harness | the proposer's first program (there is no seed) |
+| before evaluation | nothing | a checker model reviews the program's running-time guarantee; a rejection goes back to the proposer |
 | a run | the harness and its model on one problem | `solver INPUT OUTPUT` on one graph, on one pinned core |
-| grading | an LLM judge against a reference | a checker that needs no reference (the answer proves itself) |
+| grading | an LLM judge against a reference | a checker program that needs no reference (the answer proves itself) |
 | cost | weighted tokens | CPU seconds (wall-clock recorded too) |
 | a run's trajectory | its Codex sessions | its time, CPU time, memory, verdict and output; per instance a CPU profile (functions, source lines, call paths) |
-| jobs | math problems (`.md`) | graphs (`<id>.sp`) with a card each (`<id>.md`) |
-| goal | the highest expected score | the highest speedup over the seed (geometric mean) |
+| jobs | math problems (`.md`) | graphs (`<id>.sp`) with a card each (`<id>.md`): `train/` evaluated, `data/` the whole collection |
+| goal | the highest expected score | the shortest time (geometric mean over the instances) |
 
 ## Quick start
 
@@ -26,18 +29,17 @@ From the repository folder (`/home/jyonggang/meta-harness-code` on stiefel):
 
 ```bash
 toolchain/install.sh                          # once per machine: ~/.local/share/mhc-toolchain
-python3 datasets/negsssp/build.py             # once per checkout: jobs/*.sp and the checker
-. ~/.config/meta-harness/cost-opt.env         # PATH with the Codex CLI; the proposer's API key file
+python3 datasets/negsssp/build.py             # once per checkout: data/, train/, the checker (13 min)
+. ~/.config/meta-harness/cost-opt.env         # PATH with the Codex CLI; the API key file
 .venv/bin/python -B runner/run.py check       # no model call
-.venv/bin/python -B runner/run.py search --pause-after 1   # round 1: the seed only, no model call
-.venv/bin/python -B runner/run.py search      # round 2 on: the proposer writes each program
+.venv/bin/python -B runner/run.py search --pause-after 1   # round 1, then a planned pause
+.venv/bin/python -B runner/run.py search      # go on
 .venv/bin/python -B ui/web_ui.py              # the web UI (ui/README.md)
 ```
 
 The checkout's `.venv` is the system Python 3.12 with its packages (`python3 -m venv
 --without-pip --system-site-packages .venv`, as on the matharena checkout): the runner needs only
-PyYAML. Round 1 costs no tokens: it copies the seed, builds it and evaluates it, and its times
-become the base of every speedup. The proposer starts in round 2.
+PyYAML.
 
 ## The program
 
@@ -45,36 +47,70 @@ become the base of every speedup. The proposer starts in round 2.
 PATH, no network, at most `limits.build_timeout_seconds`) and must make an executable `solver`.
 The evaluator runs it as `solver INPUT OUTPUT`: INPUT is a graph in the DIMACS shortest-path
 format, and OUTPUT gets `distances` and the N distances (`inf` for an unreachable node), or
-`negative-cycle` and the nodes of one negative cycle in order. `jobs/README.md` states the
-problem as the proposer reads it. The seed (`seeds/baseline`) is a plain Bellman–Ford–Moore
-with a FIFO queue and a periodic parent-graph cycle check.
+`negative-cycle` and the nodes of one negative cycle in order. `train/README.md` (a copy of
+`datasets/negsssp/README-instances.md`) states the problem as the proposer reads it.
 
 ## A round
 
-`workflows/workflow.yaml`, flow `search`: Propose (round 1 copies the seed; later the proposer
-writes `src/` and `rationale.md` in one Codex thread that continues across rounds), then
-Evaluate:
+`workflows/workflow.yaml`, flow `search`:
 
-1. `harness` freezes the program (`rounds/NN/harness/`; the step keeps its name for the UI);
-2. `build` builds it once (`runner/program.py`, kind `build`): `rounds/NN/build/build-001/`
-   holds `build.log`, `result.json` and `program/` with `solver`;
-3. `evaluation` runs every instance k = 3 times (kind `run_program`, step `solver`): each run in
-   a bubblewrap sandbox (no network; the system's `/usr` and `/etc`, the toolchain and the program
-   read-only; the input read-only as `/input/graph.sp`, so that its name says nothing; a fresh
-   working folder on the local disk; no environment variable of the runner's), pinned to a core of its own by `launch_timed.py`, which times it from the fork
-   until the last process it started has ended and sums the CPU time of all of them. The
-   checker (`datasets/negsssp/bin/check`, trusted, outside the sandbox) then checks the output;
-   only its first 4 KB is kept;
-4. step `profile` runs each instance once more, profiled (rep 1 only, when its timed run ended
-   normally): `profile-001/profile.txt` and `profile.json`;
-5. step `result` scores the run (below) and the summary gives the round's figures.
+1. **Propose** (step `proposal`): the proposer writes `src/` and `rationale.md`, from round 1 on,
+   in one Codex thread that continues across rounds (`prompts/proposer.md`). Round 1 has the same
+   prompt and no records yet.
+2. **Check the guarantee** (step `guarantee`, below). A rejection leads to **Revise** (step
+   `proposal` again, in the same thread, with the reasons) and back to the check, until the checker
+   accepts.
+3. **Evaluate**: `harness` freezes the program (`rounds/NN/harness/`; the step keeps its name for
+   the UI); `build` builds it once (`runner/program.py`, kind `build`; `rounds/NN/build/build-001/`
+   holds `build.log`, `result.json` and `program/`); `evaluation` runs every instance of `train/`
+   k = 3 times (kind `run_program`, step `solver`): each run in a bubblewrap sandbox (no network;
+   the system's `/usr` and `/etc`, the toolchain and the program read-only; the input read-only as
+   `/input/graph.sp`, so that its name says nothing; a fresh working folder on the local disk; no
+   environment variable of the runner's), pinned to a core of its own by `launch_timed.py`, which
+   times it from the fork until the last process it started has ended and sums the CPU time of all
+   of them. The checker program (`datasets/negsssp/bin/check`, trusted, outside the sandbox) checks
+   the output, of which only the first 4 KB is kept. Step `profile` runs each instance once more,
+   profiled (rep 1, when its timed run ended normally), and step `result` scores the run.
 
 Runs go 4 at once (`evaluation.parallel`), each pinned to its own core (`runner.program.cpus`:
-every core but 0 and 1). A full round of the seed (27 instances × 3 runs, and 27 profiled runs)
-took 3 minutes on 2026-10-30. Pinning reserves nothing: other work on the machine still shares
-the cores and the L3 cache, and runs at once slow each other (6 at once made a run about 1.7 times
+every core but 0 and 1). Pinning reserves nothing: other work on the machine still shares the
+cores and the L3 cache, and runs at once slow each other (6 at once made a run about 1.7 times
 slower than alone), so keep the parallelism fixed across the rounds you compare, and keep other
 heavy work, such as a harness search, off the machine while a round is evaluated.
+
+## The guarantee check
+
+A program must have a running-time guarantee (`prompts/guarantee.md`, `texts.guarantee`, the
+user's choice of 2026-10-31): expected time O((m + n) · polylog(n) · log W) on every input, W
+bounding the negative arc lengths; any near-linear bound, whatever the power of log n. Known
+algorithms with such bounds: Bernstein, Nanongkai and Wulff-Nilsen (FOCS 2022, O(m log⁸ n log W));
+Bringmann, Cassis and Fischer (FOCS 2023, O(m log² n log(nW) log log n)); and the best known, Li,
+Mowry and Rao (SODA 2026, arXiv:2510.22721, O((m + n log log n) log n log(nW) log log n)), a nearly
+log-factor improvement over BCF. (Bounds without W are known too, but larger for polynomial W:
+m^{1+o(1)}, arXiv:2607.19346; the best deterministic one is O((m + n log log n) log² n log(nW)),
+arXiv:2609.05590.) The proposer's prompt states the guarantee and asks for a sixth part of
+`rationale.md`, the argument with each part's bound and where it is in the code.
+
+After each proposal, step `guarantee` asks the checker, GPT-6.1 Sol at effort max
+(`models.checker`, on the proposer's API endpoint with its own request label), in a fresh session
+with read-only access to `src/` and `rationale.md` and no network, whether the code has the
+guarantee (`prompts/checker.md`). It replies `<verdict>accept</verdict>`, or
+`<verdict>reject</verdict>` with `<reasons>`; a reply without them is asked again in a new
+session, up to 3 times. On a rejection the reasons become the flow variable `feedback`, and node
+Revise runs step `proposal` again: the same Codex thread, the prompt `prompts/proposer_revision.md`
+with the reasons, `src/` and `rationale.md` kept where they are (`move_aside_if`). The checker then
+checks the new version, told the earlier reasons. Each visit has its folder (`rounds/NN/proposal-2/`,
+`guarantee-2/`, ...). There is no limit on the number of revisions: a proposer and a checker that
+never agree loop until you pause the run. The runner's additions for it: an ask step's
+`move_aside_if`, and the formula functions `tag_in` (what one `<tag>` holds) and `lower`.
+
+## Exploring
+
+The proposer's prompt asks for wide exploration: the search may run for more than a hundred rounds
+(`flows.search.variables.rounds` is 200, which the proposer is never told), so it should try
+substantially different approaches, complicated ones included, even as experiments whose outcome
+is unknown, prefer a new direction to a small variation of the best program, and keep in
+`rationale.md` what each experiment taught.
 
 ## Scoring
 
@@ -82,19 +118,19 @@ heavy work, such as a harness search, off the machine while a round is evaluated
   output, and its processes used no more CPU time than one core gives (`cpus_exceeded`). Its
   category is PASS; otherwise WRONG, LIMIT_EXCEEDED, CRASH, CPU_RULE or BUILD_FAILURE.
 - A run's **time** is its CPU time: user and system, of every process it started, until the last
-  has ended. A run that is not correct counts as taking the time limit. The wall-clock time is
-  recorded too (`wall_seconds`, `expected_wall_seconds`). CPU time is the score because a busy
-  machine disturbs it far less: on 2026-10-30, with the matharena search running (load ~98 on 24
-  cores), three runs of the seed differed by 7% in wall-clock time and 2.4% in CPU time (medians
-  over the instances; at worst 83% and 21%). The one-core rule keeps it honest: a run whose CPU
-  time exceeds its wall-clock time used more than one core and is not correct.
-- A run's **speedup** is the seed's mean time on that instance in round 1 (`seed_seconds`, set
-  from round 1's summary) divided by the run's time. Round 1 has none: its times are the base.
-- The round's figures (`rounds/index.json`, the evaluation's summary): `speedup` (the geometric
-  mean over instances of each instance's geometric-mean speedup: **the goal**), `correct_rate`,
-  `expected_seconds` (the mean over instances of the mean time of correct runs) and
-  `expected_wall_seconds`, the categories' counts, `seconds_by_problem`, `speedup_by_problem`, `max_rss_mb_max`. The summary kind
-  `geomean` is new in `runner/steps.py`.
+  has ended. A run that is not correct counts as taking the time limit (300 s). The wall-clock
+  time is recorded too (`wall_seconds`, `expected_wall_seconds`). CPU time is the score because a
+  busy machine disturbs it far less: on 2026-10-30, with the matharena search running (load ~98
+  on 24 cores), three runs of a Bellman–Ford program differed by 7% in wall-clock time and 2.4% in
+  CPU time (medians over the instances; at worst 83% and 21%). The one-core rule keeps it honest:
+  a run whose CPU time exceeds its wall-clock time used more than one core and is not correct.
+- The **goal**: the round's `geomean_seconds`, the geometric mean over the instances of each
+  instance's geometric-mean time (lower is better). The same figure as a **speedup** over round
+  1's program: each instance's round-1 mean time (`base_seconds`, set from round 1's summary)
+  divided by a run's time, in the same geometric mean (`speedup`; none in round 1).
+- Also in the summary: `correct_rate`, `expected_seconds` (the mean over instances of the mean
+  time of correct runs), `expected_wall_seconds`, the categories' counts, `seconds_by_problem`,
+  `speedup_by_problem`, `max_rss_mb_max`. The summary kind `geomean` is new in `runner/steps.py`.
 
 Short runs vary most (up to ±20% in CPU time below a second, on a busy machine); the proposer is
 told to judge a change across instances.
@@ -104,8 +140,8 @@ told to judge a change across instances.
 The profiled run of each instance records where the CPU time went, symbolized with `addr2line`
 from the toolchain: self time by function (inlined functions apart, so a parser inlined into
 `read_graph` still shows), total time by function, self time by source line, and the hottest call
-paths (e.g. `main > read_graph > __isoc23_sscanf > __vfscanf`: 41% of the seed's time on
-`bad-rd`). The profiler is `runner.program.profiler`:
+paths (e.g. `main > read_graph > __isoc23_sscanf > __vfscanf`: 41% of a plain Bellman–Ford's time
+on a 1.5M-arc ladder). The profiler is `runner.program.profiler`:
 
 - `gperftools` (the shipped choice): `libprofiler.so` preloaded, 1000 samples per second of CPU
   time, whole stacks through libunwind. It needs no privilege. It writes its profile at exit, so a
@@ -116,43 +152,46 @@ paths (e.g. `main > read_graph > __isoc23_sscanf > __vfscanf`: 41% of the seed's
   perf` (or `auto`, which takes perf when it works). This path is implemented but could not be
   run here: try it on a round before relying on it.
 
-The program's build should keep `-g` (the seed's does) for source lines; it costs nothing at run
-time.
+A program's build should keep `-g` for source lines; it costs nothing at run time.
 
 ## The instances
 
-27 graphs in `jobs/` from SPLIB 1.4's generators (hard and square grids, random and acyclic
-networks, with potentials or with negative cycles), the BAD and AUG families of the negative-weight
-SSSP literature, and planted long, Hamiltonian and zero cycles hidden by random potentials:
-`datasets/negsssp/README.md` gives their sources, recipes and sizes. The graphs are built (254 MB,
-deterministic, checked against `MANIFEST.json`) and never tracked; the cards are.
+`data/` is the collection: 10 families (SPLIB 1.4's hard grids, acyclic, random-with-potentials
+and random-with-negative-cycles networks; BAD-BFCT and BAD-GOR; AUG-GOR and AUG-RD; planted hidden
+negative and zero cycles) at m ≈ 10⁴, 10⁵, 10⁶ and 10⁷ arcs, two instances of each: 80 graphs,
+3.3 GB. `train/` is what the search evaluates: the 20 graphs at m ≈ 10⁶ (hard links into data/).
+The proposer may read both, to test how its program scales on data/. `datasets/negsssp/README.md`
+gives their sources and recipes. The graphs are built (deterministic, checked against
+`MANIFEST.json`) and never tracked; the cards are.
 
-## Limits and settings to confirm
-
-Every one of these was chosen for this branch, not given by you: please confirm or change them
-(`workflows/workflow.yaml`).
+## Limits and settings
 
 | setting | value | what it does |
 | --- | --- | --- |
-| `limits.problem_timeout_seconds` | 300 | a run is stopped after 300 s of wall-clock time and counts as taking 300 s (the seed's slowest instance takes ~19 s) |
+| `limits.problem_timeout_seconds` | 300 | a run is stopped after 300 s of wall-clock time and counts as taking 300 s (confirmed 2026-10-31) |
 | scored time | CPU time | a run's time is its CPU time, not its wall-clock time (above) |
-| `limits.build_timeout_seconds` | 600 | a build is stopped after 600 s |
+| `limits.build_timeout_seconds` | 600 | a build (`sh build.sh`) is stopped after 600 s; the proposer's own session has no limit |
 | `run_program` `cpus` | 1 | one pinned core per run; more CPU time than wall time is CPU_RULE |
 | `evaluation.parallel` | 4 | runs at once (timing fidelity, above) |
 | `flows.search.variables.k` | 3 | timed runs per instance per round |
+| `flows.search.variables.rounds` | 200 | the proposer is never told it |
 | `runner.program.max_output_gib` | 4 | the largest file a program may write (a guard for the local disk) |
 | `run_program` `limits.memory_gib` | none | no memory limit (stiefel has 503 GB) |
 | network | off | for builds and runs (the proposer keeps its network and web search) |
-| `flows.search.variables.rounds` | 10 | as on matharena; the proposer is never told it |
+| checker | GPT-6.1 Sol, max, no network, read-only `src/` and `rationale.md` | the user's choice of model (2026-10-31) |
+| checker replies | 3 attempts | a reply without a valid verdict is asked again in a new session, then the step pauses (as matharena's judge) |
+| revisions | no limit | a rejected program is revised until the checker accepts it |
 
 ## Records
 
 `runs/search-negsssp/rounds/` (the proposer reads it): `index.md` and `index.json` (every
-round's figures and every run's cell), and per round `harness/`, `build/build-NNN/`,
-`proposal/rationale.md` and `evaluation/problem_<id>-cN/` with `result.json`, `solver-NNN/`
-(`result.json`, `check.json`, `stdout.txt`, `stderr.txt`, `output_head.txt`) and, for c1,
-`profile-NNN/`. A step's tries are numbered; a pause or a crash leaves an unfinished one, and the
-last counts. Everything else about records, pausing, continuing and the UI is as on matharena.
+round's figures and every run's cell), and per round `proposal/` (and `proposal-2/`, ... for
+revisions, each with `rationale.md`), `guarantee/` (and `guarantee-2/`, ...: the checker's
+sessions), `harness/`, `build/build-NNN/` and `evaluation/problem_<id>-cN/` with `result.json`,
+`solver-NNN/` (`result.json`, `check.json`, `stdout.txt`, `stderr.txt`, `output_head.txt`) and,
+for c1, `profile-NNN/`. A step's tries are numbered; a pause or a crash leaves an unfinished one,
+and the last counts. Everything else about records, pausing, continuing and the UI is as on
+matharena.
 
 ## What is kept from the harness search
 
@@ -160,7 +199,10 @@ The runner still holds the harness machinery (`run_harness`, the Codex episode, 
 the judge's ask steps), unused by this workflow; its tests use the harness searches' seeds as
 fixtures (`tests/harness_seeds/`). The research flow is kept, with a task about negative-weight
 shortest paths (`prompts/research_task.md`); `papers/` is empty until you run it (`run.py
-research`, paid). The calibrate flow, the judge, the base model and the MathArena data are gone.
+research`, paid). The calibrate flow, the judge, the base model, the seed and the MathArena data
+are gone. The UI's offline demo plays the proposer and the checker with stand-ins; its proposer's
+first program is a plain Bellman–Ford–Moore with a FIFO queue (`ui/demo/program/`), which the
+tests also use.
 
 ## Tests
 
@@ -171,10 +213,13 @@ MH_UI_STATE=<scratch folder> PYTHONPATH=runner .venv/bin/python -B -m unittest d
 ```
 
 `tests/test_program.py`: the launcher (what it times, the time limit, the core, no network, no
-secrets, the file limit), the checker on small graphs, the seed on small graphs and instances, a
-gperftools profile read and symbolized, `geomean`. `tests/test_shipped_workflow.py`: a clean
-`run.py check`, the proposer's prompt (the round but never how many, the rules) and what it may
-read, the result and summary formulas, the cards and graphs against the manifest, and two rounds
-of the search end to end on two small graphs with the UI demo's stand-in proposer and the real
-evaluator. The whole runner suite fails on the same 93 tests as the matharena checkout does
-(platform golden values and local-only files), and on no other.
+secrets, the file limit), the checker on small graphs, a plain Bellman–Ford on small graphs and
+instances, a gperftools profile read and symbolized, `geomean`. `tests/test_shipped_workflow.py`:
+a clean `run.py check`, the proposer's prompt (the round but never how many, the rules, the
+guarantee, the exploration) and what it may read, the checker's prompt, the reading of its verdict
+and the loop, the result and summary formulas, the cards and graphs of data/ and train/ against
+the manifest, and two rounds of the search end to end on two small graphs with the UI demo's
+stand-ins of the proposer and the checker (which rejects each round's first program once, so that
+it is revised in the same session) and the real evaluator. The whole runner suite fails on the same
+93 tests as the matharena checkout does (platform golden values and local-only files), and on no
+other.

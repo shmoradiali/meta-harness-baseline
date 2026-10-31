@@ -24,6 +24,7 @@ of `codex exec --json`. Which part it plays:
 * judge      - local tools are disabled: stand_in.judge_reply for a points judge, canned text
                for another plain ask (the proof audit); --output-schema uses stand_in.judged;
 * proposer   - inputs.json in the working folder has the step "proposal": stand_in.proposal;
+* checker    - the step "guarantee" (the code search's review of a program): stand_in.review;
 * researcher - the step "find_papers": stand_in.research writes a library into
                values["papers_dir"].
 
@@ -247,6 +248,11 @@ def ask_session(arguments, settings, prompt, workspace, step, values):
         stream.reasoning("**Checking the response**\n\nReading the supplied text.", 1.8)
         usage = {"input_tokens": len(prompt) // 4 + 600, "cached_input_tokens": 1024}
         usage.update(output_tokens=2600, reasoning_output_tokens=2000)
+    elif step == "guarantee":
+        stream.reasoning("**Checking the bound**\n\nEvery phase of the program against the guarantee.", 1.2)
+        response = stand_in.review(values, os.environ.get("MH_DEMO_STATE"))
+        usage = {"input_tokens": len(prompt) // 4 + 9000, "cached_input_tokens": 1024}
+        usage.update(output_tokens=1800, reasoning_output_tokens=1400)
     elif step == "proposal":
         if stand_in.outage(workspace, int(values.get("round") or 1)):
             body = {"type": "error", "status": 502, "error": {"message": "Bad gateway (demo)"}}

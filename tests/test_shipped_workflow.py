@@ -1,8 +1,11 @@
 """The shipped workflow of the code search (workflows/workflow.yaml), offline: a clean `run.py
-check`, what the proposer is told and may read, the result and summary formulas, the instances
-against datasets/negsssp/MANIFEST.json, and two rounds of the search end to end on two small
-graphs, with the web UI demo's stand-in proposer (ui/demo/fake_codex.py) and the real evaluator
-(the toolchain, bubblewrap and the checker: skipped without them). No model is called.
+check`, what the proposer is told and may read, the guarantee checker's prompt and the reading of
+its verdict, the result and summary formulas, the instances (data/, train/) against
+datasets/negsssp/MANIFEST.json, and two rounds of the search end to end on two small graphs, with
+the web UI demo's stand-ins of the proposer and the checker (ui/demo/fake_codex.py: round 1's
+program is the proposer's, there is no seed; the checker rejects each round's first program once,
+so the proposer revises it in its session) and the real
+evaluator (the toolchain, bubblewrap and the checker: skipped without them). No model is called.
 
     PYTHONPATH=runner:tests .venv/bin/python -B -m unittest test_shipped_workflow
 """
@@ -28,7 +31,9 @@ SHIPPED = ROOT / "workflows" / "workflow.yaml"
 PYTHON = ROOT / ".venv" / "bin" / "python"
 TOOLCHAIN = Path("~/.local/share/mhc-toolchain").expanduser()
 CHECKER = ROOT / "datasets" / "negsssp" / "bin" / "check"
-JOBS = ROOT / "jobs"
+TRAIN = ROOT / "train"
+DATA = ROOT / "data"
+MANIFEST = ROOT / "datasets" / "negsssp" / "MANIFEST.json"
 
 
 def shipped():
@@ -47,9 +52,9 @@ class ShippedCheckTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         report = json.loads(done.stdout)
         self.assertEqual(report.get("warnings"), [], report.get("warnings"))
-        cards = [path for path in JOBS.glob("*.md") if path.name != "README.md"]
-        self.assertEqual(len(cards), len(json.loads((ROOT / "datasets" / "negsssp" / "MANIFEST.json")
-                                                    .read_text())["instances"]))
+        cards = [path for path in TRAIN.glob("*.md") if path.name != "README.md"]
+        entries = json.loads(MANIFEST.read_text())["instances"].values()
+        self.assertEqual(len(cards), sum(1 for entry in entries if entry["train"]))
         self.assertEqual(shipped().flows["search"]["variables"]["k"], 3)
 
 
@@ -57,8 +62,9 @@ class ProposerTests(unittest.TestCase):
     def rendered(self, round_number=4):
         wf = shipped()
         values = {"task": wf.texts["research_task"].strip(), "round": round_number,
-                  "records": "/R", "problems": "/P", "checker": "/C", "toolchain": "/T",
-                  "papers": "/A", "runner": "/U",
+                  "records": "/R", "problems": "/P", "data": "/D", "checker": "/C", "toolchain": "/T",
+                  "papers": "/A", "runner": "/U", "guarantee": wf.texts["guarantee"].strip(),
+                  "feedback": "",
                   "time_limit_seconds": wf.sections["limits"]["problem_timeout_seconds"],
                   "build_timeout_seconds": wf.sections["limits"]["build_timeout_seconds"],
                   "k": wf.flows["search"]["variables"]["k"]}
@@ -70,7 +76,8 @@ class ProposerTests(unittest.TestCase):
         text = self.rendered()
         self.assertTrue(text.startswith("Round 4. Your task:"), text[:80])
         self.assertIn("no fixed last round", text)
-        for words in (" of 10", "the last round", "final round", "{rounds}", "handed over"):
+        for words in (" of 10", " of 200", "the last round", "final round", "{rounds}", "handed over",
+                      "seed"):
             self.assertNotIn(words, text)
 
     def test_the_prompt_states_the_rules_the_evaluator_applies(self):
@@ -79,20 +86,79 @@ class ProposerTests(unittest.TestCase):
         for words in (f"time limit of {wf.sections['limits']['problem_timeout_seconds']} seconds",
                       f"after {wf.sections['limits']['build_timeout_seconds']} seconds",
                       "one CPU core", "without network", "`solver INPUT OUTPUT`", "/C/check",
-                      "geometric mean", "profile.txt", "rationale.md", "/T"):
+                      "geometric mean", "profile.txt", "rationale.md", "/T", "/D",
+                      "O((m + n) · polylog(n) · log W)", "a reviewer reads src/ and rationale.md",
+                      "6. Guarantee", "geomean_seconds", "possibly more than a hundred",
+                      "differ substantially", "none yet in round 1"):
             self.assertIn(words, text)
         self.assertNotIn("{", text.replace("{id}", ""))  # every placeholder filled
 
     def test_the_proposer_reads_what_it_needs_and_keeps_the_network(self):
         step = shipped().steps["proposal"]
         self.assertTrue(step["network"])
-        self.assertEqual(step["reads"], ['folders.run + "/rounds"', "folders.problems",
+        self.assertEqual(step["reads"], ['folders.run + "/rounds"', "folders.problems", "folders.data",
                                          "folders.checker", "folders.toolchain", "folders.papers",
                                          "folders.runner"])
         self.assertEqual(step["must_exist"], ['proposal.workspace + "/src/build.sh"'])
         never = shipped().runner["never_readable"]
         for path in ("~/.config/meta-harness", "~/.codex", "/home/jyonggang/meta-harness-matharena"):
             self.assertIn(path, never)
+
+
+class CheckerTests(unittest.TestCase):
+    """The guarantee check: its prompt, what makes a reply valid, and how its verdict becomes the
+    proposer's revision prompt (or the evaluation)."""
+
+    def test_the_prompts_name_the_guarantee_and_the_earlier_reasons(self):
+        wf = shipped()
+        guarantee = wf.texts["guarantee"].strip()
+        self.assertIn("O((m + n) · polylog(n) · log W)", guarantee)
+        self.assertIn("any fixed power of log n", guarantee)
+        step = wf.steps["guarantee"]
+        self.assertEqual((step["model"], step["network"], step["writes"]), ("checker", False, []))
+        self.assertEqual(wf.models["checker"]["model"], "gpt-6.1-sol")
+        self.assertEqual(wf.models["checker"]["effort"], "max")
+        names = {**wf.sections, "proposal": {"workspace": "/W"}, "feedback": "", "round": 2}
+        values = {key: formula(text, names) for key, text in step["values"].items()}
+        self.assertEqual((values["src"], values["rationale"]), ("/W/src", "/W/rationale.md"))
+        self.assertEqual(values["previous"], "")
+        prompt = workflow.render(wf.texts["checker_prompt"], values)
+        self.assertIn(guarantee, prompt)
+        self.assertNotIn("{", prompt)
+        again = {key: formula(text, {**names, "feedback": "The loop in main has no bound."})
+                 for key, text in step["values"].items()}
+        self.assertIn("The loop in main has no bound.", again["previous"])
+        revision = workflow.render(wf.texts["proposer_revision"], {"feedback": "The loop in main has no bound."})
+        self.assertTrue(revision.startswith("The reviewer found"))
+        self.assertIn("The loop in main has no bound.", revision)
+
+    def test_a_reply_and_its_verdict(self):
+        step = shipped().steps["guarantee"]
+        cases = {
+            "<verdict>accept</verdict>": (True, ""),
+            "<think>maybe <verdict>reject</verdict></think>\n<verdict>Accept</verdict>": (True, ""),
+            "<verdict>reject</verdict>\n<reasons>\n solve.cpp: no bound \n</reasons>": (True, "solve.cpp: no bound"),
+            "<verdict>reject</verdict>": (False, None),
+            "<verdict>accept</verdict><verdict>reject</verdict>": (False, None),
+            "It is fine.": (False, None),
+        }
+        for reply, (valid, feedback) in cases.items():
+            with self.subTest(reply):
+                self.assertEqual(bool(formula(step["valid"], {"reply": reply})), valid)
+                if valid:
+                    found = formula(step["set"]["feedback"], {"guarantee": {"text": reply}})
+                    self.assertEqual(found, feedback)
+
+    def test_the_loop(self):
+        flow = shipped().flows["search"]
+        nodes = flow["nodes"]
+        self.assertEqual(nodes["propose"]["next"], "check")
+        self.assertEqual(nodes["check"]["next"], [{"if": "feedback", "go": "revise", "label": "rejected"},
+                                                  {"go": "evaluate", "label": "accepted"}])
+        self.assertEqual((nodes["revise"]["steps"], nodes["revise"]["next"]), (["proposal"], "check"))
+        self.assertEqual(flow["variables"]["feedback"], "")
+        proposal = shipped().steps["proposal"]
+        self.assertEqual(proposal["move_aside_if"], "not feedback")
 
 
 class ResultTests(unittest.TestCase):
@@ -102,7 +168,7 @@ class ResultTests(unittest.TestCase):
         wf = shipped()
         step = next(s for s in wf.steps["evaluation"]["do"] if s["id"] == "result")
         names = {**wf.sections, "problem": {"id": "x-c1", "base": "x", "rep": 1},
-                 "solver": solver, "seed_seconds": {"x": base} if base else {},
+                 "solver": solver, "base_seconds": {"x": base} if base else {},
                  "profile": {"profile": profile}}
         for key, text in step["compute"].items():
             names[key] = formula(text, names)
@@ -149,57 +215,75 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(summary["correct_rate"], 0.75)
         self.assertEqual(summary["expected_seconds"], 2.5)  # (1 + 4) / 2, correct runs only
         self.assertEqual(summary["seconds_by_problem"], {"a": 1.0, "b": 152.0})
+        self.assertAlmostEqual(summary["geomean_seconds"], math.sqrt(1.0 * math.sqrt(4.0 * 300.0)), places=3)
         self.assertEqual((summary["pass"], summary["wrong"], summary["solved"]), (3, 1, 2))
         # Round 1's means become the base of every later speedup.
-        rule = evaluation["set"]["seed_seconds"]
-        names = {"evaluation": summary, "seed_seconds": {"old": 1}}
+        rule = evaluation["set"]["base_seconds"]
+        names = {"evaluation": summary, "base_seconds": {"old": 1}}
         self.assertEqual(formula(rule, {**names, "round": 1}), summary["seconds_by_problem"])
         self.assertEqual(formula(rule, {**names, "round": 2}), {"old": 1})
 
 
 class DataTests(unittest.TestCase):
     def test_the_cards_and_graphs_are_the_manifests(self):
-        manifest = json.loads((ROOT / "datasets" / "negsssp" / "MANIFEST.json").read_text())["instances"]
-        cards = {path.stem for path in JOBS.glob("*.md") if path.name != "README.md"}
-        self.assertEqual(cards, set(manifest))
-        for name, entry in manifest.items():
-            card = (JOBS / f"{name}.md").read_text()
+        manifest = json.loads(MANIFEST.read_text())
+        instances = manifest["instances"]
+        self.assertEqual(len(instances), 80)  # 10 families x 4 scales x 2
+        self.assertEqual({entry["scale"] for entry in instances.values()}, {"1e4", "1e5", "1e6", "1e7"})
+        train = {name for name, entry in instances.items() if entry["train"]}
+        self.assertEqual(train, {name for name, entry in instances.items()
+                                 if entry["scale"] == manifest["train_scale"] == "1e6"})
+        for folder, names in ((DATA, set(instances)), (TRAIN, train)):
+            cards = {path.stem for path in folder.glob("*.md") if path.name != "README.md"}
+            self.assertEqual(cards, names, folder)
+            self.assertEqual((folder / "README.md").read_bytes(),
+                             (ROOT / "datasets" / "negsssp" / "README-instances.md").read_bytes())
+        for name, entry in instances.items():
+            card = (DATA / f"{name}.md").read_text()
             self.assertIn(f"{entry['n']} nodes, {entry['m']} arcs, source {entry['source']}", card)
-            graph = JOBS / f"{name}.sp"
-            if graph.is_file():
+            self.assertLess(abs(entry["m"] - float(entry["scale"])) / float(entry["scale"]), 0.2, name)
+            graph = DATA / f"{name}.sp"
+            if graph.is_file() and entry["m"] <= 1_000_000:  # the 10^7 ones take long to hash
                 self.assertEqual(hashlib.sha256(graph.read_bytes()).hexdigest(), entry["sha256"], name)
+            if entry["train"] and graph.is_file():
+                self.assertTrue((TRAIN / f"{name}.sp").samefile(graph) or
+                                (TRAIN / f"{name}.sp").read_bytes() == graph.read_bytes(), name)
 
 
 @unittest.skipUnless((TOOLCHAIN / "bin" / "g++").is_file() and shutil.which("bwrap")
                      and CHECKER.is_file(),
                      "needs the toolchain, bubblewrap and the built checker (datasets/negsssp/build.py)")
 class EndToEndTests(unittest.TestCase):
-    """Two rounds: the seed, then the demo's stand-in proposer (which only changes build.sh's
-    optimization flags), each built, run k = 2 times per instance, checked and profiled."""
+    """Two rounds of the demo's stand-in proposer (round 1: a plain Bellman-Ford-Moore program;
+    round 2: the same with other optimization flags), each checked by the stand-in checker (which
+    rejects the first version once), built, run k = 2 times per instance, checked and profiled."""
 
     def test_two_rounds_of_the_search(self):
         base = Path(tempfile.mkdtemp(prefix="mhc-e2e-"))
         try:
             jobs = base / "jobs"
             jobs.mkdir()
-            shutil.copy(JOBS / "README.md", jobs)
+            (base / "data").mkdir()
+            shutil.copy(ROOT / "datasets" / "negsssp" / "README-instances.md", jobs / "README.md")
             (jobs / "small.md").write_text("# small\n\nA small graph.\n")
             (jobs / "small.sp").write_text("p sp 4 4\nn 1\na 1 2 -1\na 2 3 2\na 1 3 5\na 3 4 -3\n")
             (jobs / "cycle.md").write_text("# cycle\n\nA negative cycle.\n")
             (jobs / "cycle.sp").write_text("p sp 3 3\nn 1\na 1 2 1\na 2 3 -2\na 3 2 1\n")
             data = yaml.safe_load(SHIPPED.read_text())
-            data["folders"].update(run=str(base / "run"), problems=str(jobs),
+            data["folders"].update(run=str(base / "run"), problems=str(jobs), data=str(base / "data"),
                                    checker=str(CHECKER.parent), papers=str(base / "papers"),
                                    papers_archive=str(base / "archive"), research=str(base / "research"),
                                    runner=str(ROOT / "runner"), toolchain=str(TOOLCHAIN))
             (base / "papers").mkdir()
-            data["models"]["proposer"].update(
-                command=[sys.executable, "-B", str(ROOT / "ui" / "demo" / "fake_codex.py")],
-                stand_in=True)
-            for key in ("api_key", "api_url", "api_header"):
-                data["models"]["proposer"].pop(key, None)
-            data["flows"]["search"]["variables"].update(rounds=2, k=2,
-                                                        seed_program=str(ROOT / "seeds" / "baseline"))
+            for name in ("proposer", "checker"):
+                data["models"][name].update(
+                    command=[sys.executable, "-B", str(ROOT / "ui" / "demo" / "fake_codex.py")],
+                    stand_in=True, sub_agents=False,
+                    env={"MH_DEMO_STATE": str(base / "state"), "MH_DEMO_SPEED": "0",
+                         "MH_DEMO_SCENARIO": "rejectonce"})
+                for key in ("api_key", "api_url", "api_header"):
+                    data["models"][name].pop(key, None)
+            data["flows"]["search"]["variables"].update(rounds=2, k=2)
             for text in data["texts"].values():
                 if isinstance(text, dict) and "file" in text:
                     text["file"] = str((SHIPPED.parent / text["file"]).resolve())
@@ -212,7 +296,7 @@ class EndToEndTests(unittest.TestCase):
             self.assertEqual([f["correct_rate"] for f in figures], [1.0, 1.0])
             self.assertIsNone(figures[0]["speedup"])
             self.assertGreater(figures[1]["speedup"], 0)
-            self.assertEqual(index["rounds"][0]["set"]["seed_seconds"].keys(), {"small", "cycle"})
+            self.assertEqual(index["rounds"][0]["set"]["base_seconds"].keys(), {"small", "cycle"})
             rounds = base / "run" / "rounds"
             self.assertIn("-O3", (rounds / "02" / "harness" / "build.sh").read_text())
             run = rounds / "02" / "evaluation" / "problem_cycle-c1"
@@ -223,6 +307,27 @@ class EndToEndTests(unittest.TestCase):
             self.assertFalse((rounds / "02" / "evaluation" / "problem_cycle-c2" / "profile-001").exists())
             prompt = (rounds / "02" / "proposal" / "call-001" / "prompt.txt").read_text()
             self.assertTrue(prompt.startswith("Round 2. Your task:"))
+            # Round 1's program is the proposer's (no seed), from the same prompt.
+            first_prompt = (rounds / "01" / "proposal" / "call-001" / "prompt.txt").read_text()
+            self.assertTrue(first_prompt.startswith("Round 1. Your task:"))
+            self.assertEqual((rounds / "01" / "harness" / "solver.cpp").read_bytes(),
+                             (ROOT / "ui" / "demo" / "program" / "solver.cpp").read_bytes())
+            # In each round the checker rejected the first program, the proposer revised it in the
+            # same session (src/ kept), and the checker accepted the revision.
+            sessions = []
+            for number in ("01", "02"):
+                first = json.loads((rounds / number / "guarantee.json").read_text())
+                self.assertIn("<verdict>reject</verdict>", first["outputs"]["text"])
+                revision = (rounds / number / "proposal-2" / "call-001" / "prompt.txt").read_text()
+                self.assertTrue(revision.startswith("The reviewer found"), revision[:200])
+                self.assertIn("no bound below O(nm)", revision)
+                sessions += [json.loads((rounds / number / name / "session.json").read_text())["id"]
+                             for name in ("proposal", "proposal-2")]
+                self.assertFalse(list((rounds / number / "proposal-2").glob("set-aside-*")))
+                second = json.loads((rounds / number / "guarantee-2.json").read_text())
+                self.assertEqual(second["outputs"]["text"].strip(), "<verdict>accept</verdict>")
+                self.assertFalse((rounds / number / "guarantee-3").exists())
+            self.assertEqual(len(set(sessions)), 1)  # one proposer thread across rounds and revisions
         finally:
             shutil.rmtree(base, ignore_errors=True)
 

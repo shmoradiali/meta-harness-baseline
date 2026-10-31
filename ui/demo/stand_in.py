@@ -442,6 +442,10 @@ def public_record(past):
 
 
 # --------------------------------------------------------------------------------- the proposer
+# The code search's first program, which the proposer stand-in writes in round 1.
+FIRST_PROGRAM = Path(__file__).resolve().parent / "program"
+
+
 def proposal(values, work, ultracode):
     """The script of the proposer's session: (steps, final message). It reads inputs.json, the run
     index and the last round's harness and one of its public records, and writes src/ (that
@@ -461,6 +465,13 @@ def proposal(values, work, ultracode):
     if (records / "index.md").is_file():
         steps.append(read(records / "index.md", "The run index lists every round and problem."))
     files = harness_files(last["harness"]) if last else {}
+    if last is None and "toolchain" in values:
+        # The code search's round 1 (it has no seed): the demo's own first program, a plain
+        # Bellman-Ford-Moore (program/).
+        files = harness_files(FIRST_PROGRAM)
+        steps += [put(work / "src" / name, text) for name, text in sorted(files.items())]
+        steps += [put(work / "rationale.md", first_rationale(number)), shell("sh -n src/build.sh")]
+        return steps, f"Wrote src/ ({', '.join(sorted(files))}) and rationale.md for round {number}."
     if last and "build.sh" in files:
         # A program (the code search): the last round's, built with other optimization flags.
         steps.append(read(last["harness"] / "build.sh", f"Round {last['number']}'s build."))
@@ -500,6 +511,18 @@ def with_faster_flags(build, number):
     return build.rstrip("\n") + f"\n# round {number} (offline demo)\n"
 
 
+def first_rationale(number):
+    """rationale.md of the code search's first program."""
+    return "\n\n".join([
+        f"# Round {number} (offline demo)",
+        "Started from: nothing (the first round).",
+        "## The program\n\nBellman-Ford-Moore with a FIFO queue and a periodic cycle check of the "
+        "parent graph (src/solver.cpp).",
+        "## Tests\n\n`sh -n src/build.sh` printed nothing. The demo proposer does not build the program.",
+        "## Guarantee\n\nNone: O(nm) in the worst case (offline demo).",
+    ]) + "\n"
+
+
 def program_rationale(number, last, past):
     """rationale.md of a program's round (the code search)."""
     return "\n\n".join([
@@ -510,6 +533,23 @@ def program_rationale(number, last, past):
         "## Expected effect\n\nThe same outputs, a little faster.",
         "## Tests\n\n`sh -n src/build.sh` printed nothing. The demo proposer does not build the program.",
     ]) + "\n"
+
+
+def review(values, state):
+    """The code search's guarantee checker: it accepts every program; with the scenario rejectonce
+    it rejects the first check of each round (a marker in `state`, MH_DEMO_STATE), so that the
+    proposer revises its program once in the same session. The round is the one the program's
+    rationale.md names (the proposer stand-in's first line: "# Round N")."""
+    found = re.search(r"Round (\d+)", read_text(Path(values.get("rationale") or ""), cut=2000) or "")
+    number = int(found.group(1)) if found else 0
+    if scenario("rejectonce") and state:
+        marker = Path(state) / f"rejected-round-{number}"
+        if not marker.exists():
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("1", encoding="utf-8")
+            return ("<verdict>reject</verdict>\n<reasons>solver.cpp, main: the FIFO relaxation loop has no "
+                    "bound below O(nm) (offline demo).</reasons>")
+    return "<verdict>accept</verdict>"
 
 
 def rationale(number, last, past):

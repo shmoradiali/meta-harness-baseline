@@ -147,7 +147,7 @@ function drawTable() {
 function emptyIntro() {
   const canAdd = !data.read_only;
   const intro = data.mode === 'unset'
-    ? emptyState('No problem folder is configured', 'Set folders.problems in Settings. The shipped workflow files use ../jobs, the folder jobs/ in this repository.',
+    ? emptyState('No problem folder is configured', 'Set folders.problems in Settings. The shipped workflow uses ../train, the folder train/ in this repository.',
       button({ label: 'Open Settings', icon: 'settings', tip: 'Go to the Settings page.', onClick: () => navigate('settings') }))
     : emptyState('No problems yet', 'Each problem is one file in this folder. Add the first one here, or copy files into the folder and press Refresh.',
       canAdd ? button({ label: 'Add problem', icon: 'plus', kind: 'primary', tip: 'Write a new problem file into the problem folder.', onClick: startAdd }) : null);

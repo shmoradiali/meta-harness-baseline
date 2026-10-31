@@ -425,12 +425,14 @@ ran) ended when its event stream did: a later call resumed it.
 of its models (`ui/demo/`), in its own folder under `runs/ui-demo/`: a copy of the shipped file with the Settings splice
 applied (every model's command a stand-in and its timeout 600 s, the Codex ones marked `stand_in: true`; their `api_key`,
 `api_url` and `api_header` left out, as a stand-in calls no provider, and their `sub_agents` off but at the effort ultra; the
-folders `run`, `problems`, `papers`, `papers_archive` and `research` the demo's own, the others, the checker, the programs'
-toolchain and the runner, the repository's or the machine's; the seed `seeds/baseline`, k = 2, a 60 s time limit, the rounds
-and the runs at once the dialog chose), the prompt files copied beside it (editing a prompt there never changes the
-repository's), and up to three small instances copied from the repository's `jobs/` (`planted-few`, `grid-nhard-256`,
-`bad-gor`: each one's card and graph, with `jobs/README.md`; they and the checker are built by `datasets/negsssp/build.py`,
-and the demo says so when they are not). The programs are real: each round builds its program and runs it, timed, checked
+folders `run`, `problems`, `data`, `papers`, `papers_archive` and `research` the demo's own, the others, the checker, the
+programs' toolchain and the runner, the repository's or the machine's; no seed (round 1's program is the stand-in proposer's, `ui/demo/program`), k = 2, a 60 s time limit,
+the rounds and the runs at once the dialog chose), the prompt files copied beside it (editing a prompt there never changes the
+repository's), and up to three small instances copied from the repository's `data/` (`planted-long-1e4-1`,
+`grid-nhard-1e4-1`, `bad-gor-1e4-1`, m about 10^4: each one's card and graph, with `README.md`), which the demo evaluates
+(its `jobs/`) and gives as its collection (its `data/`); they and the checker are built by `datasets/negsssp/build.py`, and
+the demo says so when they are not. Every model is a stand-in, the guarantee checker too (`stand_in.review`: it accepts;
+with MH_DEMO_SCENARIO=rejectonce it rejects each round's first program once, so the proposer revises it). The programs are real: each round builds its program and runs it, timed, checked
 and profiled, in the program steps' sandbox, with the real toolchain (`runner.program`). The Codex stand-in plays the proposer
 (`stand_in.proposal`: it reads `inputs.json`, the run index and the last round's program, and writes that program with
 `build.sh`'s `-O2` changed to `-O3 -march=native`, and a rationale) and the researcher (it fills `papers/` with `keep top N`

@@ -162,7 +162,7 @@ export async function render(container) {
         h('ol', { class: 'steps' },
           h('li', null, h('div', null, b('System: '), 'make sure "Python for run.py" says Ready, and check the versions of codex and claude.')),
           h('li', null, h('div', null, b('Try the offline demo '), 'to see every page filled in without any model call.')),
-          h('li', null, h('div', null, b('Problems: '), 'one file per problem in jobs/ and, if you have them, reference answers in answers/.')),
+          h('li', null, h('div', null, b('Problems: '), 'one card per instance in train/ (with its graph), and the whole collection in data/.')),
           h('li', null, h('div', null, b('Settings: '), 'read the workflow file: its comments explain every value. Change models, limits or texts there; saving keeps every other byte.')),
           h('li', null, h('div', null, b('Overview: '), '"Check setup", then "Start research" if you want a fresh library, then "Start search" (or Continue).')),
           h('li', null, h('div', null, b('Rounds and the LLM ledger: '), 'read how each problem went in each round, and what every call was sent and returned.'))),

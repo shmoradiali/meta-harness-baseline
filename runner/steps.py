@@ -1477,7 +1477,10 @@ def ask_plan(step, context, name, folder, model_name, model):
         ultracode=bool(step.get("ultracode", False)),
         network=bool(step.get("network", False)),
         resume_session=resume_session,
-        move_aside=list(step.get("move_aside") or []),
+        # move_aside_if: the names go aside only when it holds (a revision of the same work in
+        # the same session keeps them).
+        move_aside=list(step.get("move_aside") or [])
+        if step.get("move_aside_if") is None or formula(step["move_aside_if"], scope) else [],
         saved=saved if isinstance(saved, dict) and saved.get("id") else None,
         session_scope=session_scope,
         prior_folders=prior_folders,

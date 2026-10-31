@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Builds the negative-weight shortest-path instances in jobs/ and the evaluator's checker.
+"""Builds the negative-weight shortest-path instances (data/ and train/) and the evaluator's checker.
 
-    python3 datasets/negsssp/build.py [--jobs DIR] [--only ID ...] [--record]
+    python3 datasets/negsssp/build.py [--data DIR] [--train DIR] [--only ID|SCALE ...] [--record]
 
-Each instance is jobs/<id>.sp (the graph, git-ignored, built here) and jobs/<id>.md (its card,
-tracked: family, recipe, size). The graphs come from SPLIB 1.4's generators (splib/, by Cherkassky,
+data/ is the collection: every family at every scale (m, the number of arcs, about 10^4, 10^5,
+10^6 and 10^7), two instances of each. train/ is what the search evaluates: the instances of one
+scale (TRAIN_SCALE, 10^6), as second names (hard links) of data/'s files. Each instance is
+<id>.sp (the graph, git-ignored, built here) and <id>.md (its card, tracked: family, scale,
+recipe, size), with id <family>-<scale>-<instance>; README.md beside them (README-instances.md
+here) states the problem. The graphs come from SPLIB 1.4's generators (splib/, by Cherkassky,
 Goldberg and Radzik, compiled here with the toolchain's gcc) and from the generators below (the
 "BAD" families of Cherkassky, Georgiadis, Goldberg, Tarjan and Werneck 2009 as Cassis, Karrenbauer,
 Nusser and Rinaldi describe them (SEA 2025, appendix A), their "AUG" variants, and planted negative
@@ -19,8 +23,10 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -299,103 +305,108 @@ FAMILIES = {
                   "each node with 5 arcs of length -10000 .. -1000 to the layer 5 ahead.",
     "acyc-neg": "SPACYC acyclic random networks with negative lengths (Cherkassky, Goldberg and "
                 "Radzik 1996): a path through every node and random forward arcs, lengths -10000 .. 0.",
-    "acyc-mix": "SPACYC acyclic random networks with lengths of both signs (Cherkassky, Goldberg "
-                "and Radzik 1996: the P2N family).",
     "rand-pot": "SPRAND random networks (a cycle through every node and random arcs) whose "
                 "positive lengths are changed by random node potentials, so that many are "
                 "negative and no cycle is (Cherkassky, Goldberg and Radzik 1996: the P family).",
     "rand-nc": "SPRAND random networks with lengths of both signs: negative cycles abound "
                "(Cherkassky and Goldberg 1999: the Rand-5 family).",
-    "grid-sq-nc": "SPGRID square grids whose in-layer arcs may be negative: many short negative "
-                  "cycles (in the style of Cherkassky and Goldberg 1999's SQNC grids).",
     "bad-bfct": "BAD-BFCT (Cherkassky, Georgiadis, Goldberg, Tarjan and Werneck 2009): a path, "
                 "every third node of it to a hub, the hub to many leaves; all arcs -1.",
     "bad-gor": "BAD-GOR (same source): a path whose nodes reach a hub through ever better arcs, "
                "the hub to many leaves.",
-    "bad-rd": "BAD-RD (same source): a ladder of 0, -1 and -2 arcs.",
-    "bad-rdb": "BAD-RDB (same source): BAD-RD whose upper nodes all lead to a hub with many leaves.",
-    "bad-dfs": "BAD-DFS (same source): a two-row ladder, all arcs -1.",
-    "aug": "An AUG variant (Cassis, Karrenbauer, Nusser and Rinaldi, SEA 2025) of a BAD graph: "
-           "nodes renumbered at random and five times as many random arcs of one large length, "
-           "which make cycles but no negative one.",
-    "planted": "A random network (SPRAND, or an SPGRID grid) with planted cycles of length 0 "
-               "but one arc of -1 or 0 each, whose lengths are then changed by random node "
-               "potentials and whose arcs are shuffled (in the style of Cherkassky and Goldberg "
-               "1999's families with few long or Hamiltonian negative cycles).",
+    "aug-gor": "AUG-GOR (Cassis, Karrenbauer, Nusser and Rinaldi, SEA 2025): BAD-GOR with its "
+               "nodes renumbered at random and five times as many random arcs of one large length, "
+               "which make cycles but no negative one.",
+    "aug-rd": "AUG-RD (same source): BAD-RD, a ladder of 0, -1 and -2 arcs, renumbered and "
+              "augmented the same way.",
+    "planted-long": "An SPRAND network with one planted cycle of zero-length arcs but one of -1 "
+                    "(a negative cycle of n/256 nodes), whose lengths are then changed by random "
+                    "node potentials and whose arcs are shuffled (in the style of Cherkassky and "
+                    "Goldberg 1999's families with few long negative cycles).",
+    "planted-zero": "The same with a cycle of length 0: no negative cycle, but one that a "
+                    "careless test would take for one.",
 }
+# The scales of the collection (data/): m, the number of arcs, about 10^4 .. 10^7, and two
+# instances of each family at each scale. train/, which the search evaluates, is one scale.
+SCALES = {"1e4": 10_000, "1e5": 100_000, "1e6": 1_000_000, "1e7": 10_000_000}
+REPLICAS = 2
+TRAIN_SCALE = "1e6"
 
 
-def splib_recipe(family, generator, *args):
-    words = f"{generator} " + " ".join(map(str, args))
-    return family, words, lambda: splib_lines(generator, args)
+def relabeled(graph, rng):
+    """The same graph with its nodes renumbered at random (a second instance of a family that
+    has no randomness of its own)."""
+    label = list(range(1, graph.n + 1))
+    rng.shuffle(label)
+    label = [0] + label
+    graph.tails = [label[u] for u in graph.tails]
+    graph.heads = [label[v] for v in graph.heads]
+    graph.source = label[graph.source]
+    return graph
 
 
-def python_recipe(family, words, build):
-    return family, words, lambda: text(build())
+def planted_rand(n, m, seed, length, total, bound=1_000_000):
+    """SPRAND (n nodes, m - length arcs, lengths 0 .. 32000) and one planted cycle of `length`
+    nodes and length `total`, behind random potentials, arcs shuffled."""
+    graph = splib("sprand", n, m - length, seed, "-ll32000", "-cl1")
+    graph = planted(graph, Random(seed), 1, length, total)
+    return shuffled(potentials(graph, Random(seed + 1), bound), Random(seed + 2))
 
 
-def aug_of(bad, k, seed):
-    return lambda: augmented(bad(k), Random(seed))
+def recipe(family, m, replica, seed):
+    """(the words for the card, a function that builds the file's bytes) of one instance of a
+    family with about m arcs; `seed` is odd (SPLIB's generators want an odd seed)."""
+    def splib_words(generator, *args):
+        return f"{generator} " + " ".join(map(str, args)), lambda: splib_lines(generator, args)
+
+    def python_words(words, build):
+        return words, lambda: text(build())
+
+    if family == "grid-nhard":
+        return splib_words("spgrid", max(8, round(m / 254.3)), 32, seed, *NH)
+    if family == "acyc-neg":
+        return splib_words("spacyc", m // 16, m, seed, "-lm-10000", "-ll0", "-cl-1")
+    if family == "rand-pot":
+        return splib_words("sprand", m // 4, m, seed, "-pl1000000", "-cl1")
+    if family == "rand-nc":
+        return splib_words("sprand", m // 5, m, seed, "-lm-4000", "-ll32000")
+    if family in ("bad-bfct", "bad-gor"):
+        build, k = (bad_bfct, (m + 3) // 5) if family == "bad-bfct" else (bad_gor, (m + 1) // 3)
+        if replica == 1:
+            return python_words(f"{build.__name__}(k={k})", lambda: build(k))
+        return python_words(f"relabeled({build.__name__}(k={k}), seed {seed})",
+                            lambda: relabeled(build(k), Random(seed)))
+    if family in ("aug-gor", "aug-rd"):
+        build = bad_gor if family == "aug-gor" else bad_rd
+        k = m // 18  # either has about 3k arcs, and augmented adds five times as many
+        return python_words(f"augmented({build.__name__}(k={k}), seed {seed})",
+                            lambda: augmented(build(k), Random(seed)))
+    if family in ("planted-long", "planted-zero"):
+        n = m // 4
+        length, total = max(16, n // 256), (-1 if family == "planted-long" else 0)
+        return python_words(f"sprand {n} {m - length} {seed} -ll32000 -cl1; 1 cycle of {length} "
+                            f"nodes, length {total}; potentials 0 .. 1000000",
+                            lambda: planted_rand(n, m, seed, length, total))
+    raise ValueError(f"no family {family}")
 
 
-def planted_rand(n, m, seed, cycles, length, total, bound=1_000_000):
-    def build():
-        graph = splib("sprand", n, m, seed, "-ll32000", "-cl1")
-        graph = planted(graph, Random(seed), cycles, length, total)
-        return shuffled(potentials(graph, Random(seed + 1), bound), Random(seed + 2))
-    return build
+def instances():
+    """{id: (family, scale, replica, card words, build)}: every family at every scale, twice;
+    <family>-<scale>-<replica>, e.g. bad-gor-1e6-2."""
+    found = {}
+    for index, family in enumerate(FAMILIES):
+        for power, (scale, m) in enumerate(SCALES.items()):
+            for replica in range(1, REPLICAS + 1):
+                seed = 2 * (1000 * index + 10 * power + replica) + 1
+                words, build = recipe(family, m, replica, seed)
+                found[f"{family}-{scale}-{replica}"] = (family, scale, replica, words, build)
+    return found
 
 
-def planted_grid(x, y, seed, cycles, length, total, bound=1_000_000):
-    def build():
-        graph = splib("spgrid", x, y, seed, "-cl32000", "-cm0")
-        graph = planted(graph, Random(seed), cycles, length, total)
-        return shuffled(potentials(graph, Random(seed + 1), bound), Random(seed + 2))
-    return build
-
-
-INSTANCES = {
-    "grid-nhard-256": splib_recipe("grid-nhard", "spgrid", 256, 32, 111, *NH),
-    "grid-nhard-512": splib_recipe("grid-nhard", "spgrid", 512, 32, 211, *NH),
-    "grid-nhard-1024": splib_recipe("grid-nhard", "spgrid", 1024, 32, 311, *NH),
-    "acyc-neg-8k": splib_recipe("acyc-neg", "spacyc", 8192, 131072, 561, "-lm-10000", "-ll0", "-cl-1"),
-    "acyc-neg-16k": splib_recipe("acyc-neg", "spacyc", 16384, 262144, 661, "-lm-10000", "-ll0", "-cl-1"),
-    "acyc-neg-32k": splib_recipe("acyc-neg", "spacyc", 32768, 524288, 761, "-lm-10000", "-ll0", "-cl-1"),
-    "acyc-mix-3k": splib_recipe("acyc-mix", "spacyc", 16384, 262144, 961, "-lm-3000", "-ll7000"),
-    "acyc-mix-6k": splib_recipe("acyc-mix", "spacyc", 16384, 262144, 663, "-lm-6000", "-ll4000"),
-    "rand-pot-128k": splib_recipe("rand-pot", "sprand", 131072, 524288, 961, "-pl1000000", "-cl1"),
-    "rand-pot-1m": splib_recipe("rand-pot", "sprand", 1048576, 4194304, 963, "-pl10000", "-cl1"),
-    "rand-nc-4k": splib_recipe("rand-nc", "sprand", 262144, 1310720, 11, "-lm-4000", "-ll32000"),
-    "rand-nc-64k": splib_recipe("rand-nc", "sprand", 262144, 1310720, 13, "-lm-64000", "-ll32000"),
-    "grid-sq-nc": splib_recipe("grid-sq-nc", "spgrid", 512, 512, 111, "-cl32000", "-cm-1000"),
-    "bad-bfct": python_recipe("bad-bfct", "bad_bfct(k=20000)", lambda: bad_bfct(20000)),
-    "bad-gor": python_recipe("bad-gor", "bad_gor(k=20000)", lambda: bad_gor(20000)),
-    "bad-rd": python_recipe("bad-rd", "bad_rd(k=500000)", lambda: bad_rd(500000)),
-    "bad-rdb": python_recipe("bad-rdb", "bad_rdb(k=20000)", lambda: bad_rdb(20000)),
-    "bad-dfs": python_recipe("bad-dfs", "bad_dfs(k=500000)", lambda: bad_dfs(500000)),
-    "aug-bfct": python_recipe("aug", "augmented(bad_bfct(k=7000), seed 21)", aug_of(bad_bfct, 7000, 21)),
-    "aug-gor": python_recipe("aug", "augmented(bad_gor(k=14000), seed 22)", aug_of(bad_gor, 14000, 22)),
-    "aug-rd": python_recipe("aug", "augmented(bad_rd(k=10000), seed 23)", aug_of(bad_rd, 10000, 23)),
-    "aug-rdb": python_recipe("aug", "augmented(bad_rdb(k=8000), seed 24)", aug_of(bad_rdb, 8000, 24)),
-    "aug-dfs": python_recipe("aug", "augmented(bad_dfs(k=10000), seed 25)", aug_of(bad_dfs, 10000, 25)),
-    "planted-long": python_recipe(
-        "planted", "sprand 262144 1048576 31 -ll32000 -cl1; 1 cycle of 1000 nodes, length -1; "
-        "potentials 0 .. 1000000", planted_rand(262144, 1048576, 31, 1, 1000, -1)),
-    "planted-zero": python_recipe(
-        "planted", "sprand 262144 1048576 33 -ll32000 -cl1; 1 cycle of 1000 nodes, length 0; "
-        "potentials 0 .. 1000000", planted_rand(262144, 1048576, 33, 1, 1000, 0)),
-    "planted-few": python_recipe(
-        "planted", "spgrid 256 256 35 -cl32000 -cm0; 4 cycles of 4096 nodes, length -1 each; "
-        "potentials 0 .. 1000000", planted_grid(256, 256, 35, 4, 4096, -1)),
-    "planted-ham": python_recipe(
-        "planted", "spgrid 256 256 37 -cl32000 -cm0; 1 cycle through every node but the source, "
-        "length -1; potentials 0 .. 1000000", planted_grid(256, 256, 37, 1, 0, -1)),
-}
-
-
-def card(identifier, family, words, n, m, source):
+def card(identifier, family, scale, replica, words, n, m, source):
     return (f"# {identifier}\n\n{FAMILIES[family]}\n\n"
             f"- Graph: `{identifier}.sp`, {n} nodes, {m} arcs, source {source}\n"
+            f"- Scale: m about {SCALES[scale]:,} (instance {replica} of {REPLICAS})\n"
             f"- Recipe: `{words}`\n")
 
 
@@ -405,38 +416,63 @@ def header(data):
     return int(p_line.split()[2]), int(p_line.split()[3]), int(n_line.split()[1])
 
 
+def train_link(source, target):
+    """target as a second name of source (a hard link: no second copy), else a copy."""
+    if target.exists() or target.is_symlink():
+        target.unlink()
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copyfile(source, target)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--jobs", default=str(ROOT / "jobs"), help="where the instances go")
-    parser.add_argument("--only", nargs="*", help="build these instances only")
+    parser.add_argument("--data", default=str(ROOT / "data"), help="where the collection goes")
+    parser.add_argument("--train", default=str(ROOT / "train"),
+                        help=f"where the evaluated instances go (scale {TRAIN_SCALE})")
+    parser.add_argument("--only", nargs="*", help="build these instances only (ids or scales)")
     parser.add_argument("--record", action="store_true",
                         help="write the built files' sizes and digests into MANIFEST.json")
     args = parser.parse_args()
-    jobs = Path(args.jobs)
-    jobs.mkdir(parents=True, exist_ok=True)
+    data_folder, train = Path(args.data), Path(args.train)
+    data_folder.mkdir(parents=True, exist_ok=True)
+    train.mkdir(parents=True, exist_ok=True)
     compile_tools()
     manifest = json.loads(MANIFEST.read_text()) if MANIFEST.exists() else {}
     recorded = manifest.setdefault("instances", {})
     wrong, changed = [], False
-    for identifier, (family, words, build) in INSTANCES.items():
-        if args.only and identifier not in args.only:
+    for identifier, (family, scale, replica, words, build) in instances().items():
+        if args.only and identifier not in args.only and scale not in args.only:
             continue
+        started = time.time()
         data = build()
         n, m, source = header(data)
         digest = hashlib.sha256(data).hexdigest()
-        (jobs / f"{identifier}.sp").write_bytes(data)
-        (jobs / f"{identifier}.md").write_text(card(identifier, family, words, n, m, source))
-        entry = {"family": family, "recipe": words, "n": n, "m": m, "source": source,
-                 "bytes": len(data), "sha256": digest}
+        graph = data_folder / f"{identifier}.sp"
+        graph.write_bytes(data)
+        text_card = card(identifier, family, scale, replica, words, n, m, source)
+        (data_folder / f"{identifier}.md").write_text(text_card)
+        if scale == TRAIN_SCALE:
+            train_link(graph, train / f"{identifier}.sp")
+            (train / f"{identifier}.md").write_text(text_card)
+        entry = {"family": family, "scale": scale, "replica": replica, "recipe": words, "n": n,
+                 "m": m, "source": source, "bytes": len(data), "sha256": digest,
+                 "train": scale == TRAIN_SCALE}
         known = recorded.get(identifier)
         if args.record or known is None:
             recorded[identifier] = {**(known or {}), **entry}
             changed = True
         elif known.get("sha256") != digest:
             wrong.append(identifier)
-        print(f"{identifier}: n={n} m={m} {len(data) / 1e6:.1f} MB"
+        print(f"{identifier}: n={n} m={m} {len(data) / 1e6:.1f} MB in {time.time() - started:.0f} s"
               + (" (DIFFERS from MANIFEST.json)" if identifier in wrong else ""), flush=True)
+        del data
+    for name in ("data", "train"):
+        # The problem statement, beside the instances of either folder.
+        shutil.copyfile(HERE / "README-instances.md", (data_folder if name == "data" else train) / "README.md")
     if changed:
+        manifest["train_scale"] = TRAIN_SCALE
         MANIFEST.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     if wrong:
         sys.exit(f"{len(wrong)} instances differ from MANIFEST.json: {', '.join(wrong)}")

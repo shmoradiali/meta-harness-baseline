@@ -1,19 +1,25 @@
 # Negative-weight shortest-path instances
 
-The 27 instances in `jobs/` (each a card `<id>.md`, tracked, and a graph `<id>.sp`, built here and
-never tracked) and the evaluator's checker. Build them once per checkout, after the toolchain
+`data/` is the collection: 10 families at 4 scales (m, the number of arcs, about 10⁴, 10⁵, 10⁶ and
+10⁷), two instances of each, 80 in all (about 4.6 GB). `train/` is what the search evaluates: the
+20 instances of one scale (m about 10⁶), as second names (hard links) of data/'s files. Each
+instance is a card `<id>.md` (tracked) and a graph `<id>.sp` (built here, never tracked), with id
+`<family>-<scale>-<instance>`, e.g. `bad-gor-1e6-2`; `README.md` beside them (a copy of
+`README-instances.md`) states the problem. The proposer reads both folders: it may test how its
+program scales on data/, and only train/ counts. Build them once per checkout, after the toolchain
 (`toolchain/install.sh`):
 
 ```bash
-python3 datasets/negsssp/build.py            # jobs/*.sp, jobs/*.md, bin/{spgrid,sprand,spacyc,check}
-python3 datasets/negsssp/build.py --only bad-gor planted-few
-python3 datasets/negsssp/build.py --record   # after changing a recipe: new sizes and digests
+python3 datasets/negsssp/build.py              # data/, train/, bin/{spgrid,sprand,spacyc,check}
+python3 datasets/negsssp/build.py --only 1e4   # one scale (or instance ids)
+python3 datasets/negsssp/build.py --record     # after changing a recipe: new sizes and digests
 ```
 
 Every recipe is deterministic, and a build compares each file's SHA-256 with `MANIFEST.json`
-(about 1 minute, 254 MB). The files hold only the `p`, `n` and `a` lines of the DIMACS
-shortest-path format (`jobs/README.md`); the comment and title lines of SPLIB's output are dropped,
-so a program cannot read a family's name or parameters from its input.
+(about 25 minutes, most of it the 10⁷ graphs of the Python generators). The files hold only the
+`p`, `n` and `a` lines of the DIMACS shortest-path format (`README-instances.md`); the comment and
+title lines of SPLIB's output are dropped, so a program cannot read a family's name or parameters
+from its input, and a run sees its instance as `/input/graph.sp`.
 
 ## Where they come from
 
@@ -39,31 +45,34 @@ so a program cannot read a family's name or parameters from its input.
   length, while most arcs look negative), and the arcs shuffled (`planted`, `potentials`,
   `shuffled`).
 
-## The instances
+## The families
 
-Sizes were set against the seed (`seeds/baseline`, Bellman–Ford–Moore with a FIFO queue) so that
-it takes from about 0.3 s to about 30 s on each, timed alone on one core of stiefel (2026-10-30).
+| family | recipe at m arcs | negative cycle |
+| --- | --- | --- |
+| grid-nhard (SPGRID, NH grids) | m/254 layers of 32 nodes | no |
+| acyc-neg (SPACYC, lengths −10000 .. 0) | m/16 nodes | no |
+| rand-pot (SPRAND with potentials 0 .. 10⁶) | m/4 nodes | no |
+| rand-nc (SPRAND, lengths −4000 .. 28000, Rand-5 style) | m/5 nodes | yes, many |
+| bad-bfct (CGGTW 2009) | k = m/5 | no |
+| bad-gor (CGGTW 2009) | k = m/3 | no |
+| aug-gor (SEA 2025) | BAD-GOR with k = m/18, five times as many random arcs | no |
+| aug-rd (SEA 2025) | BAD-RD with k = m/18, the same | no |
+| planted-long | SPRAND, m/4 nodes, one cycle of n/256 nodes of length −1 | yes, one, hidden |
+| planted-zero | the same with a cycle of length 0 | no |
 
-| family | instances | negative cycle | seed |
-| --- | --- | --- | --- |
-| grid-nhard (SPGRID, NH grids) | 256, 512, 1024 layers of 32 | no | 0.8 – 13 s |
-| acyc-neg (SPACYC, lengths −10000 .. 0) | 8k, 16k, 32k nodes, 16 arcs per node | no | 1.5 – 19 s |
-| acyc-mix (SPACYC, P2N) | lower bound −3000, −6000 | no | 0.4 – 6 s |
-| rand-pot (SPRAND with potentials) | 128k nodes / 512k arcs, 1M / 4M | no | 2 – 32 s |
-| rand-nc (SPRAND, Rand-5 style) | lower bound −4000, −64000 | yes | 0.8 – 2.4 s |
-| grid-sq-nc (SPGRID square, negative in-layer arcs) | 512 × 512 | yes | 0.7 s |
-| bad-* (CGGTW 2009) | bfct, gor, rd, rdb, dfs | no | 1 – 17 s |
-| aug-* (SEA 2025) | bfct, gor, rd, rdb, dfs | no | 7 – 17 s |
-| planted | long (1000 nodes, −1), zero (1000 nodes, 0), few (4 × 4096, −1), ham (Hamiltonian, −1) | 3 of 4 | 0.4 – 3.4 s |
-
-`MANIFEST.json` gives each instance's recipe, n, m, source, size and digest. Not included: the
-DIMACS road networks with potential shifts of the SEA 2025 paper (USA-1/10/100): the DIMACS site
-was unreachable from stiefel. A road graph placed by hand could be added as one more recipe.
+The two instances of a family at a scale differ in their generator's seed; BAD-BFCT and BAD-GOR
+have no randomness, so their second instance is the first with its nodes renumbered at random.
+`MANIFEST.json` gives each instance's recipe, n, m, source, size and digest, and which are in
+train/. A plain Bellman–Ford–Moore (`ui/demo/program`) is quadratic on the hard families, and the
+search's programs must be near-linear (README.md, "The guarantee check"); the 10⁷ instances are
+there to show how a program scales. Not included: the DIMACS road networks with potential shifts
+of the SEA 2025 paper (USA-1/10/100), whose site was unreachable from stiefel; a road graph placed
+by hand could be added as one more family.
 
 ## The checker
 
 `check.cpp` (bin/check after a build) checks an output against its graph without any reference
-answer (`jobs/README.md`, "How an answer is checked"): distances by feasibility (no arc lowers a
+answer (`README-instances.md`, "How an answer is checked"): distances by feasibility (no arc lowers a
 value), the reachable nodes and a tree of tight arcs from the source; a negative cycle by its arcs,
 its length and its reachability. It prints one JSON line; the workflow's `run_program` step runs it
 outside the sandbox. `tests/test_program.py` checks it on small graphs.
