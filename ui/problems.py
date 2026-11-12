@@ -394,7 +394,20 @@ def listing(path, *, answers=""):
         rows, ignored, errors = read_folder(target)
     except OSError as error:
         rows, ignored, errors = [], [], [f"Cannot read {target}: {error.strerror or error}"]
-    result.update(ignored=ignored, readme=readme(target))
+    # A file beside a problem's file with the same id and another extension (the code search's
+    # <id>.sp beside the card <id>.md) is that instance's input: it belongs to its row, not to the
+    # entries that are no problem. inputs: [{name, size}].
+    by_id = {row["id"]: row for row in rows}
+    for row in rows:
+        row["inputs"] = []
+    kept = []
+    for item in ignored:
+        stem, dot, suffix = str(item.get("name", "")).rpartition(".")
+        if dot and suffix.isalnum() and stem in by_id and (target / item["name"]).is_file():
+            by_id[stem]["inputs"].append({"name": item["name"], "size": (target / item["name"]).stat().st_size})
+        else:
+            kept.append(item)
+    result.update(ignored=kept, readme=readme(target))
     index = answer_index(answers)
     for row in rows:
         row["answers"] = answers_for(index, row["id"])

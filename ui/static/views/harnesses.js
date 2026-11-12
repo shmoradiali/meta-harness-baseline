@@ -1,23 +1,27 @@
-// Harnesses: the harness every round evaluated (rounds/NN/harness/, the frozen copy), where it came from (harness.json:
+// Programs: the program (or harness) every round evaluated (rounds/NN/harness/, the frozen copy), where it came from (harness.json:
 // the seed folder or the proposer's src/, and the sha256 of each file), the proposer's rationale.md, the proposal's
 // calls, and what it changed against any other round's harness. Read from the records with the generic file
 // endpoints; the comparison is worked out in the page. In the code search a round evaluates a program instead (the same
 // folder: build.sh and its sources, in folders of their own too): the page calls it the round's program, gives its figures
-// (figures.js) and its build (the build step's marker: its status, time and the end of build.log).
+// (figures.js), its build (the build step's marker: its status, time and the end of build.log), its running time (the Time
+// tab: timing.js, by instance and by function over the round's profiles) and its review (the Review tab: every version the
+// checker read in the round, the rejected ones with the checker's reasons, and the changes from one version to the next).
 
 import { get } from '../api.js';
-import { h, button, badge, note, replace, fmt, tabs, kv, emptyState, spinner, preserve } from '../ui.js';
+import { h, button, badge, note, replace, fmt, tabs, kv, emptyState, spinner, preserve, reportError } from '../ui.js';
 import { codeBlock, document_, languageOf } from '../text.js';
 import { configPath, isLive, navigate, runOf, folderName, handoverOf, outline } from '../store.js';
 import { openCall } from './drawers.js';
+import { reviewSteps, visitName, visitsOf } from '../flow.js';
 import { callName, sessionMark, viewButton } from './call.js';
 import { tokenPanel, proposerBlock } from './tokens.js';
+import { renderTime } from './timing.js';
 import {
   performanceText, costText, ratioText, firstName, percentText, usd, EXPECTED_TIP, isProgram, programText, programParts, runsText, secondsText,
   figuresTip,
 } from '../figures.js';
 
-const TABS = ['code', 'rationale', 'diff', 'proposal', 'source'];
+const TABS = ['code', 'review', 'time', 'rationale', 'diff', 'proposal', 'source'];
 
 let root = null;
 let index = null;      // /api/rounds: which rounds have a harness, and their figures
@@ -38,6 +42,12 @@ function stopTokens() {
 }
 
 const two = (round) => String(round).padStart(2, '0');
+
+// The rounds the page lists: those that froze a program, and those whose proposals are under review (not frozen yet).
+function listedRounds() {
+  const { review } = reviewSteps(outline());
+  return ((index && index.rounds) || []).filter((entry) => entry.steps && (entry.steps.harness || (review && visitsOf(entry.steps, review))));
+}
 
 // The folder of a step of a round, absolute (index.json writes them relative to the rounds folder).
 function folderOf(entry, step) {
@@ -134,9 +144,176 @@ async function readHarness(entry) {
   const calls = proposal ? (await listing(proposal)).filter((item) => item.dir && /^call-\d+$/.test(item.name)).map((item) => item.name) : [];
   const seed = await seedFrom(folderOf(entry, 'use_seed'));
   const build = await readBuild(entry);
-  const found = { round: entry.round, folder, files, marker, rationale, calls, proposal, seed, build };
+  const reviews = await readReviews(entry, folder);
+  const found = { round: entry.round, folder, files, marker, rationale, calls, proposal, seed, build, reviews };
   cache.set(entry.round, found);
   return found;
+}
+
+// ------------------------------------------------------------------ the review of each version
+// A flow whose review step (reviewSteps: the code search's guarantee check, an ask step that sets `feedback`) checks every
+// proposal keeps, for the k-th version of a round, the proposal's folder (proposal/, proposal-k/: its calls, its
+// rationale.md and src/, the version it wrote, which the shipped workflow keeps from 2026-10-31 on) and the review's
+// (guarantee/, guarantee-k/, and its marker: the checker's reply, the feedback it set, its calls). [{k, proposal, review}],
+// in order; [] without a review step. A version without its src/ (an older run) shows its verdict and reasons alone, and the
+// accepted one the frozen program (`frozen`).
+const callsIn = async (folder) => (folder ? (await listing(folder)).filter((item) => item.dir && /^call-\d+$/.test(item.name)).map((item) => item.name).sort() : []);
+
+// The checker's verdict of a review marker: accept or reject (with its reasons), from the feedback it set ('' accepts), else
+// from its reply's one <verdict> and <reasons>, as the workflow's formulas read them; pending while it has no marker.
+function verdictOf(marker) {
+  if (!marker || marker.status !== 'done') return { verdict: marker && marker.status === 'failed' ? 'failed' : 'pending', reasons: '' };
+  const set = marker.set || {};
+  const text = String((marker.outputs || {}).text || '');
+  const one = (name) => {
+    const found = [...text.matchAll(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, 'gi'))];
+    return found.length === 1 ? found[0][1].trim() : null;
+  };
+  if (typeof set.feedback === 'string') return set.feedback.trim() ? { verdict: 'reject', reasons: set.feedback } : { verdict: 'accept', reasons: '' };
+  const said = (one('verdict') || '').toLowerCase();
+  return { verdict: said === 'accept' ? 'accept' : said === 'reject' ? 'reject' : 'pending', reasons: one('reasons') || '' };
+}
+
+async function readReviews(entry, frozen) {
+  const { review, proposal } = reviewSteps(outline());
+  if (!review) return [];
+  const base = `${index.rounds_folder}/${two(entry.round)}`;
+  const place = (name) => folderOf(entry, name) || `${base}/${name}`;
+  const versions = [];
+  for (let k = 1; k <= 60; k += 1) {
+    const proposed = proposal ? place(visitName(proposal, k)) : null;
+    const checked = place(visitName(review, k));
+    const [proposalMarker, reviewMarker] = await Promise.all([proposed ? readJson(`${proposed}.json`) : null, readJson(`${checked}.json`)]);
+    const [proposalCalls, reviewCalls] = await Promise.all([callsIn(proposed), callsIn(checked)]);
+    if (!proposalMarker && !reviewMarker && !proposalCalls.length && !reviewCalls.length) break;
+    // Its files: the src/ its proposal kept, else a checked/ (checked-k/) copy beside it, as a run's records may hold.
+    let src = null;
+    for (const folder of [proposed ? `${proposed}/src` : null, `${base}/${visitName('checked', k)}`].filter(Boolean)) {
+      if ((await filesOf(folder)).length) { src = folder; break; }
+    }
+    versions.push({
+      k,
+      proposal: { step: proposal, folder: proposed, marker: proposalMarker, calls: proposalCalls, src,
+        rationale: proposed ? await readText(`${proposed}/rationale.md`) : null },
+      review: { step: review, folder: checked, marker: reviewMarker, calls: reviewCalls, ...verdictOf(reviewMarker) },
+    });
+  }
+  // The accepted version is the frozen program, when it kept no src/ of its own.
+  for (const version of versions) {
+    if (version.review.verdict === 'accept' && !version.proposal.src && frozen) version.proposal.frozen = frozen;
+  }
+  return versions;
+}
+
+// "accepted at the 2nd check, 1 version rejected" (or what it is so far), for the round's head and the list.
+function reviewWords(versions) {
+  if (!versions || !versions.length) return '';
+  const rejected = versions.filter((version) => version.review.verdict === 'reject').length;
+  const last = versions[versions.length - 1].review.verdict;
+  const nth = (k) => `${k}${k % 10 === 1 && k % 100 !== 11 ? 'st' : k % 10 === 2 && k % 100 !== 12 ? 'nd' : k % 10 === 3 && k % 100 !== 13 ? 'rd' : 'th'}`;
+  const head = last === 'accept' ? (versions.length === 1 ? 'accepted at the first check' : `accepted at the ${nth(versions.length)} check`)
+    : last === 'pending' ? `the ${nth(versions.length)} check is under way` : last === 'failed' ? `the ${nth(versions.length)} check failed` : 'rejected, being revised';
+  return [head, rejected ? `${rejected} version${rejected === 1 ? '' : 's'} rejected` : ''].filter(Boolean).join(', ');
+}
+
+// The files of one version (its kept src/, else the frozen program), read when they are first shown or compared.
+const versionTexts = new Map();
+async function versionFiles(version) {
+  const folder = version.proposal.src || version.proposal.frozen;
+  if (!folder) return null;
+  if (!versionTexts.has(folder)) {
+    const files = [];
+    for (const item of await filesOf(folder)) files.push({ name: item.name, size: item.size, text: item.size > 2000000 ? '' : (await readText(`${folder}/${item.name}`)) || '' });
+    versionTexts.set(folder, files);
+  }
+  return versionTexts.get(folder);
+}
+
+// The changes from one list of files to another, as the Changes tab shows them.
+function filesDiff(before, after, same) {
+  const names = [...new Set([...before.map((item) => item.name), ...after.map((item) => item.name)])].sort();
+  const blocks = [];
+  for (const name of names) {
+    const was = before.find((item) => item.name === name);
+    const now = after.find((item) => item.name === name);
+    const status = !was ? 'added' : !now ? 'removed' : was.text === now.text ? 'unchanged' : 'changed';
+    if (status === 'unchanged') { same.push(name); continue; }
+    const text = lineDiff(was ? was.text : '', now ? now.text : '', name);
+    blocks.push(h('div', null,
+      h('div', { class: 'row', style: { marginBottom: '6px' } }, h('strong', { class: 'mono' }, name), badge(status, status === 'added' ? 'good' : status === 'removed' ? 'bad' : 'warn')),
+      text === null ? note('info', 'Too large to compare in the page; compare the two folders with a diff tool.') : codeBlock(text, { language: 'diff', label: `${name} diff`, name: `${name}.diff` })));
+  }
+  return blocks;
+}
+
+const callId = (folder, name) => `run:${String(folder).replace(`${(runOf() || {}).folder || ''}/`, '')}/${name}`;
+const when = (marker) => (marker && marker.ended ? fmt.time(fmt.epoch(marker.ended)) : '');
+
+function versionCard(version, versions) {
+  const { k, proposal, review } = version;
+  const accepted = review.verdict === 'accept';
+  const previous = versions.find((other) => other.k === k - 1);
+  const verdictBadge = accepted ? badge('accepted', 'good', 'check') : review.verdict === 'reject' ? badge('rejected', 'bad', 'x')
+    : review.verdict === 'failed' ? badge('check failed', 'bad', 'alert') : badge('checking', 'accent live');
+  const outputs = (review.marker && review.marker.outputs) || {};
+  const facts = [
+    proposal.marker ? `${k === 1 ? 'proposed' : 'revised'} ${when(proposal.marker)}` : proposal.calls.length ? 'being written' : '',
+    review.marker ? `checked ${when(review.marker)}` : '',
+    [outputs.model, outputs.effort].filter(Boolean).join(' '),
+    Number(outputs.attempts) > 1 ? `${outputs.attempts} attempts (a reply without a verdict is asked again)` : '',
+  ].filter(Boolean).join(' · ');
+  const files = h('div', { class: 'stack' });
+  const changes = h('div', { class: 'stack' });
+  const hasFiles = Boolean(proposal.src || proposal.frozen);
+  const showFiles = async () => {
+    if (files.childElementCount) { replace(files); return; }
+    replace(files, spinner('Reading its files'));
+    const list = await versionFiles(version);
+    replace(files, list && list.length ? list.map((item) => h('details', null, h('summary', { class: 'mono small' }, item.name, h('span', { class: 'muted' }, ` · ${fmt.bytes(item.size)}`)),
+      codeBlock(item.text, { language: languageOf(item.name), label: item.name, name: item.name.split('/').pop(), wrap: !SOURCE.test(item.name) }))) : note('info', 'No file is kept of this version.'));
+  };
+  const showChanges = async () => {
+    if (changes.childElementCount) { replace(changes); return; }
+    replace(changes, spinner('Comparing'));
+    const [before, after] = await Promise.all([versionFiles(previous), versionFiles(version)]);
+    if (!before || !after) { replace(changes, note('info', 'One of the two versions kept no files to compare.')); return; }
+    const same = [];
+    const blocks = filesDiff(before, after, same);
+    replace(changes, blocks.length ? blocks : note('info', 'The two versions are identical.'), same.length ? h('p', { class: 'small muted' }, 'Unchanged: ', same.join(', ')) : null);
+  };
+  return h('section', { class: `review-version ${accepted ? 'accepted' : review.verdict === 'reject' ? 'rejected' : 'pending'}`, dataset: { focus: `version-${k}` } },
+    h('div', { class: 'review-mark', 'aria-hidden': 'true' }, String(k)),
+    h('div', { class: 'stack', style: { gap: '10px' } },
+      h('div', { class: 'spread' },
+        h('div', { class: 'row', style: { gap: '8px' } }, h('h3', null, `Version ${k}`), verdictBadge,
+          accepted && versions.length > 1 ? h('span', { class: 'small muted' }, 'the round evaluated this one') : null),
+        h('span', { class: 'small muted' }, facts)),
+      review.verdict === 'reject' ? h('div', { class: 'review-reasons' }, h('div', { class: 'eyebrow' }, 'The checker\'s reasons'),
+        document_(review.reasons, { label: `${visitName(review.step, k)}: reasons`, name: `round-${selected}-version-${k}-reasons.md` }),
+        versions.some((other) => other.k === k + 1) ? h('p', { class: 'small muted' }, `The proposer received these reasons in its own session and wrote version ${k + 1}.`) : null) : null,
+      review.verdict === 'failed' ? note('bad', 'The check could not finish: its marker says why. Continue runs it again.') : null,
+      accepted ? h('p', { class: 'small' }, versions.length === 1 ? 'The checker accepted the first version: the round froze it and evaluated it.'
+        : 'The checker accepted this version: the round froze it and evaluated it.') : null,
+      h('div', { class: 'row' },
+        hasFiles ? button({ label: 'Its files', icon: 'file', small: true, tip: `Show the files of version ${k}${proposal.src ? ` (${visitName(proposal.step, k)}/src)` : ' (the frozen program)'}.`, onClick: () => showFiles().catch(reportError) }) : null,
+        previous && hasFiles && (previous.proposal.src || previous.proposal.frozen) ? button({ label: `Changes from version ${k - 1}`, icon: 'undo', small: true,
+          tip: `What the revision changed after the checker's reasons: version ${k - 1} against version ${k}.`, onClick: () => showChanges().catch(reportError) }) : null,
+        review.calls.map((name) => button({ label: `Checker · ${name}`, icon: 'ledger', small: true, tip: `Open the checker's ${name}: its prompt (the guarantee, the earlier reasons), every step of its session and its reply.`,
+          onClick: () => openCall(callId(review.folder, name)) })),
+        proposal.calls.map((name) => button({ label: `Proposer · ${name}`, icon: 'ledger', small: true, kind: 'ghost', tip: `Open the proposer's ${name} that wrote version ${k}.`,
+          onClick: () => openCall(callId(proposal.folder, name)) }))),
+      !hasFiles && review.verdict === 'reject' ? h('p', { class: 'tiny muted' }, 'This version\'s files were not kept (the proposal kept no src/ in this run): its reasons and its calls are what the records hold.') : null,
+      proposal.rationale ? h('details', null, h('summary', { class: 'small' }, `The proposer's notes with version ${k} (rationale.md)`), document_(proposal.rationale, { label: 'rationale.md', name: `round-${selected}-version-${k}-rationale.md` })) : null,
+      files, changes));
+}
+
+function reviewView() {
+  const versions = detail.reviews || [];
+  if (!versions.length) return note('info', 'This round has no review recorded: its flow checks no proposal, or the check has not started yet.');
+  return h('div', { class: 'stack' },
+    h('p', { class: 'small' }, h('strong', null, `Round ${selected}: ${reviewWords(versions)}. `),
+      'Every version the checker read, in order: a rejected one with the checker\'s reasons, which went back to the proposer\'s own session for the next version.'),
+    h('div', { class: 'review-list' }, versions.map((version) => versionCard(version, versions))));
 }
 
 // ------------------------------------------------------------------ the comparison, worked out here
@@ -193,19 +370,8 @@ function changesView(rounds) {
   const holder = h('div', { class: 'stack' }, spinner('Comparing'));
   readHarness(others.find((entry) => entry.round === base)).then((other) => {
     if (!root || !detail) return;
-    const names = [...new Set([...other.files.map((item) => item.name), ...detail.files.map((item) => item.name)])].sort();
-    const blocks = [];
     const same = [];
-    for (const name of names) {
-      const was = other.files.find((item) => item.name === name);
-      const now = detail.files.find((item) => item.name === name);
-      const status = !was ? 'added' : !now ? 'removed' : was.text === now.text ? 'unchanged' : 'changed';
-      if (status === 'unchanged') { same.push(name); continue; }
-      const text = lineDiff(was ? was.text : '', now ? now.text : '', name);
-      blocks.push(h('div', null,
-        h('div', { class: 'row', style: { marginBottom: '6px' } }, h('strong', { class: 'mono' }, name), badge(status, status === 'added' ? 'good' : status === 'removed' ? 'bad' : 'warn')),
-        text === null ? note('info', 'Too large to compare in the page; compare the two folders with a diff tool.') : codeBlock(text, { language: 'diff', label: `${name} diff`, name: `${name}.diff` })));
-    }
+    const blocks = filesDiff(other.files, detail.files, same);
     replace(holder, blocks.length ? blocks : note('info', `The two ${noun()}s are identical.`),
       same.length ? h('p', { class: 'small muted' }, 'Unchanged: ', same.join(', ')) : null);
   });
@@ -315,6 +481,8 @@ function drawDetail() {
   const base = selected !== 1 && first ? Object.values(first.summary || {})[0] || null : null;
   const cost = [costText(summary), base ? ratioText(summary, base, firstName(first)) : ''].filter(Boolean).join(' · ');
   const program = programOf(detail, summary);
+  // A harness's round has no Time tab, and a round without a review no Review tab.
+  const shown = (tab === 'time' && !program) || (tab === 'review' && !(detail.reviews || []).length) ? 'code' : tab;
   const [speedup, correct, time] = isProgram(summary) ? programParts(summary, selected !== 1, firstName(first)) : ['', '', ''];
   const figures = isProgram(summary)
     ? [['Speedup', speedup ? h('span', { tip: figuresTip(summary) }, speedup) : null], ['Correct', correct ? h('span', { tip: figuresTip(summary) }, correct) : null],
@@ -333,19 +501,29 @@ function drawDetail() {
       h('div', { class: 'row' },
         button({ label: program ? 'Its runs' : 'Its problems', icon: 'grid', small: true, tip: 'Open the rounds view at this round.', onClick: () => navigate('rounds', { round: selected }) }),
         button({ label: 'Its calls', icon: 'ledger', small: true, tip: 'Open the LLM ledger filtered to this round.', onClick: () => navigate('ledger', { round: selected }) }))),
-    kv([...figures, ['Folder', h('span', { class: 'mono small' }, detail.folder)]]),
+    kv([...figures,
+      ['Review', (detail.reviews || []).length ? h('span', null, reviewWords(detail.reviews), ' ', button({ label: 'Open the review', kind: 'link', small: true,
+        tip: 'Every version the checker read, with its verdict and reasons.', onClick: () => { tab = 'review'; drawDetail(); } })) : null],
+      ['Folder', h('span', { class: 'mono small' }, detail.folder)]]),
     buildView(detail.build));
   replace(root.tabs, tabs([
     { id: 'code', label: 'Files', count: detail.files.length, tip: program ? 'build.sh and the sources frozen with it.' : 'harness.py and the prompt files frozen with it.' },
+    detail.reviews && detail.reviews.length ? { id: 'review', label: 'Review', count: detail.reviews.length > 1 ? detail.reviews.length : undefined,
+      tip: 'Every version the checker read in this round: its verdict, the reasons of a rejection, and what the next version changed.' } : null,
+    program ? { id: 'time', label: 'Running time', tip: 'Where its time went in this round\'s evaluation: by instance, and by function over the instances\' profiles.' } : null,
     { id: 'rationale', label: 'Rationale', tip: 'The proposer\'s rationale.md, kept with the proposal.' },
     { id: 'diff', label: 'Changes', tip: `What it changed against another round's ${program ? 'program' : 'harness'}.` },
     { id: 'proposal', label: 'Proposal', count: detail.calls.length || undefined, tip: 'The proposer calls that wrote it.' },
     { id: 'source', label: 'Source and hashes', tip: 'harness.json: where the copy came from, and the sha256 of every file.' },
-  ], tab, (next) => { tab = next; drawDetail(); }));
+  ].filter(Boolean), shown, (next) => { tab = next; drawDetail(); }));
   let content;
   if (tab !== 'proposal') stopTokens();  // Not shown: it reads nothing until the tab is chosen again.
-  if (tab === 'code') content = codeView();
-  else if (tab === 'rationale') content = detail.rationale ? document_(detail.rationale, { label: 'rationale.md', name: 'rationale.md' }) : note('info', detail.seed ? 'The seed was copied, not proposed: there is no rationale.md.' : 'No rationale.md was kept for this round.');
+  if (shown === 'code') content = codeView();
+  else if (shown === 'review') content = reviewView();
+  else if (shown === 'time') {
+    content = h('div');
+    renderTime(content, selected);
+  } else if (tab === 'rationale') content = detail.rationale ? document_(detail.rationale, { label: 'rationale.md', name: 'rationale.md' }) : note('info', detail.seed ? 'The seed was copied, not proposed: there is no rationale.md.' : 'No rationale.md was kept for this round.');
   else if (tab === 'diff') content = changesView(rounds);
   else if (tab === 'proposal') content = proposalView();
   else content = sourceView();
@@ -364,9 +542,10 @@ function listWords(summary, round, first) {
 
 function drawList() {
   if (!root || !index) return;
-  const rounds = (index.rounds || []).filter((entry) => entry.steps && entry.steps.harness);
+  const rounds = listedRounds();
   const handover = handoverOf();
   const first = (index.rounds || []).find((entry) => entry.round === 1);
+  const { review } = reviewSteps(outline());
   replace(root.list, rounds.length ? [...rounds].reverse().map((entry) => {
     const summary = Object.values(entry.summary || {})[0] || null;
     return h('button', { type: 'button', class: 'list-item', 'aria-pressed': String(entry.round === selected), dataset: { focus: 'round-' + entry.round },
@@ -374,17 +553,20 @@ function drawList() {
     h('div', { class: 'spread' }, h('strong', null, `Round ${entry.round}`),
       h('span', { class: 'row' }, handover && handover.round === entry.round ? badge('handover', 'good', 'crown') : null,
         entry.steps.use_seed ? badge('seed', 'info') : badge('proposed', ''))),
-    summary && summary.problems !== undefined ? h('span', { class: 'tiny muted' }, listWords(summary, entry.round, first)) : h('span', { class: 'tiny muted' }, 'not evaluated yet'));
-  }) : h('p', { class: 'muted small' }, 'No round has frozen a harness (or a program) yet.'));
+    summary && summary.problems !== undefined ? h('span', { class: 'tiny muted' }, listWords(summary, entry.round, first))
+      : h('span', { class: 'tiny muted' }, entry.steps.harness ? 'not evaluated yet' : 'under review'),
+    review && visitsOf(entry.steps, review) > 1 ? h('span', { class: 'tiny muted' }, `checked ${visitsOf(entry.steps, review)} times`
+      + (entry.steps.harness ? `: ${visitsOf(entry.steps, review) - 1} rejected` : '')) : null);
+  }) : h('p', { class: 'muted small' }, 'No round has frozen a program yet.'));
 }
 
 async function select(round) {
   selected = round;
   detail = null;
   drawList();
-  replace(root.detail, spinner(`Reading round ${round}'s harness`));
+  replace(root.detail, spinner(`Reading round ${round}'s program`));
   const entry = ((index && index.rounds) || []).find((item) => item.round === round);
-  if (!entry) { replace(root.detail, note('info', `Round ${round} has no harness yet.`)); return; }
+  if (!entry) { replace(root.detail, note('info', `Round ${round} has no program yet.`)); return; }
   const found = await readHarness(entry);
   if (!root || selected !== round) return;
   detail = found;
@@ -402,9 +584,9 @@ async function load(force) {
     if (!root || config !== configPath()) return;
     const changed = JSON.stringify(answer.rounds) !== JSON.stringify(index && index.rounds);
     index = answer;
-    const rounds = (index.rounds || []).filter((entry) => entry.steps && entry.steps.harness);
+    const rounds = listedRounds();
     if (!rounds.length) {
-      replace(root.page, emptyState('No harnesses yet', `Each round freezes the harness (or the program) it evaluates in ${folderName(index.records || '')}/rounds/NN/harness/, once it is made or copied. They appear here one by one as the rounds get that far.`));
+      replace(root.page, emptyState('No programs yet', `Each round freezes the program it evaluates in ${folderName(index.records || '')}/rounds/NN/harness/, once the checker has accepted it. They appear here one by one as the rounds get that far.`));
       return;
     }
     if (root.split.parentNode !== root.page) replace(root.page, root.split);
@@ -431,9 +613,9 @@ export async function render(container, params) {
   };
   root.split = h('div', { class: 'split' }, root.list, h('div', { class: 'card stack' }, root.detail));
   replace(container,
-    h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Harnesses'),
-      h('p', null, 'The harness every round evaluated: a frozen copy in the round\'s records (rounds/NN/harness/), where it came from, the proposer\'s rationale and its calls, and what it changed against any other round. A harness is harness.py, defining solve(problem, llm), plus .md or .txt files it reads. '
-        + 'In the code search a round evaluates a program instead: build.sh and its sources, built once a round (its build is shown with it).'))),
+    h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Programs'),
+      h('p', null, 'The program every round evaluated: build.sh and its sources, frozen in the round\'s records (rounds/NN/harness/) once the checker accepted its guarantee, and built once a round. '
+        + 'With it: its build, where its running time went, the proposer\'s rationale and its calls, and what it changed against any other round.'))),
     root.page);
   replace(root.page, spinner('Reading the rounds'));
   await load(true);

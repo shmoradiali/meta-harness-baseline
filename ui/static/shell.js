@@ -13,13 +13,13 @@ import { modelsOfFlow } from './flow.js';
 export const NAV = [
   { group: 'Run' },
   { id: 'overview', label: 'Overview', icon: 'overview', tip: 'Where the search is, what it has done and what is left, as a live diagram drawn from the workflow file; the research library; the warnings.' },
-  { id: 'rounds', label: 'Rounds', icon: 'grid', tip: 'Every problem in every round: its category, weighted tokens and time. Click a cell for the verdict, the proof and the trajectory.' },
-  { id: 'harnesses', label: 'Harnesses', icon: 'harness', tip: 'The harness each round evaluated: its files, its rationale, where it came from, the proposal\'s call, and a diff against any other round\'s harness.' },
+  { id: 'rounds', label: 'Rounds', icon: 'grid', tip: 'Every instance in every round: its category, CPU time and speedup over round 1. A round\'s time button breaks its running time down; click a cell for the run\'s result, profile and output.' },
+  { id: 'harnesses', label: 'Programs', icon: 'harness', tip: 'The program each round evaluated: its files and build, where its running time went, its rationale, the proposal\'s calls, and a diff against any other round\'s program.' },
   { id: 'ledger', label: 'LLM ledger', icon: 'ledger', tip: 'Every model call: the exact prompt sent, the settings, the reply, its tokens by kind and time.' },
   { id: 'library', label: 'Library', icon: 'book', tip: 'The research library (papers/): index.md and the papers Start research kept. The proposer reads it, read-only.' },
-  { id: 'history', label: 'History', icon: 'history', tip: 'Every run of the runs folder, newest first: its state, its rounds and what each solved. View a run\'s index; Delete moves a run\'s folder to the archive.' },
+  { id: 'history', label: 'History', icon: 'history', tip: 'Every run of the runs folder, newest first: its state, its rounds and each one\'s speedup and correct rate. View a run\'s index; Delete moves a run\'s folder to the archive.' },
   { group: 'Configure' },
-  { id: 'problems', label: 'Problems', icon: 'list', tip: 'The problem folder (jobs/): one file per problem, its statement and its reference answers. Add, edit, rename and delete them.' },
+  { id: 'problems', label: 'Instances', icon: 'list', tip: 'The instances the search evaluates (folders.problems): each one\'s card and its input files, and the folder\'s statement of the problem (README.md).' },
   { id: 'settings', label: 'Settings', icon: 'settings', tip: 'The workflow file itself: a form made of its own comments, its texts, the YAML, and the commands. Saving keeps every other byte.' },
   { id: 'system', label: 'System', icon: 'system', tip: 'The Python for run.py, the model CLIs, the OS sandbox, the offline tests, background jobs and leftover processes.' },
   { group: 'Learn' },
@@ -172,7 +172,7 @@ export function renderBanners(retry) {
   if (store.context && !error && outline()) {
     const names = [...new Set(Object.keys(outline().flows || {}).flatMap((flow) => modelsOfFlow(outline(), flow)))];
     if (offlineDemo()) {
-      items.push(note('info', h('strong', null, 'Offline demo. '), 'Every model this workflow file calls is a local stand-in program. Nothing is sent to a provider and no usage limit is used; the answers and the judge\'s points are canned text.'));
+      items.push(note('info', h('strong', null, 'Offline demo. '), 'Every model this workflow file calls is a local stand-in program. Nothing is sent to a provider and no usage limit is used; the proposer\'s programs and the checker\'s verdicts are canned.'));
     } else {
       // A stand-in next to a real model is not an offline run: say which models reach a provider, and through which account.
       const routes = providerRoutes(names);
@@ -187,7 +187,7 @@ export function renderBanners(retry) {
     items.push(note('warn',
       h('strong', null, `${lost.length} model process${lost.length === 1 ? ' is' : 'es are'} still running on ${lost.length === 1 ? 'its' : 'their'} own. `),
       job.status === 'running' || job.status === 'stopping'
-        ? 'Its parent was ended by a timeout or a cancelled problem, but the model session itself was not, so it may still be using tokens for a result nobody will read.'
+        ? 'Its parent was ended by a timeout or a cancelled step, but the model session itself was not, so it may still be using tokens for a result nobody will read.'
         : 'The search has ended but these sessions were left behind and may still be using tokens.',
       h('div', { class: 'row' }, bannerButton('strays', { label: 'Stop these processes', icon: 'stop', small: true, kind: 'danger',
         tip: 'Stop the leftovers of this search: these processes, and (once it has ended) whatever else carries its run\'s tag or was left behind in its folder: ' + lost.map((p) => 'PID ' + p.pid).join(', '),

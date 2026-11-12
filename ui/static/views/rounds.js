@@ -17,9 +17,11 @@
 import { get } from '../api.js';
 import { h, button, badge, note, replace, fmt, emptyState, spinner, preserve, openDialog, kv, reportError } from '../ui.js';
 import { document_ } from '../text.js';
-import { store, configPath, isLive, navigate, folderName, handoverOf } from '../store.js';
+import { store, configPath, isLive, navigate, folderName, handoverOf, outline } from '../store.js';
+import { reviewSteps, visitsOf } from '../flow.js';
 import { openEvaluation, verdict, glyph, legend, legendOf, CATEGORY, PROGRAM_CATEGORIES } from './drawers.js';
 import { openTokens, openProposerTokens, tries, tryLabel } from './tokens.js';
+import { openRoundTime } from './timing.js';
 import {
   performanceText, costText, ratioText, firstName, referenceLine, evaluated, problemReference, scoreText, usd,
   isProgram, programParts, runsText, secondsText, speedupText, percentText, figuresTip,
@@ -282,6 +284,8 @@ function headCell(round, cells) {
   const first = (data.rounds || []).find((item) => item.round === 1);
   const base = round !== 1 && first ? Object.values(first.summary || {})[0] || null : null;
   const program = isProgram(summary) || Boolean(entry.steps && entry.steps.build);
+  const { review } = reviewSteps(outline());
+  const checks = review ? visitsOf(entry.steps, review) : 0;
   const [speedup, correct, time] = isProgram(summary) ? programParts(summary, round !== 1, firstName(first)) : ['', '', ''];
   const performance = speedup || performanceText(summary);
   const cost = isProgram(summary) ? [correct, time].filter(Boolean).join(' · ')
@@ -296,14 +300,23 @@ function headCell(round, cells) {
     performance || cost ? h('div', { class: 'tiny', tip: figuresTip(summary) }, performance ? h('div', null, performance) : null, cost ? h('div', { class: 'muted' }, cost) : null) : null,
     counts ? h('div', { class: 'tiny muted' }, counts)
       : live ? h('div', { class: 'tiny muted' }, `${scored} of ${live.length} scored`) : null,
+    // How the review of its proposals went: checked once, or rejected and revised before the accepted version.
+    checks > 1 ? h('div', { class: 'tiny muted' }, `checked ${checks} times${entry.steps.harness ? `: ${checks - 1} rejected` : ''}`) : null,
     h('div', { class: 'row', style: { gap: '2px' } },
       entry.steps && entry.steps.harness ? button({ label: program ? 'program' : 'harness', icon: 'harness', small: true, kind: 'ghost',
         tip: `Open round ${round}'s ${program ? 'program: its files, its build' : 'harness: its files'}, its rationale and where it came from.`,
         onClick: () => navigate('harnesses', { round }) }) : null,
-      button({ label: 'tokens', icon: 'ledger', small: true, kind: 'ghost', tip: program
-        ? `Round ${round}'s tokens: its proposer's calls (the program's runs call no model), over time, and every call.`
-        : `Round ${round}'s tokens: by role (proposer, base model, judge), by problem and over time, and every call.`,
-      onClick: () => roundTokens(round, cells) })));
+      checks ? button({ label: 'review', icon: 'shield', small: true, kind: 'ghost',
+        tip: `Round ${round}'s review: every version the checker read, its verdict, the reasons of a rejection.`,
+        onClick: () => navigate('harnesses', { round, tab: 'review' }) }) : null,
+      // A program's runs call no model: its round's breakdown is of their running time (the proposer's tokens are on the
+      // Programs page's Proposal tab).
+      program ? button({ label: 'time', icon: 'clock', small: true, kind: 'ghost',
+        tip: `Round ${round}'s running time: by instance, and by function over the instances' profiles.`,
+        onClick: () => openRoundTime(round) })
+        : button({ label: 'tokens', icon: 'ledger', small: true, kind: 'ghost',
+          tip: `Round ${round}'s tokens: by role (proposer, base model, judge), by problem and over time, and every call.`,
+          onClick: () => roundTokens(round, cells) })));
 }
 
 // One round's tokens in a drawer: its proposal (none in a round that copied the seed), its base model and judge calls,
@@ -380,9 +393,12 @@ function groupCell(cells, group, round, firstShas, partial) {
   const each = timeAndCost(counted.length ? counted : done);
   const restarted = restartMark(done);
   const shown = opened.has(group.key);
+  // A program's runs of an instance are its runs, not tries.
+  const runs = had.some(([, cell]) => programCell(cell));
+  const many = runs ? 'runs' : 'tries';
   const tip = [
-    `${name} in round ${round}: ${tries(had.length)}, ${passes.length} passed${mean !== null ? `, mean score ${scoreText(mean)}` : ''}${live.length ? `, ${liveWords(live)}` : ''}.`,
-    each.words ? `Mean of its finished tries${counted.length < done.length && counted.length ? ' (the discarded ones aside)' : ''}: `
+    `${name} in round ${round}: ${runs ? `${had.length} run${had.length === 1 ? '' : 's'}` : tries(had.length)}, ${passes.length} passed${mean !== null ? `, mean score ${scoreText(mean)}` : ''}${live.length ? `, ${liveWords(live)}` : ''}.`,
+    each.words ? `Mean of its finished ${many}${counted.length < done.length && counted.length ? ' (the discarded ones aside)' : ''}: `
       + `${[each.time ? `time ${each.time}` : '', each.pace ? `speedup ${each.pace} (their geometric mean)` : '',
         each.wall !== null ? `wall clock ${secondsText(each.wall)}` : '', each.cost ? `cost ${each.cost}` : ''].filter(Boolean).join(', ')}.` : '',
     done.some(programCell) && done.some((cell) => cell.category !== 'PASS') ? 'A run that is not correct counts as taking the time limit.' : '',
@@ -391,9 +407,9 @@ function groupCell(cells, group, round, firstShas, partial) {
     values.length === 1 ? `Cost of its pass (${columns}): ${fmt.compact(lowest)}.` : '',
     values.length > 1 ? `Cost of each pass (${columns}): lowest ${fmt.compact(lowest)}, median ${fmt.compact(median(values))}, highest ${fmt.compact(highest)}`
       + `${lowest > 0 ? ` (the highest is ${(highest / lowest).toFixed(1)} times the lowest)` : ''}.` : '',
-    totals ? `All its finished tries added up: ${[weighted !== null ? `${fmt.compact(weighted)} weighted tokens` : '',
+    totals ? `All its finished ${many} added up: ${[weighted !== null ? `${fmt.compact(weighted)} weighted tokens` : '',
       seconds !== null ? (done.some(programCell) ? secondsText(seconds) : fmt.seconds(seconds)) : ''].filter(Boolean).join(', ')}.` : '',
-    shown ? 'Click to hide its tries.' : 'Click to show its tries as rows under it: each opens its evaluation.',
+    shown ? `Click to hide its ${many}.` : `Click to show its ${many} as rows under it: each opens its ${runs ? 'run' : 'evaluation'}.`,
   ].filter(Boolean).join(' ');
   const top = done.length ? (mean !== null ? `mean score ${scoreText(mean)}` : `${passes.length}/${had.length} passed`) : liveWords(live);
   const marks = tally.length ? h('span', { class: 'tally' }, tally.map(([shape, count]) => h('span', null, glyph(shape), String(count)))) : null;
@@ -469,7 +485,7 @@ function bodyCell(cells, id, round, firstSha) {
   h('span', { class: 'cell-top' }, top, restarted ? restarted.mark : null,
     warned ? h('span', { class: 'warn-mark', tip: 'Its records hold warnings: the Overview\'s Warnings card lists them.' }, '⚠') : null),
   h('small', null, sub || ' '),
-  changedText ? h('small', { class: 'changed', tip: 'The statement\'s file is not the same as in the first round that had this problem (its sha256 differs).' }, '(text changed)') : null));
+  changedText ? h('small', { class: 'changed', tip: `The ${programCell(cell) ? 'instance\'s card' : 'statement\'s file'} is not the same as in the first round that had it (its sha256 differs).` }, '(text changed)') : null));
 }
 
 function pick(id, round, folder) {
@@ -553,11 +569,13 @@ async function compare(id, first, second) {
   return panel.closed;
 }
 
-// How many problems the rows are, and how many tries when that is not as many: "10 problems (30 tries)".
-function problemCount(cells, ids) {
+// How many problems the rows are, and how many tries when that is not as many: "10 problems (30 tries)"; of a program's
+// runs, "10 instances (20 runs)".
+function problemCount(cells, ids, program) {
   const count = new Set(ids.map((id) => problemOf(cells, id))).size;
-  const words = `${count} problem${count === 1 ? '' : 's'}`;
-  return count === ids.length ? words : `${words} (${tries(ids.length)})`;
+  const words = `${count} ${program ? 'instance' : 'problem'}${count === 1 ? '' : 's'}`;
+  if (count === ids.length) return words;
+  return `${words} (${program ? `${ids.length} run${ids.length === 1 ? '' : 's'}` : tries(ids.length)})`;
 }
 
 // The problem folder's row of a problem (/api/problems): its statement and its reference answers.
@@ -578,6 +596,9 @@ function problemRows(cells, group, rounds, focusItem) {
     ? [' ', h('span', { class: 'badge info', tip: `A reference answer exists: answers/${info.answers.join(', answers/')} (the shipped workflow gives it to the judge's step only).` }, 'ans')] : null;
   const firstShas = Object.fromEntries(group.ids.map((id) => [id, firstShaOf(cells, id, rounds)]));
   const chosen = (id) => Boolean(focusItem) && (id === focusItem || group.problem === focusItem);
+  // The k runs of an instance (a program's) are runs, not tries.
+  const runs = group.ids.some((id) => Object.values(cells[id] || {}).some(programCell));
+  const count = (number) => (runs ? `${number} run${number === 1 ? '' : 's'}` : tries(number));
   if (!group.grouped) {
     const [id] = group.ids;
     return h('tr', { class: chosen(id) ? 'selected' : '', 'data-item': id },
@@ -591,12 +612,12 @@ function problemRows(cells, group, rounds, focusItem) {
   const head = h('tr', { class: 'group' + (focusItem && group.problem === focusItem ? ' selected' : ''), 'data-problem': group.problem, 'data-group': group.key },
     h('th', { scope: 'row', class: 'item', tip: about },
       h('button', { type: 'button', class: 'group-toggle', 'aria-expanded': String(shown), 'data-focus': `toggle-${group.key}`,
-        'aria-label': `${shown ? 'Hide' : 'Show'} the ${tries(group.ids.length)} of ${name}`, onclick: () => toggle(group.key) }),
-      h('span', { class: 'mono small' }, group.problem), ' ', h('span', { class: 'tiny muted' }, `${group.part ? `${group.part} · ` : ''}${tries(group.ids.length)}`), answered),
+        'aria-label': `${shown ? 'Hide' : 'Show'} the ${count(group.ids.length)} of ${name}`, onclick: () => toggle(group.key) }),
+      h('span', { class: 'mono small' }, group.problem), ' ', h('span', { class: 'tiny muted' }, `${group.part ? `${group.part} · ` : ''}${count(group.ids.length)}`), answered),
     rounds.map((round) => groupCell(cells, group, round, firstShas, partial)));
   if (!shown) return head;
   return [head, group.ids.map((id) => h('tr', { class: 'try' + (chosen(id) ? ' selected' : ''), 'data-item': id },
-    h('th', { scope: 'row', class: 'item try', tip: `${id}: a try of ${group.problem}${statement ? `. ${statement}` : ''}` }, h('span', { class: 'mono small' }, tryLabel(group.problem, id))),
+    h('th', { scope: 'row', class: 'item try', tip: `${id}: a ${runs ? 'run' : 'try'} of ${group.problem}${statement ? `. ${statement}` : ''}` }, h('span', { class: 'mono small' }, tryLabel(group.problem, id))),
     rounds.map((round) => bodyCell(cells, id, round, firstShas[id]))))];
 }
 
@@ -604,7 +625,7 @@ function draw() {
   if (!root) return;
   if (!data) return;
   if (!data.exists && !(data.rounds || []).length) {
-    replace(root.body, emptyState('No rounds yet', 'The table fills in as the search evaluates: one row per problem, one column per round.'));
+    replace(root.body, emptyState('No rounds yet', 'The table fills in as the search evaluates: one row per instance, one column per round.'));
     return;
   }
   const name = tableName();
@@ -627,29 +648,30 @@ function draw() {
   // A program's runs (the code search): the legend names their categories, and the cells' words are a program's.
   const program = Object.values(cells).some((byRound) => Object.values(byRound || {}).some(programCell))
     || Object.values((data.live && data.live.items) || {}).some(programCell);
+  const noun = program ? 'instance' : 'problem';
   preserve(root.body, () => replace(root.body,
     h('div', { class: 'spread' },
       h('div', { class: 'row' },
         tables.length > 1 ? h('select', { 'aria-label': 'Which table', onchange: (event) => { table = event.target.value; draw(); } },
           tables.map((item) => h('option', { value: item, selected: item === name }, item))) : null,
-        h('label', { class: 'switch', tip: 'Show only the problems whose category is not the same in every round that had them (of a problem with tries: the categories of its tries).' },
-          h('input', { type: 'checkbox', checked: onlyDiffer, onchange: (event) => { onlyDiffer = event.target.checked; draw(); } }), h('span', null, 'only problems that differ')),
-        withTries.length ? h('label', { class: 'switch', tip: 'Show the tries of every problem as rows under it; off, each problem that has tries is one row (▸ shows them).' },
+        h('label', { class: 'switch', tip: `Show only the ${noun}s whose category is not the same in every round that had them (of ${noun === 'instance' ? 'an instance run several times: the categories of its runs' : 'a problem with tries: the categories of its tries'}).` },
+          h('input', { type: 'checkbox', checked: onlyDiffer, onchange: (event) => { onlyDiffer = event.target.checked; draw(); } }), h('span', null, `only ${noun}s that differ`)),
+        withTries.length ? h('label', { class: 'switch', tip: program ? 'Show the runs of every instance as rows under it; off, each instance is one row (▸ shows its runs).' : 'Show the tries of every problem as rows under it; off, each problem that has tries is one row (▸ shows them).' },
           h('input', { type: 'checkbox', checked: allOpen, id: 'everyTry', onchange: (event) => {
             for (const group of withTries) { if (event.target.checked) opened.add(group.key); else opened.delete(group.key); }
             draw();
-          } }), h('span', null, 'show every try')) : null,
-        h('label', { class: 'switch', tip: 'Pick two rounds of one problem to see their evaluations side by side.' },
+          } }), h('span', null, program ? 'show every run' : 'show every try')) : null,
+        h('label', { class: 'switch', tip: `Pick two rounds of one ${noun} to see their ${program ? 'runs' : 'evaluations'} side by side.` },
           h('input', { type: 'checkbox', checked: comparing, id: 'compareRounds', onchange: (event) => { comparing = event.target.checked; picked = null; draw(); } }), h('span', null, 'compare two rounds')),
         button({ label: 'Proposer tokens', icon: 'ledger', small: true, tip: 'The proposer\'s tokens in every round: one bar per round, by kind of token, over time, and every call.',
           onClick: () => openProposerTokens() })),
-      h('span', { class: 'small muted' }, `${problemCount(cells, ids)} · ${rounds.length} round${rounds.length === 1 ? '' : 's'} · ${name ? `step ${name}` : ''}`)),
+      h('span', { class: 'small muted' }, `${problemCount(cells, ids, program)} · ${rounds.length} round${rounds.length === 1 ? '' : 's'} · ${name ? `step ${name}` : ''}`)),
     referenceLine(data.reference, evaluated(data)),
-    comparing ? note('info', picked ? `Round ${picked.round} of ${picked.id} is picked: pick another round of the same problem.`
-      : `Pick a cell, then another round of the same problem.${withTries.length ? ' Of a problem with tries, pick its tries (▸ shows them).' : ''}`) : null,
+    comparing ? note('info', picked ? `Round ${picked.round} of ${picked.id} is picked: pick another round of the same ${noun}.`
+      : `Pick a cell, then another round of the same ${noun}.${withTries.length ? (program ? ' Of an instance run several times, pick its runs (▸ shows them).' : ' Of a problem with tries, pick its tries (▸ shows them).') : ''}`) : null,
     h('div', { class: 'table-wrap rounds-table', 'data-keep': 'rounds-table' }, h('table', { class: 'dense' },
-      h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'problem'), rounds.map((round) => headCell(round, cells)))),
-      h('tbody', null, rows.length ? rows : h('tr', null, h('td', { colspan: String(rounds.length + 1), class: 'muted' }, onlyDiffer ? 'Every problem has the same category in every round.' : 'No problem yet.'))))),
+      h('thead', null, h('tr', null, h('th', { scope: 'col' }, noun), rounds.map((round) => headCell(round, cells)))),
+      h('tbody', null, rows.length ? rows : h('tr', null, h('td', { colspan: String(rounds.length + 1), class: 'muted' }, onlyDiffer ? `Every ${noun} has the same category in every round.` : `No ${noun} yet.`))))),
     h('details', null, h('summary', { class: 'small' }, 'Legend'),
       program ? legendOf(PROGRAM_CATEGORIES, ['run', '…', 'running (the timed run, the profiled run, or its output being checked)'], ['wait', '·', 'queued'],
         ['fail', '!', 'could not finish (Continue runs it again)'], ...(withTries.length ? [['mixed', '◐', 'some of an instance\'s runs passed']] : []))
@@ -699,9 +721,9 @@ export async function render(container) {
   root = { body: h('div', { class: 'stack' }) };
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Rounds'),
-      h('p', null, 'Every problem in every round: its category, time and cost (a program\'s run: its time and its speedup over round 1). Problems change between runs, so what counts is the same problem across this run\'s rounds. A click opens that evaluation; "compare two rounds" puts two of them side by side. '
-        + 'A problem that each round runs several times is one row that sums up its tries; ▸ shows the tries under it. A round\'s head gives its expected '
-        + 'performance and cost when the workflow\'s summary has them, to compare with the scoring reference\'s line above the table (a program\'s round: its speedup, correct rate and time per instance).'))),
+      h('p', null, 'Every instance in every round: the category of each run of the round\'s program, its time as the workflow scores it (a run that is not correct counts at the time limit) and its speedup over round 1\'s time on the instance. '
+        + 'Each instance runs k times a round: one row sums up its runs, and ▸ shows them under it. A click opens a run: its result, the checker\'s verdict, where its time went and its output; "compare two rounds" puts two of them side by side. '
+        + 'A round\'s head gives its speedup, correct rate and time per instance, and its time button breaks the round\'s running time down by instance and by function.'))),
     root.body);
   replace(root.body, spinner('Reading the run index'));
   await load(true);

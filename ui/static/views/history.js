@@ -87,7 +87,7 @@ function expectedTip(run) {
   return rounds.filter(expected).map((entry) => `Round ${entry.round}: ${expectedText(entry, entry.round === 1 ? null : first, name)}.`).join(' ') || null;
 }
 
-// The problems of its latest round.
+// The instances (problems) of its latest round.
 function problemsText(run) {
   const rounds = run.rounds || [];
   return rounds.length ? count(rounds[rounds.length - 1].problems) : '-';
@@ -110,16 +110,16 @@ function row(run) {
     h('td', { class: 'num' }, problemsText(run)),
     h('td', null, h('div', { class: 'row', style: { gap: '6px', flexWrap: 'nowrap' } },
       named(`view-${run.name}`, button({ label: 'View', icon: 'eye', small: true,
-        tip: `Show ${run.name}'s run index: every problem in every round.`, onClick: () => viewRun(run) })),
+        tip: `Show ${run.name}'s run index: every instance in every round.`, onClick: () => viewRun(run) })),
       named(`delete-${run.name}`, button({ label: 'Delete', icon: 'trash', small: true, kind: 'danger', disabled: busyWords(run) || false,
         tip: `Move ${run.name}'s folder to archive/deleted-runs/ (nothing is erased). You confirm first.`, onClick: () => deleteRun(run) })))));
 }
 
 function table(runs) {
   const scored = runs.some((run) => (run.rounds || []).some(expected));
-  const columns = ['Run', 'State', 'Created', 'Last activity', 'Rounds', scored ? 'Per round' : 'Solved per round', 'Problems', ''];
+  const columns = ['Run', 'State', 'Created', 'Last activity', 'Rounds', scored ? 'Per round' : 'Solved per round', 'Instances', ''];
   return h('div', { class: 'table-wrap', 'data-keep': 'history' }, h('table', { class: 'dense' },
-    h('thead', null, h('tr', null, columns.map((name) => h('th', { class: name === 'Rounds' || name === 'Problems' ? 'num' : null }, name)))),
+    h('thead', null, h('tr', null, columns.map((name) => h('th', { class: name === 'Rounds' || name === 'Instances' ? 'num' : null }, name)))),
     h('tbody', null, runs.map(row))));
 }
 

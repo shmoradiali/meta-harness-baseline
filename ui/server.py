@@ -1675,6 +1675,36 @@ class App:
             raise ApiError(404, "That folder is not a problem of a round's evaluation.")
         return found
 
+    def api_round_time(self, query):
+        """Where one round's program spent its running time (scan.round_time): per instance and by
+        function over the instances' profiles. `round` is its number, `step` the for_each step whose
+        runs it reads (by default the first that runs a program); its newest visit counts."""
+        context = self.context(one(query, "config"))
+        run = context["paths"]["run"]
+        if not run:
+            raise ApiError(404, "This workflow file names no records folder for its search.")
+        try:
+            number = int(one(query, "round", ""))
+        except ValueError:
+            raise ApiError(400, "round must be a round's number.") from None
+        loops = dict(
+            (step["id"], next((f["value"] for f in step["fields"] if f["key"] == "as"), None) or "item")
+            for step in (context["outline"] or {}).get("steps") or []
+            if step.get("kind") == "for_each"
+        )
+        step = one(query, "step", "") or next((name for name in self.program_steps(context) if name in loops), "")
+        if step not in loops:
+            raise ApiError(404, f"{step} is not a for_each step of this workflow file." if step
+                           else "This workflow file has no for_each step that runs a program.")
+        base = os.path.join(run, "rounds", f"{number:02d}")
+        visits = [name for name in (os.listdir(base) if os.path.isdir(base) else [])
+                  if name == step or (name.startswith(step + "-") and name[len(step) + 1:].isdecimal())]
+        visits.sort(key=lambda name: int(name.rpartition("-")[2]) if name != step else 1)
+        found = scan.round_time(os.path.join(base, visits[-1]), loops[step]) if visits else None
+        if found is None:
+            raise ApiError(404, f"Round {number} has no runs of {step} recorded yet.")
+        return found
+
     # ------------------------------------------------------------------ the problem set (Problems page)
     def problem_set(self, context):
         """The selected workflow's problem set as problems.listing reads it, with its answer files."""
@@ -2718,6 +2748,7 @@ GET_ROUTES = {
     "/api/call/timeline": App.api_call_timeline,
     "/api/call/line": App.api_call_line,
     "/api/evaluation": App.api_evaluation,
+    "/api/round/time": App.api_round_time,
     "/api/problems": App.api_problems,
     "/api/problem": App.api_problem,
     "/api/file": App.api_file,

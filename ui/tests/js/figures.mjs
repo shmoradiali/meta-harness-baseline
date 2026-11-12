@@ -534,7 +534,7 @@ test('history: each round\'s expected performance and cost, else what it solved'
   try {
     await historyPage.render(page);
     const rows = page.querySelectorAll('tr');
-    assert.deepEqual(rows[0].children.map((element) => element.textContent), ['Run', 'State', 'Created', 'Last activity', 'Rounds', 'Per round', 'Problems', '']);
+    assert.deepEqual(rows[0].children.map((element) => element.textContent), ['Run', 'State', 'Created', 'Last activity', 'Rounds', 'Per round', 'Instances', '']);
     const cell = rows[1].children[5];
     assert.equal(cell.textContent, 'R1 66.7% ($0.80) · R2 66.7% ($0.88)');
     assert.equal(cell.dataset.tip, 'Round 1: 66.7% (answer 50.0%, proof 83.3%) · $0.80 per problem (400K weighted tokens). '
@@ -568,8 +568,8 @@ test('problems: a problem\'s row carries the reference\'s figures for it', async
   }
 });
 
-// Who reads the reference answers is the workflow file's to say: the shipped one gives them to its judge's step only (never to
-// the proposer), so no sentence of the page may say that only the proposer reads them, or that the judge never sees them.
+// Who reads the reference answers is the workflow file's to say, so no sentence of the page may say that only the proposer
+// reads them, or that a step never sees them.
 test('problems: who reads the reference answers is up to the workflow file', async () => {
   const listed = fixture('problems.json');
   const [first] = listed.problems.problems;
@@ -583,10 +583,9 @@ test('problems: who reads the reference answers is up to the workflow file', asy
     await settle();
     const text = page.textContent;
     assert.doesNotMatch(text, wrong);
-    assert.ok(text.includes('Reference answers go in the configured answers folder; the workflow controls which sessions can read them. Nothing on this page calls a model.'), text);
+    assert.ok(text.includes('Who reads which of these files is up to the workflow file. Nothing on this page calls a model.'), text);
     assert.ok(text.includes('Reference answers may change at any time: a step that reads them takes them as they are when it runs.'), text);
-    assert.ok(text.includes('Who reads these is up to the workflow file: the shipped workflow gives them to the judge\'s step only, never to the proposer, '
-      + 'the harness or the base model.'), text);
+    assert.ok(text.includes('Who reads these is up to the workflow file. '), text);
     // Deleting an answer: the dialog says the same.
     by(page, (element) => element.tagName === 'BUTTON' && element.dataset.tip === `Delete ${answer.path} from the answers folder.`).click();
     const [confirm] = dialogs();
@@ -598,7 +597,7 @@ test('problems: who reads the reference answers is up to the workflow file', asy
     by(page, (element) => element.tagName === 'BUTTON' && element.dataset.tip === `Edit ${answer.path}.`).click();
     const form = page.textContent;
     assert.doesNotMatch(form, wrong);
-    assert.ok(form.includes('Who reads it is up to the workflow file; the shipped workflow gives it to the judge\'s step only.'), form);
+    assert.ok(form.includes('Who reads it is up to the workflow file.'), form);
     assert.ok(form.includes('The run in the records folder goes on with the new text: a step that reads the answers takes them as they are when it runs.'), form);
     problemsPage.dispose();
     // An empty problem folder: its introduction.
@@ -606,7 +605,7 @@ test('problems: who reads the reference answers is up to the workflow file', asy
     const empty = document.createElement('div');
     await problemsPage.render(empty, {});
     assert.doesNotMatch(empty.textContent, wrong);
-    assert.ok(empty.textContent.includes('Who reads them is up to the workflow file (the shipped workflow gives them to the judge\'s step only)'), empty.textContent);
+    assert.ok(empty.textContent.includes('Who reads them is up to the workflow file, and they may change between rounds.'), empty.textContent);
   } finally {
     problemsPage.dispose();
   }
@@ -695,11 +694,14 @@ test('rounds: a program\'s rounds: the heads, each run\'s time and speedup, an i
     for (const head of [first, second]) assert.ok(!/ · -|weighted|NaN/.test(head.textContent), head.textContent);
     assert.ok(by(second, (element) => element.dataset && (element.dataset.tip || '').startsWith('Speedup: ')), 'the figures say what they are');
     assert.ok(by(second, (element) => element.tagName === 'BUTTON' && element.textContent === 'program'), 'a button opens the round\'s program');
+    // A program's runs call no model: the head breaks the round's running time down instead of its tokens.
+    assert.ok(by(second, (element) => element.tagName === 'BUTTON' && element.textContent === 'time'), 'a button opens the round\'s running time');
+    assert.ok(!by(second, (element) => element.tagName === 'BUTTON' && element.textContent === 'tokens'), 'no tokens button on a program\'s round');
     // An instance's cells: how many runs passed, then the mean time of its runs and the geometric mean of their speedups.
     const bad = groupCells(by(page, withData('problem', 'bad-gor')));
     assert.deepEqual(bad.map((element) => element.querySelector('span').textContent), ['✓2/2 passed', '✓2/2 passed']);
     assert.deepEqual(bad.map((element) => (element.textContent.match(/mean .*$/) || [])[0]), ['mean 0.4 s', 'mean 0.36 s · 1.12×']);
-    assert.ok(bad[1].dataset.tip.includes('Mean of its finished tries: time 0.36 s, speedup 1.12× (their geometric mean), wall clock 0.385 s.'), bad[1].dataset.tip);
+    assert.ok(bad[1].dataset.tip.includes('Mean of its finished runs: time 0.36 s, speedup 1.12× (their geometric mean), wall clock 0.385 s.'), bad[1].dataset.tip);
     const planted = groupCells(by(page, withData('problem', 'planted-few')));
     assert.ok(planted[1].attributes.class.includes('s-mixed') && planted[1].textContent.startsWith('◐1/2 passed'), planted[1].textContent);
     assert.ok(planted[1].textContent.includes('mean 30.3 s · 0.11×'), planted[1].textContent);

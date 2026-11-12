@@ -205,6 +205,68 @@ class DetailTests(Records):
         self.assertEqual((found["kind"], found["program"], [entry["name"] for entry in found["solvers"]]), ("harness", None, ["solver-001"]))
 
 
+class TimeTests(Records):
+    def test_a_round_s_running_time_by_instance_and_by_function(self):
+        step = self.records / "rounds" / "02" / "evaluation"
+        write_json(step / "items.json", [{"id": f"{base}-c{rep}", "base": base, "rep": rep}
+                                         for base in ("bad-gor", "planted-few") for rep in (1, 2)])
+        result = {"category": "PASS", "correct": True, "seconds": 0.4, "speedup": 2.0, "wall_seconds": 0.5,
+                  "cpu_seconds": 0.4, "max_rss_mb": 50.0}
+        main = {"function": "main", "samples": 3, "share": 0.75, "seconds": 0.3, "where": "solver.cpp:10"}
+        scanf = {"function": "scanf", "samples": 1, "share": 0.25, "seconds": 0.1, "where": "??:?"}
+        self.item(2, "bad-gor-c1", timed=TIMED, result=dict(result, seconds=0.1, cpu_seconds=0.1, speedup=8.0),
+                  profile=dict(PROFILE, self=[main, scanf], total=[dict(main, share=1.0), dict(scanf, share=0.5)]))
+        self.item(2, "bad-gor-c2", timed=TIMED, result=dict(result, seconds=0.4, cpu_seconds=0.4, speedup=2.0))
+        # planted-few: one run not correct (it counts at the time limit), and scanf has the most self time.
+        self.item(2, "planted-few-c1", timed=TIMED, result=dict(result, seconds=1.0, cpu_seconds=1.0, speedup=1.0),
+                  profile=dict(PROFILE, self=[dict(scanf, share=0.6), dict(main, share=0.4)], total=[dict(main, share=1.0)]))
+        self.item(2, "planted-few-c2", timed=TIMED, result=dict(result, category="WRONG", correct=False, seconds=60,
+                                                                cpu_seconds=0.9, speedup=None))
+        found = scan.round_time(step)
+        json.dumps(found)  # what the page receives
+        self.assertEqual((found["round"], found["step"], found["runs"], found["profiled"]), (2, "evaluation", 4, 2))
+        bad, planted = found["instances"]
+        self.assertEqual((bad["problem"], bad["runs"], bad["correct"], bad["categories"]), ("bad-gor", 2, 2, {"PASS": 2}))
+        self.assertAlmostEqual(bad["seconds"], 0.2)  # the geometric mean of 0.1 and 0.4
+        self.assertAlmostEqual(bad["cpu_seconds"], 0.25)
+        self.assertAlmostEqual(bad["speedup"], 4.0)
+        self.assertEqual(bad["folder"], str(step / "problem_bad-gor-c1"))  # the run whose profile is read
+        self.assertEqual(bad["profile"]["top"][0], {"function": "main", "share": 0.75})
+        self.assertEqual((planted["correct"], planted["categories"]), (1, {"PASS": 1, "WRONG": 1}))
+        self.assertAlmostEqual(planted["seconds"], 60 ** 0.5)  # the wrong run at its counted time
+        self.assertAlmostEqual(planted["speedup"], 1.0)  # a run without a speedup is left out
+        self.assertAlmostEqual(bad["share"] + planted["share"], 1.0)
+        # By function: each instance weighs the same (the mean of its shares), whatever its time.
+        first, second = found["functions"]
+        self.assertEqual((first["function"], first["self"], first["total"], first["instances"], first["top"]),
+                         ("main", 0.575, 1.0, 2, 1))
+        self.assertEqual((second["function"], second["self"], second["total"], second["top"]), ("scanf", 0.425, 0.25, 1))
+        self.assertAlmostEqual(second["seconds"], 0.2)
+        # A folder that is not a round's step, or a step without items, has no breakdown.
+        self.assertIsNone(scan.round_time(self.root))
+        self.assertIsNone(scan.round_time(self.records / "rounds" / "03" / "evaluation"))
+
+
+class InstanceTests(unittest.TestCase):
+    def test_an_instance_s_input_belongs_to_its_card(self):
+        import problems
+
+        with tempfile.TemporaryDirectory(prefix="mh-ui-instances-") as name:
+            folder = Path(name)
+            write(folder / "README.md", "# The problem\n")
+            write(folder / "bad-gor.md", "# bad-gor\n\nBAD-GOR.\n\n- Graph: `bad-gor.sp`, 4 nodes, 3 arcs, source 1\n")
+            write(folder / "bad-gor.sp", "p sp 4 3\n")
+            write(folder / "lone.md", "# lone\n")
+            write(folder / "stray.sp", "p sp 1 0\n")
+            write(folder / "lone.md~", "an editor's backup\n")
+            found = problems.listing(str(folder))
+        rows = {row["id"]: row for row in found["problems"]}
+        self.assertEqual(rows["bad-gor"]["inputs"], [{"name": "bad-gor.sp", "size": 9}])
+        self.assertEqual(rows["lone"]["inputs"], [])
+        # An input without a card, a backup and the README stay among the entries that are no problem.
+        self.assertEqual(sorted(item["name"] for item in found["ignored"]), ["README.md", "lone.md~", "stray.sp"])
+
+
 @needs_yaml
 class ServerTests(unittest.TestCase):
     def test_the_shipped_workflow_s_program_steps(self):

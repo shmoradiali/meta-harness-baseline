@@ -108,9 +108,9 @@ function drawTools() {
     h('div', { class: 'table-wrap' }, h('table', null,
       h('thead', null, h('tr', null, h('th', null, 'Program'), h('th', null, 'Status'), h('th', null, 'Version'), h('th', null, 'Location'), h('th', null, 'Used for'))),
       h('tbody', null,
-        tool('codex', 'Models whose backend is codex (shipped: the base model and the judge) and the OS sandboxes (runner.sandbox). Sign in with "codex login". '
+        tool('codex', 'Models whose backend is codex (shipped: the proposer, the checker and the researcher) and the OS sandboxes (runner.sandbox). Sign in with "codex login". '
           + '~/.codex/models_cache.json lists the models the CLI knows.'),
-        tool('claude', 'Models whose backend is claude (shipped: the proposer and the researcher). Sign in by running "claude" once. '
+        tool('claude', 'Models whose backend is claude (shipped: none). Sign in by running "claude" once. '
           + 'A new Claude model can need a newer Claude Code: "claude update".'),
         tool('pdftotext', 'Only if the papers folder contains PDFs.'),
         tool('git', 'Not needed to run anything; shown for the version only.')))),
@@ -411,7 +411,7 @@ export async function render(container) {
       h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Background jobs'),
         h('p', null, 'Everything started from this UI. A running search or research keeps its place here even if you reload the page; Stop pauses a search or a research with one interrupt.'))), h('div', { class: 'stack' }, root.jobs, root.output)),
       h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('div', null, h('h2', null, 'Leftover processes'),
-        h('p', null, 'What the runs of this workflow file left running: commands of a model or a harness that outlived their call, also of a run started in a terminal. '
+        h('p', null, 'What the runs of this workflow file left running: commands of a model or a program that outlived their call, also of a run started in a terminal. '
           + 'The runner ends them itself at the end of each call, at each pause and when run.py starts; this finds what is left (runner/leftovers.py), and Stop leftovers ends it. '
           + `A process ${STUCK_WORDS}.`))), root.leftovers)));
   drawAll();

@@ -343,7 +343,7 @@ export function statusWords() {
   } else if (phase === 'finished') {
     dot = 'done';
     const handover = handoverOf();
-    text = handover ? `Finished · handover: round ${handover.round}'s harness${handoverRule() ? ' (provisional rule)' : ''}` : `Finished: ${plural(now.round || run.after_round || 0, 'round')}`;
+    text = handover ? `Finished · handover: round ${handover.round}'s ${handover.copied ? 'program' : 'harness'}${handoverRule() ? ' (provisional rule)' : ''}` : `Finished: ${plural(now.round || run.after_round || 0, 'round')}`;
   } else if (phase === 'blocked') {
     dot = 'bad';
     text = `Paused: blocked — ${fmt.short(now.message || 'a step cannot run', 140)}`;
@@ -659,5 +659,5 @@ export function moreRoundsWords(lastRound) {
   if (!first || !back || !last) return raised + 'the new rounds follow the last one, and what closes the search runs again at the end of the new last round.';
   const kept = handoverOf();
   return `${raised}${lastRound ? `round ${lastRound}` : 'the last round'}'s ${titleOf(back)} now leads back to ${titleOf(first)} (the new rounds follow), and a new ${titleOf(last)} `
-    + `chooses the harness to hand over again at the end of the new last round.${kept ? ` The earlier choice stays in rounds/${String(kept.in_round).padStart(2, '0')}/${folderName(kept.folder)}/ as a record.` : ''}`;
+    + `chooses the program to hand over again at the end of the new last round.${kept ? ` The earlier choice stays in rounds/${String(kept.in_round).padStart(2, '0')}/${folderName(kept.folder)}/ as a record.` : ''}`;
 }

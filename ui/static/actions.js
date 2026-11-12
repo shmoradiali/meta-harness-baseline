@@ -109,7 +109,7 @@ export async function cancelRun() {
     body: h('div', { class: 'stack' },
       note('info', h('strong', null, `It stays in ${place} with all its records `), '(History shows it): nothing is moved or deleted.'),
       h('p', null, `${done ? `It has finished ${plural(done, 'round')}. ` : 'It has no finished round. '}The search will not continue it: `
-        + 'the next Start begins a new run under a new name you choose, from round 1, with the problems and settings as they are then.'),
+        + 'the next Start begins a new run under a new name you choose, from round 1, with the instances and settings as they are then.'),
       h('p', { class: 'small muted' }, `To remove it from the runs folder later, use Delete on the History page: that moves its folder to archive/deleted-runs/.`)),
     actions: [
       { label: 'Keep the run', tip: 'Close this dialog without changing anything.', value: null },
@@ -502,7 +502,7 @@ const JOBS = {
     sent: 'The pause was sent already: run.py is saving everything and exits by itself.',
     pausing: 'Pausing the search: it is saving everything…',
     explain: () => [
-      'run.py is interrupted once: no new step or problem starts, and the running ones get runner.retries.pause_grace_seconds to save themselves (goal threads, working folders, finished calls). Then it exits by itself.',
+      'run.py is interrupted once: no new step or run starts, and the running ones get runner.retries.pause_grace_seconds to save themselves (goal threads, working folders, finished calls). Then it exits by itself.',
       'Continue goes on from the records: finished work is not repeated, and every session that was running (a goal\'s thread too) is resumed where it stopped, in its working folder. A new session starts only when the old one is gone, with a warning.',
       `The UI never kills run.py by itself. If saving takes longer than ${lateAfterWords()}, the page offers Force stop, which asks first.`,
     ],
@@ -1034,10 +1034,11 @@ export async function runDemo() {
   const ok = await confirmAction({
     title: 'Run the offline demo?',
     lines: [
-      note('info', 'The demo runs the shipped workflow.yaml\'s flows (run.py, the seed program, the build, the timed and sandboxed runs, the checker and the profiler), '
-        + 'with every model (the proposer and the researcher) replaced by a small local program: its proposer builds the last round\'s program with other compiler flags. '
+      note('info', 'The demo runs the shipped workflow.yaml\'s flows (run.py, the guarantee check, the build, the timed and sandboxed runs, the output checker and the profiler), '
+        + 'with every model (the proposer, the guarantee\'s checker and the researcher) replaced by a small local program: its proposer writes the demo\'s own first program in round 1, '
+        + 'then builds the last round\'s program with other compiler flags, and its checker accepts each one. '
         + 'Nothing is sent to any provider and no usage limit is used. The programs are really built and run.'),
-      h('p', null, 'It creates a new folder under runs/ui-demo/ with a copy of workflows/workflow.yaml (models, folders and limits changed for the demo), small instances copied from jobs/ (their cards and graphs), papers and records, and selects it here. '
+      h('p', null, 'It creates a new folder under runs/ui-demo/ with a copy of workflows/workflow.yaml (models, folders and limits changed for the demo), small instances copied from data/ (their cards and graphs), papers and records, and selects it here. '
         + 'Start research works there too, with the local researcher.'),
       h('div', { class: 'field-grid' },
         h('div', { class: 'field' }, h('label', { for: 'demoRounds' }, 'Rounds'), rounds),

@@ -10,7 +10,7 @@ import { KINDS, tokensOf, tokenTip, liveText } from '../usage.js';
 
 const PAGE = 100;
 // Roles in the order the page lists them; any other models entry a workflow file names comes after them.
-const KNOWN = ['proposer', 'base_model', 'judge', 'researcher'];
+const KNOWN = ['proposer', 'checker', 'base_model', 'judge', 'researcher'];
 const MENUS = ['role', 'model', 'round', 'step', 'problem', 'status'];
 
 let root = null;
@@ -132,10 +132,10 @@ function filterRow() {
     oninput: (event) => { filters.text = event.target.value; page = 0; drawBody(); } });
   return h('div', { class: 'filters' },
     h('label', null, 'Scope', scope),
-    select('role', 'Role', calls.map(roleKey), 'All roles', 'Proposer, base model, judge, researcher or another models entry of the workflow file.', roleName),
+    select('role', 'Role', calls.map(roleKey), 'All roles', 'Proposer, checker, researcher or another models entry of the workflow file.', roleName),
     select('model', 'Model', calls.map((c) => c.model), 'All models', 'Only calls made with this model.', modelLabel),
     select('round', 'Round', calls.map(roundOf), 'All rounds', 'Only calls made in the round with this number.'),
-    select('step', 'Step', calls.map((c) => c.step), 'All steps', 'Only calls of this step of the workflow file (proposal, evaluation.solver, evaluation.judge, find_papers, ...).'),
+    select('step', 'Step', calls.map((c) => c.step), 'All steps', 'Only calls of this step of the workflow file (proposal, guarantee, find_papers, ...).'),
     select('problem', 'Problem', calls.map((c) => c.problem), 'All problems', 'Only calls made for this problem.'),
     select('status', 'Status', calls.map((c) => c.status), 'Any status', 'Completed, running, failed, retried or interrupted calls.', statusName),
     h('label', null, 'Search', search),
@@ -159,7 +159,7 @@ function tiles(sum) {
   ].filter(Boolean).join(' · ');
   return h('div', { class: 'tiles' },
     tile('Model calls', fmt.int(sum.calls), `${sum.running} running · ${sum.failed} failed` + (sum.retried ? ` · ${sum.retried} retried` : '') + (sum.interrupted ? ` · ${sum.interrupted} interrupted` : ''),
-      'Calls in the current filter. A call is one CLI session: a proposer or researcher session, one llm() call of a harness, or one call of the judge.'),
+      'Calls in the current filter. A call is one CLI session: the proposer\'s, the checker\'s (a guarantee check) or the researcher\'s. The program\'s runs call no model.'),
     tile('Weighted tokens', (short ? '≥ ' : '') + fmt.compact(sum.weighted), how,
       'Every kind of token counted with its weight: what one cached, cache-write or output token counts against one fresh input token, from the base models\' token weights (their price_* settings, of which only the ratios matter). '
       + 'Calls of other models entries are weighted like the base model that runs the same model, else with the default weights.'),
@@ -314,7 +314,7 @@ function sessionTime(call) {
 
 const COLUMNS = [
   { key: 'started', label: 'Started', tight: true, value: (c) => c.started || 0, cell: (c) => fmt.time(c.started), tip: 'When the call began (local time).' },
-  { key: 'kind', label: 'Role', value: (c) => roleName(c), cell: (c) => roleName(c), tip: 'Proposer, base model, judge, researcher, or another models entry of the workflow file.' },
+  { key: 'kind', label: 'Role', value: (c) => roleName(c), cell: (c) => roleName(c), tip: 'Proposer, checker, researcher, or another models entry of the workflow file.' },
   { key: 'sub', label: 'Step', tight: true, value: (c) => `${c.step || ''} ${stepName(c)}`,
     cell: (c) => h('div', null, h('div', null, c.step || stepName(c)), c.step ? h('div', { class: 'tiny muted' }, stepName(c)) : null,
       sessionMark(c) ? h('div', { class: 'tiny muted' }, sessionMark(c)) : null,
@@ -448,14 +448,14 @@ function draw() {
       h('summary', { style: { cursor: 'pointer', fontWeight: '650' } }, 'What this ledger records, and what it cannot'),
       h('div', { class: 'stack', style: { marginTop: '10px' } },
         h('ul', { style: { margin: '0', paddingLeft: '1.2em' } },
-          h('li', null, h('strong', null, 'Recorded in full: '), 'for every call (a proposer or researcher session, each llm() call of a harness on either base model, each call of the judge): the exact prompt piped to the CLI, the text of the workflow file it was made from and the values it was filled with; the model, effort and tools it ran with and the sandbox it ran in (which folders it could read and write, and whether it had the network); '
+          h('li', null, h('strong', null, 'Recorded in full: '), 'for every call (a proposer, checker or researcher session): the exact prompt piped to the CLI, the text of the workflow file it was made from and the values it was filled with; the model, effort and tools it ran with and the sandbox it ran in (which folders it could read and write, and whether it had the network); '
             + 'the complete event stream of the session, with every tool call, the result of every tool that ran on this computer (which is what was returned to the model), web searches, reasoning summaries and errors; the final reply; errors and sandbox denials that did not fail the call; and the token usage the CLI reported.'),
           h('li', null, h('strong', null, 'Recorded in part: '), 'hosted web search runs on the provider\'s side, so the event stream holds the queries but, unless the CLI reports them, not the pages and snippets the model was given. '
             + 'A call that failed or was stopped before runtime wrote its usage shows the tokens found in its event stream, marked as such; a session cut off before the CLI printed its totals shows a lower bound.'),
           h('li', null, h('strong', null, 'Not recorded: '), 'the system prompt, tool definitions and environment context that the Codex and Claude Code CLIs add to each request themselves. They never appear on disk. They are included in the token counts, which is why input tokens far exceed the prompt size.'),
           h('li', null, h('strong', null, 'Weighted tokens: '), 'each call\'s tokens with every kind counted at its weight: the token weights of each base model in the workflow file, the defaults of its backend where no base model runs the model. '
             + 'A call still running shows a lower-bound estimate from its event stream until the CLI reports its exact tokens.'),
-          h('li', null, h('strong', null, 'Where the data comes from: '), 'the call folders (call-NNN/) the runner writes in the records: the run\'s rounds/ for the proposer and the base models, its private/ for the judge (which no model can read), and each research session\'s folder for the researcher. The UI reads them back, so it also shows runs it did not start.')),
+          h('li', null, h('strong', null, 'Where the data comes from: '), 'the call folders (call-NNN/) the runner writes in the records: the run\'s rounds/ for the proposer and the checker (rounds/NN/proposal/, guarantee/), and each research session\'s folder for the researcher. The UI reads them back, so it also shows runs it did not start.')),
         h('p', { class: 'small muted' }, 'Records: ', h('span', { class: 'mono' }, data.records || 'not set')))),
     h('div', { class: 'spread' }, filterRow(),
       h('div', { class: 'row' },

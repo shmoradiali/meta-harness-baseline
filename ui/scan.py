@@ -2090,3 +2090,114 @@ def evaluation_detail(folder, programs=None, problems=None):
         "judges": [_judge_entry(os.path.join(private, n), records, held) for n in reviews],
         "program": None,
     }
+
+
+TIME_FUNCTIONS = 30  # The most functions the time breakdown of a round lists.
+
+
+def _geomean(values):
+    found = [value for value in values if value is not None and value > 0]
+    return math.exp(sum(math.log(value) for value in found) / len(found)) if found else None
+
+
+def _full_profile(folder):
+    """(item id's folder name, profile.json in full) of the newest profiled run in an item folder
+    with a readable profile, None when it has none."""
+    for run in reversed(_program_runs(folder, False)):
+        profile = _record(run["dir"], "profile.json")
+        if profile is not None and profile.get("ok") is not False:
+            return run["name"], profile
+    return None
+
+
+def round_time(step_folder, prefix="problem"):
+    """/api/round/time: where a program's round spent its running time (the code search), from a
+    for_each step's folder rounds/NN/<step> (`prefix`: the step's `as`, which names its item
+    folders). None when that is not a step of a round, or it has no items yet.
+    {round, step, dir, instances, functions, profiled, runs, seconds}:
+    instances, one per problem (the items of one base, its k runs): runs, correct, categories
+    ({category: count}), seconds (the geometric mean of the scored times, as the summary takes it:
+    a run that is not correct counts at the time limit), cpu_seconds and wall_seconds (the means of
+    the measured ones), speedup (the geometric mean of the runs' speedups), max_rss_mb, share (its
+    seconds over the sum of all instances' seconds), folder (the run whose profile is read, else
+    its first run), profile ({tool, samples, seconds, top: the 3 functions with the most self
+    time}, None when no run was profiled); functions, the TIME_FUNCTIONS functions with the most
+    self time over the profiled instances: self and total (the mean over the profiled instances of
+    their shares of each one's samples, every instance weighing the same, as in the geometric
+    mean), seconds (the self time added up), where (a source place), instances (how many profiles
+    have it) and top (in how many it has the most self time); profiled, how many instances have a
+    profile; runs, the runs; seconds, the sum of the instances' seconds."""
+    folder = os.path.abspath(str(step_folder)) if step_folder else ""
+    place = _where(os.path.join(folder, "item")) if folder else None
+    items = _list(read_json(os.path.join(folder, "items.json"))) if folder else []
+    if place is None or not items:
+        return None
+    _, number = place
+    groups = {}
+    for position, item in enumerate(items, 1):
+        if not isinstance(item, dict):
+            continue
+        base = str(item.get("base", item.get("id")))
+        path = os.path.join(folder, _item_folder(prefix, item, position))
+        groups.setdefault(base, []).append(path)
+    instances, profiles, runs = [], [], 0
+    for base, paths in groups.items():
+        results = [result for result in (_record(path, "result.json") for path in paths) if result]
+        if not results and not any(_program_runs(path, False) for path in paths if os.path.isdir(path)):
+            continue
+        runs += len(results)
+        categories = {}
+        for result in results:
+            category = str(result.get("category") or "?")
+            categories[category] = categories.get(category, 0) + 1
+        numbers = lambda key: [value for value in (_number(r.get(key)) for r in results) if value is not None]
+        cpu, wall, rss = numbers("cpu_seconds"), numbers("wall_seconds"), numbers("max_rss_mb")
+        found = next((pair for pair in (_full_profile(path) for path in paths if os.path.isdir(path)) if pair), None)
+        profile = None
+        shown = paths[0]
+        if found:
+            name, full = found
+            shown = next(path for path in paths if os.path.isdir(os.path.join(path, name)))
+            profiles.append(full)
+            profile = {"tool": full.get("tool"), "samples": _number(full.get("samples")),
+                       "seconds": _number(full.get("seconds")),
+                       "top": [{"function": row.get("function"), "share": _number(row.get("share"))}
+                               for row in _list(full.get("self"))[:3] if isinstance(row, dict)]}
+        instances.append({
+            "problem": base,
+            "runs": len(results),
+            "correct": sum(1 for result in results if result.get("correct") is True),
+            "categories": categories,
+            "seconds": _geomean(numbers("seconds")),
+            "cpu_seconds": sum(cpu) / len(cpu) if cpu else None,
+            "wall_seconds": sum(wall) / len(wall) if wall else None,
+            "speedup": _geomean(numbers("speedup")),
+            "max_rss_mb": max(rss) if rss else None,
+            "folder": shown,
+            "profile": profile,
+        })
+    total = sum(entry["seconds"] or 0 for entry in instances)
+    for entry in instances:
+        entry["share"] = entry["seconds"] / total if total and entry["seconds"] is not None else None
+    functions, totals = {}, {}
+    for full in profiles:
+        rows = [row for row in _list(full.get("self")) if isinstance(row, dict) and row.get("function")]
+        for rank, row in enumerate(rows):
+            entry = functions.setdefault(row["function"], {"function": row["function"], "self": 0.0,
+                                                          "total": 0.0, "seconds": 0.0,
+                                                          "where": row.get("where"), "instances": 0,
+                                                          "top": 0})
+            entry["self"] += _number(row.get("share")) or 0.0
+            entry["seconds"] += _number(row.get("seconds")) or 0.0
+            entry["instances"] += 1
+            entry["top"] += 1 if rank == 0 else 0
+        for row in _list(full.get("total")):
+            if isinstance(row, dict) and row.get("function"):
+                totals[row["function"]] = totals.get(row["function"], 0.0) + (_number(row.get("share")) or 0.0)
+    ranked = sorted(functions.values(), key=lambda entry: -entry["self"])[:TIME_FUNCTIONS]
+    for entry in ranked:
+        entry["self"] = round(entry["self"] / len(profiles), 4)
+        entry["total"] = round(totals.get(entry["function"], 0.0) / len(profiles), 4)
+        entry["seconds"] = round(entry["seconds"], 3)
+    return {"round": number, "step": os.path.basename(folder), "dir": folder, "instances": instances,
+            "functions": ranked, "profiled": len(profiles), "runs": runs, "seconds": total or None}

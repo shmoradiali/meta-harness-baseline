@@ -442,7 +442,7 @@ function programEvaluation(detail, panel, body, options) {
       { id: 'result', label: 'Result', tip: 'Its category, its time and speedup, its CPU time and memory, and the checker\'s verdict.' },
       { id: 'profile', label: 'Profile', tip: 'Where the CPU time went: by function, by source line and by call path (a profiled run of the program on this instance).' },
       { id: 'output', label: 'Output', count: (program.runs || []).length, tip: 'Every run of the program on this instance: how it ended, what it printed and the start of its output.' },
-      { id: 'instance', label: 'Instance', tip: 'The instance\'s card in the problems folder: what kind of graph it is and how it was made.' },
+      { id: 'instance', label: 'Instance', tip: 'The instance\'s card in the instance folder: what it is and how it was made.' },
     ], tab, (next) => { tab = next; draw(); }));
     if (tab === 'profile') replace(content, programProfile(detail, close));
     else if (tab === 'output') replace(content, programOutput(detail));

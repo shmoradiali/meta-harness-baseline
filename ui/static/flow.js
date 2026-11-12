@@ -28,6 +28,29 @@ export function stepOf(outline, name) {
   return ((outline && outline.steps) || []).find((step) => step.id === name) || null;
 }
 
+// The search flow's review of each proposal (the code search's guarantee check): { review, proposal }, the first ask step
+// that sets `feedback` (its verdict: '' accepts, else the reasons the next proposal is given) and the ask step of the nodes
+// whose arrows lead to the review's node (Propose and Revise both run `proposal`); nulls when the flow has no review.
+export function reviewSteps(outline) {
+  const steps = (outline && outline.steps) || [];
+  const review = steps.find((step) => step.kind === 'ask' && (step.fields || []).some((item) => String(item.path || '').endsWith('.set.feedback')));
+  const flow = flowOf(outline, searchFlowName(outline));
+  if (!review || !flow) return { review: null, proposal: null };
+  const nodes = flow.nodes || [];
+  const reviewing = nodes.filter((node) => (node.steps || []).includes(review.id)).map((node) => node.id);
+  const proposal = nodes.filter((node) => (node.next || []).some((arrow) => reviewing.includes(arrow.go)))
+    .flatMap((node) => node.steps || []).find((name) => (stepOf(outline, name) || {}).kind === 'ask') || null;
+  return { review: review.id, proposal };
+}
+
+// The folder name of a step's k-th visit in a round: its name, then <name>-2, <name>-3, ...
+export const visitName = (step, k) => (k === 1 ? step : `${step}-${k}`);
+
+// How many times a round ran a step, from the run index's steps of that round ({name: folder}).
+export function visitsOf(steps, name) {
+  return Object.keys(steps || {}).filter((key) => key === name || new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-\\d+$`).test(key)).length;
+}
+
 export function modelOf(outline, name) {
   return (outline && outline.models && outline.models[name]) || null;
 }
@@ -183,7 +206,7 @@ export function stepLine(outline, step, problems) {
   }
   if (step.kind === 'for_each') {
     const parallel = Number(field(step, 'parallel'));
-    const count = Number.isFinite(problems) && problems !== null ? `${problems} problem${problems === 1 ? '' : 's'}` : 'every item';
+    const count = Number.isFinite(problems) && problems !== null ? `${problems} instance${problems === 1 ? '' : 's'}` : 'every item';
     return `${count} · ${parallel === 0 ? 'all at once' : Number.isFinite(parallel) && parallel > 0 ? `${parallel} at a time` : 'one at a time'}`;
   }
   if (step.kind === 'run_harness') return `runs the harness: ${[].concat(field(step, 'models') || []).join(', ')}`;

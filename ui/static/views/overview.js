@@ -83,7 +83,7 @@ function mainExplain(offer) {
     // The UI has done nothing but pass on the interrupt: killing the run is the user's choice.
     return `Still pausing: the search is saving its state, since ${fmt.time(asked.since)} (it usually takes under ${lateAfterWords()}). Nothing is done for you: keep waiting, or force-stop it and lose whatever it has not saved.`;
   }
-  if (offer === 'pausing') return `Pause was sent at ${fmt.time(asked.since)}. Running problems save themselves (goal threads included); run.py exits by itself. The UI only waits and shows it.`;
+  if (offer === 'pausing') return `Pause was sent at ${fmt.time(asked.since)}. Running steps save themselves (model sessions included); run.py exits by itself. The UI only waits and shows it.`;
   if (offer === 'pause') return 'Saves everything (goal threads included) and exits by itself. Finished work is kept; Continue goes on from there. The UI never kills it for you.';
   if (offer === 'continue') {
     if (phase === 'blocked') return 'Runs the step that could not run again, once you have fixed what the status line names.';
@@ -109,13 +109,13 @@ function actionBar() {
     phase === 'cancelled' || phase === 'old' ? null : pauseAfterField(),
     CANCELLABLE.includes(phase) ? named('cancel', action({ label: 'Cancel run', icon: 'stop', kind: 'danger', disabled: busy,
       tip: 'End this run for good: it stays in the runs folder with all its records (History), and the next Start begins a new run under a new name.',
-      explain: 'Ends this run for good, for example after the problem set changed: it stays in History, and Start then begins a new run under a new name.', onClick: cancelRun })) : null,
+      explain: 'Ends this run for good, for example after the instance set changed: it stays in History, and Start then begins a new run under a new name.', onClick: cancelRun })) : null,
     named('research', action({ label: 'Start research', icon: 'search',
       tip: 'Run `run.py research`: archive the papers folder, then let the researcher collect papers for a task and write index.md. You confirm first.',
       explain: 'Rebuilds the research library (papers/) for a task; the old one goes to the archive. A running search is warned about, not refused.', onClick: startResearch })),
     named('check', action({ label: 'Check setup', icon: 'check',
-      tip: 'Run `run.py check`: read this workflow file, walk its flows dry, count the problems and list the warnings. Makes no model call and writes nothing.',
-      explain: 'Reads the workflow file, walks the flows, counts the problems, lists the warnings. No model call.', onClick: runCheck })),
+      tip: 'Run `run.py check`: read this workflow file, walk its flows dry, count the instances and list the warnings. Makes no model call and writes nothing.',
+      explain: 'Reads the workflow file, walks the flows, counts the instances, lists the warnings. No model call.', onClick: runCheck })),
     named('demo', action({ label: 'Run offline demo', icon: 'flask', disabled: busy,
       tip: 'Run a whole search in a separate demo folder with local stand-in programs instead of models. Nothing is sent to a provider.',
       explain: 'The flows of the shipped workflow.yaml, run with local stand-ins instead of models, in a folder of its own. No usage limit is used.', onClick: runDemo })),
@@ -266,7 +266,7 @@ function figureModel() {
   const problemFolder = folderLabel(outline(), 'problems');
   for (const node of flow.nodes || []) {
     const places = nodeFolders(outline(), node, total);
-    const reads = places.reads.map((place) => (place === problemFolder && problems !== null ? `${place} (${plural(problems, 'problem')})` : place));
+    const reads = places.reads.map((place) => (place === problemFolder && problems !== null ? `${place} (${plural(problems, 'instance')})` : place));
     notes[node.id] = [reads.length ? `reads ${reads.join(', ')}` : '', places.writes.length ? `writes ${places.writes.join(', ')}` : ''].filter(Boolean);
   }
   const label = runningAt() ? `Running round ${now.round}: ${nodeTitle(now.node)}` : statusWords().text;
@@ -391,14 +391,14 @@ function handoverBlock() {
     h('div', { class: 'row' },
       named('handover-harness', button({ label: `Open the handed-over ${handover.copied ? 'program' : 'harness'}`, icon: 'harness', small: true,
         tip: `Show round ${handover.round}'s ${handover.copied ? 'program' : 'harness'}: its files, its rationale and its proposal.`, onClick: () => navigate('harnesses', { round: handover.round }) })),
-      named('handover-rounds', button({ label: 'Rounds view', icon: 'grid', small: true, tip: 'Every problem in every round.', onClick: () => navigate('rounds') }))));
+      named('handover-rounds', button({ label: 'Rounds view', icon: 'grid', small: true, tip: 'Every instance in every round.', onClick: () => navigate('rounds') }))));
 }
 
 // ------------------------------------------------------------------ rounds
 // Where a round's harness (or program) came from: the seed (its Propose copied it), a proposal, or just the harness step.
 function harnessSource(entry, seed) {
   if (entry.steps && entry.steps.use_seed) return seed ? `seed (${seed})` : 'seed';
-  return entry.steps && entry.steps.proposal ? 'proposal' : 'harness';
+  return entry.steps && entry.steps.proposal ? 'proposal' : 'program';
 }
 
 function roundsStrip() {
@@ -414,7 +414,7 @@ function roundsStrip() {
   // The scoring reference's line (a flow's variable scoring_reference), above the rounds: over the problems they evaluated.
   const reference = referenceLine(roundsData && roundsData.reference, roundsData ? evaluated(roundsData) : null);
   if (!rounds.length && !run.exists) {
-    const empty = emptyState('No rounds yet', 'Each round appears here once it has run: its harness, how many problems it solved, and what that used.');
+    const empty = emptyState('No rounds yet', 'Each round appears here once it has run: where its program came from, its speedup over round 1, its correct rate and its time per instance.');
     return reference ? h('div', { class: 'stack', style: { gap: '6px' } }, reference, empty) : empty;
   }
   // Round 1, whose expected cost every later round's is compared with ("1.12× seed").
@@ -437,7 +437,7 @@ function roundsStrip() {
             known(totals.seconds) ? fmt.seconds(totals.seconds) : ''].filter(Boolean).join(' · ')
       : live ? `${live.filter((cell) => cell.category || cell.state === 'scored').length} of ${live.length} scored` : running ? `${nodeTitle(now.node)} at work` : 'not evaluated yet';
     return h('button', { type: 'button', class: 'round-row' + (handover && entry.round === handover.round ? ' chosen' : ''), 'data-focus': 'round-' + entry.round,
-      tip: `Open the rounds view at round ${entry.round}: every problem, its category, ${program ? 'time and speedup' : 'weighted tokens and time'}.${expected ? ` ${figuresTip(totals)}` : ''}`,
+      tip: `Open the rounds view at round ${entry.round}: every ${program ? 'instance' : 'problem'}, its category, ${program ? 'time and speedup' : 'weighted tokens and time'}.${expected ? ` ${figuresTip(totals)}` : ''}`,
       onclick: () => navigate('rounds', { round: entry.round }) },
     h('strong', null, String(entry.round)), h('span', { class: 'small muted' }, harnessSource(entry, seed)), h('span', { class: 'small' }, figures),
     h('span', { class: 'row' }, running ? badge('running', 'accent live') : totals ? badge('done', 'good', 'check') : null,
@@ -459,7 +459,7 @@ function roundsStrip() {
 // warnings.jsonl of the records folder as the server groups it: the warnings that still apply, newest first (time, source,
 // round, node/step, problem, text, how often, and a link to its record); folded away and not counted, the notes about the
 // workflow file that earlier starts recorded, and the notes about pauses.
-const SOURCES = { file: 'workflow file', flow: 'run', step: 'problem', call: 'model call', import: 'import' };
+const SOURCES = { file: 'workflow file', flow: 'run', step: 'step', call: 'model call', import: 'import' };
 
 // The line a dotted path of the workflow file has now (the outline's entry of that path: a field, a model, a flow, a node, a
 // step, a text), else null: a warning keeps the line the file had when it was recorded.
@@ -522,15 +522,15 @@ function warningsBody() {
       h('p', { class: 'tiny muted' }, 'Notes about the workflow file that an earlier start recorded. Each start records again those that still hold, so these are not counted.'),
       warningTable(earlier.newest || [], run, true, 'warnings-earlier')) : null,
     notes.count ? h('details', null, h('summary', { class: 'small muted', style: { cursor: 'pointer' } }, `Notes (${notes.count})`),
-      h('p', { class: 'tiny muted' }, 'A harness run that was resumed after a pause: no warning, only that the run was paused.'),
+      h('p', { class: 'tiny muted' }, 'A run that was resumed after a pause: no warning, only that the run was paused.'),
       warningTable(notes.newest || [], run, true, 'warnings-notes')) : null,
     replaced.count ? h('details', null, h('summary', { class: 'small muted', style: { cursor: 'pointer' } }, `About replaced tries (${replaced.count})`),
-      h('p', { class: 'tiny muted' }, 'About a try of a harness run that the runner started again (a failed model request, a paused try that could not go on): the new try replaced it, so these no longer apply and mark no cell.'),
+      h('p', { class: 'tiny muted' }, 'About a try that the runner started again (a failed model request, a paused try that could not go on): the new try replaced it, so these no longer apply and mark no cell.'),
       warningTable(replaced.newest || [], run, true, 'warnings-replaced')) : null,
   ].filter(Boolean);
   if (!newest.length) {
     return h('div', { class: 'stack', style: { gap: '6px' } },
-      h('p', { class: 'small muted' }, run.exists ? 'None that still apply. What looks wrong (a problem left out, problems that changed between rounds, a CLI guard, ...) is recorded here, and never stops anything.'
+      h('p', { class: 'small muted' }, run.exists ? 'None that still apply. What looks wrong (an instance left out, instances that changed between rounds, a CLI guard, ...) is recorded here, and never stops anything.'
         : 'None: a run records here what looks wrong, and never stops because of it.'),
       folded);
   }
@@ -571,18 +571,17 @@ export async function render(container, params) {
   parts.warningsCard = card('Warnings', 'What looked wrong and still applies (warnings.jsonl of the records folder), newest first; a repeat counts once. A warning never stops anything.', parts.warnings);
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Overview'),
-      h('p', null, 'Where the search is, drawn from the workflow file\'s flow; what each round did; the research library; the warnings. All of it is read from the records, so a search started in a terminal shows the same.'))),
+      h('p', null, 'Where the search is, drawn from the workflow file\'s flow; what each round\'s program scored; the research library; the warnings. All of it is read from the records, so a search started in a terminal shows the same.'))),
     h('div', { class: 'stack' },
       h('section', { class: 'card stack' }, parts.actions),
       h('section', { class: 'card stack' },
         h('div', { class: 'card-head', style: { marginBottom: '0' } }, h('div', null, h('h2', null, 'The search'), h('p', null, 'Its flow, as the workflow file draws it: the highlighted box is where it is now. A click on a box opens it in Settings.')), parts.figureHead),
         parts.figure, parts.now),
-      card('Rounds', 'One line per round: where its harness came from, its expected performance and cost (when the workflow\'s summary gives them; the scoring reference\'s above), how many problems it solved, what that used. '
-        + 'A program\'s round (the code search): its speedup over round 1, its correct rate, its time per instance and its runs.', parts.rounds,
-        button({ label: 'Open the rounds view', icon: 'grid', small: true, tip: 'Every problem in every round, side by side.', onClick: () => navigate('rounds') })),
+      card('Rounds', 'One line per round: where its program came from, its speedup over round 1 (the geometric mean over the instances), its correct rate, its time per instance and its runs by category.', parts.rounds,
+        button({ label: 'Open the rounds view', icon: 'grid', small: true, tip: 'Every instance in every round, side by side.', onClick: () => navigate('rounds') })),
       card('Research library', 'Start research archives papers/, then one researcher session keeps the top sources there with an index.md. The proposer reads it, read-only.', parts.research),
       parts.warningsCard,
-      card('Tokens used so far', 'What this run has used, by kind of token, by role and by base model; calls still running are estimated apart.', parts.spend,
+      card('Tokens used so far', 'What this run\'s model calls have used (the proposer, the checker, the researcher; the program\'s runs call none), by kind of token and by role; calls still running are estimated apart.', parts.spend,
         button({ label: 'Open the LLM ledger', icon: 'ledger', small: true, tip: 'See every call with its full prompt, reply and tokens.', onClick: () => navigate('ledger') })),
       card('Weekly limit', 'How much of the account\'s weekly usage limit is used, how fast this run uses it, and when it would run out.', parts.limits),
       card('Memory (RAM)', 'The resident memory of the run\'s processes, sampled every 10 seconds.', parts.memory),

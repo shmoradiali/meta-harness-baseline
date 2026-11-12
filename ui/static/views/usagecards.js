@@ -101,7 +101,7 @@ function usagePanel() {
   return h('div', { class: 'stack' },
     h('p', { class: 'small' }, h('strong', null, `${total.unreported || total.lower_bound ? 'At least ' : ''}${fmt.compact(total.weighted)} weighted tokens`),
       ` (${fmt.compact(total.total)} tokens) from ${plural(exact, 'finished call')} with figures. `,
-      h('span', { class: 'muted' }, 'Weighted tokens count each kind of token with its base model\'s token weight (the price_* settings of the workflow file).')),
+      h('span', { class: 'muted' }, 'Weighted tokens count each kind of token with its model\'s token weight (the price_* settings of the workflow file, else the backend\'s defaults).')),
     flight.calls ? note('info', h('strong', null, 'In flight (estimate): '),
       `at least ${fmt.compact(flight.total)} tokens in ${plural(flight.calls, 'running call')}, not in the figures above. They become exact when each call ends.`) : null,
     h('h3', null, 'By role'),

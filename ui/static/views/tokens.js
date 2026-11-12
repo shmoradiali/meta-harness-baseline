@@ -11,13 +11,13 @@ import { KINDS, tokenTip, liveText } from '../usage.js';
 import { openCall, roleName, statusBadge, stepName, sessionMark } from './call.js';
 
 // The roles of the totals (ledger.usage_totals), in the page's words and order: the Overview's.
-export const ROLE_LABELS = { proposer: 'Proposer', student: 'Base models', base_model: 'Base models', judge: 'Judge', researcher: 'Researcher' };
+export const ROLE_LABELS = { proposer: 'Proposer', checker: 'Checker', student: 'Base models', base_model: 'Base models', judge: 'Judge', researcher: 'Researcher' };
 export const roleLabel = (key) => ROLE_LABELS[key] || String(key).replace(/_/g, ' ');
-export const ROLE_ORDER = ['proposer', 'student', 'base_model', 'judge', 'researcher'];
+export const ROLE_ORDER = ['proposer', 'checker', 'student', 'base_model', 'judge', 'researcher'];
 export const roleOrder = (roles) => [...ROLE_ORDER.filter((role) => roles.includes(role)), ...roles.filter((role) => !ROLE_ORDER.includes(role))];
 // The colour of a role's line over time; the total is drawn in ink.
-const ROLE_COLORS = { proposer: 'var(--series-1)', student: 'var(--series-2)', base_model: 'var(--series-2)', judge: 'var(--series-3)', researcher: 'var(--series-4)' };
-const WEIGHTED = 'Each kind of token counted with its base model\'s token weight (the price_* settings of the workflow file).';
+const ROLE_COLORS = { proposer: 'var(--series-1)', checker: 'var(--series-5)', student: 'var(--series-2)', base_model: 'var(--series-2)', judge: 'var(--series-3)', researcher: 'var(--series-4)' };
+const WEIGHTED = 'Each kind of token counted with its model\'s token weight (the price_* settings of the workflow file, else the backend\'s defaults).';
 // How often a view of a live run reads its tokens again (ms); the tests make it short.
 export const timing = { refresh: 15000 };
 
@@ -41,7 +41,7 @@ export function detailTable(title, entries, label) {
     h('div', { class: 'table-wrap' }, h('table', { class: 'dense' },
       h('thead', null, h('tr', null, h('th', null, label), h('th', { class: 'num' }, 'Calls'),
         KINDS.map((kind) => h('th', { class: 'num', tip: kind.tip }, kind.label)), h('th', { class: 'num' }, 'Total'),
-        h('th', { class: 'num', tip: 'Each kind of token counted with its base model\'s token weight.' }, 'Weighted'),
+        h('th', { class: 'num', tip: 'Each kind of token counted with its model\'s token weight.' }, 'Weighted'),
         h('th', { class: 'num', tip: 'Calls still running: a lower bound estimated from their event streams, not in the columns to the left.' }, 'In flight (estimate)'))),
       h('tbody', null, entries.map(([name, item]) => h('tr', null,
         h('td', { class: 'mono small' }, name), h('td', { class: 'num' }, fmt.int(item.calls)),
@@ -301,7 +301,7 @@ export function openTokens({ title, scope, subtitle, ...options }) {
 // The proposer's tokens in every round: one bar per round, the tiles, the curve and the calls.
 export function openProposerTokens() {
   return openTokens({ title: 'Proposer: tokens', scope: { role: 'proposer' }, byRound: true,
-    subtitle: 'Every round\'s proposal; a round that copied the seed harness has none.', empty: 'No proposer call is recorded in this run yet.' });
+    subtitle: 'Every round\'s proposal, its revisions after a rejected guarantee included.', empty: 'No proposer call is recorded in this run yet.' });
 }
 
 // The proposer of one round, as a block of a page (the Harnesses page's Proposal tab), with a way to all rounds.
