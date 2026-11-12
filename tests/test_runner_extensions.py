@@ -1240,10 +1240,10 @@ def real_claude():
 
 
 class GitStatusTests(Folder):
-    """Claude Code (2.1.301) puts the git status of the repository that holds a session's working
-    folder into its first message: its branch, its changed and untracked files, its last commits.
-    A run's folders lie in this repository, so it named the branch and the private data folders
-    to the proposer (review of 2026-10-21). Every session goes without it."""
+    """Claude Code (2.1.301, 2.1.322) puts the git status of the repository that holds a session's
+    working folder into its first message: its branch, its changed and untracked files, its last
+    commits. A run's folders lie in this repository, so it named the branch and the private data
+    folders to the proposer (review of 2026-10-21). Every session goes without it."""
 
     def test_every_session_asks_claude_code_to_leave_the_git_status_out(self):
         workspace = self.root / "ws"

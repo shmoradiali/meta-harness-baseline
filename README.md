@@ -19,8 +19,9 @@ prompts. The candidate Python program owns the base model's prompts and orchestr
 **This branch, `matharena`,** searches for a general math-agent harness around gpt-6-luna
 (reasoning effort max). It trains on the previous September 2026 selection of 70 MathArena
 problems and grades them as MathArena does. The recorded GPT-6.1 Sol results provide a historical
-comparison. The current run writes to `runs/search-20261027-luna-max-0926`;
-the interrupted August/Luna-low run is preserved in `runs/search-20261027-luna`;
+comparison. The current run writes to `runs/search-20261112-fable-0926`: the experiment of
+`runs/search-20261027-luna-max-0926` again, with only the proposer changed (Claude Fable 5.2 in
+Claude Code in place of GPT-6 Astra in Codex); the interrupted August/Luna-low run is preserved in `runs/search-20261027-luna`;
 the previous Astra search is archived as `runs/Astra-low-round-3`, with its former run path kept
 as a symlink so historical records still resolve. `workflows/workflow.yaml` is its workflow:
 
@@ -129,8 +130,9 @@ as a symlink so historical records still resolve. `workflows/workflow.yaml` is i
 - The base model and the harness process have no network and no hosted web search (MathArena's
   container had no internet), nor does the judge. For the base model the evaluator enforces it
   (`models.base_model.fixed_settings` pins `web_search = "disabled"` on every Codex process and
-  thread of a harness, and refuses a harness that asks otherwise). The proposer (GPT-6 Astra at
-  effort max, through the proxy using its API key, with Codex's sub-agents) has the web (live web search
+  thread of a harness, and refuses a harness that asks otherwise). The proposer (Claude Fable 5.2
+  at effort max in Claude Code 2.1.322, through the proxy with run.py's `ANTHROPIC_API_KEY`, with
+  Claude Code's Workflow tool and sub-agents, `ultracode`) has the web (live web search, WebFetch
   and a shell with network: the user's choice); the problems' source papers are
   public; its prompt forbids putting problem-specific answers, hints or facts into the harness,
   including material studied through the optional reference access, and its call records show
@@ -145,7 +147,7 @@ as a symlink so historical records still resolve. `workflows/workflow.yaml` is i
   (`toolchain/install.sh`, [toolchain/README.md](toolchain/README.md)), and the library: `papers/`
   (git-ignored) holds the cost-opt library of 2026-10-17 in this checkout; run `run.py research`
   for this branch's task and review the result. Run from a checkout whose path names nothing, and
-  with the proposer and judge's API key file configured (see Quick start).
+  with the judge's API key file and the proposer's `ANTHROPIC_API_KEY` configured (see Quick start).
 - Every `proof-NN` statement is false, and MathArena's rubric gives 3 points to an answer that says
   so, checked against nothing: a harness that had the model call every statement false would
   score as if it were right. The
@@ -410,17 +412,19 @@ remain ignored (an empty `.gitkeep` file keeps most of them as folders).
 
 ## Quick start
 
-You need Python 3.11 or newer and the Codex command line program. The shipped workflow's proposer
-and judge use the same API key file (`api_key: file:~/.config/meta-harness/proposer-api.key`) and
-endpoint (`api_url: https://pebblefield.uk`, a CLIProxyAPI endpoint), with a separate request label
-for each role (`api_header`). The key stays in the file and the CLI's environment, outside the
-records. Configure that file before starting run.py or the web UI; the researcher and base model
-use Codex's own login. On the machine this branch was set up on,
-`. ~/.config/meta-harness/cost-opt.env` puts the CLI on PATH, as the workflow file's header says.
-Workflows with `backend: claude` also need Claude Code. In the shipped workflow Codex runs the
-judge (GPT-6.1 Sol at effort max since 2026-10-27), the proposer (GPT-6 Astra at effort max since
-2026-10-27: a kept session across rounds with a shell, file edits, live web search, the network
-and sub-agents), the researcher (GPT-6 Astra at effort ultra) and the base model (GPT-6 Luna at
+You need Python 3.11 or newer, the Codex command line program and Claude Code. The shipped
+workflow's judge (Codex) and proposer (Claude Code) use the same endpoint (`https://pebblefield.uk`,
+a CLIProxyAPI endpoint), with a separate request label for each role (the judge's `api_header`,
+the proposer's `ANTHROPIC_CUSTOM_HEADERS`). The judge's key is in a file (`api_key:
+file:~/.config/meta-harness/proposer-api.key`), the proposer's is `ANTHROPIC_API_KEY` in run.py's
+environment; both stay outside the records. Configure them before starting run.py or the web UI;
+the researcher and base model use Codex's own login. On the machine this branch was set up on,
+`. ~/.config/meta-harness/cost-opt.env` puts the CLIs on PATH (Claude Code 2.1.322 through a
+wrapper that gives it a private `/tmp`) and sets `ANTHROPIC_API_KEY`, as the workflow file's header
+says. In the shipped workflow Claude Code runs the proposer (Claude Fable 5.2 at effort max since
+2026-11-12: a kept session across rounds with a shell, file edits, live web search, WebFetch, the
+network, and the Workflow tool and sub-agents), and Codex runs the judge (GPT-6.1 Sol at effort max
+since 2026-10-27), the researcher (GPT-6 Astra at effort ultra) and the base model (GPT-6 Luna at
 effort max), and it also sets up the sandboxes. The goal seed talks to `codex app-server` and
 uses Codex's goal feature; the baseline seed runs `codex exec`. On this branch the base model's
 commands also need bubblewrap (`bwrap`, for `work_mount`) and the toolchain (`toolchain/install.sh`).
@@ -606,7 +610,7 @@ true`: the line `ultracode` and a blank line before the prompt. That is the keyw
 Claude Code's sub-agent tools. The call's `prompt.txt` is exactly what was sent. Such a session's
 `--settings` also have `"ultracode": true`: in `--print`, Claude Code 2.1.301 adds nothing for the
 keyword alone, and the setting is what puts "Ultracode is on" in the session's instructions (its
-`--effort` stays as given; checked 2026-10-17).
+`--effort` stays as given; checked 2026-10-17, and with 2.1.322 on 2026-11-12).
 
 | Text | Used by | Placeholders |
 | --- | --- | --- |
@@ -1222,7 +1226,7 @@ environment of every Claude Code process. They are in the workflow file, and eac
 | `DISABLE_AUTOUPDATER=1` | `runner.claude_env` | no update during a run. Another Claude Code on this machine can still move the `claude` link. To pin the version, give `command:` the full path of one version's file |
 | `CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION=2000` | `runner.claude_env` | the default is 200 per session, sub-agents included. After that every search returns "Web search was not performed" as a normal result |
 | `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` | `models.proposer.env`, `researcher` | by default the CLI ends background sub-agents 600 s after the main turn ended, and still reports success |
-| `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1` | `runner.claude_env` (this branch) | otherwise Claude Code puts the git status of its working folder's repository into the session: the branch, the recent commits and the untracked files (`datasets/matharena/`); with it, none (a local stand-in of the Messages API, Claude Code 2.1.301, 2026-10-21) |
+| `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1` | `runner.claude_env` (this branch) | otherwise Claude Code puts the git status of its working folder's repository into the session: the branch, the recent commits and the untracked files (`datasets/matharena/`); with it, none (a local stand-in of the Messages API, Claude Code 2.1.301, 2026-10-21; 2.1.322, 2026-11-12) |
 | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` | the runner, for a Claude session with tools | the session's shell does not see the CLI's environment |
 
 For Codex, `runner.codex_settings` switches off parts of Codex's own instructions and tools that
@@ -1275,7 +1279,7 @@ What remains:
 On this branch the judge is MathArena's, but for the model (the user's choice) and, for
 `proof-NN`, the agent around it: `models.judge` is GPT-6.1 Sol at effort max, in place of
 MathArena's Gemini 3.8 Flash at reasoning effort high, in an ask step without tools, network or
-web search (`private: true`). It uses Codex with the proposer's API key file and endpoint, a
+web search (`private: true`). It uses Codex with an API key file and the proposer's endpoint, a
 separate judge request label, and no sub-agents (`sub_agents: false`, `agent_threads: 1`).
 MathArena's answer judge was such a plain call (one user message,
 no tools). Its BrokenArxiv judge ran Gemini inside the Antigravity CLI (`agy` 1.1.26, through its
@@ -1520,13 +1524,13 @@ stops a turn midway, a resumed or forked thread counts from its own first respon
 `tests/test_shipped_workflow.py` (a clean `run.py check` with 70 problems and 280 runs a round,
 the base model's fixed settings and the seed's commands against them, what the proposer's prompt
 says of the evaluator's rules (every fixed setting with its value, where children's output goes, the goal,
-the limits, the cap's grace, what becomes of a failed model request), the Codex proposer's settings,
+the limits, the cap's grace, what becomes of a failed model request), the Claude Code proposer's settings,
 MathArena's judge prompts byte for byte and two of its recorded judge prompts rendered
 byte for byte, the verdict, result and summary formulas, the audit of the proof answers (its step,
 the reading of its reply, its figures), each round's caps and MathArena's grace message, the
 calibrate flow end to end with a stand-in judge, the search flow end to end (`run.py search`, 2
 rounds of k = 2 runs of two problems, on the web UI demo's stand-ins of `codex exec` (the base
-model and the proposer) and Claude Code, through the real launcher: a run past its cap that
+model and the judge) and Claude Code (the proposer), through the real launcher: a run past its cap that
 answers in its grace (the seed resuming its session with the limit file's message) and one that
 does not, a judge reply asked again in a new session, the audit of every judged proof answer
 without its reference, the summary and index, nothing in its `rounds/` naming the benchmark, the

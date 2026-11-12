@@ -2412,11 +2412,12 @@ def claude_warnings(model, shell):
 #   ultracode: including the keyword "ultracode" in a prompt opts that turn into the Workflow
 #     tool (the keyword trigger is on by default). The `ultracode` settings key would instead
 #     switch the session to xhigh effort, below the max we want, so it is not used. Claude Code
-#     2.1.301 differs (checked 2026-10-17 on the requests it sends): in --print the keyword alone
-#     adds nothing (the Workflow tool is there, the system prompt says nothing of ultracode), and
-#     the settings key adds "Ultracode is on: ... Use the Workflow tool on every substantive
-#     task" while the request keeps output_config.effort max. So a session with ultracode gets
-#     both the key and the keyword.
+#     2.1.301 differs (checked 2026-10-17 on the requests it sends), and 2.1.322 the same way
+#     (checked 2026-11-12 with claude-fable-5-2): in --print the keyword alone adds nothing (the
+#     Workflow tool is there, the system prompt says nothing of ultracode), and the settings key
+#     adds "Ultracode is on: ... Use the Workflow tool on every substantive task" while the
+#     request keeps output_config.effort max. So a session with ultracode gets both the key and
+#     the keyword.
 #   fastMode (2.1.289): a non-interactive session is in fast mode only when the flag settings
 #     (--settings) have "fastMode": true, the model has it (Opus) and the account allows it;
 #     otherwise the CLI keeps it off (its result says fast_mode_state) and the call goes on.
@@ -2457,12 +2458,13 @@ def claude_warnings(model, shell):
 #     variable to the Linux CLI only when WSLENV names it, which the runner does not set, although
 #     request.json records them (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB included).
 #   CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1 (and the settings key includeGitInstructions: false):
-#     without it Claude Code (2.1.301) puts a gitStatus block into the first message of a session
-#     whose working folder is in a git repository: its branch, the first 2,000 characters of `git
-#     status --short` and its last commits. A run's folders lie in this repository, so that block
-#     named its branch and its private data folders (a local stand-in of the Messages API,
-#     2026-10-21); only a session with a system prompt of its own left it out. Every session goes
-#     without it now, and without the git instructions of the agent prompt.
+#     without it Claude Code (2.1.301; 2.1.322 too) puts a gitStatus block into the first message
+#     of a session whose working folder is in a git repository: its branch, the first 2,000
+#     characters of `git status --short` and its last commits. A run's folders lie in this
+#     repository, so that block named its branch and its private data folders (a local stand-in of
+#     the Messages API, 2026-10-21; 2.1.322 on 2026-11-12); only a session with a system prompt of
+#     its own left it out. Every session goes without it now, and without the git instructions of
+#     the agent prompt.
 #   The variables above come from runner.claude_env (CLAUDE_ENV) and a model's own env (the
 #     shipped proposer and researcher set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS); runtime.py adds
 #     CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1 to every session, and CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1
@@ -3440,7 +3442,8 @@ def claude_once(
         settings["bashOutputMaxChars"] = BASH_OUTPUT_MAX
     if ultracode:
         settings["enableWorkflows"] = True
-        settings["ultracode"] = True  # the mode itself; the keyword alone does not open it (2.1.301)
+        # The mode itself; the keyword alone does not open it (2.1.301, 2.1.322).
+        settings["ultracode"] = True
     fast = fast_mode(model)
     if fast:
         settings["fastMode"] = True

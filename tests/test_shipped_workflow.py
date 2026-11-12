@@ -1,6 +1,6 @@
 """The matharena branch's shipped workflow file, prompts and data, offline: a clean `run.py check`
 with 70 problems and 280 runs a round; the base model's fixed settings, and the seed against them;
-the proposer (a Codex model) and what its prompt says of the rules the evaluator enforces; the judge
+the proposer (Claude Code) and what its prompt says of the rules the evaluator enforces; the judge
 (MathArena's prompts byte for byte, rendered as MathArena rendered them, its parse and its
 attempts); the verdict, result and summary formulas (fractional scores, categories, the fixed
 reasons, the cap's grace and the restarts after a failed model request); the audit of the proof
@@ -127,7 +127,7 @@ class ShippedCheckTests(unittest.TestCase):
                                                     "cap_grace_seconds": 300, "max_parallel_calls": 4})
         self.assertEqual(loaded.steps["evaluation"]["parallel"], 64)  # the user's choice, 2026-10-27
         self.assertEqual(set(loaded.steps["evaluation"]["set"]), {"seed_cost", "seed_cost_default"})
-        self.assertEqual(Path(loaded.folders["run"]), (SHIPPED.parent / "../runs/search-20261027-luna-max-0926").resolve())
+        self.assertEqual(Path(loaded.folders["run"]), (SHIPPED.parent / "../runs/search-20261112-fable-0926").resolve())
         self.assertEqual(Path(loaded.folders["problems"]), JOBS)
         self.assertEqual(Path(loaded.folders["answers"]), REFERENCES)
         self.assertEqual(Path(loaded.folders["calibration"]), CALIBRATION.parent)
@@ -255,43 +255,60 @@ class BaseModelTests(unittest.TestCase):
 
 
 class ProposerModelTests(unittest.TestCase):
-    """The proposer: GPT-6 Astra at effort max through the configured API (the user's choice,
-    2026-10-27), with what Claude Code's proposer had: a shell and file edits in its working folder,
-    the web (live web search and the network), sub-agents, one session across rounds, the same
-    folders to read and the same prompt; nothing of Claude Code's in its settings or texts."""
+    """The proposer: Claude Fable 5.2 at effort max in Claude Code (the user's choice, 2026-11-12, in
+    place of GPT-6 Astra; everything else as in search-20261027-luna-max-0926), through the user's
+    API endpoint with a request label of this run: a shell and file edits in its working folder,
+    the web (live web search, WebFetch and the network), Claude Code's Workflow tool and sub-agents
+    (ultracode), one session across rounds, the same folders to read and the same prompt, and
+    nothing of Codex's in its settings."""
+
+    LABEL = "X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-baseline/math-search-20261112-0926 proposer"
 
     def test_the_model(self):
         loaded = shipped()
         model = loaded.models["proposer"]
-        self.assertEqual({key: model.get(key) for key in ("backend", "command", "model", "effort", "sub_agents",
-                                                          "agent_threads", "reasoning_summary", "timeout_seconds",
-                                                          "web_search", "fast", "env")},
-                         {"backend": "codex", "command": ["codex"], "model": "gpt-6-astra", "effort": "max",
-                          "sub_agents": True, "agent_threads": None, "reasoning_summary": "auto",
-                          "timeout_seconds": 0, "web_search": "live", "fast": None, "env": None})
-        self.assertNotIn("ultracode", model)
+        self.assertEqual({key: model.get(key) for key in ("backend", "command", "model", "effort", "reasoning_summary",
+                                                          "timeout_seconds", "web_search", "fast", "system_prompt")},
+                         {"backend": "claude", "command": ["claude"], "model": "claude-fable-5-2", "effort": "max",
+                          "reasoning_summary": "auto", "timeout_seconds": 0, "web_search": "live", "fast": None,
+                          "system_prompt": None})
+        # The proxy's address and this run's request label; the key is run.py's ANTHROPIC_API_KEY
+        # (runtime.CLI_VARIABLES), never in the file.
+        self.assertEqual(model["env"], {"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0",
+                                        "ANTHROPIC_BASE_URL": "https://pebblefield.uk",
+                                        "ANTHROPIC_CUSTOM_HEADERS": self.LABEL})
+        self.assertIn("ANTHROPIC_API_KEY", runtime.CLI_VARIABLES)
+        # Nothing of Codex's: its sub-agents, its API route and its other keys.
+        for key in ("sub_agents", "agent_threads", "api_key", "api_url", "api_header", "provider", "ultracode"):
+            self.assertNotIn(key, model, key)
 
     def test_the_step(self):
         loaded = shipped()
         step = loaded.steps["proposal"]
-        self.assertEqual((step["model"], step["tools"], step["network"], step["session_scope"],
-                          step["resume_session"], step["writes"]), ("proposer", True, True, "run", True, []))
-        self.assertNotIn("ultracode", step)  # Claude Code's own (Codex's sub-agents are the model's)
+        self.assertEqual((step["model"], step["tools"], step["ultracode"], step["network"], step["session_scope"],
+                          step["resume_session"], step["writes"]), ("proposer", True, True, True, "run", True, []))
+        self.assertTrue(runtime.uses_ultracode(loaded.models["proposer"], SimpleNamespace(kind="ask", ultracode=True)))
         self.assertEqual(step["reads"], ['folders.run + "/rounds"', "folders.problems", "folders.papers",
                                          "folders.runner",
                                          "folders.answers if proposer_access.answers else folders.problems"])
         self.assertEqual(step["prompt"], "texts.proposer_prompt")
-        for name in ("proposer_prompt", "proposer_environment", "proposer_continue", "proposer_incomplete"):
+        # Claude Code's own texts name tools the session does not have (2.1.322's Bash tool names
+        # Monitor): the environment text says so, as for the earlier Claude Code proposer.
+        self.assertEqual(loaded.texts["proposer_environment"].splitlines()[:3],
+                         ["About this session:", "- There are no SendMessage or Monitor tools.",
+                          "- {temp} is your temp folder; it is emptied when the session ends, so keep what matters "
+                          "in your working folder."])
+        for name in ("proposer_prompt", "proposer_continue", "proposer_incomplete"):
             with self.subTest(text=name):
                 self.assertNotRegex(loaded.texts[name], r"SendMessage|Monitor|WebFetch|WebSearch|Claude|"
-                                                        r"ultracode|\bAgent\b|Workflow tool|ANTHROPIC")
-        self.assertIn("{temp} is your temp folder", loaded.texts["proposer_environment"])
+                                                        r"ultracode|\bAgent\b|Workflow tool|ANTHROPIC|spawn_agent")
 
-    def test_the_session_codex_runs(self):
-        """steps.ask_plan and the command runtime.codex_once builds for it: a kept session (no
-        --ephemeral), Codex's own config left out, effort max, live web search, the network and
-        a shell in a permission profile that writes the working folder and reads the named
-        folders, sub-agents at max, nothing run."""
+    def test_the_session_claude_code_runs(self):
+        """steps.ask_plan, steps.ask_once and the command runtime.claude_once builds for them (the
+        CLI not run: a stand-in result): a kept session (--session-id), Claude Fable 5.2 at effort
+        max, the file tools, Bash, live web search, WebFetch with the network, the Workflow tool
+        and sub-agents with the line `ultracode` first in the prompt and the ultracode setting, the
+        proxy's address and request label, and the environment text after the prompt."""
         temporary = tempfile.TemporaryDirectory(prefix="mh-shipped-proposer-")
         self.addCleanup(temporary.cleanup)
         temp = Path(temporary.name).resolve()
@@ -312,29 +329,46 @@ class ProposerModelTests(unittest.TestCase):
         place.folder.mkdir(parents=True)
         model = {**loaded.models["proposer"], "name": "proposer"}
         plan = steps.ask_plan(loaded.steps["proposal"], context, "proposal", place.folder, "proposer", model)
-        self.assertTrue(plan.tools and plan.network and plan.resume_session)
+        self.assertTrue(plan.tools and plan.network and plan.resume_session and plan.ultracode and plan.claude)
         self.assertEqual(plan.session_scope, "run")
         captured = {}
 
         def execute(command, directory, **kwargs):
-            captured["command"] = command
-            (directory / "stdout.jsonl").write_text("")
-            raise runtime.InfrastructureError("not run")
-        session = runtime.Session(kind="ask", model_name="proposer", tools=True, ultracode=False,
-                                  access=runtime.Access(read=tuple(plan.reads), write=(plan.workspace,),
-                                                        network=True, temp=temp / "tmp"),
-                                  profile="mh_proposer", resume=False, session_id=None, keep=True)
-        with patch.object(runtime, "execute", side_effect=execute), self.assertRaises(runtime.InfrastructureError):
-            runtime.codex_once(model, "Round 2.", temp / "call", plan.workspace, session, sandbox=True)
+            captured.update(command=command, stdin=kwargs["stdin"], env=kwargs["env"])
+            session = command[command.index("--session-id") + 1]
+            events = [{"type": "system", "subtype": "init", "session_id": session, "tools": ["Agent", "Workflow"]},
+                      {"type": "result", "subtype": "success", "is_error": False, "result": "done",
+                       "session_id": session, "usage": {"input_tokens": 1, "output_tokens": 1}, "num_turns": 1}]
+            (directory / "stdout.jsonl").write_text("".join(json.dumps(event) + "\n" for event in events))
+            return 0
+        with patch.object(runtime, "execute", side_effect=execute), patch.object(runtime, "WARN", lambda *a, **k: None):
+            reply = steps.ask_once(plan, context, place.folder / "call-001", plan.prompt, None, False)
+        self.assertEqual(reply["text"], "done")
         command = captured["command"]
-        self.assertNotIn("--ephemeral", command)
-        self.assertIn("--ignore-user-config", command)
-        values = [command[i + 1] for i, arg in enumerate(command[:-1]) if arg == "-c"]
-        for setting in ('model_reasoning_effort="max"', 'web_search="live"', 'agents.enabled=true',
-                        'agents.default_subagent_reasoning_effort="max"', "features.shell_tool=true",
-                        'model_reasoning_summary="auto"', "permissions.mh_proposer.network={enabled=true}"):
-            self.assertIn(setting, values)
-        self.assertEqual(command[command.index("--model") + 1], "gpt-6-astra")
+        self.assertEqual(command[0], "claude")
+        self.assertIn("--session-id", command)
+        self.assertEqual((command[command.index("--model") + 1], command[command.index("--effort") + 1]),
+                         ("claude-fable-5-2", "max"))
+        self.assertEqual(command[command.index("--tools") + 1].split(","),
+                         ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebSearch", "WebFetch",
+                          *runtime.ULTRACODE_TOOLS])
+        settings = json.loads(command[command.index("--settings") + 1])
+        self.assertIs(settings["ultracode"], True)
+        self.assertIs(settings["enableWorkflows"], True)
+        self.assertIn("WebFetch(domain:*)", settings["permissions"]["allow"])
+        self.assertNotIn("Agent", settings["permissions"]["deny"])
+        self.assertIn("--forward-subagent-text", command)
+        self.assertEqual(captured["env"]["ANTHROPIC_BASE_URL"], "https://pebblefield.uk")
+        self.assertEqual(captured["env"]["ANTHROPIC_CUSTOM_HEADERS"], self.LABEL)
+        self.assertEqual(captured["env"]["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"], "0")
+        self.assertNotIn("ANTHROPIC_API_KEY", captured["env"])  # run.py's own, added by execute
+        sent = captured["stdin"]
+        self.assertTrue(sent.startswith("ultracode\n\nRound 2. Your task:"), sent[:80])
+        self.assertIn("\n\nAbout this session:\n- There are no SendMessage or Monitor tools.\n", sent)
+        self.assertNotIn("{", sent.split("About this session:", 1)[1])
+        request = json.loads((place.folder / "call-001" / "request.json").read_text(encoding="utf-8"))
+        self.assertEqual((request["backend"], request["model"]["model"], request["ultracode"]),
+                         ("claude", "claude-fable-5-2", True))
 
 
 class ProposerPromptTests(unittest.TestCase):
@@ -456,10 +490,12 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual((model["backend"], model["model"], model["effort"], model["web_search"], model["timeout_seconds"]),
                          ("codex", "gpt-6.1-sol", "max", "disabled", 3600))
         self.assertEqual((model["command"], model["sub_agents"], model["agent_threads"]), (["codex"], False, 1))
-        proposer = loaded.models["proposer"]
-        self.assertEqual((model["api_key"], model["api_url"]), (proposer["api_key"], proposer["api_url"]))
-        self.assertTrue(model["api_key"].startswith("file:"))
-        self.assertEqual(model["api_header"], proposer["api_header"].removesuffix("proposer") + "judge")
+        # The proposer's endpoint (Claude Code's ANTHROPIC_BASE_URL), with this run's request label
+        # for judge calls; the key in a file.
+        proposer = loaded.models["proposer"]["env"]
+        self.assertEqual(model["api_url"], proposer["ANTHROPIC_BASE_URL"])
+        self.assertEqual(model["api_key"], "file:" + str(Path("~/.config/meta-harness/proposer-api.key").expanduser()))
+        self.assertEqual(model["api_header"], proposer["ANTHROPIC_CUSTOM_HEADERS"].removesuffix("proposer") + "judge")
         self.assertNotIn("system_prompt", model)
         self.assertNotIn("env", model)
 
@@ -978,8 +1014,8 @@ class EndToEndTests(unittest.TestCase):
     """The shipped search flow end to end, offline: `run.py search` on the shipped file (spliced: 2
     rounds of k = 2 runs of one answer and one proof problem, its records and references in a
     folder of the test's own) with the web UI demo's stand-ins as every model (ui/demo: the base
-    model's and the proposer's Codex a `stand_in` that plays `codex exec --json` as Codex 0.160.0
-    does and writes its session files, and the Codex judge), the real seed, the real launcher (its
+    model's Codex a `stand_in` that plays `codex exec --json` as Codex 0.160.0 does and writes its
+    session files, the Codex judge, and the proposer's Claude Code, `claude` on PATH), the real seed, the real launcher (its
     `codex sandbox` and work_mount's bubblewrap where this machine has them) and the real judge,
     verdict and result steps. The stand-ins' script says what each run does: in round 2 two runs
     pass the token cap (the shipped 10,000,000 weighted tokens of rounds 1 and 2), one answers in its
@@ -1039,6 +1075,9 @@ class EndToEndTests(unittest.TestCase):
         (data / "calibration").mkdir()
         (base / "script.json").write_text(json.dumps(script), encoding="utf-8")
         (base / "bin").mkdir()
+        claude = base / "bin" / "claude"  # the proposer's `claude`, as PATH names it
+        claude.write_text(f'#!/bin/sh\nexec "{sys.executable}" -B "{demo / "fake_claude.py"}" "$@"\n', encoding="utf-8")
+        claude.chmod(0o755)
         (base / "codex-home").mkdir()
         loaded = shipped()
         state = str(base / "state")
@@ -1060,15 +1099,12 @@ class EndToEndTests(unittest.TestCase):
                         "models.base_model.stand_in": True,
                         "models.base_model.env": {"MH_DEMO_SPEED": "0", "MH_DEMO_STATE": state,
                                                   "MH_DEMO_SCRIPT": str(base / "script.json")},
-                        "models.proposer.command": stand_in,
-                        "models.proposer.stand_in": True,
-                        "models.proposer.env": {"MH_DEMO_SPEED": "0", "MH_DEMO_STATE": state},
+                        "models.proposer.env.MH_DEMO_SPEED": "0",
                         "models.judge.command": stand_in,
                         "models.judge.stand_in": True,
                         "models.judge.env": {"MH_DEMO_SPEED": "0", "MH_DEMO_STATE": state}})
-        for role in ("proposer", "judge"):
-            for field in ("api_key", "api_url", "api_header"):
-                changes[f"models.{role}.{field}"] = yamledit.DELETE
+        for field in ("api_key", "api_url", "api_header"):
+            changes[f"models.judge.{field}"] = yamledit.DELETE
         native = False
         if shutil.which("codex"):
             with Path(shutil.which("codex")).resolve().open("rb") as stream:
@@ -1203,11 +1239,16 @@ class EndToEndTests(unittest.TestCase):
         launch = json.loads((judged.parent / "launch.json").read_text(encoding="utf-8"))
         self.assertIn("features.shell_tool=false", launch["command"])
         self.assertEqual(request["model"]["web_search"], "disabled")
-        # The proposer of round 2 (the Codex stand-in) reads neither the judge's records nor the
-        # references. Its call's request.json, in rounds/, leaves the folders it may not read to the
-        # private copy.
-        request = json.loads((run / "rounds" / "02" / "proposal" / "call-001" / "request.json").read_text(encoding="utf-8"))
-        self.assertEqual((request["backend"], request["model"]["model"]), ("codex", "gpt-6-astra"))
+        # The proposer of round 2 (the Claude Code stand-in) reads neither the judge's records nor
+        # the references. Its call's request.json, in rounds/, leaves the folders it may not read to
+        # the private copy.
+        call = run / "rounds" / "02" / "proposal" / "call-001"
+        request = json.loads((call / "request.json").read_text(encoding="utf-8"))
+        self.assertEqual((request["backend"], request["model"]["model"], request["model"]["effort"],
+                          request["ultracode"]), ("claude", "claude-fable-5-2", "max", True))
+        self.assertTrue((call / "prompt.txt").read_text(encoding="utf-8").startswith("ultracode\n\nRound 2."))
+        # Claude Code left its git status out of the proposer's session (runner.claude_env).
+        self.assertEqual(request["environment"]["CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS"], "1")
         self.assertEqual(request["hidden_record"], "private/rounds/02/proposal/call-001/request.json")
         self.assertFalse({"hidden", "deny_read"} & set(request) or "hidden" in request["access"])
         whole = json.loads((run / request["hidden_record"]).read_text(encoding="utf-8"))

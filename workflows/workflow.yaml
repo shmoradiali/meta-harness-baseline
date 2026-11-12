@@ -17,7 +17,8 @@
 #       # references (only missing calibration items); a judge without them fails its item
 #       # instead of giving a verdict.
 #   toolchain/install.sh   # once per machine: the base model's toolchain (tool_roots below)
-#   . ~/.config/meta-harness/cost-opt.env   # PATH with the Codex CLI; API key file configured below
+#   . ~/.config/meta-harness/cost-opt.env   # PATH with the Codex CLI and Claude Code (its private-/tmp
+#       # wrapper first), and the proposer's ANTHROPIC_API_KEY; the judge's API key file is configured below
 #   .venv/bin/python -B runner/run.py check       # no model call
 #   .venv/bin/python -B runner/run.py search --pause-after 1   # starts the run (round 1 then a
 #       # planned pause, which the file cannot set), or continues it
@@ -28,7 +29,7 @@
 # minimal-context flags (one line of base instructions, Codex's shell as the only tool), with
 # MathArena's toolchain (tool_roots) in an empty /work (work_mount), no network, the turn's last
 # message as the answer, and MathArena's grace at the token cap.
-# The judge (GPT-6.1 Sol at effort max, through the proposer's API route, the user's choice
+# The judge (GPT-6.1 Sol at effort max, through the user's API endpoint, the user's choice
 # 2026-10-27 in place of Claude Opus 5.5) gets MathArena's judge prompts byte for byte
 # (prompts/judge_answer.md, judge_proof.md), with the problem, its reference
 # (datasets/matharena/0926/references/<id>/) and the returned text
@@ -47,9 +48,10 @@
 # that say so without a counterexample or a disproof is the round's unshown_refutations, kept apart
 # from every score (the proposer's prompt names it); check it before using the handed-over harness.
 # Limits (the user's design, adapted from MathArena): every run has `limits`, 6 h of active time
-# and no token cap (the user's choice, 2026-10-28: this Luna run has no token limit; its rounds 1
-# and 2 ran with 10,000,000 weighted tokens, and the 4x-seed caps from round 3, a rule made for the
-# Astra run, were dropped with round 3's first proposal). With a cap (problem_token_limit above 0,
+# and no token cap (the user's choice, 2026-10-28: the Luna run search-20261027-luna-max-0926 had
+# no token limit from round 3; its rounds 1 and 2 ran with 10,000,000 weighted tokens, and the
+# 4x-seed caps from round 3, a rule made for the Astra run, were dropped with round 3's first
+# proposal; this run has the final limits from round 1). With a cap (problem_token_limit above 0,
 # weighted tokens of each finished request, compaction requests not counted), at the token cap the Codex
 # calls that run are stopped, and the harness gets MathArena's one grace of 300 s, at most the time
 # left (limits.cap_grace_seconds): the limit file at MH_LIMIT_FILE tells it so, with MathArena's
@@ -74,11 +76,14 @@
 # carries the problem alone), and the researcher gets Codex's defaults.
 # No incumbent and no gate (as on cost-opt): every round evaluates the proposer's harness k times
 # per problem and records the results; the last round's harness is handed over.
-# The proposer and judge use the same API key file and endpoint; the researcher and base model
-# use the Codex CLI's own login. The key is never in this file.
+# The proposer (Claude Code, with run.py's ANTHROPIC_API_KEY) and the judge (Codex, with the API
+# key file below) use the same API endpoint; the researcher and base model use the Codex CLI's own
+# login. No key is ever in this file.
 version: 2
 folders:
-  run: ../runs/search-20261027-luna-max-0926   # fresh records; the stopped low/August run is preserved
+  # fresh records: search-20261027-luna-max-0926 again, with Claude Code as the proposer (the
+  # user's choice, 2026-11-12)
+  run: ../runs/search-20261112-fable-0926
   problems: ../jobs-0926
   # <id>/problem.md and <id>/reference.md: each problem as the judge quotes it and its reference
   # (the answer, or the correct statement); proposer access is controlled by proposer_access.answers
@@ -96,28 +101,33 @@ proposer_access:
   answers: true
 models:
   proposer:
-    # GPT-6 Astra at effort max with sub-agents (the user's choice, 2026-10-27), through the user's API endpoint
-    # (CLIProxyAPI, the user's choice, 2026-10-25) rather than the Codex login,
-    # which the base model keeps: a shell and file edits in its working folder, live web search
-    # and the network (the user's rule: the proposer always has the web), and Codex's sub-agents
-    # to delegate to (sub_agents), as Claude Code had its own (ultracode), up
-    # to 4 agents at once, the root included (Codex's own default: runner.codex_sub_agents does
-    # not change it).
-    backend: codex
-    command:   # the native Codex 0.160.0 on PATH (a shell wrapper is refused: give the binary's path)
-    - codex
-    model: gpt-6-astra
+    # Claude Fable 5.2 (claude-fable-5-2, the most capable widely released Claude model) at effort
+    # max in Claude Code, with its Workflow tool and sub-agents (the proposal step's ultracode), the
+    # user's choice (2026-11-12) in place of GPT-6 Astra: everything else is as in
+    # search-20261027-luna-max-0926. Through the user's API endpoint (CLIProxyAPI): a shell and file
+    # edits in its working folder, live web search, WebFetch and the network (the user's rule: the
+    # proposer always has the web).
+    backend: claude
+    # Claude Code 2.1.322 (it knows claude-fable-5-2: a 1M-token context, 128K output tokens): with
+    # cost-opt.env, `claude` on PATH is ~/.local/share/meta-harness/bin/claude, which runs
+    # ~/.local/share/claude/2.1.322/claude with a private /tmp (see that file).
+    command:
+    - claude
+    model: claude-fable-5-2
     effort: max
-    sub_agents: true
     reasoning_summary: auto
     timeout_seconds: 0
     web_search: live   # the user's choice (2026-10-17, again 2026-10-22)
-    # The key in a file of a folder no session may read (runner.never_readable); the request label
-    # names this machine, the repository and this run, as the judge's does, and not the benchmark
-    # (each call's launch.json shows it, and the proposer reads its own records).
-    api_key: file:~/.config/meta-harness/proposer-api.key
-    api_url: https://pebblefield.uk
-    api_header: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-baseline/math-search-20261027-0926 proposer'
+    env:
+      CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0'
+      # Claude through the API: the endpoint (a CLIProxyAPI) and its request label, X-CLIProxy-Source:
+      # this machine, then the repository and this search, under a name that does not name the
+      # benchmark, as the judge's (each call's request.json records the label, and the proposer
+      # reads its own). The key is ANTHROPIC_API_KEY of run.py's own environment, which run.py
+      # passes to the CLI (runtime.CLI_VARIABLES), set by ~/.config/meta-harness/cost-opt.env, a
+      # folder no session may read (runner.never_readable).
+      ANTHROPIC_BASE_URL: https://pebblefield.uk
+      ANTHROPIC_CUSTOM_HEADERS: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-baseline/math-search-20261112-0926 proposer'
   researcher:
     backend: codex
     command:   # the native Codex 0.160.0 on PATH (a shell wrapper is refused: give the binary's path)
@@ -185,11 +195,11 @@ models:
     reasoning_summary: auto
     timeout_seconds: 3600
     web_search: disabled
-    # Share the proposer's API key and endpoint, with a separate request label for judge calls.
-    # The key stays in a file no session may read (runner.never_readable).
+    # The proposer's API endpoint, with a request label of its own for judge calls. The key stays
+    # in a file no session may read (runner.never_readable).
     api_key: file:~/.config/meta-harness/proposer-api.key
     api_url: https://pebblefield.uk
-    api_header: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-baseline/math-search-20261027-0926 judge'
+    api_header: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-baseline/math-search-20261112-0926 judge'
 limits:
   problem_timeout_seconds: 21600   # active time: 6 h per run (the user's choice, 2026-10-27, from round 2 of runs/search-20261027-luna-max-0926; its round 1 ran with MathArena's 12 h), without a grace: a run with no answer by then scores 0
   # Weighted tokens per run; 0: no token cap (the user's choice, 2026-10-28, from round 3 of
@@ -286,7 +296,10 @@ steps:
     if: round != 1 or not seed_harness
     model: proposer
     tools: true
-    network: true      # a shell with network (the user's choice, 2026-10-17, again 2026-10-22)
+    # Claude Code's Workflow tool and sub-agents (runtime.ULTRACODE_TOOLS): the line `ultracode`
+    # first in every prompt, and the session's `ultracode` setting (runtime.uses_ultracode).
+    ultracode: true
+    network: true      # WebFetch and a shell with network (the user's choice, 2026-10-17, again 2026-10-22)
     workspace: folders.run + "/workspace"
     reads:
     - folders.run + "/rounds"
@@ -741,7 +754,11 @@ texts:
   proposer_incomplete: 'Your session ended, but {missing} does not exist. Finish the task.
 
     '
+  # Claude Code's own texts speak of tools this session does not have (its Bash tool's description
+  # names Monitor in 2.1.322): the first line says so, as for the earlier Claude Code proposer.
   proposer_environment: 'About this session:
+
+    - There are no SendMessage or Monitor tools.
 
     - {temp} is your temp folder; it is emptied when the session ends, so keep what matters in your working
     folder.
