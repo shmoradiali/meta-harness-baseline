@@ -1,8 +1,8 @@
 # Everything is ignored by default. Below, only the meta-harness CODE is added back (so that it can be
 # read and checked), with the shipped seed harnesses (seeds/goal, seeds/baseline), the offline
-# regression tests listed at the end and, on the matharena branch, the 50 public problems with the
-# README the proposer reads (jobs/answer-*.md, jobs/proof-*.md, jobs/README.md) and the earlier
-# edition's 100 (jobs-0926/), the dataset's README, manifests, scoring references and build script
+# regression tests listed at the end and, on the matharena branch, the active September 70 public
+# problems with their generic README (jobs-0926/), its 30 excluded problems (jobs-0926/cut/) and
+# the historical August 50 (jobs/), the dataset's README, manifests, scoring references and build script
 # (datasets/matharena/README.md, MANIFEST.json, reference.json, 0926/, build.py) and the base
 # model's toolchain installer (toolchain/install.sh,
 # toolchain/README.md). Not added: other test scripts, the UI's demo files, the private
@@ -71,8 +71,8 @@ node_modules/
 !/jobs/.gitkeep
 # The matharena branch: 50 problems of MathArena's ArxivMath and BrokenArxiv sets of August 2026
 # (public, CC BY-SA 4.0) under neutral ids, and the README the proposer reads; in jobs-0926/, the
-# 100 of September 2026 that the search used until 2026-10-25 (its 50, and the cut's in cut/),
-# which no session reads. Their references are never tracked (datasets/matharena/build.py).
+# 100 of September 2026 (the active 70 in jobs-0926/, the 30 excluded in cut/).
+# Their references are never tracked (datasets/matharena/build.py).
 !/jobs/README.md
 !/jobs/answer-*.md
 !/jobs/proof-*.md
@@ -135,3 +135,6 @@ node_modules/
 !/tests/test_matharena_build.py
 # runner.adaptive_parallel and the restart accounting of a busy backend (offline, no model calls).
 !/tests/test_throttle.py
+
+# Model selection and derived pricing (offline).
+!/tests/test_model_profiles.py

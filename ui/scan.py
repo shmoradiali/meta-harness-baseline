@@ -94,12 +94,18 @@ WEB_WORDS = re.compile(rb"WebSearch|WebFetch|web_search")
 
 _streams = {}  # event stream path -> what has been counted of it so far (_web_use)
 _streams_lock = threading.Lock()  # The server answers several requests at once.
+_markers = {}  # a finished item's marker path -> ((mtime, size), its _figures) (_marker_figures)
+_markers_lock = threading.Lock()
+_replaced = set()  # the `where` of warnings about a try that a later try replaced (replaced_try)
 
 
 def forget():
     """Drop what was kept for the next read (the answers are read again from the files)."""
     with _streams_lock:
         _streams.clear()
+    with _markers_lock:
+        _markers.clear()
+    _replaced.clear()
     measures.forget()
 
 
@@ -417,6 +423,30 @@ def pause_note(entry):
     return entry.get("source") == "step" and bool(PAUSE_NOTE.match(str(entry.get("text") or "")))
 
 
+def replaced_try(entry):
+    """Whether a row of warnings.jsonl is about a try of a harness run that a later try replaced:
+    its `where` is that try's folder (<item>/solver-NNN, or a path in it), and the next try's folder
+    (solver-NNN+1, as the runner numbers them) is next to it: the runner started the item again (a
+    failed model request, a paused try that could not go on). Such a row no longer applies to its
+    item. A replaced try stays replaced: those found are kept (_replaced), the others looked at again."""
+    where = entry.get("where")
+    if not isinstance(where, str) or not os.path.isabs(where):
+        return False
+    if where in _replaced:
+        return True
+    parts = os.path.normpath(where).split(os.sep)
+    prefix = SOLVER + "-"
+    for index in range(len(parts) - 1, 0, -1):
+        digits = parts[index][len(prefix):] if parts[index].startswith(prefix) else ""
+        if digits.isdecimal():
+            following = f"{prefix}{int(digits) + 1:0{len(digits)}d}"
+            if os.path.isdir(os.path.join(os.sep.join(parts[:index]) or os.sep, following)):
+                _replaced.add(where)
+                return True
+            return False
+    return False
+
+
 def _grouped(entries):
     """Rows that say the same (source, where, text) as one: the newest row of each group with
     `count` (its rows), `first` and `last` (their times), newest group first."""
@@ -438,17 +468,20 @@ def warnings_state(records, entries):
     A row still applies when it is about the flow, a step, a call or an import (and is no pause
     note), or when it is a note about the workflow file that the latest start recorded (its time
     is at or after the second line of <records>/.lock; without a readable .lock every such row
-    applies). {count: groups that apply, total: rows in the file, since: the latest start (as
-    .lock says it), newest: the groups that apply (at most 50, newest first), earlier: {count
-    (rows), newest} of the file notes of earlier starts, notes: {count (rows), newest} of the
-    pause notes}.
+    applies). A row about a try that a later try replaced (replaced_try) no longer applies.
+    {count: groups that apply, total: rows in the file, since: the latest start (as .lock says
+    it), newest: the groups that apply (at most 50, newest first), earlier: {count (rows), newest}
+    of the file notes of earlier starts, notes: {count (rows), newest} of the pause notes,
+    replaced: {count (rows), newest} of the rows about replaced tries}.
     Every group carries count, first and last (see _grouped)."""
     since, moment = lock_time(records)
-    current, earlier, notes = [], [], []
+    current, earlier, notes, replaced = [], [], [], []
     for entry in entries:
         seconds = _seconds(entry.get("at"))
         if pause_note(entry):
             notes.append(entry)
+        elif replaced_try(entry):
+            replaced.append(entry)
         elif (
             moment is not None
             and entry.get("source") in STARTED_SOURCES
@@ -466,6 +499,7 @@ def warnings_state(records, entries):
         "newest": groups[:WARNINGS_SHOWN],
         "earlier": {"count": len(earlier), "newest": _grouped(earlier)[:WARNINGS_SHOWN]},
         "notes": {"count": len(notes), "newest": _grouped(notes)[:WARNINGS_SHOWN]},
+        "replaced": {"count": len(replaced), "newest": _grouped(replaced)[:WARNINGS_SHOWN]},
     }
 
 
@@ -838,10 +872,11 @@ def rounds_view(records, loops=()):
 
 def _warning_counts(records):
     """{(round, item id): how many warnings} for the warnings that name an item. A note about a
-    pause (pause_note) is no warning: it marks no cell."""
+    pause (pause_note) is no warning, and a warning about a try that a later try replaced
+    (replaced_try) no longer applies: neither marks a cell."""
     counts = {}
     for entry in _json_lines(os.path.join(records, WARNINGS)):
-        if pause_note(entry):
+        if pause_note(entry) or replaced_try(entry):
             continue
         if entry.get("item") is not None and _whole(entry.get("round")) is not None:
             key = (entry["round"], str(entry["item"]))
@@ -852,7 +887,9 @@ def _warning_counts(records):
 def _shown_tables(tables, warned, rounds_folder):
     """The index's tables with "warnings" added to the cells whose item has warnings, and "base" to
     the cells whose item is a run of a problem with another id. The index has no base: it is read
-    from the items.json next to the cell's folder (rounds/NN/<step>/), once per folder."""
+    from the items.json next to the cell's folder (rounds/NN/<step>/), once per folder. A finished
+    cell also gets what its item's marker says and the index's columns leave out (_figures: its
+    time, its cost in dollars, its restarts), for the Rounds view's time and cost."""
     found, problems = {}, {}
     for step, table in tables.items():
         items = {}
@@ -868,9 +905,37 @@ def _shown_tables(tables, warned, rounds_folder):
                         problems[parent] = _item_problems(rounds_folder, parent)
                     if str(item_id) in problems[parent]:
                         shown = dict(shown, base=problems[parent][str(item_id)])
+                    if not shown.get("state"):
+                        added = {key: value for key, value in _marker_figures(rounds_folder, place).items()
+                                 if value is not None and key not in shown}
+                        shown = dict(shown, **added) if added else shown
                 items[item_id][number] = shown
         found[step] = dict(_object(table), items=items)
     return found
+
+
+def _marker_figures(rounds_folder, place):
+    """What the marker of a finished item says (_figures), its folder `place` relative to rounds/;
+    {} for a marker that is missing, not done, or outside rounds/. A marker does not change once
+    its item is done: each one is read again only when its time or size changes."""
+    parts = place.replace("\\", "/").split("/")
+    if not place or os.path.isabs(place) or ".." in parts:
+        return {}
+    path = os.path.join(rounds_folder, *parts) + ".json"
+    try:
+        info = os.stat(path)
+    except OSError:
+        return {}
+    stamp = (info.st_mtime_ns, info.st_size)
+    with _markers_lock:
+        kept = _markers.get(path)
+    if kept and kept[0] == stamp:
+        return kept[1]
+    marker = _record(path)
+    figures = _figures(marker.get("outputs")) if marker and marker.get("status") == "done" else {}
+    with _markers_lock:
+        _markers[path] = (stamp, figures)
+    return figures
 
 
 def _item_problems(rounds_folder, step_folder):
@@ -939,6 +1004,8 @@ def _item_cell(records, step_folder, name, held, warnings):
                    active_seconds, activity
       judging      the harness returned; the judge, or the scoring, has not finished
       paused       the harness run saved itself for a pause: Continue resumes that very run
+      waiting      such a run while a run.py holds the lock again: it waits to be resumed (with
+                   runner.adaptive_parallel, until the step allows one more run)
       interrupted  it was working, but no run.py holds the lock now (or it was cancelled)
       failed       failed.json: the item could not finish (error says why); Continue tries again
     folder is relative to rounds/ (None for a queued item)."""
@@ -959,24 +1026,34 @@ def _item_cell(records, step_folder, name, held, warnings):
         cell.update(_harness_run(os.path.join(folder, tries[-1]), folder, records, held))
     if not held and cell["state"] in ("starting", "solving", "judging"):
         cell["state"] = "interrupted"
+    elif held and cell["state"] == "paused":
+        cell["state"] = "waiting"  # The run goes on: this paused try resumes when it gets a slot.
     return cell
 
 
 def _figures(outputs):
     """What a finished item's marker says: category and score (the inner step whose output has a
-    category; a later one wins), weighted tokens, seconds and calls (the step that ran the harness:
-    its output has tokens)."""
-    found = dict.fromkeys(("category", "score", "tokens_weighted", "seconds", "calls"))
+    category; a later one wins), its cost in dollars (cost_usd, where an output gives one), weighted
+    tokens, seconds and calls (the step that ran the harness: its output has tokens), and the tries
+    a failed model request stopped before it (restarts) with the time and weighted tokens they
+    used (wasted_seconds, wasted_tokens: in no time, cost or cap of the run)."""
+    found = dict.fromkeys(("category", "score", "cost_usd", "tokens_weighted", "seconds", "calls",
+                           "restarts", "wasted_seconds", "wasted_tokens"))
     for output in _object(outputs).values():
         output = _object(output)
         if "category" in output:
             found["category"] = _text(output["category"])
             found["score"] = _number(output.get("score"))
+        if "cost_usd" in output:
+            found["cost_usd"] = _number(output["cost_usd"])
         if isinstance(output.get("tokens"), dict):
             found.update(
                 tokens_weighted=_number(output["tokens"].get("weighted")),
                 seconds=_number(output.get("seconds")),
                 calls=_whole(output.get("calls")),
+                restarts=_whole(output.get("restarts")),
+                wasted_seconds=_number(output.get("wasted_seconds")),
+                wasted_tokens=_number(output.get("wasted_tokens")),
             )
     return found
 

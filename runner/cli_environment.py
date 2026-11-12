@@ -8,8 +8,10 @@ keeps only the route: the provider's name and base URL). A model with an api_key
 """
 from __future__ import annotations
 
+import base64
 import copy
 from dataclasses import dataclass, field
+import json
 import os
 from pathlib import Path
 import re
@@ -49,6 +51,13 @@ _PROVIDER_FIELDS = frozenset({
     "wire_api", "query_params", "http_headers", "env_http_headers", "request_max_retries",
     "stream_max_retries", "stream_idle_timeout_ms", "requires_openai_auth", "supports_websockets",
     "supports_responses_websockets_v2", "supports_audio", "supports_remote_compaction",
+    "auth",
+})
+_PROVIDER_AUTH_FIELDS = frozenset({"command", "args", "timeout_ms", "refresh_interval_ms", "cwd"})
+PUBLIC_MODEL_METADATA = frozenset({
+    "slug", "context_window", "max_context_window", "effective_context_window_percent",
+    "supported_reasoning_levels", "default_reasoning_level",
+    "supports_reasoning_summary_parameter", "default_reasoning_summary",
 })
 _NATIVE_HEADERS = (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
                    b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"MZ")
@@ -122,6 +131,46 @@ def _native(path):
         return False
 
 
+def _validate_provider_auth(auth):
+    """Codex's trusted command credential helper; never run it or echo its arguments here."""
+    valid = isinstance(auth, dict) and not (set(auth) - _PROVIDER_AUTH_FIELDS)
+    if valid:
+        command = auth.get("command")
+        valid = isinstance(command, str) and bool(command.strip()) and "\x00" not in command
+    if valid and "args" in auth:
+        valid = isinstance(auth["args"], list) and all(
+            isinstance(value, str) and "\x00" not in value for value in auth["args"])
+    if valid and "cwd" in auth:
+        valid = isinstance(auth["cwd"], str) and "\x00" not in auth["cwd"]
+    for name, minimum in (("timeout_ms", 1), ("refresh_interval_ms", 0)):
+        if valid and name in auth:
+            value = auth[name]
+            valid = type(value) is int and minimum <= value <= (1 << 64) - 1
+    if not valid:
+        raise ValueError("Invalid trusted Codex provider authentication helper definition")
+
+
+def login_account(home):
+    """Which ChatGPT account a Codex home is logged in with: its auth.json's tokens.account_id, else
+    the id token's subject; None without such a login (no file, an API key, a file that cannot be
+    read). An id, never a secret: steps.harness_try compares a paused try's own home with the
+    trusted home, so that a try paused under an account the user has since switched away from
+    starts again with the current login instead of resuming (and failing) with the old one."""
+    try:
+        data = json.loads((Path(home) / "auth.json").read_text(encoding="utf-8"))
+        tokens = data.get("tokens") if isinstance(data, dict) else None
+        if not isinstance(tokens, dict):
+            return None
+        if isinstance(tokens.get("account_id"), str) and tokens["account_id"]:
+            return tokens["account_id"]
+        payload = str(tokens.get("id_token") or "").split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        subject = claims.get("sub") if isinstance(claims, dict) else None
+        return subject if isinstance(subject, str) and subject else None
+    except (OSError, ValueError, IndexError, TypeError, UnicodeError):
+        return None
+
+
 def sandbox_command(resolved):
     """The `codex sandbox` launcher of a codex-cli-v1 harness (cli_episode.CliEpisode): the base
     model's own native Codex as resolve() made it from models.<base>.command, [native,
@@ -171,6 +220,44 @@ class Environment:
         if isinstance(base, str) and base.strip():
             return {"provider": self.provider, "openai_base_url": base.strip(), "from": "config.toml"}
         return {"provider": self.provider, "openai_base_url": None, "from": "built-in"}
+
+    def recorded_command(self, command):
+        """The launch record's argv: private provider definitions stay in the native process only."""
+        def recorded(argument):
+            prefix = ""
+            value = argument
+            if value.startswith("--config="):
+                prefix, value = "--config=", value[len("--config="):]
+            elif value.startswith("-c") and len(value) > 2:
+                prefix, value = "-c", value[2:]
+            key, equals, _ = value.partition("=")
+            root = key.split(".", 1)[0].strip().strip("\"'")
+            if equals and root == "model_providers":
+                return prefix + key + equals + runtime.PRIVATE
+            return argument
+
+        return [recorded(argument) for argument in command]
+
+    def model_metadata(self, model):
+        """Selected account metadata for a harness, frozen with the run; no prompts or credentials."""
+        if self.stand_in:
+            return {}
+        frozen = Path(runtime.RUN_TAG) / "private" / runtime.API_CATALOG if runtime.RUN_TAG else None
+        if self.api is None and not (self.auth_home / "models_cache.json").is_file() \
+                and not (frozen and frozen.is_file()):
+            return {}
+        source = (self.api.catalog if self.api is not None else
+                  runtime.api_catalog({**model, "command": self.command}, self.environment))
+        if source is None:
+            return {}
+        try:
+            catalog = json.loads(Path(source).read_text(encoding="utf-8"))
+            for entry in catalog.get("models", []):
+                if isinstance(entry, dict) and entry.get("slug") == model.get("model"):
+                    return {key: copy.deepcopy(entry[key]) for key in PUBLIC_MODEL_METADATA if key in entry}
+        except (OSError, ValueError, AttributeError, TypeError):
+            pass
+        return {}
 
     def install_home(self, target, work):
         """Import authentication and selected HTTP provider only; no user plugins/rules/trust. An
@@ -285,7 +372,9 @@ def resolve(model, base_environment=None, *, allow_test_script=False):
         source = {}
     except (OSError, ValueError):
         raise ValueError("Cannot read the trusted Codex provider configuration") from None
-    provider = model.get("model_provider", model.get("provider", source.get("model_provider", "openai")))
+    # models.<name>.provider (openai: the login) wins over the home's own default provider, which
+    # the account's Codex setup may change at any time.
+    provider = model.get("model_provider") or model.get("provider") or source.get("model_provider", "openai")
     if not isinstance(provider, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", provider):
         raise ValueError("Invalid configured Codex provider name")
     config = {"model_provider": provider, "cli_auth_credentials_store": "file"}
@@ -297,6 +386,8 @@ def resolve(model, base_environment=None, *, allow_test_script=False):
     if definition is not None:
         if not isinstance(definition, dict) or set(definition) - _PROVIDER_FIELDS:
             raise ValueError("Unsupported fields in the trusted Codex HTTP provider definition")
+        if "auth" in definition:
+            _validate_provider_auth(definition["auth"])
         config["model_providers"] = {provider: copy.deepcopy(definition)}
         needed = [definition.get("env_key"), *(definition.get("env_http_headers") or {}).values()]
         for name in needed:

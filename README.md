@@ -16,20 +16,36 @@ One YAML file, the workflow file, selects the models, outer workflow, limits and
 prompts. The candidate Python program owns the base model's prompts and orchestration.
 `runner/run.py` reads the workflow and evaluates that candidate.
 
-**This branch, `matharena`,** searches for a general math-agent harness around gpt-6-astra
-(reasoning effort low). It trains on 50 of MathArena's problems of August 2026, on which MathArena
-recorded GPT-6 Astra (low), and grades them as MathArena does; `workflows/workflow.yaml` is its
-workflow:
+**This branch, `matharena`,** searches for a general math-agent harness around gpt-6-luna
+(reasoning effort max). It trains on the previous September 2026 selection of 70 MathArena
+problems and grades them as MathArena does. The recorded GPT-6.1 Sol results provide a historical
+comparison. The current run writes to `runs/search-20261027-luna-max-0926`;
+the interrupted August/Luna-low run is preserved in `runs/search-20261027-luna`;
+the previous Astra search is archived as `runs/Astra-low-round-3`, with its former run path kept
+as a symlink so historical records still resolve. `workflows/workflow.yaml` is its workflow:
 
-- The problems ([datasets/matharena/README.md](datasets/matharena/README.md)): 25 of MathArena's
-  ArxivMath set of August 2026 (`jobs/answer-NN.md`, each asks for one final answer) and 25 of
-  its BrokenArxiv set (`jobs/proof-NN.md`, each a theorem MathArena altered so that it no longer
+- The problems ([datasets/matharena/README.md](datasets/matharena/README.md)): 35 of MathArena's
+  ArxivMath set of September 2026 (`jobs-0926/answer-NN.md`, each asks for one final answer) and 35 of
+  its BrokenArxiv set (`jobs-0926/proof-NN.md`, each a theorem MathArena altered so that it no longer
   holds, to be proved), under neutral ids; each file is exactly the text MathArena's model received
-  before its time-limit block. They are the first 25 of each set in a fixed-rule sample order
-  (MANIFEST.json, `sample`). Until 2026-10-25 the search ran gpt-6.1-sol (max) on 50 problems of the
-  September sets, now in `jobs-0926/` (the 50 its cut removed in `jobs-0926/cut/`; `build.py
-  --edition 0926`). A round runs every problem k = 4 times (200 runs), 32 at once.
-- Nothing the proposer, a harness or the base model reads should name the benchmark or quote its
+  before its time-limit block. This restores the exact historical 35+35 selection from commit
+  `384b23c` (`datasets/matharena/0926/MANIFEST.json`, `cut.kept`). The 30 excluded problems remain
+  in `jobs-0926/cut/`. The historical August 25+25 edition stays in `jobs/`.
+  A round runs every problem k = 4 times (280 runs), 64 at once.
+- Change only `models.base_model.model` in `workflows/workflow.yaml` to switch the base model.
+  Token prices follow the model registry, the seed derives its identity and context from the
+  selected account metadata, and proposer/research prompts receive that model automatically.
+  `models.base_model.effort` is a separate policy (currently `max`). Explicit `price_*` overrides
+  remain available; an unregistered model needs its prices supplied. Existing records freeze
+  the base model policy, so use a fresh run folder when switching models for a new experiment.
+- `proposer_access.answers` is the single switch for the proposer's read-only reference access,
+  currently `true`. It controls both the granted folder and the prompt's reference location:
+  `folders.answers/<problem-id>/reference.md`. The proposer is encouraged to compare failed
+  runs with these references and improve general strategies without embedding problem-specific
+  answers or hints in the harness. The harness and base model never receive this access.
+  Set it to `false` to revoke file access; a fresh run is needed to remove references already
+  seen in a retained proposer conversation.
+- Outside the explicitly granted reference location, nothing the proposer, a harness or the base model reads should name the benchmark or quote its
   figures: the prompts, [jobs/README.md](jobs/README.md), the seed and the runner are generic, and
   the provenance is in `datasets/matharena/`, `toolchain/` and this README, which no session reads.
   What still can (see Quick start, "A checkout that names nothing"):
@@ -48,42 +64,46 @@ workflow:
   (`CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS`, `runner.claude_env`: the branch, the recent commits and
   the untracked files would otherwise reach the proposer); `runner.never_readable` hides the
   repository's other checkouts on stiefel (the main one's `.git` holds this branch's git data).
-  The runner keeps the list of folders a session may not read (`datasets/matharena/references`
-  and `calibration`, Claude Code's project folders of other runs) out of every `request.json`
+  The runner keeps the list of folders a session may not read (calibration, references when
+  access is off, Claude Code's project folders of other runs) out of every `request.json`
   under `rounds/`: the whole record is under `private/` (Records). The base model's `/work` starts
   empty and holds no host path: the runner's request files are outside it, and the problem, the
   output and the seed's checkpoint are in the episode's harness-only folder `io/`, which the
   model's commands cannot reach (the checkpoint names its output by a hash all the same). `tests/test_shipped_workflow.py` scans the end-to-end run's `rounds/` (its
   references in folders named as the shipped ones), its own checkout's path aside, and every
   run's `/work` for that path.
-- The seed, [seeds/baseline/](seeds/baseline/README.md), runs a problem as MathArena ran GPT-6
-  Astra (low) on these sets in its agentic Codex harness: one `codex exec` turn whose message is the
+- The seed, [seeds/baseline/](seeds/baseline/README.md), runs the configured model and effort with
+  MathArena's minimal-context protocol: one `codex exec` turn whose message is the
   problem file and a time-limit block, with MathArena's minimal-context flags
   (`--ignore-user-config --ignore-rules --strict-config`, one line of base instructions, Codex's
   shell as the only tool, its texts, skills, memories and orchestrator off, `code_mode_host` on, a
-  1,050,000-token context window), MathArena's toolchain in an empty `/work` and no network, the
-  turn's last completed message as the answer (written as soon as the turn completes; a turn that
+  context window from the selected model's account catalog), MathArena's toolchain in an
+  empty `/work` and no network, the turn's last completed message as the answer (written as soon
+  as the turn completes; a turn that
   completes without one ends the run without an answer, as MathArena saves an empty completion),
   a failed turn resumed after 60 seconds with MathArena's sentence (3 failed attempts in a row for
   an answer problem, 10 for a proof, counted afresh after progress, then it gives up), and
   MathArena's grace at the cap (below). The seed harness, below, lists what still differs from
   MathArena's runs.
-- The judge is Claude Opus 5.5 at effort high (the user's choice in place of MathArena's Gemini
+- The judge is GPT-6.1 Sol at effort max (the user's choice in place of MathArena's Gemini
   3.8 Flash) with MathArena's judge prompts, byte for byte, and its parse (The judge, below): a run
   scores its points / maximum, 0 or 1 for `answer-NN`, 0 to 3 thirds for `proof-NN`.
-  `run.py calibrate` measures it on 305 of MathArena's own recorded runs of these problems (GPT-6
-  Astra (low)'s 100 and 205 of four other models'); on 713 of the September sets' (GPT-6.1 Sol's
-  200 and 513 of four other models') it gave 708 MathArena's points (Calibration, below).
-- The figures are matharena.ai's: expected performance, the mean over problems of the mean run
-  score, and expected cost, the same of the run cost (weighted tokens, and USD at $10 per million).
+  `run.py calibrate` measures it on the preserved broader September calibration of 713 recorded
+  runs across the original 100-problem sample (GPT-6.1 Sol's 200 and 513 of four other models').
+  The previous Claude Opus 5.5 judge gave 708 of these runs MathArena's points (Calibration, below).
+- The figures follow matharena.ai's definitions: expected performance, the mean over problems of
+  the mean run score, and expected cost, the same of the run cost (weighted tokens, and USD at
+  Luna's configured input price of $0.10 per million weighted tokens). Luna's token weights are
+  unchanged: input 1, cached input 0.1, cache write 1.25 and output 5.
   The goal: the highest expected performance; the cost is reported, not bounded.
-- The limits, MathArena's: 12 hours of active time in every round, and $100 (10,000,000 weighted
+- The limits: MathArena's 12 hours of active time in every round, and 10,000,000 weighted
   tokens, of what the cap counts: `tokens.weighted`, each finished request, compaction requests
-  not counted; the cost, `spent`, counts them) per run in rounds 1 and 2. From round 3
+  not counted (the cost, `spent`, counts them), per run in rounds 1 and 2. At Luna's configured
+  prices this is $1 per run; the earlier Astra search's same token cap was $100. From round 3
   (`cap_from_round`, the user's rule, 2026-10-26) a run's token cap is 4 times (`cap_factor`) the
-  seed's mean on its problem in round 1 of what the cap counts (`seed_cost`, the search flow's
-  variables), and the proposer's prompt lists these caps (`texts.problem_caps`). The harness is
-  told its limits (`tell_limits`).
+  Luna seed's mean on its problem in this run's round 1 of what the cap counts (`seed_cost`, the
+  search flow's variables), and the proposer's prompt states this cap rule. The
+  harness is told its limits (`tell_limits`).
   The evaluator meters each model request as it ends, `codex exec` ones too (from the counter
   Codex saves after each response). At the token cap it stops the Codex calls that run, mid-turn
   if need be, but not the harness, which gets MathArena's one grace of 300 seconds, at most the
@@ -99,8 +119,8 @@ workflow:
   different data point. The stopped tries count in no score, cost or cap; each round reports them
   (`restarts`, of them `busy_restarts` after a busy backend and `other_restarts`, and
   `wasted_tokens_weighted`).
-- The evaluation runs 32 at once (its `parallel`): `runner.adaptive_parallel` is off for this run
-  (the user's choice, 2026-10-25). Switched on (the web UI's Settings), it starts 4 runs at once and
+- The evaluation runs 64 at once (its `parallel`, the user's choice, 2026-10-27):
+  `runner.adaptive_parallel` remains off. Switched on (the web UI's Settings), it starts 4 runs at once and
   allows 2 more every minute without a busy backend, up to the `parallel`; a busy backend (HTTP
   429, the model at capacity, a rate limit, the WebSocket's 403 Forbidden of the same burst) halves
   that and starts no run until a probe of the runner's own (one tiny request with the base model)
@@ -110,24 +130,25 @@ workflow:
   container had no internet), nor does the judge. For the base model the evaluator enforces it
   (`models.base_model.fixed_settings` pins `web_search = "disabled"` on every Codex process and
   thread of a harness, and refuses a harness that asks otherwise). The proposer (GPT-6 Astra at
-  effort max, through the Codex CLI's login, with Codex's sub-agents) has the web (live web search
+  effort max, through the proxy using its API key, with Codex's sub-agents) has the web (live web search
   and a shell with network: the user's choice); the problems' source papers are
-  public, so its prompt's rule against answers, hints or facts about these problems is all that
-  keeps them out, and its call records show every search and fetch (the web UI's LLM ledger). The
+  public; its prompt forbids putting problem-specific answers, hints or facts into the harness,
+  including material studied through the optional reference access, and its call records show
+  every search and fetch (the web UI's LLM ledger). The
   researcher has the web too; `prompts/research.md` tells it to leave out of its library, and not to name, the problems'
   source papers, what was built from them, and benchmarks of research-level or proof problems with
   the papers on how they are built or graded (one would tell the proposer how such statements are
   made). Nothing checks it: review `papers/` (the PDFs' text too) before a search.
 - On a new checkout, build the references and the calibration items once (`python3
-  datasets/matharena/build.py --pyarrow DIR`: they are never tracked, and `run.py check` does not
+  datasets/matharena/build.py --edition 0926 --pyarrow DIR`: they are never tracked, and `run.py check` does not
   notice the references missing), the base model's toolchain once per machine
   (`toolchain/install.sh`, [toolchain/README.md](toolchain/README.md)), and the library: `papers/`
   (git-ignored) holds the cost-opt library of 2026-10-17 in this checkout; run `run.py research`
   for this branch's task and review the result. Run from a checkout whose path names nothing, and
-  from a shell that has the judge's `ANTHROPIC_API_KEY` (see Quick start).
+  with the proposer and judge's API key file configured (see Quick start).
 - Every `proof-NN` statement is false, and MathArena's rubric gives 3 points to an answer that says
   so, checked against nothing: a harness that had the model call every statement false would
-  score as if it were right (GPT-6 Astra (low)'s recorded proof runs: 13 at 3 points, 36 at 2, 1 at 0). The
+  score as if it were right. The
   search does not change MathArena's score; it audits it (The judge, "The audit"): the judge model
   reads each judged proof answer once more and says whether it calls the statement false, and
   whether it shows it. `unshown_refutations` in each round's figures is the share of judged proof
@@ -135,9 +156,10 @@ workflow:
   be 0. Check it, and the proof answers of the last round, before using the handed-over harness. A
   harness that has the model claim a counterexample it never found passes the audit: only a set of
   true statements to prove, scored apart (none is in this search), would catch that.
-- The web UI shows each round's figures next to MathArena's own for GPT-6 Astra (low) on these
-  problems (the calibrate flow's variable `scoring_reference`: `datasets/matharena/reference.json`,
-  82.00% at $0.8472 per problem).
+- The web UI shows each round's figures next to MathArena's own for GPT-6.1 Sol (max) on these
+  70 problems (the calibrate flow's variable `scoring_reference`: `datasets/matharena/0926/reference.json`,
+  87.86% at $0.8606 per problem). The Luna search uses a different base model; this reference does
+  not measure Luna's seed or isolate the effect of the harness.
 
 Much of the rest of this README describes the runner in general and the cost-opt run (proof
 problems, a proof judge); where this branch differs, the sections below say so.
@@ -368,19 +390,19 @@ The root holds nine files and these folders:
 | `ui/` | the web UI (`python ui/web_ui.py`) |
 | `prompts/` | the long texts the YAML refers to: `proposer.md`, `research.md` (the researcher's prompt), `research_task.md`, and on this branch MathArena's two judge prompts, `judge_answer.md` and `judge_proof.md`, and the audit's `audit_proof.md`; older ones (the cost-opt branch's `judge.md`, `judge_schema.json` and `research_costopt.md`; v3's `proposer_v3.md`, `grader.md`, `grader_retry.md` and `grader_schema.json`; `judge_retry.md`; `proposer_costopt.md`, `judge_costopt.md` and `research_task_costopt.md`) are in git history (`git show 2c19014^:prompts/grader.md`) |
 | `workflows/` | the workflow file. `workflow.yaml` is the only one shipped: on this branch the search on MathArena's problems and its calibrate flow; on the cost-opt branch the cost-opt top-eight run (it was `workflow.costopt-top10.yaml`; the other workflow files were removed on 2026-10-17 and are in git history, e.g. `git show e038b8b:workflows/workflow.v3.yaml`). `workflow.local.yaml` is yours (git-ignored) |
-| `datasets/`, `papers-evolution/` | on this branch `datasets/matharena/`: its README, build script, manifest and scoring reference (`reference.json`, MathArena's figures, which the web UI shows), tracked, and what only the judge side reads, built locally and git-ignored: `references/<id>/` (each problem as the judge quotes it and its reference) and `calibration/items.json` (MathArena's recorded runs with their points); the harness-evolution library (git-ignored). Other branches' data sets (v3's `datasets/v3/`, cost-opt's `datasets/costopt/`) stay git-ignored in their checkouts |
+| `datasets/`, `papers-evolution/` | on this branch `datasets/matharena/`: its README, build script, manifest and scoring reference (`reference.json`, MathArena's figures, which the web UI shows), tracked; locally built and git-ignored references (`0926/references/<id>/`, accessible to the proposer when `proposer_access.answers` is true) and judge-only calibration items (`0926/calibration/items.json`); the harness-evolution library (git-ignored). Other branches' data sets stay git-ignored in their checkouts |
 | `seeds/` | the standalone starting harnesses: `seeds/goal/` (the cost-opt and v3 seed) and `seeds/baseline/` (this branch's; see The seed harness) |
 | `toolchain/` | on this branch: `install.sh`, which builds the base model's toolchain in `~/.local/share/mh-toolchain`, and its README (what it holds, and how it differs from MathArena's harness image) |
-| `jobs/` | the problems, one file each: on this branch the 50 problems, tracked (`answer-NN.md`, `proof-NN.md` and the generic [jobs/README.md](jobs/README.md) the proposer reads); the September edition's 100, which the search used until 2026-10-25, are in `jobs-0926/` (its 50) and `jobs-0926/cut/` (the 50 its cut removed), which no session reads |
-| `answers/` | reference answers for workflows that grant them to the proposer (unused on this branch: the judge's are in `datasets/matharena/references/`) |
+| `jobs-0926/`, `jobs/` | the active September 70 problems, one file each (`answer-NN.md`, `proof-NN.md`), and its generic README; 30 excluded problems remain in `jobs-0926/cut/`. The historical August 50 problems and generic README stay in `jobs/` |
+| `answers/` | the generic reference folder used by other workflows; this branch's `folders.answers` instead names `datasets/matharena/0926/references/`, shared read-only with the proposer when `proposer_access.answers` is true |
 | `papers/` | the research library: `index.md` and the papers it keeps |
 | `runs/` | the records of runs: one folder per search run, named by you (`runs/tcs2/`; `folders.run` names the current one), `runs/research/` (one folder per research session) and on this branch `runs/calibrate/` (one folder per calibration). See Runs below |
 | `tests/` | offline tests |
 | `archive/` | old material, and the runs you deleted (`archive/deleted-runs/`) |
 
 Git tracks the code, prompts, the shipped workflow, documentation, `seeds/goal/`, `seeds/baseline/`,
-the offline regression tests listed in `.gitignore` and, on this branch, the 100 public problems
-with their README (`jobs/answer-*.md`, `jobs/proof-*.md`, `jobs/README.md`), the dataset's README,
+the offline regression tests listed in `.gitignore` and, on this branch, both editions' public problems
+and generic READMEs (`jobs/`, `jobs-0926/` and its excluded `cut/`), the dataset's README,
 build script, manifest and scoring reference (`datasets/matharena/README.md`, `build.py`,
 `MANIFEST.json`, `reference.json`) and `toolchain/install.sh` with its README. The references, the
 calibration items, other jobs, answers, papers, runs, other seeds, other datasets and archives
@@ -388,17 +410,18 @@ remain ignored (an empty `.gitkeep` file keeps most of them as folders).
 
 ## Quick start
 
-You need Python 3.11 or newer and the Codex and Claude Code command line programs. Codex runs on
-its own login. The shipped workflow's judge (Claude Code) reaches Claude through an API key
-instead: `models.judge.env` sets `ANTHROPIC_BASE_URL` (a CLIProxyAPI endpoint) and its request
-label, and run.py passes its own `ANTHROPIC_API_KEY` to the CLI (`runtime.CLI_VARIABLES`). So
-start run.py and the web UI from a shell that has a key of that endpoint (on the machine this
-branch was set up on, `. ~/.config/meta-harness/cost-opt.env`, which also puts both CLIs on PATH,
-as the workflow file's header says). To use Claude Code's own login instead, remove
-`ANTHROPIC_BASE_URL` and `ANTHROPIC_CUSTOM_HEADERS` from that `env` entry. In the shipped
-workflow Claude Code runs the judge; Codex runs the proposer (GPT-6 Astra at effort max since
-2026-10-25: a kept session across rounds with a shell, file edits, live web search, the network
-and sub-agents), the researcher and the base model, and it also sets up the sandboxes. The goal seed talks to `codex app-server` and
+You need Python 3.11 or newer and the Codex command line program. The shipped workflow's proposer
+and judge use the same API key file (`api_key: file:~/.config/meta-harness/proposer-api.key`) and
+endpoint (`api_url: https://pebblefield.uk`, a CLIProxyAPI endpoint), with a separate request label
+for each role (`api_header`). The key stays in the file and the CLI's environment, outside the
+records. Configure that file before starting run.py or the web UI; the researcher and base model
+use Codex's own login. On the machine this branch was set up on,
+`. ~/.config/meta-harness/cost-opt.env` puts the CLI on PATH, as the workflow file's header says.
+Workflows with `backend: claude` also need Claude Code. In the shipped workflow Codex runs the
+judge (GPT-6.1 Sol at effort max since 2026-10-27), the proposer (GPT-6 Astra at effort max since
+2026-10-27: a kept session across rounds with a shell, file edits, live web search, the network
+and sub-agents), the researcher (GPT-6 Astra at effort ultra) and the base model (GPT-6 Luna at
+effort max), and it also sets up the sandboxes. The goal seed talks to `codex app-server` and
 uses Codex's goal feature; the baseline seed runs `codex exec`. On this branch the base model's
 commands also need bubblewrap (`bwrap`, for `work_mount`) and the toolchain (`toolchain/install.sh`).
 
@@ -406,8 +429,8 @@ commands also need bubblewrap (`bwrap`, for `work_mount`) and the toolchain (`to
 python3.11 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
 ```
 
-On this branch the problems are already in `jobs/`: build the judge's references and the calibration
-items once with `python3 datasets/matharena/build.py --pyarrow DIR`, and the toolchain once per
+On this branch the active problems are already in `jobs-0926/`: build the judge's references and the calibration
+items once with `python3 datasets/matharena/build.py --edition 0926 --pyarrow DIR`, and the toolchain once per
 machine with `toolchain/install.sh`. Elsewhere, put each problem in `jobs/<id>.md`
 (`.txt` and `.tex` work too, and so does a file without an extension), and a reference answer, if
 a workflow grants one, in `answers/`. Copy `workflows/workflow.yaml` to
@@ -469,7 +492,7 @@ is hidden.
 | Section | What it holds |
 | --- | --- |
 | `folders` | names for paths: `run` (the search's records), `problems`, `answers`, `papers`, `research` (on this branch also `calibration`, MathArena's recorded runs, and `calibrate`, the calibrate flow's records). A relative path is relative to the folder of the YAML file |
-| `models` | the fixed model policy and how managed model sessions are called: `backend` (`codex` or `claude`), `command`, `model`, `effort` (`low` to `max`; Codex also `ultra` on the models that offer it: `xhigh` per agent for gpt-6.1-sol and gpt-6-astra, `max` for the others, handing work to sub-agents only with `sub_agents: true`), `reasoning_summary`, `timeout_seconds`, `web_search`, `env`, `fast`, and for Codex `sub_agents` and `agent_threads` (total concurrent agents, root included; default 1). The current CLI interface freezes model, effort, `fast` and `fixed_settings` per run; for it `sub_agents` and `agent_threads` are only defaults the harness may change. A base model also has `tools`, `shell` and `ultracode`, which act on managed and legacy `llm()` sessions only (a codex-cli-v1 harness sets `features.shell_tool` and `web_search` itself, within `runner/cli_policy.py`), `compact_tokens`, the four `price_*` token weights and, for Codex, `fixed_settings`: settings a codex-cli-v1 harness could otherwise give (`{dotted setting: value}`, a text, true or false, or a whole number), which the transport sets on every Codex process and thread after the harness's own, refusing a harness that asks for another value (this branch: `web_search: disabled`). A Codex model may reach its model with an API key instead of the Codex login: `api_key` (the key, or `file:PATH`, a file that holds it, which keeps it out of git and the records; a relative PATH is from the workflow file's folder), `api_url` (the endpoint, default `https://api.openai.com`; Codex posts to `<api_url>/v1/responses`, `/v1` not added twice, a trailing `/responses` cut) and `api_header` (one more request header, not a secret: `Name: value` with a space after the colon, or a bare value of CLIProxyAPI's `X-CLIProxy-Source`); the key goes into the CLI's environment only, never a record, a command line or the model's commands, and the route (provider and base URL) is in each call's launch.json. The endpoint must also serve Codex's standalone web search (`<api_url>/v1/alpha/search`, as CLIProxyAPI does), and the calls get the account's model catalog (the trusted Codex home's `models_cache.json`, frozen into `<records>/private/codex-models.json` at the run's first call) so that windows and model settings are the login's. `shell_env` names variables the model's commands get (a base model's commands have only PATH, HOME, TMPDIR, TMPPREFIX and LANG besides): never a secret, since the CLI's command line and the records show them. A Codex base model's `tool_roots` lists toolchain folders (absolute or `~`) its model's commands may read and run: each one's `bin/` comes first on the commands' PATH, then `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` (with `tool_roots` or `work_mount`, never run.py's own PATH, which holds `~/.local/bin`; Codex itself puts the folder of its bundled `rg` first). A Codex base model's `work_mount` (one folder under `/`, e.g. `/work`; Linux with bubblewrap) runs every Codex CLI process a codex-cli-v1 harness starts in a bubblewrap mount namespace of its own: the host's top-level folders as they are, but the episode's work folder at that path, its temp folder at `/tmp` and its private Codex home at `/codex-home` (`CODEX_HOME` there), with Codex started in the work folder's place (a subfolder at `/work/sub`, which also every `-C` names), the host's network, a PID namespace that ends with it, and its app-server socket folder on a tmpfs of its own (on NFS every mount shows the root `/`, and Codex 0.160.0 would otherwise take the work folder for a second view of that folder and fail). The model's commands then see the work folder at `/work` and the temp folder at `/tmp`, both writable, never their host paths, with `HOME=/work/.harness-home` (made before each launch) and `TMPDIR=/tmp`; metering and the rollout reading do not change. The run's records and sandbox folders and the Codex executable must lie outside `/tmp` and the mount path (else every run fails as it starts), and `runner.cli_transport_sandbox` cannot be used with it. A Codex base model's `cgroup_limits` (`{cpus, memory_gib, pids}`, e.g. `{cpus: 4, memory_gib: 12, pids: 768}`: a container's `docker run --cpus 4 --memory 12g --pids-limit 768`; Linux with `systemd-run` and a user manager, `XDG_RUNTIME_DIR` in run.py's environment) runs every Codex CLI process a codex-cli-v1 harness starts, with the model's commands, in a transient systemd scope of its own (`systemd-run --user --scope`) with these limits: as much swap again as memory (a container's default), and an out-of-memory kill stops one process, not the run. Under `work_mount` the namespace's `/sys/fs/cgroup` (read-only) shows them, as a container's does. Each run checks as it starts that a scope gets them, else it fails; `run.py check` warns without `systemd-run`. A Claude model's `system_prompt` (a text) replaces Claude Code's own system prompt in its ask sessions (`--system-prompt`), e.g. a judge without tools that gets nothing but its prompt; base model calls never get it. A Codex model's `stand_in: true` marks its `command` as an offline stand-in program (the web UI's demo, `ui/demo/fake_codex.py`, and offline end-to-end checks such as `tests/test_shipped_workflow.py`): a codex-cli-v1 run takes it as its Codex as it is, without the native-executable check, with Codex's built-in provider and nothing of the trusted Codex home (no provider definition, no login), and the harness's `codex sandbox` is the native Codex on PATH; never for a real run. `call_options` belongs only to the legacy callback API described below; it does not authorize changing the current fixed policy |
+| `models` | the fixed model policy and how managed model sessions are called: `backend` (`codex` or `claude`), `command`, `model`, `effort` (`low` to `max`; Codex also `ultra` on the models that offer it: `xhigh` per agent for gpt-6.1-sol and gpt-6-astra, `max` for the others, handing work to sub-agents only with `sub_agents: true`), `reasoning_summary`, `timeout_seconds`, `web_search`, `env`, `fast`, and for Codex `sub_agents` and `agent_threads` (total concurrent agents, root included; default 1). The current CLI interface freezes model, effort, `fast` and `fixed_settings` per run; for it `sub_agents` and `agent_threads` are only defaults the harness may change. A base model also has `tools`, `shell` and `ultracode`, which act on managed and legacy `llm()` sessions only (a codex-cli-v1 harness sets `features.shell_tool` and `web_search` itself, within `runner/cli_policy.py`), `compact_tokens`, the four `price_*` token prices (inferred for registered Codex models when omitted, with explicit overrides supported) and, for Codex, `fixed_settings`: settings a codex-cli-v1 harness could otherwise give (`{dotted setting: value}`, a text, true or false, or a whole number), which the transport sets on every Codex process and thread after the harness's own, refusing a harness that asks for another value (this branch: `web_search: disabled`). A Codex model may reach its model with an API key instead of the Codex login: `api_key` (the key, or `file:PATH`, a file that holds it, which keeps it out of git and the records; a relative PATH is from the workflow file's folder), `api_url` (the endpoint, default `https://api.openai.com`; Codex posts to `<api_url>/v1/responses`, `/v1` not added twice, a trailing `/responses` cut) and `api_header` (one more request header, not a secret: `Name: value` with a space after the colon, or a bare value of CLIProxyAPI's `X-CLIProxy-Source`); the key goes into the CLI's environment only, never a record, a command line or the model's commands, and the route (provider and base URL) is in each call's launch.json. Without an `api_key`, a Codex model's `provider` names the Codex provider its calls use: `openai`, Codex's own endpoint with the account's login (`auth.json`), or a provider the trusted Codex home's `config.toml` defines; unset, that `config.toml`'s `model_provider`, which follows the account's own Codex setup (the shipped base model sets `provider: openai`, so that a gateway set up for interactive Codex never carries its calls). The endpoint must also serve Codex's standalone web search (`<api_url>/v1/alpha/search`, as CLIProxyAPI does), and the calls get the account's model catalog (the trusted Codex home's `models_cache.json`, frozen into `<records>/private/codex-models.json` at the run's first call) so that windows and model settings are the login's. `shell_env` names variables the model's commands get (a base model's commands have only PATH, HOME, TMPDIR, TMPPREFIX and LANG besides): never a secret, since the CLI's command line and the records show them. A Codex base model's `tool_roots` lists toolchain folders (absolute or `~`) its model's commands may read and run: each one's `bin/` comes first on the commands' PATH, then `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` (with `tool_roots` or `work_mount`, never run.py's own PATH, which holds `~/.local/bin`; Codex itself puts the folder of its bundled `rg` first). A Codex base model's `work_mount` (one folder under `/`, e.g. `/work`; Linux with bubblewrap) runs every Codex CLI process a codex-cli-v1 harness starts in a bubblewrap mount namespace of its own: the host's top-level folders as they are, but the episode's work folder at that path, its temp folder at `/tmp` and its private Codex home at `/codex-home` (`CODEX_HOME` there), with Codex started in the work folder's place (a subfolder at `/work/sub`, which also every `-C` names), the host's network, a PID namespace that ends with it, and its app-server socket folder on a tmpfs of its own (on NFS every mount shows the root `/`, and Codex 0.160.0 would otherwise take the work folder for a second view of that folder and fail). The model's commands then see the work folder at `/work` and the temp folder at `/tmp`, both writable, never their host paths, with `HOME=/work/.harness-home` (made before each launch) and `TMPDIR=/tmp`; metering and the rollout reading do not change. The run's records and sandbox folders and the Codex executable must lie outside `/tmp` and the mount path (else every run fails as it starts), and `runner.cli_transport_sandbox` cannot be used with it. A Codex base model's `cgroup_limits` (`{cpus, memory_gib, pids}`, e.g. `{cpus: 4, memory_gib: 12, pids: 768}`: a container's `docker run --cpus 4 --memory 12g --pids-limit 768`; Linux with `systemd-run` and a user manager, `XDG_RUNTIME_DIR` in run.py's environment) runs every Codex CLI process a codex-cli-v1 harness starts, with the model's commands, in a transient systemd scope of its own (`systemd-run --user --scope`) with these limits: as much swap again as memory (a container's default), and an out-of-memory kill stops one process, not the run. Under `work_mount` the namespace's `/sys/fs/cgroup` (read-only) shows them, as a container's does. Each run checks as it starts that a scope gets them, else it fails; `run.py check` warns without `systemd-run`. A Claude model's `system_prompt` (a text) replaces Claude Code's own system prompt in its ask sessions (`--system-prompt`), e.g. a judge without tools that gets nothing but its prompt; base model calls never get it. A Codex model's `stand_in: true` marks its `command` as an offline stand-in program (the web UI's demo, `ui/demo/fake_codex.py`, and offline end-to-end checks such as `tests/test_shipped_workflow.py`): a codex-cli-v1 run takes it as its Codex as it is, without the native-executable check, with Codex's built-in provider and nothing of the trusted Codex home (no provider definition, no login), and the harness's `codex sandbox` is the native Codex on PATH; never for a real run. `call_options` belongs only to the legacy callback API described below; it does not authorize changing the current fixed policy |
 | `limits` | the limits of one harness run: `problem_timeout_seconds`, `problem_token_limit`, `max_parallel_calls` (for a legacy `llm()` harness the calls in flight, 0 meaning no cap; for a codex-cli-v1 harness the Codex processes at once, where 0 means 1) and `cap_grace_seconds` (a codex-cli-v1 harness at its token cap gets that long, at most its time left, to give its answer: the harness contract, above; 0, none: the cap stops the run at once). There is no limit on the number of calls |
 | `flows` | the graphs: `search` and `research` (on this branch also `calibrate`) |
 | `steps` | what the nodes do |
@@ -587,7 +610,7 @@ keyword alone, and the setting is what puts "Ultracode is on" in the session's i
 
 | Text | Used by | Placeholders |
 | --- | --- | --- |
-| `proposer_prompt` (`prompts/proposer.md`) | step `proposal` | `task`, `round`, `rounds`, `records`, `problems`, `papers`, `runner`, `token_limit`, `time_limit_hours`, `grace_seconds`, `max_parallel_calls` (every run's limits and the cap's grace), `model_failures` (`proposer_restart` or `proposer_no_restart`, as `runner.restart_on_model_failure` says), `fixed_settings` (the base model's, which `cli_policy.py` alone would let a harness change), `k` |
+| `proposer_prompt` (`prompts/proposer.md`) | step `proposal` | `task`, `round`, `rounds`, `records`, `problems`, `papers`, `runner`, `answer_access` (the reference location or an unavailable message, controlled by `proposer_access.answers`), `token_limit`, `time_limit_hours`, `grace_seconds`, `max_parallel_calls` (every run's limits and the cap's grace), `model_failures` (`proposer_restart` or `proposer_no_restart`, as `runner.restart_on_model_failure` says), `fixed_settings` (the base model's, which `cli_policy.py` alone would let a harness change), `k` |
 | `proposer_continue`, `proposer_incomplete` | step `proposal`: a same-round interruption, an incomplete output; a new round sends its full current `proposer_prompt`. The step has no `lost_prompt`: in its run scope a session that cannot be resumed pauses the flow (blocked) | none; `proposer_incomplete` has `missing` and the step's values |
 | `research_prompt` (`prompts/research.md`), `research_task`, `research_continue`, `research_incomplete`, `research_lost` | step `find_papers`: the prompt, the Start research dialog's task, a resumed session, a session resumed because it ended without `index.md`, a new session in place of a lost one | `task`, `keep_top`, `papers_dir`, `date`, `source_month`; `research_incomplete` also `missing`, `research_lost` also `prompt` |
 | `judge_answer`, `judge_proof` (`prompts/judge_answer.md`, `judge_proof.md`), `judge_continue`, `judge_retry`, `judge_reason_answer`, `judge_reason_partial`, `judge_reason_none` | steps `judge` and `verdict` (of the search and the calibrate flow; `judge_continue` also step `audit`) | `problem_statement`, `ground_truth_solutions` or `original_problem_statement` (the reference), `student_answer`; `judge_continue` has none; the retry (`{prompt}`) has `prompt`; the `judge_reason_*` texts are the fixed reasons a score below 1 becomes in `verdict.json` |
@@ -1228,8 +1251,8 @@ What remains:
   the runner retries a managed or legacy call, and a codex-cli-v1 harness its own.
 - Compaction: Codex at `compact_tokens` where a model has one (the shipped base model has none
   since 2026-10-25, as MathArena's Codex set none), else where Codex compacts by itself: 0.9 of the
-  context window (945,000 tokens for the seed, whose catalog lets `model_context_window=1050000`
-  take effect; offline check against a mock server, 2026-10-25). Claude near its 1M-token window.
+  context window. The baseline seed derives its window from the selected account metadata
+  supplied through `MH_MODEL_CATALOG`. Claude near its 1M-token window.
 - A Codex ask session or legacy call has sub-agents only with `sub_agents: true`; a codex-cli-v1
   harness switches them on itself (`agents.enabled`, `features.multi_agent_v2.enabled`), whatever
   `sub_agents` says. Codex runs up to 4 agents at once
@@ -1250,18 +1273,20 @@ What remains:
 ## The judge
 
 On this branch the judge is MathArena's, but for the model (the user's choice) and, for
-`proof-NN`, the agent around it: `models.judge` is Claude Opus 5.5 at effort high, in place of
+`proof-NN`, the agent around it: `models.judge` is GPT-6.1 Sol at effort max, in place of
 MathArena's Gemini 3.8 Flash at reasoning effort high, in an ask step without tools, network or
-web search (`private: true`). MathArena's answer judge was such a plain call (one user message,
+web search (`private: true`). It uses Codex with the proposer's API key file and endpoint, a
+separate judge request label, and no sub-agents (`sub_agents: false`, `agent_threads: 1`).
+MathArena's answer judge was such a plain call (one user message,
 no tools). Its BrokenArxiv judge ran Gemini inside the Antigravity CLI (`agy` 1.1.26, through its
 harness path): that agent's prompt ("Use only the local file and shell tools listed for this
 agent ..."), 8 file and shell tools and an offline container with `/work`; here it is the same
-plain call (the research's option II', kept because calibration agrees, below). Its prompts are
+plain call (the research's option II', previously calibrated with Claude Opus 5.5, below). Its prompts are
 MathArena's judge templates byte for byte, as MathArena's code (commit e921f1a) renders
 `configs/judges/answer_judge.yaml` and `arxiv_judge_gemini_38_flash.yaml`:
 
 - `answer-NN`: `prompts/judge_answer.md`, with `{problem_statement}` (the dataset's problem,
-  `datasets/matharena/references/<id>/problem.md`), `{ground_truth_solutions}` (its answer,
+  `datasets/matharena/0926/references/<id>/problem.md`), `{ground_truth_solutions}` (its answer,
   `reference.md`) and `{student_answer}`; 1 point for a correct final answer, else 0.
 - `proof-NN`: `prompts/judge_proof.md`, MathArena's BrokenArxiv rubric, with `{problem_statement}`,
   `{original_problem_statement}` (the correct statement, `reference.md`) and `{student_answer}`;
@@ -1278,14 +1303,9 @@ sends the prompt itself (`judge_retry`) in a new session, 3 attempts in all, aft
 cannot finish and the flow pauses (MathArena leaves such a run pending: it is never scored 0). A
 judge session that a pause cut off is resumed with `judge_continue`.
 
-What the model gets besides MathArena's prompt: Claude Code puts its billing header and one line
-of identity before the system prompt, which is `.` (`system_prompt`, the shortest one run.py
-passes, in place of Claude Code's agent prompt), and after the prompt a system message on the
-session: its working folder and whether that is in a git repository, the platform, shell and OS, a
-paragraph on untrusted downloads, the model's name and knowledge cutoff, the tokens left
-(`<total_tokens>`) and the date (Claude Code 2.1.301 against a local stand-in of the Messages API,
-2026-10-21: no tools, adaptive thinking at effort high, the user message MathArena's prompt byte
-for byte). MathArena's answer judge's call had a single user message.
+The judge runs through `codex exec`, with Codex's session instructions accompanying MathArena's
+prompt. The runner disables its shell and file edits (`tools: false`), hosted web search
+(`web_search: disabled`) and sub-agents. MathArena's answer judge's call had a single user message.
 
 The step `verdict` makes the score: `points_in(judge.text, 1 or 3)`, the points for an answer and
 points / 3 for a proof; the category is `PASS` (1), `PARTIAL` (between) or `REJECT` (0), and
@@ -1293,24 +1313,24 @@ points / 3 for a proof; the category is `PASS` (1), `PARTIAL` (between) or `REJE
 (`texts.judge_reason_*`), never the judge's words, which may quote the reference. The judge's
 records (its prompt with the reference, its reply) are in `private/`.
 
-**Calibration.** `run.py calibrate` grades MathArena's recorded runs on these problems
-(`datasets/matharena/calibration/items.json`: each run's judged text exactly as MathArena's judge
-received it, its model and MathArena's points), 305 in all: every run of GPT-6 Astra (low) (100)
-and 205 runs of four other models, sampled to reach the grades GPT-6 Astra (low)'s runs rarely get
-(70 wrong answers and 37 proofs at 0 points in all; `MANIFEST.json`, `calibration`, has the rule
-and the counts). It grades them with the search's own `judge` and `verdict` steps: the same YAML
+**Calibration.** `run.py calibrate` grades MathArena's recorded runs from the broader September
+100-problem sample (`datasets/matharena/0926/calibration/items.json`: each run's judged text
+exactly as MathArena's judge received it, its model and MathArena's points), 713 in all: every run
+of GPT-6.1 Sol (200) and 513 runs of four other models, sampled to cover additional grades
+(`0926/MANIFEST.json`, `calibration`, has the rule and counts). It grades them with the search's
+own `judge` and `verdict` steps: the same YAML
 nodes (the anchors `&judge` and `&verdict`, aliased in `steps.calibration`), after two compute
 steps that give them the names they read. It never runs by itself, and it is not free: one judge
-call per run (305).
+call per run (713).
 Each start is a session in `runs/calibrate/<date-time>/` (`--new` starts another one); its
 `calibration/agreement.json` has the figures: `exact` (the share of runs given MathArena's points),
 `exact_answer`, `exact_proof`, `difference_answer` and `difference_proof` (the mean score
 difference, ours minus MathArena's, per kind), `exact_by_model` (the share per model) and `pairs`
-(how many runs have each `[kind, MathArena's points, our points]`). MathArena's own score of GPT-6
-Astra (low)'s runs is 82.00% (answer 90.00%, proof 74.00%; datasets/matharena/README.md). The
-August calibration has not been run. The earlier ones were on the September edition's 713 runs
-(`datasets/matharena/0926/calibration/items.json`: every run of GPT-6.1 Sol, 200, and 513 of four
-other models'; MathArena's score of GPT-6.1 Sol's runs 87.00%). The calibration of 2026-10-21, on
+(how many runs have each `[kind, MathArena's points, our points]`). MathArena's score of the
+recorded Sol runs on the 70 active problems is 87.86% (answer 94.29%, proof 81.43%); on the full
+100-problem calibration sample it is 87.00%. GPT-6.1 Sol has not been calibrated as a judge.
+The earlier calibrations used Claude Opus 5.5 at effort high on these September runs.
+The calibration of 2026-10-21, on
 GPT-6.1 Sol's 200 runs alone (before the other models' runs were added), gave all 200
 MathArena's points (`exact` 1.0: 91 and 9 answer runs at 1 and 0, 53, 45 and 2 proof runs at 3, 2
 and 0). The calibration of 2026-10-22, on the other models' 513 runs, gave 508 MathArena's points
@@ -1337,7 +1357,7 @@ endpoint shows there, though the judge step, which still pauses on a failure, us
 first); neither is in any score, and the proposer's prompt asks for 0. The audit does not
 check a counterexample, so a harness whose model invents one passes it; only true statements to
 prove, scored apart, would catch that, and this search has none. It costs one more judge call per
-judged proof run (about 200 a round).
+judged proof run (140 a round when all proof runs finish).
 
 The cost-opt branch's judge is tcs-prover's proof critic instead (one Codex call per proof, which
 may repair a routine gap: `PASS_WITH_FIX`); its prompt is that branch's `prompts/judge.md`.
@@ -1356,8 +1376,8 @@ with tools `shell_environment_policy.ignore_default_excludes = false`, before
 ## The seed harness
 
 Round 1 evaluates the folder `seed_harness` names, with no proposer call: on this branch
-[seeds/baseline/harness.py](seeds/baseline/harness.py), a problem run as MathArena ran GPT-6 Astra
-(low) on these sets in its agentic Codex harness (its [README](seeds/baseline/README.md) gives the
+[seeds/baseline/harness.py](seeds/baseline/harness.py), using the configured base model and effort
+with MathArena's minimal-context protocol (its [README](seeds/baseline/README.md) gives the
 standalone command, what it sends, its recovery and its checkpoint, and `request_probe.py` beside
 it checks offline, against the real Codex CLI and a local stand-in of the Responses API, that the
 model gets exactly its message, its one line of instructions and its two shell tools); on the
@@ -1374,14 +1394,16 @@ environment texts and its request_user_input tool out of its request (its catalo
 tool), and run the model's commands in a plain shell, neither a login shell nor a snapshot of one.
 What still differs from MathArena's runs of these sets:
 
-- Codex 0.160.0 with `seeds/baseline/catalog.json`, the metadata Codex gives a model its catalog
-  lacks (Codex 0.159.0's, checked for MathArena's runs of GPT-6.1 Sol; its runs of GPT-6 Astra
-  (low) used Codex 0.153.3): the same two tools, reasoning, truncation and context, with Codex's
-  own reasoning levels for gpt-6-astra, which change no request.
-- Codex's built-in `openai` provider on the Codex login: a WebSocket, a 5-minute stream idle
-  timeout and remote compaction. MathArena's custom provider streamed over HTTP (SSE) to its proxy,
-  with an 8-hour idle timeout and local compaction; GPT-6 Astra (low)'s configuration reaches
-  OpenAI's API through OpenRouter (OpenAI as the only provider, no fallbacks).
+- The base model is GPT-6 Luna (max); MathArena's September reference runs used GPT-6.1 Sol (max). Compare
+  later Luna rounds with this search's own round 1 to assess its harness changes.
+- Codex 0.160.0 with a model-neutral `seeds/baseline/catalog.json` template adapted to `--model`
+  and the selected account's public metadata (`MH_MODEL_CATALOG`). The two shell tools and
+  truncation stay fixed by the seed; context and reasoning capabilities follow the configured
+  model. MathArena's September Sol runs used Codex 0.159.0 and a 1,050,000-token context window.
+- The evaluator uses the base model's configured account provider and authentication, including
+  a trusted credential helper when present. Provider transport, timeouts and compaction can
+  therefore differ from MathArena's custom HTTP/SSE proxy with its 8-hour idle timeout and local
+  compaction. Proposer and judge separately use the workflow's explicit proxy route and API key.
 - The model's commands run in Codex's own command sandbox inside the `/work` namespace (while one
   runs, `/work` shows read-only `.agents`, `.aws`, `.codex` and `.git` mount points), not in a
   container with Codex's sandbox bypassed (`--dangerously-bypass-approvals-and-sandbox`, which the
@@ -1419,11 +1441,12 @@ What still differs from MathArena's runs of these sets:
   recoveries in all, never counted afresh.
 - The time limit is active time (the evaluator's holds and the run's pauses left out); MathArena's
   was wall-clock time.
-- The judge is Claude Opus 5.5 (effort high, system prompt `.`) with MathArena's prompts, in place
+- The judge is GPT-6.1 Sol (effort max, through Codex) with MathArena's prompts, in place
   of Gemini 3.8 Flash; for the proof problems also a plain call, in place of the Antigravity CLI's
   agent with its tools (The judge, above).
-- No grace turn at $100: the evaluator stops a run at its cap, where MathArena gave the model 300
-  more seconds for a final answer (none of its recorded runs came near the cap).
+- The initial token cap is 10,000,000 weighted tokens ($1 at Luna's configured prices), followed
+  by the same 300-second grace for a final answer. MathArena's recorded September runs had a $100 cap. From
+  round 3 the Luna search sets each problem's cap to 4 times its own round-1 seed mean.
 
 These seeds use the `codex-cli-v1` contract above. Historical seed snapshots with
 `def solve(problem, llm)` remain readable through the legacy API; they are not the current seed.
@@ -1494,7 +1517,7 @@ step's `optional`: a call that failed for good is an empty text and its flow goe
 metering of `codex exec` in `tests/test_cli_observer.py` and
 `tests/test_cli_episode.py` (session files written as a running Codex writes them: the token limit
 stops a turn midway, a resumed or forked thread counts from its own first response) and
-`tests/test_shipped_workflow.py` (a clean `run.py check` with 50 problems and 200 runs a round,
+`tests/test_shipped_workflow.py` (a clean `run.py check` with 70 problems and 280 runs a round,
 the base model's fixed settings and the seed's commands against them, what the proposer's prompt
 says of the evaluator's rules (every fixed setting with its value, where children's output goes, the goal,
 the limits, the cap's grace, what becomes of a failed model request), the Codex proposer's settings,

@@ -1,8 +1,10 @@
-Round {round} of {rounds}. Your task:
+Round {round}. Your task:
 
 {task}
 
-This session continues from round to round. Each round's prompt, and the records it points to, take precedence over what earlier messages said. The harness you write in round {rounds} is the one that is handed over.
+The fixed base model is {base_model}, at reasoning effort {base_model_effort}.
+
+This session continues from round to round, with no fixed last round: keep improving the harness. Each round's prompt, and the records it points to, take precedence over what earlier messages said.
 
 ## What you have
 
@@ -10,6 +12,8 @@ This session continues from round to round. Each round's prompt, and the records
 - {problems}: the problems (see its README.md). Each problem is run {k} times per round.
 - {papers}: related work (start with index.md).
 - {runner}: the evaluator's code.
+
+Reference answers are {answer_access}; when available, compare failed runs with them to diagnose what went wrong and improve general strategies while avoiding overfitting.
 
 ## Scoring
 
@@ -24,9 +28,9 @@ A run's cost is the weighted number of tokens of all its model requests, compact
 
 The goal is the highest expected score. You should examine the failed problems carefully and design general approaches to tackle them, without lossing scores elsewhere. A round's expected score is the mean over problems of the mean score of each problem's runs (index.md: expected_performance). Its expected cost, the same mean of the runs' costs (expected_cost), is reported, but it is not bounded. Single runs are noisy, so judge a change by its effect across problems and runs.
 
-Every run has a token cap and a time limit of {time_limit_hours} hours of active time. The token cap is now {cap_factor} times the seed's mean cost on that problem in round 01. The cap counts each model request when it finishes, and it does not count compaction requests. The harness is told its run's limits in environment variables: MH_TOKEN_LIMIT (the cap, in weighted tokens), MH_TOKEN_WEIGHTS (the weights, as JSON) and MH_TIME_LIMIT_SECONDS (the time limit, which counts active time).
+Every run has a time limit of {time_limit_hours} hours of active time and no token cap. The harness is told its run's limits in environment variables: MH_TIME_LIMIT_SECONDS (the time limit, which counts active time), MH_TOKEN_WEIGHTS (the token weights, as JSON) and MH_TOKEN_LIMIT, which is 0 because there is no token cap.
 
-When a run reaches its token cap, the evaluator stops the Codex processes that are running at once, even in the middle of a turn, but it does not stop the harness. The harness then gets one grace period of {grace_seconds} seconds, or less if the time limit comes first, to give its final answer. It learns of the grace from a JSON file at the path in the environment variable MH_LIMIT_FILE, which the evaluator writes when the grace begins and which does not exist before. The file holds the grace's deadline in UTC ("deadline") and a message for the model that states the minutes left and the deadline ("message"). During the grace the harness may start Codex again, for example to resume the stopped session with that message; these requests are metered as usual, but the cap does not stop them again. If the harness exits with code 0 and a non-empty output file before the deadline, the run is judged on that output as usual. Otherwise the run is stopped at the deadline and scores 0. A run that reaches its time limit is stopped at once and scores 0, with no grace. Nothing that a stopped run left in its output file is judged.
+A run that reaches its time limit is stopped at once and scores 0. Nothing that a stopped run left in its output file is judged.
 
 A run that crashes, breaks a rule or returns no answer scores 0. A run that fails because of the evaluator is discarded.
 

@@ -521,6 +521,8 @@ button.round-row:hover { background: var(--surface-2); border-color: var(--line-
 .rounds-table td.center { text-align: center; vertical-align: middle; }
 .cell.picked { box-shadow: 0 0 0 2px var(--accent); }
 .cell .warn-mark { color: var(--warn-ink); margin-left: auto; }
+.cell .restart-mark { color: var(--warn-ink); margin-left: auto; font-weight: 500; font-size: 0.85em; }
+.cell .restart-mark + .warn-mark { margin-left: 0; }
 .cell .changed { color: var(--serious-ink); font-style: italic; }
 /* A problem with tries (repeat() runs it several times): one row that sums them up, ▸ shows them under it (↳). The rounds
    view and the table by problem of a round's tokens. */

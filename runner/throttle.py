@@ -13,6 +13,20 @@ level and grows again. Items already running are never stopped, and a stopped ru
 again goes before any new item. (The user's decision of 2026-10-25, after 50 runs started at once
 met a burst of 429s and the account was rate-limited for about an hour.)
 
+on_busy: step_back (the user's rule, 2026-10-28, after 64 runs starting at once met bursts of
+WebSocket 403s on two accounts) does otherwise: a backend-busy failure takes back what the last
+growth added (what is allowed goes back to the level before it; at `start`, before any growth, it
+stays) and stops the growth for `hold_seconds`, counted again from every such failure meanwhile;
+then the step grows as before. There is no probe and no hold on starts: runs and stopped runs go
+on up to the level allowed, and items already running are never stopped. Every failure is a line
+of the log with the runs then running, so that the backend's rule can be read from it.
+
+brake_on: any (the user's trial of 2026-10-29, which grows past 64 runs at once) makes every
+failed model request, not only a busy backend's, step back and hold the growth so: a stream that
+breaks as the machine or run.py falls behind stops the growth too (event "failure").
+min_available_gib (0: off) holds the growth while the machine's available memory (MemAvailable)
+is below it (event "memory" when that starts and ends); nothing that runs is stopped.
+
 Every change is a line of <records>/throttle.jsonl ({at, round, step, event, allowed, ceiling,
 running, held, ...}) and a note on the console; <records>/throttle.json holds the state now, which
 the web UI's Overview shows, while the step runs. steps.run_items makes a Throttle for such a step
@@ -88,6 +102,13 @@ class Throttle:
         self.step = max(0, int(settings.get("step") or 0))
         self.step_seconds = float(settings.get("step_seconds") or 60)
         self.probe_seconds = float(settings.get("probe_seconds") or 60)
+        self.on_busy = "step_back" if settings.get("on_busy") == "step_back" else "halve"
+        self.hold_seconds = float(settings.get("hold_seconds") or 3600)
+        self.added = 0  # step_back: what the last growth added, which a busy backend takes back
+        self.growth_held_until = None  # step_back: (clock) no growth before then
+        self.brake_on = "any" if settings.get("brake_on") == "any" else "busy"
+        self.min_available = float(settings.get("min_available_gib") or 0) * 1024 ** 3
+        self.low_memory = False  # min_available_gib: the growth waits for memory
         self.records = Path(records)
         self.step_name = step
         self.round = round_
@@ -103,8 +124,10 @@ class Throttle:
         self.probes = 0
         self.grown = self.clock()  # (clock) the last change the growth counts from
         self.closed = threading.Event()
+        then = (f"; at a busy backend, back to the level before the last growth and no growth for "
+                f"{self.hold_seconds:g} s" if self.on_busy == "step_back" else "")
         self.log("start", reason=f"to start; {self.step} more every {self.step_seconds:g} s "
-                                 f"without a busy backend, up to {self.ceiling}")
+                                 f"without a busy backend, up to {self.ceiling}{then}")
 
     # --- What the items ask ---
 
@@ -161,7 +184,10 @@ class Throttle:
         (from the number of items running now, if fewer; at least 1), and the step is held until a
         probe succeeds (the first after probe_seconds). A failure while held, such as the rest of a
         burst, neither halves again nor moves the probes' schedule (the user's choice, 2026-10-25:
-        halve once per refusal episode)."""
+        halve once per refusal episode). With on_busy step_back: see step_back."""
+        if self.on_busy == "step_back":
+            self.step_back(key, words)
+            return
         with self.lock:
             if self.closed.is_set():
                 return
@@ -178,6 +204,29 @@ class Throttle:
                    else round(max(0.0, self.probe_due - self.clock()), 1))
             self.log("busy", item=key, reason=str(words or "")[:300], allowed_before=before,
                      next_probe_seconds=due)
+            self.lock.notify_all()
+
+    def failure(self, key, words):
+        """A run's try ended in a failed model request that is not a busy backend's: with brake_on
+        any and on_busy step_back, it steps back as a busy backend does (event "failure")."""
+        if self.brake_on == "any" and self.on_busy == "step_back":
+            self.step_back(key, words, event="failure")
+
+    def step_back(self, key, words, event="busy"):
+        """on_busy step_back: the first failure after a growth takes back what that growth added;
+        any failure (stops) the growth for hold_seconds from now. Starts go on up to what is allowed."""
+        with self.lock:
+            if self.closed.is_set():
+                return
+            before = self.allowed
+            self.allowed = max(1, self.allowed - self.added)
+            self.added = 0
+            now = self.clock()
+            self.growth_held_until = now + self.hold_seconds
+            self.grown = now
+            self.log(event, item=key, reason=str(words or "")[:300], allowed_before=before,
+                     taken_back=before - self.allowed, growth_held_seconds=self.hold_seconds,
+                     restarting=len(self.restarting))
             self.lock.notify_all()
 
     # --- The clock: growth and probes ---
@@ -197,8 +246,27 @@ class Throttle:
                                                          name=f"throttle-probe-{self.step_name}")
                     self.probe_thread.start()
                 return
+            if self.growth_held_until is not None:
+                if now < self.growth_held_until:
+                    return
+                self.growth_held_until = None
+                self.log("hold_end", reason=f"{self.hold_seconds:g} s without a busy backend: "
+                                            "the growth goes on")
             if self.step and self.allowed < self.ceiling and now - self.grown >= self.step_seconds:
+                if self.min_available:
+                    available = available_memory()
+                    low = available is not None and available < self.min_available
+                    if low != self.low_memory:
+                        self.low_memory = low
+                        gib = round((available or 0) / 1024 ** 3, 1)
+                        self.log("memory", available_gib=gib,
+                                 reason=(f"{gib} GiB available, below {self.min_available / 1024 ** 3:g}: "
+                                         "no growth" if low else f"{gib} GiB available: the growth goes on"))
+                    if low:
+                        return
+                before = self.allowed
                 self.allowed = min(self.ceiling, self.allowed + self.step)
+                self.added = self.allowed - before
                 self.grown = now
                 self.log("grow", reason=f"{self.step_seconds:g} s without a busy backend")
                 self.lock.notify_all()
@@ -266,7 +334,11 @@ class Throttle:
         if self.probe_due is not None:
             due = time.time() + max(0.0, self.probe_due - self.clock())
         held = self.held or {}
-        return {"round": self.round, "step": self.step_name, "allowed": self.allowed,
+        until = None
+        if self.growth_held_until is not None:
+            until = time.time() + max(0.0, self.growth_held_until - self.clock())
+        return {"round": self.round, "step": self.step_name, "on_busy": self.on_busy,
+                "growth_held_until": until, "allowed": self.allowed,
                 "ceiling": self.ceiling, "running": self.running,
                 "restarting": len(self.restarting), "held": self.held is not None,
                 "held_since": held.get("since"), "reason": held.get("reason"),
@@ -302,6 +374,12 @@ def words(entry):
     """A change of throttle.jsonl in a line of the console."""
     level = f"{entry['allowed']} of {entry['ceiling']} runs at once, {entry['running']} running"
     event = entry["event"]
+    if event in ("busy", "failure") and "growth_held_seconds" in entry:
+        back = entry.get("taken_back") or 0
+        what = (f"back by {back} to {entry['allowed']}" if back else f"stays at {entry['allowed']}")
+        cause = "the backend is busy" if event == "busy" else "a model request failed"
+        return (f"{cause} ({entry.get('item')}: {entry.get('reason')}): what is allowed "
+                f"{what}, {entry['running']} running; no growth for {entry['growth_held_seconds']:g} s")
     if event == "busy":
         due = entry.get("next_probe_seconds")
         when = "one runs now" if due is None else f"the next in {due:g} s"
@@ -316,6 +394,18 @@ def words(entry):
         later = f"; the next in {due:g} s" if due is not None else ""
         return f"{entry.get('reason')} ({failed}){later}"
     return f"{level} ({entry.get('reason')})"
+
+
+def available_memory():
+    """The machine's available memory in bytes (MemAvailable of /proc/meminfo), None elsewhere."""
+    try:
+        with open("/proc/meminfo", encoding="ascii") as stream:
+            for line in stream:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
 
 
 # --- The probe ----------------------------------------------------------------------------------

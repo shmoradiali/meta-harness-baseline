@@ -1,5 +1,7 @@
 Today is {date}. Build a small library of the best sources for this task:
 
+The harness's fixed base model is {base_model}, at reasoning effort {base_model_effort}.
+
 {task}
 
 Search widely (papers, technical reports, open-source repositories); prefer recent sources that measure accuracy and cost. Keep the top {keep_top}, in {papers_dir}:

@@ -1,6 +1,6 @@
 """Offline stand-in for the Codex CLI (`codex exec --json`), used by the UI's demo and by offline
 end-to-end checks of a workflow: as the base model of a codex-cli-v1 harness, as the researcher and,
-when a workflow file chooses Codex for them, the proposer and an old-style judge.
+when a workflow file chooses Codex for them, the proposer and the judge.
 
 It never opens a network connection and never contacts a model provider. A workflow file names it
 as a Codex model's command with `stand_in: true` (cli_environment.resolve then takes this script as
@@ -21,7 +21,8 @@ of `codex exec --json`. Which part it plays:
                answer, whether it keeps a draft ANSWER.md in its working folder (when the
                harness's base instructions ask for one), and how long it lingers after its turn
                (a run past its cap is stopped there by the evaluator);
-* judge      - an --output-schema is given (an old-style JSON judge): stand_in.judged;
+* judge      - local tools are disabled: stand_in.judge_reply for a points judge, canned text
+               for another plain ask (the proof audit); --output-schema uses stand_in.judged;
 * proposer   - inputs.json in the working folder has the step "proposal": stand_in.proposal;
 * researcher - the step "find_papers": stand_in.research writes a library into
                values["papers_dir"].
@@ -226,7 +227,7 @@ def end_with(message, output):
 
 
 def ask_session(arguments, settings, prompt, workspace, step, values):
-    """The judge (--output-schema), the proposer and the researcher: one turn of a session."""
+    """The judge, the proposer and the researcher: one turn of a session."""
     target = option(arguments, "--output-last-message") or option(arguments, "-o")
     output = Path(target) if target else None
     thread = open_thread(arguments, workspace, prompt)
@@ -236,6 +237,14 @@ def ask_session(arguments, settings, prompt, workspace, step, values):
     if option(arguments, "--output-schema"):
         stream.reasoning("**Checking the proof**\n\nEvery step against the statement.", 1.8)
         response = stand_in.judged(prompt)
+        usage = {"input_tokens": len(prompt) // 4 + 600, "cached_input_tokens": 1024}
+        usage.update(output_tokens=2600, reasoning_output_tokens=2000)
+    elif step is None:
+        response = stand_in.judge_reply(prompt, os.environ.get("MH_DEMO_STATE"))
+        if response is None:
+            problem = stand_in.problem_of(stand_in.without_ultracode(prompt))
+            response = stand_in.answer_text(stand_in.run_plan(problem, stand_in.problem_key(problem), 1))
+        stream.reasoning("**Checking the response**\n\nReading the supplied text.", 1.8)
         usage = {"input_tokens": len(prompt) // 4 + 600, "cached_input_tokens": 1024}
         usage.update(output_tokens=2600, reasoning_output_tokens=2000)
     elif step == "proposal":
@@ -478,7 +487,7 @@ def main():
     prompt = sys.stdin.read()
     workspace = Path(option(arguments, "--cd") or option(arguments, "-C") or os.getcwd())
     step, values = stand_in.read_inputs(workspace)
-    if step or option(arguments, "--output-schema"):
+    if step or option(arguments, "--output-schema") or settings.get("features.shell_tool") == "false":
         return ask_session(arguments, settings, prompt, workspace, step, values)
     return base_model(arguments, settings, prompt)
 

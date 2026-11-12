@@ -7,7 +7,7 @@ standard library only) for Codex CLI 0.160.0; `catalog.json` beside it is part o
 ```sh
 cd /absolute/work   # the model's working folder
 python harness.py --problem /absolute/io/problem.md --output /absolute/io/ANSWER.md \
-  --model gpt-6-astra --reasoning-effort low [--codex /path/to/codex]
+  --model YOUR_FIXED_MODEL --reasoning-effort YOUR_FIXED_EFFORT [--codex /path/to/codex]
 ```
 
 The evaluator starts it with exactly these four arguments, in the model's working folder (which
@@ -28,14 +28,19 @@ refuses, a turn that completed without a final message, or no failed attempt lef
      rules files are read, and an unknown setting is an error;
    - base instructions: one line, `Use the available shell tools to solve the user's task.`
      (`model_instructions_file`), instead of Codex's coding-agent prompt;
-   - `model_catalog_json`: `catalog.json`, the metadata Codex gives a model it does not know, for
-     `gpt-6-astra`. The model gets exactly two tools, `exec_command` and `write_stdin` (a shell; no
+   - `model_catalog_json`: a catalog built from the model-neutral `catalog.json` template, with
+     its identity taken from `--model`. The evaluator supplies selected public account metadata
+     in the harness-only file `MH_MODEL_CATALOG`: context and maximum context windows, effective
+     context percentage, supported reasoning levels and reasoning-summary support. Provider
+     credentials and account prompt instructions are excluded. The model gets exactly two tools,
+     `exec_command` and `write_stdin` (a shell; no
      patch, plan, image, web or agent tools), reasoning summaries `auto`, no verbosity parameter
-     and tool outputs truncated to 10,000 bytes. Its context is 272,000 tokens, up to its
-     `max_context_window` of 1,050,000, and `model_context_window=1050000` sets that: Codex then
-     uses 95 % of it, 997,500 tokens. Its reasoning levels are Codex's own for `gpt-6-astra`, low
-     to max (Codex sends the given effort either way); each other field is as Codex gives an
-     unknown model;
+     and tool outputs truncated to 10,000 bytes. `model_context_window` uses the selected model's
+     positive `max_context_window`, or its `context_window` if no maximum is supplied; Codex
+     applies the metadata's effective percentage. Without matching metadata, the generic
+     template's default context is used. Switching the workflow's base-model name therefore
+     needs no seed edits. Codex sends the supplied effort; each other field is as Codex gives
+     an unknown model;
    - no other context: no AGENTS.md (`project_doc_max_bytes=0`,
      `project_doc_fallback_filenames=[]`), `personality="none"`, no MCP servers, no skills
      instructions or bundled skills (`skills.include_instructions=false`,
@@ -147,9 +152,11 @@ local mock Responses server (a dummy key, one canned reply, no network), with th
 and the working folder laid out as the evaluator lays them out, records the request body and checks
 it: the one-line instructions, exactly one user message equal to the message, the tools
 `exec_command` and `write_stdin`, reasoning `{effort, summary: auto}`, no `text.verbosity`,
-`parallel_tool_calls` true; and the context window Codex counts in its session, 997,500 tokens
-(what `model_context_window` and the catalog put in effect). Its defaults are `--model gpt-6-astra
---reasoning-effort low`. It makes one attempt: a failure is reported, not retried. Every check
+`parallel_tool_calls` true; and the context window Codex counts in its session, as derived from
+the selected account metadata. With `--runner DIR --workflow FILE`, model and effort default to
+the workflow's base model and its public metadata is supplied automatically. Without a workflow,
+give `--model` and `--reasoning-effort`; `--model-catalog FILE` optionally supplies metadata.
+It makes one attempt: a failure is reported, not retried. Every check
 passes with or without the evaluator's settings: this harness's own settings leave out the
 permissions text, the environment context and the `request_user_input` tool that Codex would
 otherwise send. With `--runner DIR --workflow FILE` it launches Codex as the evaluator builds the

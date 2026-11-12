@@ -4,9 +4,10 @@ and the runs MathArena recorded on them for one model and four others (Hugging F
 revisions pinned in SOURCES below). Two editions:
 
   0826 (the default)   August 2026, with GPT-6 Astra (low)'s runs: the search's 25 + 25 problems
-                       since 2026-10-25
-  0926 (--edition)     September 2026, with GPT-6.1 Sol (max)'s runs: the search's problems from
-                       2026-10-21 to 2026-10-25 (SEPTEMBER: jobs-0926/ and datasets/matharena/0926/)
+                       from 2026-10-25 to 2026-10-27, kept as a historical edition
+  0926 (--edition)     September 2026, with GPT-6.1 Sol (max)'s runs: the search's 35 + 35 problems
+                       restored from the previous 70-problem selection on 2026-10-27
+                       (SEPTEMBER: jobs-0926/ and datasets/matharena/0926/)
 
 The default edition's files (the September edition's are in jobs-0926/ and 0926/ instead):
 
@@ -131,9 +132,8 @@ RELEASED = (f"{MODEL_NAME} was released on 2026-09-04 (MathArena's model config)
             "competitions (2026-08-01): the papers behind these problems may be in its training "
             "data.")
 
-# --edition 0926: MathArena's sets of September 2026 with GPT-6.1 Sol (max)'s runs, the search's
-# problems from 2026-10-21 to 2026-10-25 (runs/search-20261022 and search-20261025): the sample's
-# 50 + 50, of which the search used the 25 + 25 of CUT (jobs-0926/; the others are in
+# --edition 0926: MathArena's sets of September 2026 with GPT-6.1 Sol (max)'s runs: the sample's
+# 50 + 50, of which the search uses the historical 35 + 35 of CUT (jobs-0926/; the others are in
 # jobs-0926/cut/). Its tracked files and its references and calibration are in
 # datasets/matharena/0926/.
 SEPTEMBER = {
@@ -171,27 +171,29 @@ SEPTEMBER = {
              "xai/grok-47": (635, 53)}),
     },
     "KEEP": 50,
-    # The search's problems from 2026-10-23, when the user cut round 1 of runs/search-20261022 to
-    # about 200M weighted tokens (then widened it to 50 problems): 25 answer and 25 proof problems
-    # of the 100 sampled. They were expanded to 70 on 2026-10-23 and cut back to these 50 on
-    # 2026-10-25. jobs-0926/ and reference.json's figures hold these; the judge's references, the
-    # calibration and MANIFEST.json's problems keep the whole sample.
+    # The exact 35-answer + 35-proof selection of commit 384b23c, restored on 2026-10-27.
+    # It expanded the user's 50-problem cut on 2026-10-23; that cut was restored on 2026-10-25.
+    # jobs-0926/ and reference.json's figures hold these 70; the judge's references, calibration
+    # and MANIFEST.json's problems keep the whole 100-problem sample, as in the original run.
     "CUT": (
-        "answer-01", "answer-02", "answer-03", "answer-05", "answer-09", "answer-11", "answer-14",
-        "answer-17", "answer-18", "answer-19", "answer-21", "answer-23", "answer-24", "answer-25",
-        "answer-27", "answer-28", "answer-30", "answer-31", "answer-33", "answer-34", "answer-35",
-        "answer-39", "answer-43", "answer-46", "answer-47", "proof-01", "proof-02", "proof-09",
-        "proof-10", "proof-12", "proof-15", "proof-17", "proof-18", "proof-22", "proof-23",
-        "proof-25", "proof-28", "proof-29", "proof-31", "proof-33", "proof-34", "proof-35",
-        "proof-37", "proof-40", "proof-41", "proof-43", "proof-47", "proof-50", "proof-51",
-        "proof-52",
+        "answer-01", "answer-02", "answer-03", "answer-05", "answer-07", "answer-08", "answer-09",
+        "answer-11", "answer-12", "answer-14", "answer-16", "answer-17", "answer-18", "answer-19",
+        "answer-20", "answer-21", "answer-22", "answer-23", "answer-24", "answer-25", "answer-27",
+        "answer-28", "answer-29", "answer-30", "answer-31", "answer-33", "answer-34", "answer-35",
+        "answer-37", "answer-38", "answer-39", "answer-42", "answer-43", "answer-46", "answer-47",
+        "proof-01", "proof-02", "proof-04", "proof-05", "proof-08", "proof-09", "proof-10", "proof-12",
+        "proof-14", "proof-15", "proof-17", "proof-18", "proof-20", "proof-21", "proof-22", "proof-23",
+        "proof-25", "proof-28", "proof-29", "proof-31", "proof-32", "proof-33", "proof-34", "proof-35",
+        "proof-36", "proof-37", "proof-39", "proof-40", "proof-41", "proof-43", "proof-45", "proof-47",
+        "proof-50", "proof-51", "proof-52",
     ),
     "CUT_RULE": ("per kind, the problems whose 4 runs in round 1 had all finished first, then "
                  "those partly finished, then those started, then the rest, each group in the "
                  "sample's order (sha256(\"" + "mh-sample-v1:" + "\" + <set>-NN) in hex); the "
-                 "first 25 answer and the first 25 proof problems are kept (2026-10-23: the "
+                 "first 35 answer and the first 35 proof problems are kept (2026-10-23: the "
                  "user's cut of round 1 to about 200M weighted tokens, widened to 50 problems; "
-                 "expanded to 70 on 2026-10-23, cut back to these 50 on 2026-10-25; the cut "
+                 "expanded to 70 on 2026-10-23, cut back to 50 on 2026-10-25, restored to the "
+                 "exact 70 of commit 384b23c on 2026-10-27; the cut "
                  "problems' files are in jobs-0926/cut/)"),
     "PRICES": {"input": 2.0, "cached_input": 0.1, "output": 10.0},
     "WEIGHTED_PER_USD": 1e6 / 2.0,
@@ -769,6 +771,7 @@ def build(tables):
     }
     # The search's problems (CUT, else the whole sample): the problem files and reference.json's
     # figures. Only here, after the calibration took its sample over the whole sample.
+    excluded_jobs = {ident: text for ident, text in jobs.items() if CUT is not None and ident not in CUT}
     jobs = {ident: text for ident, text in jobs.items() if CUT is None or ident in CUT}
     runs = sum(per_problem[ident][2] for ident in jobs)
     scores = {prefix: [per_problem[ident][0] for ident in jobs if ident.startswith(prefix + "-")]
@@ -782,7 +785,7 @@ def build(tables):
                   + f": the rows of {MODEL}; the problems: "
                   + ", ".join(f"{HF}/{name} (revision {SOURCES[name][0]})"
                               for name in SOURCES if not name.endswith("_outputs"))
-                  + "; sample and ids: datasets/matharena/MANIFEST.json",
+                  + "; sample and ids: " + MANIFEST.relative_to(ROOT).as_posix(),
         "expected_performance": round(performance, 6),
         "performance_answer": round(mean(scores["answer"]), 6),
         "performance_proof": round(mean(scores["proof"]), 6),
@@ -796,7 +799,8 @@ def build(tables):
                         for ident, (score, spent, count) in sorted(per_problem.items())
                         if ident in jobs},
     }
-    return {"jobs": dict(sorted(jobs.items())), "references": references,
+    return {"jobs": dict(sorted(jobs.items())), "excluded_jobs": dict(sorted(excluded_jobs.items())),
+            "references": references,
             "calibration": calibration, "manifest": as_json(manifest),
             "reference": as_json(scoring), "figures": scoring, "sampled": len(sampled),
             "checked": model_runs}, errors
@@ -916,6 +920,8 @@ def main():
         put(REFERENCES / ident / "reference.md", reference.encode("utf-8"))
         put(REFERENCES / ident / "problem.md", problem.encode("utf-8"))
     put(CALIBRATION, built["calibration"])
+    for ident, text in built["excluded_jobs"].items():
+        put(JOBS / "cut" / f"{ident}.md", text.encode("utf-8"))
     problems = sum(1 for ident, text in built["jobs"].items()
                    if (args.rewrite or not (JOBS / f"{ident}.md").exists())
                    and put(JOBS / f"{ident}.md", text.encode("utf-8")))

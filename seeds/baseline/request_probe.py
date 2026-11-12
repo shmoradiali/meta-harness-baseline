@@ -9,8 +9,8 @@ problem and output in io/ beside it. It records every request and checks the fir
 instructions, exactly one user message equal to the harness's message, the tools exec_command and
 write_stdin, reasoning {effort, summary auto}, no text.verbosity, parallel_tool_calls true; and the
 context window Codex counts in its session (model_context_window), which must be the one the
-harness's settings put in effect (model_context_window, at most the catalog's max_context_window,
-of which Codex counts effective_context_window_percent: 997,500 tokens).
+harness's selected account metadata puts in effect (model_context_window, of which Codex counts
+effective_context_window_percent).
 
 Every check passes with or without the evaluator: the harness's own settings leave out the
 permissions text, the environment context and the request_user_input tool. With --runner DIR
@@ -151,14 +151,14 @@ def launch(config, argv, note):
     return command
 
 
-def checks(request, message, effort, instructions):
+def checks(request, message, effort, instructions, model=None):
     body = request.get("body") if isinstance(request.get("body"), dict) else {}
     tools = [tool.get("name") for tool in body.get("tools") or []]
     items = [{key: value for key, value in item.items() if key != "id"}  # Codex's own item ids
              for item in body.get("input") or [] if isinstance(item, dict)]
     expected_input = [{"type": "message", "role": "user",
                        "content": [{"type": "input_text", "text": message}]}]
-    return {
+    found = {
         "instructions are the one line": body.get("instructions") == instructions,
         "input is exactly one user message, the message": items == expected_input
                                                            and len(body["input"]) == 1,
@@ -168,6 +168,9 @@ def checks(request, message, effort, instructions):
         "no text.verbosity": "verbosity" not in (body.get("text") or {}),
         "parallel_tool_calls is true": body.get("parallel_tool_calls") is True,
     }
+    if model is not None:
+        found["the request uses the selected model"] = body.get("model") == model
+    return found
 
 
 def counted_window(home):
@@ -185,11 +188,11 @@ def counted_window(home):
     return None
 
 
-def expected_window(harness):
+def expected_window(harness, catalog):
     """The context window the harness's settings put in effect: its model_context_window, at most
     its catalog's max_context_window, of which Codex counts effective_context_window_percent."""
-    entry = json.loads((HERE / "catalog.json").read_text(encoding="utf-8"))["models"][0]
-    window = min(dict(harness.SETTINGS)["model_context_window"], entry["max_context_window"])
+    entry = catalog["models"][0]
+    window = harness.context_window(catalog)
     return window * entry["effective_context_window_percent"] // 100
 
 
@@ -197,8 +200,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--codex", default="codex", help="the real Codex CLI (default: on PATH)")
-    parser.add_argument("--model", default="gpt-6-astra")
-    parser.add_argument("--reasoning-effort", default="low")
+    parser.add_argument("--model", help="defaults to the workflow's selected base model")
+    parser.add_argument("--reasoning-effort", help="defaults to the workflow's base-model effort")
+    parser.add_argument("--model-catalog", help="public model metadata for a standalone probe")
     parser.add_argument("--problem", help="a problem file (default: a short sample problem)")
     parser.add_argument("--runner", help="the evaluator's runner folder")
     parser.add_argument("--workflow", help="the workflow file whose settings the evaluator applies")
@@ -212,6 +216,18 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if bool(args.runner) != bool(args.workflow):
         parser.error("--runner and --workflow go together")
+    selected, resolved = None, None
+    if args.workflow:
+        sys.path.insert(0, str(Path(args.runner).resolve()))
+        import cli_environment
+        import workflow
+        loaded, _ = workflow.load(Path(args.workflow))
+        selected = loaded.models[args.base_model]
+        args.model = args.model or selected["model"]
+        args.reasoning_effort = args.reasoning_effort or selected["effort"]
+        resolved = cli_environment.resolve(selected)
+    if not args.model or not args.reasoning_effort:
+        parser.error("--model and --reasoning-effort are required without --workflow")
     codex = shutil.which(args.codex)
     if codex is None:
         parser.error(f"Codex not found: {args.codex}")
@@ -238,6 +254,13 @@ def main(argv=None):
             path.mkdir()
         problem = io / "problem.md"
         problem.write_bytes(Path(args.problem).read_bytes() if args.problem else PROBLEM.encode())
+        if args.model_catalog:
+            os.environ["MH_MODEL_CATALOG"] = str(Path(args.model_catalog).resolve())
+        elif selected is not None:
+            metadata = resolved.model_metadata({**selected, "model": args.model})
+            catalog = io / "model-catalog.json"
+            catalog.write_text(json.dumps({"models": [metadata] if metadata else []}), encoding="utf-8")
+            os.environ["MH_MODEL_CATALOG"] = str(catalog)
         config = {"codex": codex, "home": str(home), "work": str(work), "io": str(io),
                   "temp": str(temp),
                   "record": str(folder / "commands.jsonl"), "model_name": args.base_model,
@@ -273,8 +296,8 @@ def main(argv=None):
         state = json.loads(text(kept / "state.json"))
         commands = [json.loads(line) for line in text(folder / "commands.jsonl").splitlines()]
         found = checks(log[0], state["message"], args.reasoning_effort,
-                       harness.INSTRUCTIONS) if log else {"a request was made": False}
-        window = expected_window(harness)
+                       harness.INSTRUCTIONS, args.model) if log else {"a request was made": False}
+        window = expected_window(harness, json.loads(text(kept / "catalog.json")))
         found[f"the context window in effect is {window:,}"] = counted_window(home) == window
         found["the harness exited 0"] = code == 0
         found["the output is the answer"] = output.is_file() and output.read_text(

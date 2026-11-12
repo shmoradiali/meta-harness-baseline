@@ -54,6 +54,16 @@ BACKEND_EFFORTS = {"codex": EFFORTS + ("ultra",), "claude": EFFORTS}
 SUMMARIES = {"codex": ("auto", "concise", "detailed", "none"), "claude": ("auto", "none")}
 WEB_SEARCH = ("live", "disabled")
 PRICES = ("price_input", "price_cached_input", "price_cache_write", "price_output")
+# Standard USD per million tokens. Omitted prices follow the model identity; a workflow may
+# still give explicit prices for a custom provider or a model not registered here. Cache writes
+# use the evaluator's existing 1.25 x input accounting convention.
+MODEL_PRICES = {
+    # https://developers.openai.com/api/docs/models/<model>, checked 2026-10-27; standard
+    # context and service tier, as in the evaluator's existing token accounting.
+    "gpt-6-luna": dict(zip(PRICES, (0.1, 0.01, 0.125, 0.5))),
+    "gpt-6.1-sol": dict(zip(PRICES, (2.0, 0.1, 2.5, 10.0))),
+    "gpt-6-astra": dict(zip(PRICES, (10.0, 1.0, 12.5, 50.0))),
+}
 KINDS = ("copy", "for_each", "run_harness", "ask", "compute", "choose", "trash")
 INNER_KINDS = ("run_harness", "ask", "compute", "copy")  # the kinds a for_each may run per item
 AGGREGATES = ("count", "sum", "mean", "max", "min", "distinct")
@@ -93,6 +103,11 @@ MODEL_KEYS = {
     "api_key": None,
     "api_url": None,
     "api_header": None,
+    # codex only, without api_key: the Codex provider its calls use: openai, Codex's own endpoint
+    # with the account's login (auth.json), or a provider the trusted home's config.toml defines;
+    # none: that config.toml's model_provider, which changes with the account's own Codex setup
+    # (cli_environment.resolve)
+    "provider": None,
     # codex only: variables the model's commands get (a base model's have only PATH, HOME,
     # TMPDIR, TMPPREFIX and LANG besides): on the CLI's command line and in the records
     "shell_env": {},
@@ -135,7 +150,7 @@ MODEL_KEYS = {
 }
 ONLY_FOR = {"shell": "claude", "windows_sandbox": "codex", "compact_tokens": "codex",
             "ultracode": "claude", "sub_agents": "codex", "agent_threads": "codex", "call_options": "codex",
-            "api_key": "codex", "api_url": "codex", "api_header": "codex", "shell_env": "codex",
+            "api_key": "codex", "api_url": "codex", "api_header": "codex", "provider": "codex", "shell_env": "codex",
             "tool_roots": "codex", "work_mount": "codex", "cgroup_limits": "codex",
             "system_prompt": "claude", "fixed_settings": "codex", "stand_in": "codex"}
 API_KEY_FILE = "file:"  # api_key: file:PATH (runtime.API_KEY_FILE)
@@ -304,8 +319,13 @@ RUNNER_KEYS = {
     # `parallel`, and halves what it allows at such a failure, starting nothing until a probe
     # (one tiny request with the base model) succeeds: the first after `probe_seconds`, then with
     # a wait that doubles up to 10 minutes (throttle.py). Off: the fixed `parallel`.
+    # on_busy step_back (the user's rule, 2026-10-28) instead: a busy backend takes back what the
+    # last growth added and stops the growth for hold_seconds; no probe, no hold on starts.
+    # brake_on any: every failed model request does so too; min_available_gib: no growth while the
+    # machine's available memory is below it (0: off).
     "adaptive_parallel": {"enabled": False, "start": 4, "step": 2, "step_seconds": 60,
-                          "probe_seconds": 60},
+                          "probe_seconds": 60, "on_busy": "halve", "hold_seconds": 3600,
+                          "brake_on": "busy", "min_available_gib": 0},
     "claude_env": {},
     "codex_settings": {},
     # for the models with sub_agents: true (run.py adds agents.default_subagent_reasoning_effort)
@@ -534,6 +554,9 @@ def model_entry(base, entry):
     if not isinstance(entry, dict):
         return entry
     entry = dict(entry)
+    if entry.get("backend") == "codex" and isinstance(entry.get("model"), str):
+        for key, value in MODEL_PRICES.get(entry.get("model"), {}).items():
+            entry.setdefault(key, value)
     command = entry.get("command")
     if isinstance(command, list) and command and isinstance(command[0], str):
         first = os.path.expanduser(command[0])
@@ -1023,11 +1046,13 @@ def check_model(workflow, warn, name, entry, used, priced):
         warn(f"{where}.compact_tokens must be a whole number >= 0", f"{where}.compact_tokens")
     if backend == "codex":
         check_api(warn, where, entry, workflow.models.get(name, entry))
+    effective = workflow.models.get(name, entry)
     for key in PRICES:
-        if key in entry and not (is_number(entry[key]) and entry[key] > 0):
+        if key in effective and not (is_number(effective[key]) and effective[key] > 0):
             warn(f"{where}.{key} must be a number > 0", f"{where}.{key}")
-        elif key not in entry and priced:
-            warn(f"{where}.{key} is missing: the tokens it weighs count 1 each", where)
+        elif key not in effective and priced:
+            warn(f"{where}.{key} is missing: no registered price for {entry.get('model')!r}; "
+                 "set all four price_* values or register the model's prices before running", where)
 
 
 def check_api(warn, where, entry, resolved):
@@ -1037,6 +1062,14 @@ def check_api(warn, where, entry, resolved):
     included (engine.take_snapshot): file:PATH keeps it out."""
     key = entry.get("api_key")
     given = [name for name in ("api_url", "api_header") if entry.get(name) not in (None, "")]
+    provider = entry.get("provider")
+    if provider not in (None, ""):
+        if key not in (None, ""):
+            warn(f"{where}.provider applies only without an api_key: ignored (the api_key's route "
+                 "is used)", f"{where}.provider")
+        elif not (isinstance(provider, str) and re.fullmatch(r"[A-Za-z0-9_-]+", provider)):
+            warn(f"{where}.provider must be a Codex provider's name, e.g. openai (the Codex "
+                 "login): a call of this model blocks its step", f"{where}.provider")
     if key in (None, ""):
         for name in given:
             warn(f"{where}.{name} applies only with an api_key: ignored (the Codex login is used)",
@@ -1235,16 +1268,23 @@ def check_call_options(warn, where, entry, priced):
 
 def adaptive_value_problem(key, value):
     """What is wrong with a value of runner.adaptive_parallel (throttle.py), in words, or None:
-    enabled true or false, start a whole number >= 1, step a whole number >= 0, step_seconds and
-    probe_seconds numbers > 0."""
+    enabled true or false, start a whole number >= 1, step a whole number >= 0, step_seconds,
+    probe_seconds and hold_seconds numbers > 0, on_busy halve or step_back, brake_on busy or any,
+    min_available_gib a number >= 0."""
     if key == "enabled":
         return None if isinstance(value, bool) else "must be true or false"
     if key == "start":
         return None if whole_number(value) and value >= 1 else "must be a whole number >= 1"
     if key == "step":
         return None if whole_number(value) and value >= 0 else "must be a whole number >= 0"
-    if key in ("step_seconds", "probe_seconds"):
+    if key in ("step_seconds", "probe_seconds", "hold_seconds"):
         return None if is_number(value) and value > 0 else "must be a number of seconds > 0"
+    if key == "on_busy":
+        return None if value in ("halve", "step_back") else "must be halve or step_back"
+    if key == "brake_on":
+        return None if value in ("busy", "any") else "must be busy or any"
+    if key == "min_available_gib":
+        return None if is_number(value) and value >= 0 else "must be a number of GiB >= 0"
     return "is not a setting"
 
 
@@ -1265,8 +1305,8 @@ def check_adaptive_parallel(runner, warn):
     where = "runner.adaptive_parallel"
     part = runner.get("adaptive_parallel", {})
     if not isinstance(part, dict):
-        warn(f"{where} must be a mapping of enabled, start, step, step_seconds and probe_seconds: "
-             "it is off", where)
+        warn(f"{where} must be a mapping of enabled, start, step, step_seconds, probe_seconds, "
+             "on_busy, hold_seconds, brake_on and min_available_gib: it is off", where)
         return
     for key, value in part.items():
         problem = adaptive_value_problem(key, value)
@@ -2290,6 +2330,10 @@ def defaults_used(workflow):
                     if (key not in ONLY_FOR or ONLY_FOR[key] == entry.get("backend"))
                     and (key not in BASE_MODEL_KEYS or name in base_models)}
             missing(f"models.{name}", entry, keys)
+            written = (workflow.data.get("models") or {}).get(name, {})
+            for key in PRICES:
+                if key not in written and key in entry:
+                    found.append((f"models.{name}.{key}", entry[key]))
     for name, flow in workflow.flows.items():
         if isinstance(flow, dict):
             missing(f"flows.{name}", flow, FLOW_KEYS)
@@ -3051,8 +3095,8 @@ def walk_compute(step, scope, names):
 
 
 def walk_text(workflow, flow, path):
-    """A dry walk in words: "Propose and Evaluate for rounds 1-9, then Propose, Evaluate and Final
-    evaluate for round 10"."""
+    """A dry walk in words: "Propose and Evaluate for rounds 1-2, then Propose, Evaluate and Final
+    evaluate for round 3"."""
     spec = workflow.flows.get(flow)
     nodes = spec.get("nodes") if isinstance(spec, dict) else None
     nodes = nodes if isinstance(nodes, dict) else {}

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import types
 import tomllib
 import unittest
 from unittest.mock import patch
@@ -250,6 +251,29 @@ plugins=true
         resolved = env.resolve({"command": [str(self.native)]}, self.base)
         self.assertEqual(resolved.route(), {"provider": "openai", "openai_base_url": None, "from": "built-in"})
 
+    def test_a_models_provider_wins_over_the_homes_default(self):
+        # The account's own Codex setup routes everything through a gateway; the base model's
+        # provider: openai keeps it on the login, and nothing of the gateway reaches its home.
+        import runtime
+        definition = {"name": "Gateway", "base_url": "https://gateway.example/v1", "wire_api": "responses",
+                      "auth": {"command": str(self.root / "helper")}}
+        source = self.source_home('model_provider="gateway"\nmodel_providers=' +
+                                  runtime.toml_value({"gateway": definition}) + "\n")
+        (source / "auth.json").write_text('{"tokens": "login"}')
+        self.assertEqual(env.resolve({"command": [str(self.native)]}, self.base).provider, "gateway")
+        for unset in (None, ""):  # a provider the file leaves unset is the home's default
+            self.assertEqual(env.resolve({"command": [str(self.native)], "provider": unset}, self.base).provider,
+                             "gateway")
+        resolved = env.resolve({"command": [str(self.native)], "provider": "openai"}, self.base)
+        self.assertEqual(resolved.provider, "openai")
+        self.assertEqual(resolved.route(), {"provider": "openai", "openai_base_url": None, "from": "built-in"})
+        target = self.root / "private-home"
+        resolved.install_home(target, self.root / "work")
+        config = tomllib.loads((target / "config.toml").read_text())
+        self.assertEqual(config["model_provider"], "openai")
+        self.assertNotIn("model_providers", config)
+        self.assertEqual((target / "auth.json").read_text(), '{"tokens": "login"}')
+
     def test_unknown_or_extended_wrapper_is_never_executed(self):
         source = self.source_home("")
         wrapper = self.wrapper(source, "secret", extra="touch /tmp/should-never-exist\n")
@@ -344,6 +368,151 @@ plugins=true
             env.resolve({"command": [str(self.native)]}, self.base)
         self.assertNotIn("secret-command", str(error.exception))
 
+    def test_trusted_provider_auth_helper_survives_private_home_installation(self):
+        import runtime
+        helper = self.root / "private-helper"
+        sentinel = self.root / "helper-was-run"
+        helper.write_text(f"#!/bin/sh\ntouch '{sentinel}'\n")
+        helper.chmod(0o700)
+        auth = {"command": str(helper), "args": ["private-helper-argument"],
+                "timeout_ms": 1000, "refresh_interval_ms": 0, "cwd": str(self.root)}
+        definition = {"name": "Custom", "base_url": "https://provider.example/v1",
+                      "wire_api": "responses", "auth": auth}
+        self.source_home('model_provider="custom"\nmodel_providers=' +
+                         runtime.toml_value({"custom": definition}) + "\n")
+        resolved = env.resolve({"command": [str(self.native)]}, self.base)
+        target = self.root / "private-home"
+        resolved.install_home(target, self.root / "work")
+        config = tomllib.loads((target / "config.toml").read_text())
+        self.assertEqual(config["model_providers"]["custom"], definition)
+        self.assertEqual((target / "config.toml").stat().st_mode & 0o777, 0o600)
+        self.assertFalse(sentinel.exists())  # only the native client invokes credential helpers
+        self.assertFalse((target / "auth.json").exists())  # helper authentication needs no login file
+        visible = repr(resolved) + json.dumps(resolved.command) + json.dumps(resolved.route())
+        self.assertNotIn(str(helper), visible)
+        self.assertNotIn("private-helper-argument", visible)
+        self.assertEqual(resolved.route(), {"provider": "custom", "from": "config.toml",
+                                           "openai_base_url": "https://provider.example/v1"})
+
+    def test_invalid_provider_auth_helpers_fail_without_echoing_values(self):
+        import runtime
+        invalid = ["private-helper-value", {}, {"command": 1}, {"command": ""},
+                   {"command": "private-helper", "unknown": "private-helper-value"},
+                   {"command": "private-helper", "args": "private-helper-value"},
+                   {"command": "private-helper", "args": ["private-helper-value", 1]},
+                   {"command": "private-helper", "cwd": ["private-helper-value"]},
+                   {"command": "private-helper", "timeout_ms": 0},
+                   {"command": "private-helper", "timeout_ms": True},
+                   {"command": "private-helper", "refresh_interval_ms": -1},
+                   {"command": "private-helper", "refresh_interval_ms": False},
+                   {"command": "private-helper", "timeout_ms": 1 << 64}]
+        for auth in invalid:
+            with self.subTest(auth=auth):
+                self.source_home('model_provider="custom"\nmodel_providers=' +
+                                 runtime.toml_value({"custom": {"auth": auth}}) + "\n")
+                with self.assertRaisesRegex(ValueError, "authentication helper") as error:
+                    env.resolve({"command": [str(self.native)]}, self.base)
+                self.assertNotIn("private-helper", str(error.exception))
+
+    def test_recorded_command_redacts_provider_config_without_changing_launch_arguments(self):
+        import runtime
+        resolved = env.resolve({"command": [str(self.native)]}, self.base)
+        definition = runtime.toml_value({"auth": {"command": "/private/helper",
+                                                 "args": ["private-helper-argument"]}})
+        private = ["model_providers={custom=" + definition + "}",
+                   "model_providers.custom=" + definition,
+                   '"model_providers".custom=' + definition,
+                   "'model_providers'.custom=" + definition,
+                   "--config=model_providers.custom=" + definition,
+                   "-cmodel_providers.custom=" + definition]
+        command = [str(self.native), "exec", "--model", "gpt-6-luna"]
+        for value in private:
+            command.extend(["-c", value] if not value.startswith("-") else [value])
+        command.extend(["-c", 'model_provider="custom"', "-c", 'model_reasoning_effort="low"', "-"])
+        original = list(command)
+        recorded = resolved.recorded_command(command)
+        self.assertIsNot(recorded, command)
+        self.assertEqual(command, original)
+        self.assertNotIn("private-helper-argument", json.dumps(recorded))
+        self.assertNotIn("/private/helper", json.dumps(recorded))
+        self.assertEqual(sum(runtime.PRIVATE in value for value in recorded), len(private))
+        self.assertEqual(recorded[:4], command[:4])
+        self.assertEqual(recorded[-5:], command[-5:])
+        expected = dict(zip(private, ["model_providers=<private>", "model_providers.custom=<private>",
+                                     '"model_providers".custom=<private>', "'model_providers'.custom=<private>",
+                                     "--config=model_providers.custom=<private>",
+                                     "-cmodel_providers.custom=<private>"]))
+        for before, after in zip(command, recorded):
+            self.assertEqual(after, expected.get(before, before))
+
+    def test_provider_auth_helper_allows_native_optional_defaults(self):
+        import runtime
+        self.source_home('model_provider="custom"\nmodel_providers=' +
+                         runtime.toml_value({"custom": {"auth": {"command": "/private/helper"}}}) + "\n")
+        resolved = env.resolve({"command": [str(self.native)]}, self.base)
+        self.assertEqual(resolved.provider, "custom")
+
+    def test_model_metadata_selects_the_requested_model_without_exposing_account_prompts(self):
+        import runtime
+        source = self.source_home("")
+        catalog = source / "models_cache.json"
+        wanted = {"slug": "target-model", "context_window": 120000, "max_context_window": 240000,
+                  "effective_context_window_percent": 90,
+                  "supported_reasoning_levels": [{"effort": "max", "description": "Maximum"}]}
+        catalog.write_text(json.dumps({"models": [{"slug": "other-model", "context_window": 999},
+            {**wanted, "model_messages": {"instructions_template": "account-private-text"},
+             "http_headers": {"Authorization": "account-secret"}}]}))
+        resolved = env.resolve({"command": [str(self.native)]}, self.base)
+        with patch.object(runtime, "api_catalog", return_value=catalog) as frozen:
+            metadata = resolved.model_metadata({"model": "target-model"})
+        self.assertEqual(metadata, wanted)
+        self.assertEqual(frozen.call_args.args[0]["model"], "target-model")
+        self.assertNotIn("account-private", json.dumps(metadata))
+        self.assertNotIn("account-secret", json.dumps(metadata))
+        self.assertEqual(resolved.model_metadata({"model": "not-in-catalog"}), {})
+
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LoginChangeTests(unittest.TestCase):
+    """A try paused under a Codex login the user has since switched away from starts again with the
+    current login (steps.harness_try, cli_environment.login_account; the user's rule, 2026-10-29)."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="mh-login-")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name).resolve()
+
+    def home(self, folder, account):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "auth.json").write_text(json.dumps({"auth_mode": "chatgpt", "tokens": {
+            "account_id": account, "id_token": "x.e30.y", "access_token": "secret", "refresh_token": "secret"}}))
+        return folder
+
+    def test_login_account_is_the_account_id_and_never_a_token(self):
+        self.assertEqual(env.login_account(self.home(self.root / "a", "account-a")), "account-a")
+        self.assertIsNone(env.login_account(self.root / "missing"))
+        (self.root / "key").mkdir()
+        (self.root / "key" / "auth.json").write_text(json.dumps({"OPENAI_API_KEY": "sk-secret", "tokens": None}))
+        self.assertIsNone(env.login_account(self.root / "key"))
+
+    def test_a_paused_try_with_another_login_starts_again(self):
+        import steps
+        sandbox, parent = self.root / "sandbox", self.root / "rounds" / "06" / "evaluation" / "problem_a"
+        work = sandbox / "solver-001-x" / "work"
+        work.mkdir(parents=True)
+        self.home(work.parent / "codex-home", "account-old")
+        (parent / "solver-001").mkdir(parents=True)
+        (parent / "solver-001" / "state.json").write_text(json.dumps({"status": "paused", "work": str(work)}))
+        warned = []
+        context = types.SimpleNamespace(warn=lambda text, **where: warned.append(text))
+        for login in (None, "account-old"):  # no login to compare, or the same account: it resumes
+            self.assertEqual(steps.harness_try(parent, "solver", sandbox, context, login=login),
+                             (parent / "solver-001", "resume"))
+        self.assertEqual(warned, [])
+        folder, state = steps.harness_try(parent, "solver", sandbox, context, login="account-new")
+        self.assertEqual((folder, state), (parent / "solver-002", "new"))
+        self.assertTrue(folder.is_dir())
+        self.assertIn("another Codex login than the current one", warned[0])

@@ -109,6 +109,16 @@ class CalibrationSampleTests(unittest.TestCase):
                 [model_run("proof", index, number, 3 - number)
                  for index in (1, 2) for number in (0, 1)])
 
+    def test_active_selection_keeps_excluded_texts_and_the_broader_judge_sample(self):
+        with patch.object(build, "CUT", ("answer-01", "proof-02")):
+            built, errors, items = self.build(*self.recorded())
+        self.assertEqual(errors, [])
+        self.assertEqual(set(built["jobs"]), {"answer-01", "proof-02"})
+        self.assertEqual(set(built["excluded_jobs"]), {"answer-02", "answer-03", "proof-01"})
+        self.assertEqual(set(built["references"]), set(built["jobs"]) | set(built["excluded_jobs"]))
+        self.assertEqual({item["base"] for item in items}, set(built["references"]))
+        self.assertEqual(set(built["figures"]["per_problem"]), set(built["jobs"]))
+
     def test_the_sample_holds_the_graded_runs_below_full_marks_and_some_full_marks(self):
         answers, proofs = self.recorded()
         answers += [
@@ -241,7 +251,7 @@ class RowsApiTests(unittest.TestCase):
 
 
 class EditionTests(unittest.TestCase):
-    """August 2026 by default (the search's problems since 2026-10-25), September 2026 behind
+    """Historical August 2026 by default, active September 2026 behind
     --edition 0926 (use()), each with its own folders, and each tracked manifest its edition's."""
 
     def tearDown(self):
@@ -254,7 +264,7 @@ class EditionTests(unittest.TestCase):
                                                                    "output": 50.0}, 1e5))
         build.use("0926")
         self.assertEqual((build.EDITION, build.MODEL, build.KEEP, len(build.CUT), build.JOBS, build.MANIFEST),
-                         ("0926", "openai/gpt-61-sol", 50, 50, ROOT / "jobs-0926", DATA / "0926" / "MANIFEST.json"))
+                         ("0926", "openai/gpt-61-sol", 50, 70, ROOT / "jobs-0926", DATA / "0926" / "MANIFEST.json"))
         self.assertEqual((build.REFERENCES, build.CALIBRATION),
                          (DATA / "0926" / "references", DATA / "0926" / "calibration" / "items.json"))
         self.assertEqual(build.WEIGHTED_PER_USD, 5e5)
@@ -275,9 +285,44 @@ class EditionTests(unittest.TestCase):
                 self.assertTrue(manifest["protocol"]["model"].startswith(model))
                 self.assertEqual(len(manifest["problems"]), problems)
                 reference = json.loads(build.REFERENCE.read_text(encoding="utf-8"))
+                active = 50 if edition == "0826" else 70
                 self.assertEqual(reference["label"], f"MathArena: {build.MODEL_NAME}, its recorded runs on "
-                                                     "these 50 problems")
-                self.assertEqual(len(reference["per_problem"]), 50)
+                                                     f"these {active} problems")
+                self.assertEqual(len(reference["per_problem"]), active)
+
+    @unittest.skipUnless((ROOT / "jobs-0926").is_dir(), "September problems built locally")
+    def test_septembers_active_problem_files_match_the_reference_and_manifest(self):
+        build.use("0926")
+        manifest = json.loads(build.MANIFEST.read_text(encoding="utf-8"))
+        reference = json.loads(build.REFERENCE.read_text(encoding="utf-8"))
+        active = {path.stem: path for path in build.problem_files()}
+        expected = set(manifest["cut"]["kept"])
+        self.assertEqual(set(active), expected)
+        self.assertEqual(set(reference["per_problem"]), expected)
+        self.assertEqual({kind: sum(ident.startswith(kind + "-") for ident in expected)
+                          for kind in ("answer", "proof")}, {"answer": 35, "proof": 35})
+        sampled = {problem["id"]: problem for problem in manifest["problems"]}
+        cut = {path.stem for path in (build.JOBS / "cut").glob("*.md")}
+        self.assertEqual(cut, set(sampled) - expected)
+        for ident, path in active.items():
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), sampled[ident]["jobs_sha256"], ident)
+        self.assertIn("datasets/matharena/0926/MANIFEST.json", reference["source"])
+        self.assertEqual(reference["runs"], sum(item["runs"] for item in reference["per_problem"].values()))
+
+    @unittest.skipUnless((DATA / "0926" / "calibration" / "items.json").is_file(), "built locally")
+    def test_septembers_broader_calibration_and_references_keep_the_original_sample(self):
+        build.use("0926")
+        manifest = json.loads(build.MANIFEST.read_text(encoding="utf-8"))
+        sampled = {problem["id"] for problem in manifest["problems"]}
+        calibration = build.CALIBRATION.read_bytes()
+        self.assertEqual(hashlib.sha256(calibration).hexdigest(), manifest["calibration_sha256"])
+        items = json.loads(calibration)["items"]
+        self.assertEqual(len(items), 713)
+        self.assertEqual({item["base"] for item in items if item["model"] == build.MODEL}, sampled)
+        self.assertEqual(sum(item["model"] == build.MODEL for item in items), 200)
+        for ident in sampled:
+            self.assertTrue((build.REFERENCES / ident / "problem.md").is_file(), ident)
+            self.assertTrue((build.REFERENCES / ident / "reference.md").is_file(), ident)
 
 
 @unittest.skipUnless(CALIBRATION.is_file(), "built locally (datasets/matharena/build.py)")

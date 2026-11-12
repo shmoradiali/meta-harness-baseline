@@ -540,6 +540,36 @@ class CliEpisodeTests(CliFolder):
         self.assertEqual(launch['command'].count('--json'),1)
         self.assertEqual(launch['route'],{'provider':'openai','openai_base_url':None,'from':'built-in'})
 
+    def test_the_harness_gets_only_selected_public_account_metadata(self):
+        selected = {'slug': 'fake-codex', 'context_window': 120000, 'max_context_window': 240000,
+                    'effective_context_window_percent': 90}
+        catalog = self.file('fake-auth/models_cache.json', json.dumps({'models': [
+            {'slug': 'other-model', 'context_window': 999},
+            {**selected, 'model_messages': {'instructions_template': 'private-account-prompt'},
+             'http_headers': {'Authorization': 'private-account-secret'}}]}))
+        finish = ('import os\npathlib.Path(a.output).write_text('
+                  'pathlib.Path(os.environ["MH_MODEL_CATALOG"]).read_text())')
+        with patch.object(runtime, 'api_catalog', return_value=catalog):
+            result = self.harness(self.candidate(finish=finish), [self.fake()], sandbox=False)
+        self.assertEqual(result['status'], 'ok', result)
+        self.assertEqual(json.loads(self.solver('proof.md').read_text()), {'models': [selected]})
+
+    def test_a_resumed_episode_keeps_its_model_metadata_snapshot(self):
+        model = self.fake()
+        source = self.file('bundle/harness.py', 'HARNESS_API="codex-cli-v1"\n')
+        catalog = self.file('fake-auth/models_cache.json', json.dumps({'models': [
+            {'slug': 'fake-codex', 'context_window': 120000}]}))
+        with patch.object(runtime, 'api_catalog', return_value=catalog):
+            episode = cli_episode.CliEpisode(source, 'Problem', [model], {}, self.root / 'solver',
+                sandbox_root=self.root / 'sandbox', sandbox=False)
+            episode.directory.mkdir()
+            episode.prepare()
+            first = episode.model_catalog.read_bytes()
+            catalog.write_text(json.dumps({'models': [{'slug': 'fake-codex', 'context_window': 999}]}))
+            episode.prepare()
+        self.assertEqual(episode.model_catalog.read_bytes(), first)
+        self.assertEqual(json.loads(first)['models'][0]['context_window'], 120000)
+
     def test_the_transports_requests_are_kept_beside_the_work_folder(self):
         # The shim's request files name host paths (its cwd); the model's commands see the work
         # folder (as /work under work_mount), so the requests are kept beside it, writable by the

@@ -64,11 +64,9 @@ ABSOLUTE_PATH = re.compile(r"(?<![^\s\"'`=(\[{,])/[^\s\"'`)\]},;:]+")
 # The flags of a benchmark's minimal-context Codex command: Codex's own config.toml and rules left
 # out, an unknown setting refused.
 FLAGS = ("--ignore-user-config", "--ignore-rules", "--strict-config")
-# -c settings. The catalog (model_catalog_json) gives the model its shell tools, reasoning summary
-# auto, no verbosity, 10,000-byte tool outputs and a 272,000-token context, which may be raised to
-# 1,050,000 (its max_context_window); the rest leaves out every other text and tool Codex would add.
+# -c settings. The catalog gives the model its shell tools and context/reasoning metadata from
+# the evaluator's selected account model; the rest leaves out texts and tools Codex would add.
 SETTINGS = (
-    ("model_context_window", 1050000),  # 997,500 tokens in effect (Codex counts 95 % of it)
     ("project_doc_max_bytes", 0),  # no AGENTS.md
     ("project_doc_fallback_filenames", []),
     ("personality", "none"),
@@ -122,6 +120,38 @@ def now():
 def toml(value):
     """A -c value: JSON spells these values (text, numbers, booleans, [] and {}) as TOML does."""
     return json.dumps(value)
+
+
+def model_catalog(model, metadata_path=None):
+    """Adapt the generic shell-only template to the requested model and public account metadata."""
+    entry = json.loads((HERE / "catalog.json").read_text(encoding="utf-8"))["models"][0]
+    path = metadata_path if metadata_path is not None else os.environ.get("MH_MODEL_CATALOG")
+    if path:
+        try:
+            catalog = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise Stopped("Cannot read the evaluator's model metadata") from error
+        if not isinstance(catalog, dict) or not isinstance(catalog.get("models"), list):
+            raise Stopped("The evaluator's model metadata is not a catalog")
+        allowed = {"context_window", "max_context_window", "effective_context_window_percent",
+                   "supported_reasoning_levels", "default_reasoning_level",
+                   "supports_reasoning_summary_parameter", "default_reasoning_summary"}
+        for candidate in catalog["models"]:
+            if isinstance(candidate, dict) and candidate.get("slug") == model:
+                entry.update({key: candidate[key] for key in allowed if key in candidate})
+                break
+    entry.update(slug=model, display_name=model)
+    return {"models": [entry]}
+
+
+def context_window(catalog):
+    """Use the account's maximum when offered, otherwise the catalog's default context."""
+    entry = catalog["models"][0]
+    for key in ("max_context_window", "context_window"):
+        value = entry.get(key)
+        if type(value) is int and value > 0:
+            return value
+    return None
 
 
 def time_limit_seconds():
@@ -248,6 +278,7 @@ class Run:
     def __init__(self, args):
         self.clock = time.monotonic()  # this start's
         self.args = args
+        self.catalog = model_catalog(args.model)
         # Codex works in the harness's working directory (the evaluator's work folder, the
         # model's /work); the output's folder is the harness's own.
         self.work = Path.cwd()
@@ -320,6 +351,9 @@ class Run:
                    "-c", "web_search=" + toml("disabled"),
                    "-c", "model_instructions_file=" + toml(str(self.folder / "instructions.md")),
                    "-c", "model_catalog_json=" + toml(str(self.folder / "catalog.json"))]
+        window = context_window(self.catalog)
+        if window is not None:
+            command += ["-c", "model_context_window=" + toml(window)]
         for key, value in SETTINGS:
             command += ["-c", f"{key}={toml(value)}"]
         for feature in ENABLE:
@@ -476,7 +510,7 @@ class Run:
         # Codex reads only paths that the evaluator allows: its two files are copied beside the
         # output.
         atomic_write(self.folder / "instructions.md", (INSTRUCTIONS + "\n").encode())
-        atomic_write(self.folder / "catalog.json", (HERE / "catalog.json").read_bytes())
+        atomic_write(self.folder / "catalog.json", (json.dumps(self.catalog, indent=2) + "\n").encode())
         if self.state.get("published") is not None and not self.output.exists():
             # Deleted before this start (as the evaluator does): published again.
             atomic_write(self.output, self.state["published"].encode("utf-8"))

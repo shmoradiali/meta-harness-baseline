@@ -125,11 +125,27 @@ function resumedLine(solver) {
   return note('info', `Resumed after ${plural(reasons.length, 'pause')}: ${reasons.join('; ')}. A pause is no warning: the harness run went on from its saved state.`);
 }
 
-function solverView(solver, dir) {
+// The tries of a harness run on this problem: the last one (the one that counts, or the one at work) first, the earlier ones
+// folded under it. An earlier try ended in a failed model request (the runner ran the problem again from scratch) or was
+// replaced (a paused try whose work folder was set aside): neither is the harness's failure, and it counts in nothing.
+function triesView(solvers, dir) {
+  const last = solvers[solvers.length - 1];
+  const earlier = solvers.slice(0, -1);
+  const stopped = earlier.filter((solver) => (solver.result || {}).status === 'model_failure').length;
+  return [solverView(last, dir),
+    earlier.length ? h('details', null, h('summary', { class: 'small', style: { cursor: 'pointer' } },
+      `Earlier tries (${earlier.length}): ${[stopped ? `${stopped} stopped by a failed model request` : '', earlier.length - stopped ? `${earlier.length - stopped} replaced` : ''].filter(Boolean).join(', ')}. Not the harness's failures; they count in no score, cost or cap.`),
+    h('div', { class: 'stack' }, earlier.slice().reverse().map((solver) => solverView(solver, dir, true)))) : null];
+}
+
+function solverView(solver, dir, replaced = false) {
   const result = solver.result || {};
   const saved = solver.state || null;
-  const paused = saved && saved.status === 'paused';
-  const status = solver.stopped_at ? badge('stopped at the limit', 'warn')
+  const failedRequest = result.status === 'model_failure';
+  const paused = saved && saved.status === 'paused' && !replaced;
+  const status = failedRequest ? badge('stopped: a model request failed', 'warn')
+    : replaced && !solver.result ? badge('replaced', 'warn')
+      : solver.stopped_at ? badge('stopped at the limit', 'warn')
     : paused ? badge('paused', 'warn')
       : solver.interrupted ? badge('interrupted', 'warn')
         : solver.result ? badge(result.status, result.status === 'ok' ? 'good' : 'bad')
@@ -146,8 +162,11 @@ function solverView(solver, dir) {
     paused && !solver.stopped_at ? note('warn', h('strong', null, 'Paused'), saved.pause ? ` (${pauseReason(saved.pause)})` : '',
       '. Everything is saved: Continue resumes this very harness run in its working folder. A call that had finished is not paid for again, '
       + 'and a call that was running resumes its session (a goal session its thread) in a new call. Only a session that is gone is replaced by a new one, with a warning.') : null,
-    solver.interrupted && !paused && !solver.stopped_at ? note('warn', 'This harness run was stopped or cancelled before it returned. It is not a failure: a resumed search runs the harness on this problem again.') : null,
-    !solver.interrupted && result.error && !solver.stopped_at ? note('bad', h('strong', null, result.status === 'infrastructure_error' ? 'Infrastructure failure (unscored): ' : result.status === 'discarded' ? 'Discarded (not counted, not the harness\'s failure): ' : 'The harness failed: '), result.error) : null,
+    failedRequest ? note('info', h('strong', null, 'A model request failed for the provider\'s or the network\'s sake: '), result.error,
+      '. Not the harness\'s failure: the runner ran the harness on this problem again from scratch, and this try counts in no score, cost or cap.') : null,
+    replaced && !solver.result ? note('info', 'Replaced by a later try: it stopped before it returned (a pause), and its work folder was set aside, so it was not resumed. It counts in nothing.') : null,
+    solver.interrupted && !paused && !replaced && !solver.stopped_at ? note('warn', 'This harness run was stopped or cancelled before it returned. It is not a failure: a resumed search runs the harness on this problem again.') : null,
+    !solver.interrupted && result.error && !failedRequest && !solver.stopped_at ? note('bad', h('strong', null, result.status === 'infrastructure_error' ? 'Infrastructure failure (unscored): ' : result.status === 'discarded' ? 'Discarded (not counted, not the harness\'s failure): ' : 'The harness failed: '), result.error) : null,
     solver.warnings.length ? note('warn', h('strong', null, solver.warnings.length === 1 ? 'Warning:' : `Warnings (${solver.warnings.length}):`),
       h('ul', { class: 'small', style: { margin: '4px 0 0', paddingLeft: '1.2em' } }, solver.warnings.map((text) => h('li', null, text)))) : null,
     resumedLine(solver),
@@ -296,7 +315,7 @@ export async function openEvaluation(dir, options = {}) {
       replace(content, document_(detail.problem, { label: 'problem.md', name: 'problem.md' }));
     } else if (tab === 'run') {
       replace(content, h('div', { class: 'stack' },
-        detail.solvers.length ? detail.solvers.map((solver) => solverView(solver, detail.dir)) : note('info', 'The harness has not been run on this problem yet.'),
+        detail.solvers.length ? triesView(detail.solvers, detail.dir) : note('info', 'The harness has not been run on this problem yet.'),
         button({ label: 'Show all calls of this evaluation in the ledger', icon: 'ledger',
           tip: 'Open the LLM ledger filtered to this problem and the round it was evaluated in.',
           onClick: () => { panel.close(); navigate('ledger', { round: info.round, problem: info.problem_id }); } })));

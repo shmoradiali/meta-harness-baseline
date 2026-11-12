@@ -529,7 +529,7 @@ export async function render(container, params) {
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Problems'),
       h('p', null, 'The problem folder (jobs/) of the selected workflow file: one file per problem, whose name without its extension is the problem id and whose text is the statement the harness receives. ',
-        'Reference answers go in the answers folder; the shipped workflow gives them to the judge\'s step only. Nothing on this page calls a model.'))),
+        'Reference answers go in the configured answers folder; the workflow controls which sessions can read them. Nothing on this page calls a model.'))),
     h('div', { class: 'stack' }, root.notes, root.summary, root.table, root.detail));
   drawAll();
   await load(true);

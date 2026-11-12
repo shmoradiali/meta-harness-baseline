@@ -77,7 +77,7 @@ OTHER_WORDS = [
 # The base model of the shipped design (models.base_model): the launcher pins web search off; the
 # login shell, its snapshot and Codex's texts and extra tools are the harness's choice (the seed's
 # own settings).
-MODEL = {"backend": "codex", "model": "gpt-6-astra", "effort": "low", "fast": False,
+MODEL = {"backend": "codex", "model": "gpt-6-luna", "effort": "low", "fast": False,
          "sub_agents": False, "agent_threads": 1, "fixed_settings": {"web_search": "disabled"}}
 # The flags and switches of MathArena's minimal-context Codex command (harness_wrapper's codex_cli
 # adapter) that the seed gives besides its own.
@@ -234,12 +234,16 @@ class BaselineSeedTests(unittest.TestCase):
         self.problem.write_bytes(QUESTION.encode("utf-8"))
         self.output = self.out / "ANSWER.md"
         self.kept = self.out / ".ANSWER.md.harness"
+        self.metadata = self.out / "model-catalog.json"
+        self.metadata.write_text(json.dumps({"models": [{"slug": "gpt-6-luna",
+            "context_window": 272000, "max_context_window": 872000,
+            "effective_context_window_percent": 95}]}), encoding="utf-8")
         self.binary = self.work / "bin" / "codex"
         self.binary.parent.mkdir()
         self.binary.write_text(f"#!{sys.executable}\n" + FAKE, encoding="utf-8")
         self.binary.chmod(0o755)
         self.argv = ["--problem", str(self.problem), "--output", str(self.output),
-                     "--model", "gpt-6-astra", "--reasoning-effort", "low", "--codex", str(self.binary)]
+                     "--model", "gpt-6-luna", "--reasoning-effort", "low", "--codex", str(self.binary)]
         self.harness = load(self.copied, "copied_baseline_seed")
 
     # --- helpers ----------------------------------------------------------------------------------
@@ -282,7 +286,8 @@ class BaselineSeedTests(unittest.TestCase):
     def told(self):
         """What the evaluator gives the harness besides its arguments: the limit file's path, and
         the fake's own (the output it looks for)."""
-        return {"MH_LIMIT_FILE": str(self.limit), "FAKE_OUTPUT": str(self.output)}
+        return {"MH_LIMIT_FILE": str(self.limit), "FAKE_OUTPUT": str(self.output),
+                "MH_MODEL_CATALOG": str(self.metadata)}
 
     def calls(self):
         path = self.work / "calls.jsonl"
@@ -304,11 +309,11 @@ class BaselineSeedTests(unittest.TestCase):
 
     def expected_argv(self, session=None):
         """The seed's argv after `codex`: one exec, or a resume of the session."""
-        flags = ["--json", "--model", "gpt-6-astra", *MINIMAL]
+        flags = ["--json", "--model", "gpt-6-luna", *MINIMAL]
         for setting in ('model_reasoning_effort="low"', 'web_search="disabled"',
                         f'model_instructions_file={json.dumps(str(self.kept / "instructions.md"))}',
                         f'model_catalog_json={json.dumps(str(self.kept / "catalog.json"))}',
-                        "model_context_window=1050000", "project_doc_max_bytes=0",
+                        "model_context_window=872000", "project_doc_max_bytes=0",
                         "project_doc_fallback_filenames=[]", 'personality="none"', "mcp_servers={}",
                         "agents.enabled=false", "tools.update_plan.enabled=false",
                         "skills.include_instructions=false", "skills.bundled.enabled=false",
@@ -348,8 +353,8 @@ class BaselineSeedTests(unittest.TestCase):
             sessions.append(session)
         self.assertEqual((self.kept / "instructions.md").read_text(encoding="utf-8"),
                          INSTRUCTIONS + "\n")
-        self.assertEqual((self.kept / "catalog.json").read_bytes(),
-                         (SEED / "catalog.json").read_bytes())
+        actual = json.loads((self.kept / "catalog.json").read_text())
+        self.assertEqual(actual, self.harness.model_catalog("gpt-6-luna", self.metadata))
         self.assertEqual(sorted(path.name for path in self.cwd.iterdir()), [])  # nothing of the seed
 
     def assert_message(self, message, seconds=43200, problem=QUESTION):
@@ -397,7 +402,7 @@ class BaselineSeedTests(unittest.TestCase):
                      "60 seconds", "3 in a row", "10 in a row", "\\boxed{}", "progress",
                      "gives up", CONTINUE, INSTRUCTIONS, "catalog.json", "MH_LIMIT_FILE",
                      "request_probe.py", "exits 1", "MH_TIME_LIMIT_SECONDS", "--ignore-user-config",
-                     "--strict-config", "code_mode_host", "1,050,000", "max_context_window",
+                     "--strict-config", "code_mode_host", "MH_MODEL_CATALOG", "max_context_window",
                      "outcome", "before Codex exits", "active_seconds", "recovery_limit",
                      "sessions", "include_environment_context", "once a minute",
                      "model_auto_compact_token_limit", "working folder", "grace"):
@@ -409,10 +414,12 @@ class BaselineSeedTests(unittest.TestCase):
         self.assertFalse(hasattr(self.harness, "MAX_RETRY_SECONDS"))
         self.assertFalse(hasattr(self.harness.Run, "provider_wait"))
 
-    def test_the_catalog_is_codexs_metadata_for_an_unknown_model(self):
-        # For gpt-6-astra, with Codex's own reasoning levels for it (low to max); Codex sends the
-        # given effort either way.
-        catalog = json.loads((SEED / "catalog.json").read_text(encoding="utf-8"))
+    def test_the_catalog_is_a_generic_template_adapted_to_the_selected_model(self):
+        template = json.loads((SEED / "catalog.json").read_text(encoding="utf-8"))["models"][0]
+        self.assertNotIn("slug", template)
+        self.assertNotIn("display_name", template)
+        self.assertNotIn("max_context_window", template)
+        catalog = self.harness.model_catalog("gpt-6-luna", self.metadata)
         (entry,) = catalog["models"]
         levels = ["low", "medium", "high", "xhigh", "max"]
         self.assertEqual([level["effort"] for level in entry["supported_reasoning_levels"]], levels)
@@ -420,12 +427,12 @@ class BaselineSeedTests(unittest.TestCase):
                          {"effort": "low", "description": "Fast responses with lighter reasoning"})
         self.assertNotIn("default_reasoning_level", entry)
         expected = {
-            "slug": "gpt-6-astra", "display_name": "gpt-6-astra", "shell_type": "unified_exec",
+            "slug": "gpt-6-luna", "display_name": "gpt-6-luna", "shell_type": "unified_exec",
             "supports_reasoning_summary_parameter": True, "default_reasoning_summary": "auto",
             "support_verbosity": False, "default_verbosity": None, "apply_patch_tool_type": None,
             "truncation_policy": {"mode": "bytes", "limit": 10000}, "context_window": 272000,
-            # 1,050,000 (model_context_window) takes effect: Codex clamps it to this, then uses 95 %.
-            "max_context_window": 1050000, "effective_context_window_percent": 95,
+            # 872,000 (model_context_window) takes effect: Codex clamps it to this, then uses 95 %.
+            "max_context_window": 872000, "effective_context_window_percent": 95,
             "experimental_supported_tools": [], "use_responses_lite": False,
             "supports_search_tool": False, "include_skills_usage_instructions": False,
             "include_plugin_usage_instructions": False, "include_apps_usage_instructions": False,
@@ -433,6 +440,40 @@ class BaselineSeedTests(unittest.TestCase):
         }
         self.assertEqual({key: entry.get(key) for key in expected}, expected)
         self.assertNotIn("tool_mode", entry)  # direct tools, never code mode
+
+    def test_changing_only_model_and_account_metadata_changes_context_without_changing_tools(self):
+        # The evaluator supplies one selected account profile. Its unrelated tools/instructions
+        # must not undo the seed's minimal shell contract.
+        self.metadata.write_text(json.dumps({"models": [{"slug": "another-model",
+            "context_window": 90000, "max_context_window": 180000,
+            "effective_context_window_percent": 90,
+            "supported_reasoning_levels": [{"effort": "max", "description": "Maximum"}],
+            "default_reasoning_level": "max", "model_messages": {"instructions_template": "unwanted"},
+            "experimental_supported_tools": ["unwanted_tool"], "shell_type": "shell_command"}]}))
+        catalog = self.harness.model_catalog("another-model", self.metadata)
+        (entry,) = catalog["models"]
+        self.assertEqual((entry["slug"], entry["display_name"]), ("another-model", "another-model"))
+        self.assertEqual(self.harness.context_window(catalog), 180000)
+        self.assertEqual(entry["effective_context_window_percent"], 90)
+        self.assertEqual(entry["supported_reasoning_levels"], [{"effort": "max", "description": "Maximum"}])
+        self.assertEqual(entry["model_messages"], {"instructions_template": INSTRUCTIONS})
+        self.assertEqual(entry["experimental_supported_tools"], [])
+        self.assertEqual(entry["shell_type"], "unified_exec")
+        self.argv[self.argv.index("--model") + 1] = "another-model"
+        self.argv[self.argv.index("--reasoning-effort") + 1] = "max"
+        self.plan(answer("model-independent answer"))
+        self.assertEqual(self.run_seed(), (0, []))
+        argv = self.calls()[0]["argv"]
+        self.assertIn("model_context_window=180000", argv)
+        self.assertIn('model_reasoning_effort="max"', argv)
+        self.assertEqual(self.output.read_text(), "model-independent answer")
+
+    def test_without_account_metadata_the_template_takes_the_requested_identity(self):
+        catalog = self.harness.model_catalog("future-model", "")
+        (entry,) = catalog["models"]
+        self.assertEqual((entry["slug"], entry["display_name"]), ("future-model", "future-model"))
+        self.assertEqual(self.harness.context_window(catalog), entry["context_window"])
+        self.assertNotIn("max_context_window", entry)
 
     def test_the_recoveries_in_a_row_follow_what_the_problem_asks_for(self):
         # A problem that asks for its final answer in \boxed{} gets 3, any other (a proof) 10: the
