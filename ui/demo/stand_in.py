@@ -539,9 +539,10 @@ def review(values, state):
     """The code search's guarantee checker: it accepts every program; with the scenario rejectonce
     it rejects the first check of each round (a marker in `state`, MH_DEMO_STATE), so that the
     proposer revises its program once in the same session. The round is the one the program's
-    rationale.md names (the proposer stand-in's first line: "# Round N")."""
-    found = re.search(r"Round (\d+)", read_text(Path(values.get("rationale") or ""), cut=2000) or "")
-    number = int(found.group(1)) if found else 0
+    build.sh names last (with_faster_flags's "# round N"; round 1's names none). The checker reads
+    src/ alone."""
+    found = re.findall(r"# round (\d+)", read_text(Path(values.get("src") or "") / "build.sh") or "")
+    number = int(found[-1]) if found else 1
     if scenario("rejectonce") and state:
         marker = Path(state) / f"rejected-round-{number}"
         if not marker.exists():

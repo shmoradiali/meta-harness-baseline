@@ -87,7 +87,7 @@ class ProposerTests(unittest.TestCase):
                       f"after {wf.sections['limits']['build_timeout_seconds']} seconds",
                       "one CPU core", "without network", "`solver INPUT OUTPUT`", "/C/check",
                       "geometric mean", "profile.txt", "rationale.md", "/T", "/S", "spgrid",
-                      "O((m + n) · polylog(n) · log W)", "a reviewer reads src/ and rationale.md",
+                      "O((m + n) · polylog(n) · log W)", "a reviewer reads src/ and checks both parts",
                       "solves the problem on every input", "graphs of your own",
                       "6. Guarantee", "geomean_seconds", "possibly more than a hundred",
                       "differ substantially", "none yet in round 1"):
@@ -128,7 +128,11 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(wf.models["checker"]["effort"], "max")
         names = {**wf.sections, "proposal": {"workspace": "/W"}, "feedback": "", "round": 2}
         values = {key: formula(text, names) for key, text in step["values"].items()}
-        self.assertEqual((values["src"], values["rationale"]), ("/W/src", "/W/rationale.md"))
+        self.assertEqual(values["src"], "/W/src")
+        # src/ (not rationale.md), and what building and testing it takes
+        self.assertEqual(step["reads"], ['proposal.workspace + "/src"', "folders.toolchain", "folders.checker",
+                                         'folders.problems + "/README.md"'])
+        self.assertEqual(values["statement"], formula('folders.problems + "/README.md"', names))
         self.assertEqual(values["previous"], "")
         prompt = workflow.render(wf.texts["checker_prompt"], values)
         self.assertIn(guarantee, prompt)

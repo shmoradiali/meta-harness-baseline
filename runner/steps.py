@@ -1931,13 +1931,15 @@ def set_aside(workspace, names, target):
 
 
 def keep_entry(source, target):
-    """`keep`: a file or folder of the working folder copied into the step's folder."""
-    if not os.path.lexists(source):
+    """`keep`: a file or folder of the working folder copied into the step's folder. A link is
+    not followed (it is left out, and a folder's links are copied as links): the session could
+    point one at a file it may not read, which the records would then show it."""
+    if not os.path.lexists(source) or source.is_symlink():
         return
-    if source.is_dir() and not source.is_symlink():
+    if source.is_dir():
         if target.exists():
             shutil.rmtree(target)
-        shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(source, target, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
     elif source.is_file():
         shutil.copy2(source, target)
 

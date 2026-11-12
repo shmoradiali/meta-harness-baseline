@@ -92,15 +92,20 @@ log-factor improvement over BCF. (Bounds without W are known too, but larger for
 m^{1+o(1)}, arXiv:2607.19346; the best deterministic one is O((m + n log log n) log² n log(nW)),
 arXiv:2609.05590.) The proposer's prompt states the guarantee and asks for a sixth part of
 `rationale.md`, the argument for both parts: why the answer is correct on every input, and each
-part's bound, with where it is in the code.
+part's bound, with where it is in the code (notes for later rounds: the checker reads the code
+alone).
 
 After each proposal, step `guarantee` asks the checker, GPT-6.1 Sol at effort max
 (`models.checker`, on the proposer's API endpoint with its own request label), in a fresh session
-with read-only access to `src/` and `rationale.md` and no network, whether the code meets both
+with read-only access to `src/` (not `rationale.md`) and no network, whether the code meets both
 parts of the guarantee (`prompts/checker.md`, which names no problem of its own: the guarantee
-states it). It replies `<verdict>accept</verdict>`, or
-`<verdict>reject</verdict>` with `<reasons>`; a reply without them is asked again in a new
-session, up to 3 times. On a rejection the reasons become the flow variable `feedback`, and node
+states it). It may also build and test the program, and variants of it in its working folder (for
+example one that always runs the part the bound rests on): it reads the toolchain, the output
+checker with the SPLIB generators, and the statement (added on 2026-10-31 after the pre-flight
+audit found that nothing ran round 1's fallback: the heuristics finished within their budgets on
+every instance that finished, and a fallback broken on purpose passed every check). It replies
+`<verdict>accept</verdict>`, or `<verdict>reject</verdict>` with non-blank `<reasons>`; a reply
+without them is asked again in a new session, up to 3 times. On a rejection the reasons become the flow variable `feedback`, and node
 Revise runs step `proposal` again: the same Codex thread, the prompt `prompts/proposer_revision.md`
 with the reasons, `src/` and `rationale.md` kept where they are (`move_aside_if`). The checker then
 checks the new version, told the earlier reasons. Each visit has its folder (`rounds/NN/proposal-2/`,
@@ -115,6 +120,16 @@ The proposer's prompt asks for wide exploration: the search may run for more tha
 substantially different approaches, complicated ones included, even as experiments whose outcome
 is unknown, prefer a new direction to a small variation of the best program, and keep in
 `rationale.md` what each experiment taught.
+
+From round 7 of `runs/search-negsssp` (2026-11-01) the prompt says that the program submitted may
+itself be the experiment, "even when [your own tests] favour the best program so far". In rounds
+1-6 the proposer built substantially different methods (subtree disassembly, link-cut trees,
+LazyDijkstra-style batching, least-squares potentials, vertex renumbering) but tested them only on
+its own graphs of 10^4-10^5 nodes and submitted the best of them, which was each time a tuning of
+round 1's design ("No rejected experiment is charged to production runs", round 5): the method
+that solves 10 of the 20 instances (round 1's Goldberg-Radzik sweeps) never met a competitor at
+the evaluated size. Since rounds may now be slower on purpose, the best program is the one with
+the lowest `geomean_seconds` in `index.md`, not necessarily the last (which `handover` copies).
 
 ## Scoring
 
@@ -166,8 +181,10 @@ negative and zero cycles) at m ≈ 10⁴, 10⁵, 10⁶ and 10⁷ arcs, two insta
 3.3 GB. `train/` is what the search evaluates: the 20 graphs at m ≈ 10⁶ (hard links into data/).
 The proposer reads neither (against overfitting, the user's choice of 2026-10-31): it tests on
 graphs of its own, made with the SPLIB generators beside the checker (`datasets/negsssp/bin/`), and
-learns of the instances only from the records. `datasets/negsssp/README.md`
-gives their sources and recipes. The graphs are built (deterministic, checked against
+learns of the instances only from the records, which hold no card: the evaluation's items keep
+their `text` empty (round 1's `items.json` held the cards, with each recipe and seed, until it was
+cleaned on 2026-10-31 before round 2), and a run sees its instance only as a copy named
+`/input/graph.sp`. `datasets/negsssp/README.md` gives their sources and recipes. The graphs are built (deterministic, checked against
 `MANIFEST.json`) and never tracked; the cards are.
 
 ## Limits and settings
@@ -184,7 +201,7 @@ gives their sources and recipes. The graphs are built (deterministic, checked ag
 | `runner.program.max_output_gib` | 4 | the largest file a program may write (a guard for the local disk) |
 | `run_program` `limits.memory_gib` | none | no memory limit (stiefel has 503 GB) |
 | network | off | for builds and runs (the proposer keeps its network and web search) |
-| checker | GPT-6.1 Sol, max, no network, read-only `src/` and `rationale.md` | the user's choice of model (2026-10-31) |
+| checker | GPT-6.1 Sol, max, no network, read-only `src/` (not `rationale.md`), the toolchain, the output checker and the statement | the user's choice of model (2026-10-31); it may build and test copies of the program |
 | checker replies | 3 attempts | a reply without a valid verdict is asked again in a new session, then the step pauses (as matharena's judge) |
 | revisions | no limit | a rejected program is revised until the checker accepts it |
 

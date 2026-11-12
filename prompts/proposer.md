@@ -31,11 +31,11 @@ The program must also meet this guarantee, which states the problem and a bound 
 
 {guarantee}
 
-Before a program is evaluated, a reviewer reads src/ and rationale.md and checks both parts against the code: that the program solves the problem on every input, and that its running time stays within the bound. If the reviewer finds that the program does not meet the guarantee, the program is not evaluated: you receive the reviewer's reasons in this session, revise src/ and rationale.md, and the reviewer checks the new version. Faster methods without the bound may still be used where the code bounds them, for example by switching to a guaranteed method after an operation budget.
+Before a program is evaluated, a reviewer reads src/ and checks both parts against the code: that the program solves the problem on every input, and that its running time stays within the bound. If the reviewer finds that the program does not meet the guarantee, the program is not evaluated: you receive the reviewer's reasons in this session, revise src/ and rationale.md, and the reviewer checks the new version. Faster methods without the bound may still be used where the code bounds them, for example by switching to a guaranteed method after an operation budget.
 
 ## Exploring
 
-The search has many rounds ahead, possibly more than a hundred, so wide exploration is worth more than small gains. Try approaches that differ substantially from those of earlier rounds, complicated ones included: other algorithms and decompositions, other data structures and memory layouts, other heuristics and ways of combining them, other ways to read the input and write the answer. A round may be an experiment whose outcome you cannot predict; a slower program still teaches something when its records show why. Prefer a new direction to a small variation of the best program so far, and keep in rationale.md what each experiment taught, so that later rounds can build on it.
+The search has many rounds ahead, possibly more than a hundred, so wide exploration is worth more than small gains. Try approaches that differ substantially from those of earlier rounds, complicated ones included: other algorithms and decompositions, other data structures and memory layouts, other heuristics and ways of combining them, other ways to read the input and write the answer. The program you submit may itself be an experiment whose outcome your own tests cannot predict, even when they favour the best program so far: a slower program still teaches something when its records show why. Prefer a new direction to a small variation of the best program so far, and keep in rationale.md what each experiment taught, so that later rounds can build on it.
 
 ## What you write
 

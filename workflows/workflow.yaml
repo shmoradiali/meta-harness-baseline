@@ -42,13 +42,14 @@ folders:
   runner: ../runner
 models:
   proposer:
-    # GPT-6 Astra at effort max with sub-agents, through the user's API endpoint, as on the
-    # matharena branch: a shell and file edits in its working folder, live web search and the
-    # network (the user's rule: the proposer always has the web).
+    # GPT-6.1 Sol at effort max with sub-agents (the user's choice of 2026-10-31: every model of
+    # the code search is GPT-6.1 Sol at max, through the API), through the user's API endpoint: a
+    # shell and file edits in its working folder, live web search and the network (the user's
+    # rule: the proposer always has the web).
     backend: codex
     command:   # the native Codex on PATH (a shell wrapper is refused: give the binary's path)
     - codex
-    model: gpt-6-astra
+    model: gpt-6.1-sol
     effort: max
     sub_agents: true
     reasoning_summary: auto
@@ -57,18 +58,21 @@ models:
     api_key: file:~/.config/meta-harness/proposer-api.key
     api_url: https://pebblefield.uk
     api_header: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-code/negsssp proposer'
+  # The research flow's model (not run by the search): GPT-6.1 Sol at max on the API too.
   researcher:
     backend: codex
     command:
     - codex
-    model: gpt-6-astra
-    effort: ultra
+    model: gpt-6.1-sol
+    effort: max
     sub_agents: true
     agent_threads: 6
     reasoning_summary: auto
     timeout_seconds: 0
     web_search: live
-    fast: true
+    api_key: file:~/.config/meta-harness/proposer-api.key
+    api_url: https://pebblefield.uk
+    api_header: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-code/negsssp researcher'
   # The guarantee checker (step guarantee): GPT-6.1 Sol at effort max (the user's choice,
   # 2026-10-31), through the proposer's API endpoint with a request label of its own, a fresh
   # session for every check, its tools only to read the program and its notes.
@@ -204,17 +208,25 @@ steps:
       feedback: feedback
     must_exist:
     - proposal.workspace + "/src/build.sh"
+    # Each visit keeps the version it wrote (proposal/src, proposal-2/src, ...): the version the
+    # checker reads next. A rejected version is revised in place, so this copy is all that stays of
+    # it (the web UI's Review tab lists every version with the checker's verdict).
     keep:
     - rationale.md
+    - src
     resume_session: true
     # One proposer thread across rounds; interruptions resume it too.
     session_scope: run
     set:
       harness_to_evaluate: proposal.workspace + "/src"
-  # The checker reads the program and its notes where the proposer wrote them, in a session of
-  # its own (every check afresh), and replies with a verdict: accept, or reject with reasons,
-  # which become `feedback`. A reply without exactly one verdict (and, with reject, reasons) is
+  # The checker reads the program (src/ alone, not rationale.md) where the proposer wrote it, in
+  # a session of its own (every check afresh), and replies with a verdict: accept, or reject with
+  # reasons, which become `feedback`. A reply without exactly one verdict (and, with reject, reasons) is
   # asked again in a new session, up to 3 times; then the step pauses.
+  # It may also build and test the program and variants of it in its working folder (for example
+  # one that always runs the part the bound rests on, which the evaluated instances may never
+  # reach): it reads the toolchain, the output checker with the graph generators, and the
+  # statement (2026-10-31, from the pre-flight audit: nothing else ever ran round 1's fallback).
   guarantee:
     title: Check the program's guarantee
     kind: ask
@@ -223,21 +235,27 @@ steps:
     network: false
     reads:
     - proposal.workspace + "/src"
-    - proposal.workspace + "/rationale.md"
+    - folders.toolchain
+    - folders.checker
+    - folders.problems + "/README.md"   # the statement alone
     writes: []
     prompt: texts.checker_prompt
     continue_prompt: texts.checker_continue
     values:
       guarantee: strip(texts.guarantee)
       src: proposal.workspace + "/src"
-      rationale: proposal.workspace + "/rationale.md"
+      toolchain: folders.toolchain
+      checker: folders.checker
+      statement: folders.problems + "/README.md"
       previous: '"\nAn earlier version of this program was rejected for these reasons; check whether
         they are resolved, and check everything else afresh:\n\n" + feedback + "\n" if feedback
         else ""'
     attempts: 3
     retry_prompt: texts.checker_retry
+    # (a reject must give reasons that are not blank: blank ones would read as no feedback, which
+    # the check node takes for an acceptance)
     valid: lower(tag_in(reply, "verdict")) == "accept" or (lower(tag_in(reply, "verdict")) ==
-      "reject" and tag_in(reply, "reasons") is not none)
+      "reject" and tag_in(reply, "reasons") is not none and strip(tag_in(reply, "reasons")) != "")
     set:
       feedback: '"" if lower(tag_in(guarantee.text, "verdict")) == "accept" else
         tag_in(guarantee.text, "reasons")'
@@ -254,7 +272,11 @@ steps:
   evaluation:
     title: Evaluate the round's program (k timed runs per instance, one profiled)
     kind: for_each
-    items: assign(repeat(problems_in(folders.problems), k, "c"), "tier", "search", "harness", harness.folder)
+    # Each item without its card's text ("text", ""): items.json is in the records the proposer
+    # reads, and a card names its generator's recipe and seed, which would let the proposer remake
+    # the instance (the proposer reads none of the cards: the user's choice of 2026-10-31).
+    items: assign(repeat(problems_in(folders.problems), k, "c"), "tier", "search", "harness", harness.folder,
+      "text", "")
     as: problem
     # Runs at once, each pinned to a core of its own (runner.program.cpus). More at once makes
     # every run slower (shared caches, a lower clock), so keep it fixed across the rounds compared.

@@ -10,12 +10,15 @@ instance, timed, checked and profiled (README.md, "A round"). Two step kinds:
 
 Both run in a bubblewrap sandbox: no network, the system's /usr and /etc and the tool roots
 (runner.program.tool_roots) read-only, the program folder read-only for a run (writable for a
-build), the instance read-only under a neutral name (/input/graph.sp: a program cannot tell which
-instance it is by its path), a fresh working folder on a local disk (runner.program.scratch) and
-nothing else of the host. launch_timed.py runs the program inside it: it pins it to its cores
-(a pool of the machine's cores, runner.program.cpus, one run per core at a time), times it from
-the fork to the end of the last process it started, and sums the CPU time of all of them. A run
-that used more CPU time than its cores give (cpus_exceeded) broke the rules.
+build), the instance read-only under a neutral name (/input/graph.sp, mounted from a copy in the
+run's scratch folder, so that not even /proc/self/mountinfo names the instance), a fresh working
+folder on a local disk (runner.program.scratch) and nothing else of the host. What a run leaves
+where its output, logs and profile belong is read only when it is a regular file (never through
+a link the program made, nor from a FIFO). launch_timed.py runs the program inside it: it pins
+it to its cores (a pool of the machine's cores, runner.program.cpus, one run per core at a
+time), times it from the fork to the end of the last process it started, and sums the CPU time
+of all of them. A run that used more CPU time than its cores give (cpus_exceeded) broke the
+rules.
 
 The program is run as `<program>/<executable> /input/graph.sp <output>`; the checker (trusted,
 outside the sandbox) as `<check> <input> <output>`, and prints one JSON object with "correct". The output is
@@ -31,6 +34,7 @@ import bisect
 import json
 import os
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -218,10 +222,40 @@ def launch(argv, cwd, env, read, write, *, cpus, timeout, memory_bytes, file_byt
                             f"{errors.strip()[-500:] or 'no message'}") from None
 
 
-def tail(path, size=LOG_TAIL_BYTES):
-    """The last `size` bytes of a file as text ('' when there is none)."""
+def open_regular(path):
+    """A binary reader of `path` when it is a regular file, else None: a program's output, logs
+    and profile are read outside its sandbox, where a link it left would lead to a host file and
+    a FIFO would block (O_NOFOLLOW, O_NONBLOCK, then fstat)."""
     try:
-        with open(path, "rb") as stream:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        regular = stat.S_ISREG(os.fstat(descriptor).st_mode)
+    except OSError:
+        regular = False
+    if not regular:
+        os.close(descriptor)
+        return None
+    return os.fdopen(descriptor, "rb")
+
+
+def is_regular(path):
+    """Whether `path` is a regular file itself (not a link to one)."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def tail(path, size=LOG_TAIL_BYTES):
+    """The last `size` bytes of a file as text ('' when there is none, or it is not a regular
+    file)."""
+    stream = open_regular(path)
+    if stream is None:
+        return ""
+    try:
+        with stream:
             stream.seek(0, os.SEEK_END)
             length = stream.tell()
             stream.seek(max(0, length - size))
@@ -233,18 +267,14 @@ def tail(path, size=LOG_TAIL_BYTES):
 
 
 def head(path, size):
+    stream = open_regular(path)
+    if stream is None:
+        return ""
     try:
-        with open(path, "rb") as stream:
+        with stream:
             return stream.read(size).decode("utf-8", errors="replace")
     except OSError:
         return ""
-
-
-def warm(path):
-    """Read a file once, so that every timed run finds it in the page cache."""
-    with open(path, "rb") as stream:
-        while stream.read(1 << 23):
-            pass
 
 
 # --- Tries ----------------------------------------------------------------------------------------
@@ -400,8 +430,11 @@ def execute(context, config, folder, executable, source, timeout, memory, cpus, 
     output = work / "output.txt"
     env = {"PATH": program_path(workflow), "HOME": str(work), "TMPDIR": "/tmp",
            "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
-    # The instance under a neutral name: a program cannot tell which one it is by its path.
+    # The instance under a neutral name: a program cannot tell which one it is by its path. It is
+    # mounted from a copy in the scratch folder, because /proc/self/mountinfo shows where a mount
+    # comes from (the instance's own path otherwise). The copy also leaves it in the page cache.
     inside = INPUT_PATH + source.suffix
+    neutral = scratch / "input" / ("graph" + source.suffix)
     argv = [executable, inside, output]
     tool = None
     if profiling:
@@ -418,13 +451,14 @@ def execute(context, config, folder, executable, source, timeout, memory, cpus, 
                         "CPUPROFILE_FREQUENCY": str(frequency),
                         "TCMALLOC_STACKTRACE_METHOD": "libunwind"})
     try:
-        warm(source)
+        neutral.parent.mkdir()
+        shutil.copyfile(source, neutral)
         cores = CORES.take(cpus, context.cancel_event)
         if cores is None:
             interrupted({"stopped": "paused" if runtime.INTERRUPT.is_set() else "cancelled"})
         try:
             report = launch(argv, work, env, [*tool_roots(workflow), executable.parent],
-                            [work, logs], cpus=cores, timeout=timeout, mounts=[(source, inside)],
+                            [work, logs], cpus=cores, timeout=timeout, mounts=[(neutral, inside)],
                             memory_bytes=int(memory * 2**30),
                             file_bytes=int(number(config.get("max_output_gib"), "max_output_gib") * 2**30),
                             stdout=logs / "stdout.txt", stderr=logs / "stderr.txt",
@@ -460,15 +494,22 @@ def execute(context, config, folder, executable, source, timeout, memory, cpus, 
             record["error"] = (f"the program exited with {report['exit_code']}"
                                if report["exit_code"] is not None
                                else f"the program was killed by signal {report['signal']}")
-        record["output_bytes"] = output.stat().st_size if output.is_file() else None
+        regular = is_regular(output)
+        record["output_bytes"] = os.lstat(output).st_size if regular else None
         keep = int(config.get("keep_output_bytes") or 0)
-        if keep and output.is_file():
+        if keep and regular:
             steps.write_text(folder / "output_head.txt", head(output, keep))
         if profiling:
             record["profile"] = read_profile(tool, logs, executable, folder,
                                              binutil("addr2line", workflow))
         elif checker is not None and record["status"] == "ok":
-            record["verdict"] = check(checker, source, output)
+            if os.path.lexists(output) and not regular:
+                # A link, FIFO or folder where the output belongs: a wrong answer, which the
+                # trusted checker (outside the sandbox) must not open.
+                record["verdict"] = {"correct": False,
+                                     "reason": "the output is not a regular file"}
+            else:
+                record["verdict"] = check(checker, source, output)
             record["correct"] = record["verdict"].get("correct") is True
             runtime.write_json(folder / "check.json", record["verdict"])
         return record
@@ -487,7 +528,10 @@ def check(checker, source, output):
         raise steps.Blocked(f"the checker {checker} failed ({done.returncode}): "
                             f"{done.stderr.decode(errors='replace').strip()[-400:]}")
     try:
-        verdict = json.loads(done.stdout.decode().strip().splitlines()[-1])
+        # (errors="replace" and lines split at "\n" alone: the checker's reason may quote bytes of
+        # the output that are not UTF-8, or that Python counts as line ends, such as U+2028;
+        # that must give a wrong answer, not a pause)
+        verdict = json.loads(done.stdout.decode("utf-8", errors="replace").strip().split("\n")[-1])
     except (ValueError, IndexError):
         raise steps.Blocked(f"the checker {checker} printed no JSON verdict") from None
     if not isinstance(verdict, dict) or not isinstance(verdict.get("correct"), bool):
@@ -566,10 +610,12 @@ def read_profile(tool, logs, executable, folder, addr2line):
 def gperftools_profile(path, executable, addr2line):
     """A gperftools CPU profile (its legacy binary format: a header of words, then for each stack
     its count, depth and program counters, leaf first, then the text of /proc/self/maps)."""
-    if not path.is_file():
+    stream = open_regular(path)
+    if stream is None:
         return {"ok": False, "tool": "gperftools", "error": "the program left no profile (it "
                 "ended without exit(), was killed, or is linked statically)"}
-    data = path.read_bytes()
+    with stream:
+        data = stream.read()
     words = len(data) // 8
     word = lambda i: struct.unpack_from("<Q", data, 8 * i)[0]  # noqa: E731
     period = word(3) or 1000
@@ -588,7 +634,7 @@ def gperftools_profile(path, executable, addr2line):
 def perf_profile(path, executable, addr2line):
     """A perf.data file's samples (perf script: the call chains, leaf first, with their
     addresses and objects), aggregated as a gperftools profile is."""
-    if not path.is_file():
+    if not is_regular(path):
         return {"ok": False, "tool": "perf", "error": "perf wrote no perf.data"}
     done = subprocess.run([shutil.which("perf"), "script", "-i", str(path), "-F", "ip,dso,period",
                            "--show-mmap-events"], capture_output=True, timeout=600)

@@ -10,11 +10,15 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
+import types
 import unittest
 from pathlib import Path
 
 import program
+import runtime
 import steps
+import workflow
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 TOOLCHAIN = Path(os.environ.get("MHC_TOOLCHAIN", "~/.local/share/mhc-toolchain")).expanduser()
@@ -85,6 +89,19 @@ class CheckerTests(unittest.TestCase):
         # A zero cycle is no negative cycle; the distances are the answer.
         self.assertFalse(self.verdict(ZERO, "negative-cycle\n2 3\n")["correct"])
         self.assertTrue(self.verdict(ZERO, "distances\n0\n1\n0\n")["correct"])
+
+    def test_a_verdict_that_quotes_bytes_that_are_not_utf8_is_a_wrong_answer(self):
+        (self.folder / "g.sp").write_text(PATHS)
+        # (not a pause: the reason quotes the token, which is not UTF-8, or holds U+2028, a line
+        # end to Python; the checker prints such bytes as '?')
+        for token in (b"\xff\x80", "x y".encode()):
+            (self.folder / "out.txt").write_bytes(b"distances\n0\n" + token + b"\n1\ninf\n")
+            done = subprocess.run([str(self.check), str(self.folder / "g.sp"), str(self.folder / "out.txt")],
+                                  capture_output=True, check=True)
+            self.assertTrue(done.stdout.isascii(), done.stdout)
+            found = program.check(self.check, self.folder / "g.sp", self.folder / "out.txt")
+            self.assertFalse(found["correct"], token)
+            self.assertIn("neither an integer", found["reason"], token)
 
     def test_bellman_ford_solves_the_small_graphs(self):
         for graph in (PATHS, NEGATIVE, ZERO):
@@ -160,6 +177,75 @@ class LaunchTests(unittest.TestCase):
         report, _, _ = self.launch("head -c 3000000 /dev/zero > big", file_bytes=1 << 20)
         self.assertNotEqual(report["exit_code"], 0)
         self.assertLessEqual((self.work / "big").stat().st_size, 1 << 20)
+
+
+@unittest.skipUnless(HAVE_TOOLS, "needs bubblewrap and the toolchain (toolchain/install.sh)")
+class ExecuteTests(unittest.TestCase):
+    """execute(): what a run sees of its instance, and what the runner reads of what it left."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = Path(tempfile.mkdtemp(prefix="mhc-execute-"))
+        cls.check = cls.folder / "check"
+        compile_cpp(REPOSITORY / "datasets" / "negsssp" / "check.cpp", cls.check)
+        cls.workflow, _ = workflow.load(REPOSITORY / "workflows" / "workflow.yaml")
+        cls.instance = cls.folder / "instance-with-a-telling-name.sp"
+        cls.instance.write_text(PATHS)
+        cls.secret = cls.folder / "host-file.txt"  # outside the sandbox
+        cls.secret.write_text("a host file the program cannot read\n")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def execute(self, body):
+        """Run a shell script as the program (`$2` is its output), checked: (record, try folder)."""
+        base = Path(tempfile.mkdtemp(dir=self.folder))
+        (base / "program").mkdir()
+        (base / "try").mkdir()
+        solver = base / "program" / "solver"
+        solver.write_text("#!/bin/sh\n" + body)
+        solver.chmod(0o755)
+        context = types.SimpleNamespace(workflow=self.workflow, cancel_event=threading.Event())
+        record = program.execute(context, program.settings(self.workflow), base / "try", solver,
+                                 self.instance, 60, 0, 1, self.check, False)
+        return record, base / "try"
+
+    def test_the_mounts_do_not_name_the_instance(self):
+        record, folder = self.execute("cat /proc/self/mountinfo >&2\n"
+                                      "printf 'distances\\n0\\n-1\\n1\\ninf\\n' > \"$2\"\n")
+        self.assertTrue(record["correct"], record)
+        mounts = (folder / "stderr.txt").read_text()
+        self.assertIn("/input/graph.sp", mounts)
+        self.assertNotIn("telling-name", mounts)
+
+    def test_a_link_or_fifo_where_the_output_belongs_is_a_wrong_answer_and_is_not_read(self):
+        for body in (f"ln -s {self.secret} \"$2\"\n", "mkfifo \"$2\"\n"):
+            record, folder = self.execute(body)
+            self.assertEqual(record["status"], "ok", body)
+            self.assertFalse(record["correct"], body)
+            self.assertIn("not a regular file", record["verdict"]["reason"], body)
+            self.assertIsNone(record["output_bytes"], body)
+            self.assertFalse((folder / "output_head.txt").exists(), body)
+
+    def test_a_log_replaced_by_a_link_is_not_read(self):
+        record, folder = self.execute("log=$(readlink /proc/self/fd/2); rm -f \"$log\"\n"
+                                      f"ln -s {self.secret} \"$log\"\n"
+                                      "printf 'distances\\n0\\n-1\\n1\\ninf\\n' > \"$2\"\n")
+        self.assertTrue(record["correct"], record)
+        self.assertNotIn("host file", (folder / "stderr.txt").read_text())
+
+    def test_keep_and_write_json_follow_no_link(self):
+        work, target = self.folder / "session", self.folder / "kept"
+        work.mkdir()
+        target.mkdir()
+        (work / "rationale.md").symlink_to(self.secret)
+        steps.keep_entry(work / "rationale.md", target / "rationale.md")
+        self.assertFalse(os.path.lexists(target / "rationale.md"))
+        (work / "inputs.json.tmp").symlink_to(self.secret)
+        runtime.write_json(work / "inputs.json", {"step": "proposal"})
+        self.assertEqual(json.loads((work / "inputs.json").read_text()), {"step": "proposal"})
+        self.assertEqual(self.secret.read_text(), "a host file the program cannot read\n")
 
 
 @unittest.skipUnless(HAVE_TOOLS and (TOOLCHAIN / "libprofiler.so").exists(),

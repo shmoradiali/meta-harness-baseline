@@ -79,7 +79,7 @@ bool parse_graph(const std::string& text, Graph& g) {
   for (long long i = 0; i < g.m; i++)
     if (tails[i] < 1 || tails[i] > g.n || heads[i] < 1 || heads[i] > g.n) return false;
   g.first.assign(g.n + 2, 0);
-  for (int u : tails) g.first[u + 1]++;
+  for (int u : tails) g.first[u + 1LL]++;
   for (long long u = 1; u <= g.n + 1; u++) g.first[u] += g.first[u - 1];
   g.head.resize(g.m);
   g.length.resize(g.m);
@@ -100,7 +100,7 @@ std::vector<char> reached(const Graph& g) {
   while (!stack.empty()) {
     int u = stack.back();
     stack.pop_back();
-    for (long long a = g.first[u]; a < g.first[u + 1]; a++)
+    for (long long a = g.first[u]; a < g.first[u + 1LL]; a++)
       if (!seen[g.head[a]]) {
         seen[g.head[a]] = 1;
         stack.push_back(g.head[a]);
@@ -109,14 +109,22 @@ std::vector<char> reached(const Graph& g) {
   return seen;
 }
 
+// The reason quotes tokens of the output, which a wrong program may fill with any bytes: the
+// verdict line stays pure ASCII (control bytes become spaces, bytes from 0x7f on become '?'), so
+// that the runner always reads it as one line of JSON.
 std::string escaped(const std::string& text) {
   std::string out;
   for (char c : text) {
-    if (c == '"' || c == '\\') out += '\\';
-    if (static_cast<unsigned char>(c) < 32) {
+    const unsigned char byte = static_cast<unsigned char>(c);
+    if (byte < 32) {
       out += ' ';
       continue;
     }
+    if (byte >= 0x7f) {
+      out += '?';
+      continue;
+    }
+    if (c == '"' || c == '\\') out += '\\';
     out += c;
   }
   return out;
@@ -206,7 +214,7 @@ int main(int argc, char** argv) {
     // No arc lowers a value.
     for (long long u = 1; u <= g.n; u++) {
       if (d[u] == INF) continue;
-      for (long long a = g.first[u]; a < g.first[u + 1]; a++) {
+      for (long long a = g.first[u]; a < g.first[u + 1LL]; a++) {
         __int128 through = static_cast<__int128>(d[u]) + g.length[a];
         if (through < d[g.head[a]])
           return verdict(false, "distances",
@@ -224,7 +232,7 @@ int main(int argc, char** argv) {
     while (!stack.empty()) {
       int u = stack.back();
       stack.pop_back();
-      for (long long a = g.first[u]; a < g.first[u + 1]; a++) {
+      for (long long a = g.first[u]; a < g.first[u + 1LL]; a++) {
         int v = g.head[a];
         if (!tight[v] && static_cast<__int128>(d[u]) + g.length[a] == d[v]) {
           tight[v] = 1;
@@ -267,7 +275,7 @@ int main(int argc, char** argv) {
       int u = cycle[i], v = cycle[(i + 1) % cycle.size()];
       bool arc = false;
       long long best = LLONG_MAX;
-      for (long long a = g.first[u]; a < g.first[u + 1]; a++)
+      for (long long a = g.first[u]; a < g.first[u + 1LL]; a++)
         if (g.head[a] == v) {
           arc = true;
           best = std::min(best, g.length[a]);
