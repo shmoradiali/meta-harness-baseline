@@ -286,8 +286,9 @@ class ProposerModelTests(unittest.TestCase):
         loaded = shipped()
         step = loaded.steps["proposal"]
         self.assertEqual((step["model"], step["tools"], step["ultracode"], step["network"], step["session_scope"],
-                          step["resume_session"], step["writes"]), ("proposer", True, True, True, "run", True, []))
-        self.assertTrue(runtime.uses_ultracode(loaded.models["proposer"], SimpleNamespace(kind="ask", ultracode=True)))
+                          step["resume_session"], step["writes"]), ("proposer", True, False, True, "run", True, []))
+        # Ultracode off from round 3 (the user's choice, 2026-11-13): no Workflow tool, no sub-agents.
+        self.assertFalse(runtime.uses_ultracode(loaded.models["proposer"], SimpleNamespace(kind="ask", ultracode=False)))
         self.assertEqual(step["reads"], ['folders.run + "/rounds"', "folders.problems", "folders.papers",
                                          "folders.runner",
                                          "folders.answers if proposer_access.answers else folders.problems"])
@@ -306,9 +307,9 @@ class ProposerModelTests(unittest.TestCase):
     def test_the_session_claude_code_runs(self):
         """steps.ask_plan, steps.ask_once and the command runtime.claude_once builds for them (the
         CLI not run: a stand-in result): a kept session (--session-id), Claude Fable 5.2 at effort
-        max, the file tools, Bash, live web search, WebFetch with the network, the Workflow tool
-        and sub-agents with the line `ultracode` first in the prompt and the ultracode setting, the
-        proxy's address and request label, and the environment text after the prompt."""
+        max, the file tools, Bash, live web search, WebFetch with the network, no Workflow tool or
+        sub-agents (ultracode off), the proxy's address and request label, and the environment
+        text after the prompt."""
         temporary = tempfile.TemporaryDirectory(prefix="mh-shipped-proposer-")
         self.addCleanup(temporary.cleanup)
         temp = Path(temporary.name).resolve()
@@ -329,7 +330,7 @@ class ProposerModelTests(unittest.TestCase):
         place.folder.mkdir(parents=True)
         model = {**loaded.models["proposer"], "name": "proposer"}
         plan = steps.ask_plan(loaded.steps["proposal"], context, "proposal", place.folder, "proposer", model)
-        self.assertTrue(plan.tools and plan.network and plan.resume_session and plan.ultracode and plan.claude)
+        self.assertTrue(plan.tools and plan.network and plan.resume_session and not plan.ultracode and plan.claude)
         self.assertEqual(plan.session_scope, "run")
         captured = {}
 
@@ -350,25 +351,24 @@ class ProposerModelTests(unittest.TestCase):
         self.assertEqual((command[command.index("--model") + 1], command[command.index("--effort") + 1]),
                          ("claude-fable-5-2", "max"))
         self.assertEqual(command[command.index("--tools") + 1].split(","),
-                         ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebSearch", "WebFetch",
-                          *runtime.ULTRACODE_TOOLS])
+                         ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebSearch", "WebFetch"])
         settings = json.loads(command[command.index("--settings") + 1])
-        self.assertIs(settings["ultracode"], True)
-        self.assertIs(settings["enableWorkflows"], True)
+        self.assertFalse(settings.get("ultracode", False))
+        self.assertFalse(settings.get("enableWorkflows", False))
         self.assertIn("WebFetch(domain:*)", settings["permissions"]["allow"])
-        self.assertNotIn("Agent", settings["permissions"]["deny"])
-        self.assertIn("--forward-subagent-text", command)
+        self.assertTrue({"Agent", "Task"} <= set(settings["permissions"]["deny"]))  # no sub-agents
+        self.assertNotIn("--forward-subagent-text", command)  # no sub-agents
         self.assertEqual(captured["env"]["ANTHROPIC_BASE_URL"], "https://pebblefield.uk")
         self.assertEqual(captured["env"]["ANTHROPIC_CUSTOM_HEADERS"], self.LABEL)
         self.assertEqual(captured["env"]["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"], "0")
         self.assertNotIn("ANTHROPIC_API_KEY", captured["env"])  # run.py's own, added by execute
         sent = captured["stdin"]
-        self.assertTrue(sent.startswith("ultracode\n\nRound 2. Your task:"), sent[:80])
+        self.assertTrue(sent.startswith("Round 2. Your task:"), sent[:80])
         self.assertIn("\n\nAbout this session:\n- There are no SendMessage or Monitor tools.\n", sent)
         self.assertNotIn("{", sent.split("About this session:", 1)[1])
         request = json.loads((place.folder / "call-001" / "request.json").read_text(encoding="utf-8"))
         self.assertEqual((request["backend"], request["model"]["model"], request["ultracode"]),
-                         ("claude", "claude-fable-5-2", True))
+                         ("claude", "claude-fable-5-2", False))
 
 
 class ProposerPromptTests(unittest.TestCase):
@@ -1245,8 +1245,8 @@ class EndToEndTests(unittest.TestCase):
         call = run / "rounds" / "02" / "proposal" / "call-001"
         request = json.loads((call / "request.json").read_text(encoding="utf-8"))
         self.assertEqual((request["backend"], request["model"]["model"], request["model"]["effort"],
-                          request["ultracode"]), ("claude", "claude-fable-5-2", "max", True))
-        self.assertTrue((call / "prompt.txt").read_text(encoding="utf-8").startswith("ultracode\n\nRound 2."))
+                          request["ultracode"]), ("claude", "claude-fable-5-2", "max", False))
+        self.assertTrue((call / "prompt.txt").read_text(encoding="utf-8").startswith("Round 2."))
         # Claude Code left its git status out of the proposer's session (runner.claude_env).
         self.assertEqual(request["environment"]["CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS"], "1")
         self.assertEqual(request["hidden_record"], "private/rounds/02/proposal/call-001/request.json")

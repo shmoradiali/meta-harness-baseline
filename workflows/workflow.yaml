@@ -296,9 +296,10 @@ steps:
     if: round != 1 or not seed_harness
     model: proposer
     tools: true
-    # Claude Code's Workflow tool and sub-agents (runtime.ULTRACODE_TOOLS): the line `ultracode`
-    # first in every prompt, and the session's `ultracode` setting (runtime.uses_ultracode).
-    ultracode: true
+    # Claude Code's Workflow tool and sub-agents (runtime.ULTRACODE_TOOLS) off from round 3 (the
+    # user's choice, 2026-11-13: in round 2 its workflow agents spent 89% of the proposer's tokens,
+    # about $250 an hour at API prices). Rounds 1-2 of search-20261112-fable-0926 had them on.
+    ultracode: false
     network: true      # WebFetch and a shell with network (the user's choice, 2026-10-17, again 2026-10-22)
     workspace: folders.run + "/workspace"
     reads:
