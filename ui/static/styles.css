@@ -780,7 +780,7 @@ details.template > summary, details.turns > summary { cursor: pointer; }
 .row-label { font-size: 11px; fill: var(--ink-2); font-family: var(--mono); }
 .row-label.total { font-family: inherit; font-weight: 600; fill: var(--ink); font-size: 12px; }
 .row-band { fill: transparent; }
-.row-band:hover, .row-band.active { fill: var(--accent-wash); }
+.row-band.instance:hover, .row-band.active { fill: var(--accent-wash); }
 .connector { stroke: var(--axis); stroke-width: 1.2; stroke-linecap: round; }
 .limit-line { stroke: var(--muted); stroke-width: 1; }
 .chart-tip .best { color: var(--good-ink); font-weight: 600; }

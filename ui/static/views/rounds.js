@@ -589,11 +589,12 @@ function problemInfo(problem) {
   return rows.find((row) => row.id === problem) || null;
 }
 
-// An instance's name in its row: a link that opens its card (instance.js: its size, where it comes from), read from the
-// problems the page has.
+// An instance's name in its row: a link that opens its card (instance.js: what it is, its size, where it comes from), read
+// from the problems the page has. No tip of its own on hover: the click shows it all (the scoring reference's line, where a
+// workflow has one, aside).
 function instanceLink(id, info, about) {
-  return button({ label: id, kind: 'link', small: true, tip: `${about ? `${about} ` : ''}Open ${id}'s card: what it is, its size and where it comes from.`,
-    onClick: (event) => { if (event) event.stopPropagation(); openInstance(id, { statement: info ? info.statement : null }); } });
+  return h('button', { type: 'button', class: 'btn link small', tip: about || null, 'aria-description': `Opens the card of ${id}.`,
+    onclick: (event) => { event.stopPropagation(); openInstance(id, { statement: info ? info.statement : null }); } }, id);
 }
 
 // The rows of one problem: one row as before for a problem without tries; for a problem with tries, the row that sums them

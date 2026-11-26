@@ -5,12 +5,12 @@
 // Compare: one row per instance, slowest first by the reference (the pool's best time on it, else the best of every
 // program); each chosen program a marker in its series colour and shape (kept while it stays chosen, never handed to
 // another program); a hairline from the fastest to the slowest; a log axis; the geometric mean over the instances as the
-// last row. A marker stands at the mean CPU time of the program's correct runs on the instance: the real runs, so the axis
+// last row. A click on a row opens its instance (instance.js) with the chosen programs' times on it; there is no tip on
+// hover. A marker stands at the mean CPU time of the program's correct runs on the instance: the real runs, so the axis
 // spans what ran and not the time limit, which a run that is not correct counts as in the score. A marker is hollow when
 // some of its runs were not correct; with none correct it stands at the axis' slow end with an arrow. The geometric-mean row
 // is the workflow's score (geomean_seconds, a run that is not correct counted at the time limit), clipped the same way.
-// Hovering a row (or the arrow keys, with the plot focused) lists every chosen program on it; the Table button gives the
-// numbers.
+// The Table button gives the numbers.
 //
 // Both charts switch their time axis between time (lower is faster) and its reciprocal, runs per second (higher is
 // faster): the choice is remembered (mh-time-axis) and shared by the two.
@@ -202,7 +202,7 @@ export function compareView({ config, programs }) {
       h('div', { style: { flex: '1 1 480px', minWidth: '0' } }, h('h2', null, 'Running time per instance'),
         h('p', null, 'Each marker: the mean CPU time of the program\'s correct runs on the instance. Hollow: some of its runs were not correct; '
           + 'at the slow end with an arrow: none was. The last row is the score, the geometric mean over the instances (a run that is not correct counts at the time limit). '
-          + 'Rows: slowest first, by the pool\'s best time. Hover a row for every chosen program on it; click it for the graph itself (its size, where it comes from).')),
+          + 'Rows: slowest first, by the pool\'s best time. Click a row for the graph (its size, where it comes from) and every chosen program\'s time on it.')),
       controls),
     picks, body);
 }
@@ -284,32 +284,19 @@ function plot(list, rows, config) {
     const y = top + position * rowHeight + rowHeight / 2;
     const band = drawRow(y, row.id, (program) => program.figures.seconds[row.id], (program) => (program.figures.failed[row.id] || 0) > 0, false);
     band.classList.add('instance');
-    bands.push({ band, id: row.id, title: row.id, lines: () => tipLines(list, (program) => program.figures.seconds[row.id], (program) => {
-      const failed = program.figures.failed[row.id] || 0;
-      const runs = program.figures.runs[row.id] || 0;
-      if (!runs) return 'not run';
-      if (failed === runs) return `no correct run of ${runs} (each counted at the time limit)`;
-      return failed ? `${failed} of ${runs} runs not correct (counted at the time limit)` : '';
-    }) });
+    bands.push({ band, id: row.id });
   });
   const totalY = bottomRow + rowHeight / 2;
-  const totalBand = drawRow(totalY, 'Geometric mean', (program) => program.figures.geomean, () => false, true);
-  bands.push({ band: totalBand, title: `The score: the geometric mean over the ${ids.length} instances`, lines: () => tipLines(list, (program) => program.figures.geomean, (program) => {
-    const figures = program.figures;
-    return Number.isFinite(figures.correct_rate) && figures.correct_rate < 1 ? `${percentText(figures.correct_rate)} of runs correct` : '';
-  }) });
+  drawRow(totalY, 'Geometric mean', (program) => program.figures.geomean, () => false, true);
 
-  // Hover or the arrow keys: the row's every program in the tip, the fastest first.
-  let current = bands.length - 1;
-  const show = (index, event) => {
+  // No tip on hover: a row is highlighted, and a click (or Enter on the focused row; the arrow keys move) opens its instance.
+  let current = 0;
+  const show = (index) => {
     current = Math.max(0, Math.min(bands.length - 1, index));
     bands.forEach((item, position) => item.band.classList.toggle('active', position === current));
-    showRowsTip(event, bands[current].band, bands[current].title, bands[current].lines());
   };
   // A click (or Enter on the focused row) opens the instance: its card, with the chosen programs' times on it.
   const open = (item) => {
-    if (!item.id) return;
-    hideTip();
     const failedWords = (program) => {
       const failed = program.figures.failed[item.id] || 0;
       const runs = program.figures.runs[item.id] || 0;
@@ -319,39 +306,17 @@ function plot(list, rows, config) {
       .sort((a, b) => (Number.isFinite(a.seconds) ? a.seconds : Infinity) - (Number.isFinite(b.seconds) ? b.seconds : Infinity));
     openInstance(item.id, { config, times });
   };
-  bands.forEach((item, position) => {
-    item.band.addEventListener('pointermove', (event) => show(position, event));
-    item.band.addEventListener('pointerleave', hideTip);
-    item.band.addEventListener('click', () => open(item));
-  });
-  svg.addEventListener('focus', () => show(current, null));
-  svg.addEventListener('blur', hideTip);
+  bands.forEach((item) => item.band.addEventListener('click', () => open(item)));
+  svg.addEventListener('focus', () => show(current));
+  svg.addEventListener('blur', () => bands.forEach((item) => item.band.classList.remove('active')));
   svg.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') { event.preventDefault(); open(bands[current]); return; }
     const moves = { ArrowUp: -1, ArrowDown: 1, Home: -bands.length, End: bands.length };
     if (!(event.key in moves)) return;
     event.preventDefault();
-    show(current + moves[event.key], null);
+    show(current + moves[event.key]);
   });
   return svg;
-}
-
-// The tip's lines for one row: every chosen program with its time, the fastest first and marked (times as ratios to it);
-// a program without a time last; `note` adds a remark.
-function tipLines(list, secondsOf, note) {
-  const timed = list.map((program) => ({ program, seconds: secondsOf(program) })).filter((item) => Number.isFinite(item.seconds))
-    .sort((a, b) => a.seconds - b.seconds);
-  const best = timed.length ? timed[0].seconds : NaN;
-  const lines = timed.map((item, position) => {
-    const remark = note(item.program);
-    const ratio = position > 0 && best > 0 ? ` · ${(item.seconds / best).toFixed(2)}× slower` : timed.length > 1 ? ' · fastest' : '';
-    return { color: color(item.program.slot), label: item.program.label + (remark ? ` (${remark})` : ''), value: timeWords(item.seconds) + ratio,
-      className: position === 0 && timed.length > 1 ? 'best' : null };
-  });
-  for (const program of list) {
-    if (!timed.some((item) => item.program === program)) lines.push({ color: color(program.slot), label: program.label, value: note(program) || 'no time' });
-  }
-  return lines;
 }
 
 function table(list, rows) {
