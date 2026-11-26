@@ -1,0 +1,452 @@
+# THE WORKFLOW of the code branch's search for a fast program for maximum cardinality matching in
+# general graphs (the user's task of 2026-11-25). A proposer (Claude Fable 5.2 at effort max in
+# Claude Code) writes the program, src/ with build.sh, every round, starting from a pool of four
+# base programs it can read with their records on the same instances (seeds/matching-*, and their
+# round 1 in runs/matching-search/pool/: workflows/matching-pool-*.yaml). There is no guarantee check
+# (the user, 2026-11-25: no checker); the evaluator checks every output. The prompt asks for wide,
+# substantially different exploration, any aspect of the program open to change, the algorithm
+# included.
+# The evaluator builds the program once a round and runs it on every instance of folders.problems
+# k times, timed on one pinned core in a sandbox without network, checks each output with the
+# checker (which needs no reference answer: Berge's theorem with one Edmonds search), and profiles
+# one more run of each instance. The goal: the shortest time, the geometric mean over instances of
+# each one's geometric-mean CPU time (a run that is not correct counts as taking the time limit).
+# The speedup's base is, per instance, the shortest mean time among the four pool programs.
+# Instances (the user, 2026-11-25): the 58 graphs of 10^4..10^6 edges of the collection
+# (train-matching-58: 8 generated families x 3 sizes x 2, and 10 SNAP graphs); the 18 graphs of
+# 10^7 edges are kept for a later test set, unread by the proposer.
+# Commands, from the repository folder:
+#   . ~/.config/meta-harness/cost-opt.env         # claude on PATH (the wrapper), the API key
+#   .venv/bin/python -B runner/run.py check --config workflows/matching-search.yaml
+#   .venv/bin/python -B runner/run.py search --config workflows/matching-search.yaml
+version: 2
+folders:
+  run: ../runs/matching-search
+  # the evaluated instances (the proposer reads only README.md, the statement)
+  problems: ../train-matching-58
+  # the collection: every family at m about 10^4 .. 10^7, and SNAP graphs (never read by the proposer)
+  data: ../data-matching
+  # the checker, built by datasets/matching/build.py: bin/check INPUT OUTPUT prints its verdict
+  checker: ../datasets/matching/bin
+  toolchain: ~/.local/share/mhc-toolchain
+  # the pool: the four base programs (seeds/matching-*), and the records of their round 1 on the
+  # same instances, inside this search's run folder since round 8 (2026-11-26, the user's choice:
+  # History lists the search alone; until then they were runs/matching-pool-*)
+  pool: ../seeds
+  pool_records_fable: ../runs/matching-search/pool/matching-pool-fable/rounds
+  pool_records_fable_heur: ../runs/matching-search/pool/matching-pool-fable-heur/rounds
+  pool_records_gabow: ../runs/matching-search/pool/matching-pool-gabow/rounds
+  pool_records_revised: ../runs/matching-search/pool/matching-pool-revised/rounds
+  # The LEDA library's MAX_CARD_MATCHING on the same instances (workflows/matching-pool-leda.yaml, the
+  # user's request of 2026-11-26): in the web UI's comparisons beside the pool, but not read by the
+  # proposer (steps.proposal.reads) and not in the speedups' base (base_seconds).
+  pool_records_leda: ../runs/matching-search/pool/matching-pool-leda/rounds
+  # (run.py check warns that these pool folders lie inside folders.run: as intended, see above.)
+  papers: ../papers-matching
+  runner: ../runner
+models:
+  proposer:
+    # Claude Fable 5.2 at effort max in Claude Code (the user's choice, 2026-11-25), one session
+    # across the rounds, without ultracode (the proposal step's ultracode is false): a shell and
+    # file edits in its working folder, live web search, WebFetch and the network (the user's rule:
+    # the proposer always has the web). With cost-opt.env, `claude` on PATH is
+    # ~/.local/share/meta-harness/bin/claude, which runs Claude Code 2.1.322 with a private /tmp.
+    backend: claude
+    command:
+    - claude
+    model: claude-fable-5-2
+    effort: max
+    reasoning_summary: auto
+    timeout_seconds: 0
+    web_search: live
+    env:
+      CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0'
+      # Through the user's API endpoint (a CLIProxyAPI) with this search's request label; the key is
+      # ANTHROPIC_API_KEY of run.py's environment (cost-opt.env), in a folder no session may read.
+      ANTHROPIC_BASE_URL: https://pebblefield.uk
+      ANTHROPIC_CUSTOM_HEADERS: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-code/matching-search proposer'
+limits:
+  # A run's wall-clock limit; a run past it is stopped and counts as taking this long (as for the
+  # pool programs' round 1).
+  problem_timeout_seconds: 300
+  # A build's limit (build.sh)
+  build_timeout_seconds: 600
+flows:
+  search:
+    records: folders.run
+    variables:
+      # 10 rounds (the user, 2026-11-25); the proposer is never told the number.
+      rounds: 10
+      round: 0
+      harness_to_evaluate: null
+      k: 3
+      # What the speedups compare with, in words: each round's evaluation records it (its `set`), and
+      # the web UI writes it after a speedup ("speedup 1.23x pool best") in place of "round 1".
+      speedup_base: pool best
+      # Per instance, the shortest mean CPU time among the four pool programs' round 1 (a run that
+      # is not correct counted at the time limit): the speedups' base. Filled once from
+      # the pool runs' now.json (runs/matching-search/pool/) before the search started.
+      base_seconds:
+        chains-long-1e4-1: 0.012000
+        chains-long-1e4-2: 0.013000
+        chains-long-1e5-1: 0.034000
+        chains-long-1e5-2: 0.092000
+        chains-long-1e6-1: 0.104000
+        chains-long-1e6-2: 2.774000
+        chains-short-1e4-1: 0.004000
+        chains-short-1e4-2: 0.011000
+        chains-short-1e5-1: 0.029000
+        chains-short-1e5-2: 0.036000
+        chains-short-1e6-1: 0.115000
+        chains-short-1e6-2: 0.240000
+        grid-d3-1e4-1: 0.016000
+        grid-d3-1e4-2: 0.024000
+        grid-d3-1e5-1: 0.115000
+        grid-d3-1e5-2: 0.110000
+        grid-d3-1e6-1: 5.934000
+        grid-d3-1e6-2: 5.279000
+        hardcard-1e4-1: 0.007000
+        hardcard-1e4-2: 0.009000
+        hardcard-1e5-1: 0.022000
+        hardcard-1e5-2: 0.025000
+        hardcard-1e6-1: 0.063000
+        hardcard-1e6-2: 0.071000
+        rand-d3-1e4-1: 0.021000
+        rand-d3-1e4-2: 0.018000
+        rand-d3-1e5-1: 0.089000
+        rand-d3-1e5-2: 0.094000
+        rand-d3-1e6-1: 2.936000
+        rand-d3-1e6-2: 2.924000
+        rand-d8-1e4-1: 0.007000
+        rand-d8-1e4-2: 0.005000
+        rand-d8-1e5-1: 0.022000
+        rand-d8-1e5-2: 0.041000
+        rand-d8-1e6-1: 0.388000
+        rand-d8-1e6-2: 0.206000
+        snap-amazon0302: 0.277000
+        snap-ca-GrQc: 0.015000
+        snap-ca-HepPh: 0.028000
+        snap-com-amazon: 2.979000
+        snap-com-dblp: 1.684000
+        snap-email-Enron: 0.061000
+        snap-loc-gowalla: 0.616000
+        snap-p2p-Gnutella08: 0.024000
+        snap-roadNet-PA: 6.847000
+        snap-web-NotreDame: 0.569000
+        tri-one-1e4-1: 0.014000
+        tri-one-1e4-2: 0.024000
+        tri-one-1e5-1: 0.032000
+        tri-one-1e5-2: 0.136000
+        tri-one-1e6-1: 0.246000
+        tri-one-1e6-2: 6.393000
+        tri-three-1e4-1: 0.011000
+        tri-three-1e4-2: 0.021000
+        tri-three-1e5-1: 0.032000
+        tri-three-1e5-2: 0.115000
+        tri-three-1e6-1: 0.135000
+        tri-three-1e6-2: 4.318000
+    start: propose
+    nodes:
+      propose:
+        title: Propose
+        new_round: round
+        steps:
+        - proposal
+        next: evaluate
+      evaluate:
+        title: Evaluate
+        steps:
+        - harness
+        - build
+        - evaluation
+        next:
+        - if: round < rounds
+          go: propose
+          label: next round
+        - go: final_evaluate
+          label: last round
+      final_evaluate:
+        title: Final evaluate
+        steps:
+        - handover
+        next: end
+steps:
+  proposal:
+    title: Write the next program
+    kind: ask
+    model: proposer
+    tools: true
+    ultracode: false
+    network: true      # the proposer always has the network (the user's rule)
+    workspace: folders.run + "/workspace"
+    reads:
+    - folders.run + "/rounds"
+    - folders.problems + "/README.md"   # the statement alone: the graphs stay hidden
+    - folders.checker
+    - folders.toolchain
+    - folders.papers
+    - folders.runner
+    - folders.pool + "/matching-fable"
+    - folders.pool + "/matching-fable-heur"
+    - folders.pool + "/matching-gabow"
+    - folders.pool + "/matching-revised"
+    - folders.pool_records_fable
+    - folders.pool_records_fable_heur
+    - folders.pool_records_gabow
+    - folders.pool_records_revised
+    writes: []
+    move_aside:
+    - src
+    - rationale.md
+    prompt: texts.proposer_prompt
+    environment_prompt: texts.proposer_environment
+    continue_prompt: texts.proposer_continue
+    incomplete_prompt: texts.proposer_incomplete
+    values:
+      task: strip(texts.task)
+      round: round   # (never the number of rounds: the search may go on)
+      records: folders.run + "/rounds"
+      statement: folders.problems + "/README.md"
+      checker: folders.checker
+      toolchain: folders.toolchain
+      papers: folders.papers
+      runner: folders.runner
+      pool: folders.pool
+      pool_records: folders.pool_records_fable + ", " + folders.pool_records_fable_heur + ", " +
+        folders.pool_records_gabow + " and " + folders.pool_records_revised
+      time_limit_seconds: limits.problem_timeout_seconds
+      build_timeout_seconds: limits.build_timeout_seconds
+      k: k
+    must_exist:
+    - proposal.workspace + "/src/build.sh"
+    keep:
+    - rationale.md
+    - src
+    resume_session: true
+    # One proposer thread across rounds; interruptions resume it too.
+    session_scope: run
+    set:
+      harness_to_evaluate: proposal.workspace + "/src"
+  harness:
+    title: Freeze the program
+    kind: copy
+    from: harness_to_evaluate
+  build:
+    title: Build the program
+    kind: build
+    program: harness.folder
+    timeout_seconds: limits.build_timeout_seconds
+    produces: solver
+  evaluation:
+    title: Evaluate the round's program (k timed runs per instance, one profiled)
+    kind: for_each
+    # Each item without its card's text ("text", ""): items.json is in the records the proposer
+    # reads, and a card names its generator's recipe and seed, which would let the proposer remake
+    # the instance.
+    items: assign(repeat(problems_in(folders.problems), k, "c"), "tier", "search", "harness", harness.folder,
+      "text", "")
+    as: problem
+    # Runs at once, each pinned to a core of its own (runner.program.cpus); the same as for the
+    # pool programs' round 1 (the user, 2026-11-25).
+    parallel: 4
+    do:
+    - id: solver
+      title: Run the program (timed, then checked)
+      kind: run_program
+      program: build.folder
+      input: folders.problems + "/" + problem.base + ".edge"
+      limits:
+        timeout_seconds: limits.problem_timeout_seconds
+      cpus: 1
+      check: folders.checker + "/check"
+    # Where the time goes: one more run of each instance, profiled (not timed for the score).
+    - id: profile
+      title: Profile the program
+      kind: run_program
+      if: problem.rep == 1 and solver.status == "ok"
+      program: build.folder
+      input: folders.problems + "/" + problem.base + ".edge"
+      limits:
+        timeout_seconds: limits.problem_timeout_seconds
+      cpus: 1
+      profile: true
+    - id: result
+      title: Category, time and speedup
+      kind: compute
+      compute:
+        cpu_rule: solver.status == "ok" and solver.cpus_exceeded
+        correct: solver.status == "ok" and solver.correct == true and not cpu_rule
+        category: '"PASS" if correct else "CPU_RULE" if cpu_rule else "WRONG" if solver.status
+          == "ok" else "LIMIT_EXCEEDED" if solver.status == "limit" else "CRASH" if solver.status
+          == "crash" else "BUILD_FAILURE"'
+        score: 1 if correct else 0
+        # The run's CPU time; a run that is not correct counts as taking the time limit.
+        seconds: solver.cpu_seconds if correct else limits.problem_timeout_seconds
+        base: get(base_seconds, problem.base)
+        speedup: base / seconds if base is not none and seconds > 0 else none
+      outputs:
+      - category
+      - correct
+      - score
+      - seconds
+      - speedup
+      save:
+        result.json:
+          id: problem.id
+          problem: problem.base
+          harness: problem.harness
+          category: category
+          correct: correct
+          score: score
+          seconds: seconds
+          speedup: speedup
+          # the pool's shortest mean time on the instance, which the speedup divides
+          base_seconds: base
+          wall_seconds: solver.seconds
+          cpu_seconds: solver.cpu_seconds
+          max_rss_mb: solver.max_rss_mb
+          status: solver.status
+          error: solver.error
+          verdict: solver.verdict
+          profile: profile.profile if problem.rep == 1 and solver.status == "ok" else none
+          solver_dir: solver.folder
+    summary:
+      problems:
+        distinct: problem.base
+      runs:
+        count: true
+      # The goal: the geometric mean over instances of each one's geometric-mean time, and the same
+      # as a speedup over the pool.
+      geomean_seconds:
+        geomean: result.seconds
+        per: problem.base
+      speedup:
+        geomean: result.speedup
+        per: problem.base
+        where: result.speedup is not none
+      correct_rate:
+        mean: result.score
+        per: problem.base
+      # The mean over instances of each one's mean CPU time of correct runs, and the same of
+      # their wall-clock time.
+      expected_seconds:
+        mean: result.seconds
+        per: problem.base
+        where: result.correct
+      expected_wall_seconds:
+        mean: solver.seconds
+        per: problem.base
+        where: result.correct
+      seconds_total:
+        sum: result.seconds
+      solved:
+        distinct: problem.base
+        where: result.correct
+      pass:
+        count: result.category == "PASS"
+      wrong:
+        count: result.category == "WRONG"
+      limit_exceeded:
+        count: result.category == "LIMIT_EXCEEDED"
+      crashes:
+        count: result.category == "CRASH"
+      cpu_rule:
+        count: result.category == "CPU_RULE"
+      build_failures:
+        count: result.category == "BUILD_FAILURE"
+      seconds_by_problem:
+        mean: result.seconds
+        by: problem.base
+      speedup_by_problem:
+        geomean: result.speedup
+        by: problem.base
+        where: result.speedup is not none
+      max_rss_mb_max:
+        max: solver.max_rss_mb
+    set:
+      speedup_base: speedup_base
+    index:
+      category: result.category
+      score: result.score
+      seconds: result.seconds
+      wall_seconds: solver.seconds
+      speedup: result.speedup
+  handover:
+    title: Hand over the last round's program
+    kind: copy
+    from: harness.folder
+texts:
+  proposer_prompt:
+    file: ../prompts/matching-proposer.md
+  task:
+    file: ../prompts/matching-task.md
+  proposer_continue: 'Your session was interrupted and is now resumed. Your working folder is as you left
+    it. Continue the task.
+
+    '
+  proposer_incomplete: 'Your session ended, but {missing} does not exist. Finish the task.
+
+    '
+  proposer_environment: 'About this session:
+
+    - {temp} is your temp folder; it is emptied when the session ends, so keep what matters in your working
+    folder.
+
+    - You can read only your working folder, your temp folder and the folders named above; you can write
+    only your working folder and your temp folder.
+
+    '
+runner:
+  sandbox: true
+  retries:
+    waits_seconds:
+    - 60
+    give_up_after_seconds: null
+    silent_start_seconds: 120
+    pause_grace_seconds: 90
+  copy_limit_mb: 20
+  # The program steps (runner/program.py).
+  program:
+    tool_roots:
+    - ~/.local/share/mhc-toolchain
+    cpus: auto           # every core but 0 and 1, one run per core at a time
+    profiler: gperftools
+    profile_frequency: 1000
+    scratch: /tmp        # a run's working folder and output: a local disk, not NFS
+    keep_output_bytes: 4096
+    max_output_gib: 4    # the largest file a program may write
+  claude_env:
+    CLAUDE_CODE_MAX_RETRIES: '15'
+    DISABLE_AUTOUPDATER: '1'
+    CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION: '2000'
+    CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1'
+  repository_readable:
+  - .venv
+  never_readable:
+  - ~/.config/meta-harness   # the models' API key
+  - ~/.cache
+  - /home/jyonggang/meta-harness-backups
+  # The other checkouts of this repository on stiefel (the main one's .git holds this branch's
+  # git data).
+  - /home/jyonggang/meta-harness-baseline
+  - /home/jyonggang/meta-harness-parallel
+  - /home/jyonggang/meta-harness-matharena
+  - /home/jyonggang/meta-harness-plain
+  - ~/.ssh
+  - ~/.aws
+  - ~/.gnupg
+  - ~/.config/gh
+  - ~/.codex
+  - ~/.claude
+  - ~/.claude.json
+  - ~/.netrc
+  - ~/.docker
+  - ~/.kube
+  - ~/.npmrc
+  - ~/.pypirc
+  # stiefel: the automounter's second view of the home folder, and other local mounts.
+  - /net
+  - /net5
+  - /net5i
+  - /net5p
+  - /local

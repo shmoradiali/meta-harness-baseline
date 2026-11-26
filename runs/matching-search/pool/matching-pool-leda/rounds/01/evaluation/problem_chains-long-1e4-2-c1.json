@@ -1,0 +1,84 @@
+{
+  "status": "done",
+  "id": "chains-long-1e4-2-c1",
+  "started": "2026-11-26T23:36:06+01:00",
+  "ended": "2026-11-26T23:36:07+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 1815 edges",
+        "size": 1815,
+        "n": 3630,
+        "m": 10062
+      },
+      "seconds": 0.013396,
+      "user_seconds": 0.005206,
+      "sys_seconds": 0.004165,
+      "cpu_seconds": 0.009371,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        14
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_chains-long-1e4-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.027352,
+      "user_seconds": 0.011206,
+      "sys_seconds": 0.011206,
+      "cpu_seconds": 0.022412,
+      "max_rss_mb": 12.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        13
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_chains-long-1e4-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 6,
+        "seconds": 0.006,
+        "top": [
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.5
+          },
+          {
+            "function": "(anonymous namespace)::number(char const*&, char const*)",
+            "share": 0.1667
+          },
+          {
+            "function": "leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+            "share": 0.1667
+          },
+          {
+            "function": "__munmap",
+            "share": 0.1667
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.009371,
+      "speedup": null
+    }
+  }
+}

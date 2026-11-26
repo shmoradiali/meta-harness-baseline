@@ -1,0 +1,22 @@
+Where solver's time went (gperftools: 1 samples, 0.001 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+  100.00%    0.001 s  __nss_database_lookup   ??:?
+
+Total time by function (the function and everything it called):
+  100.00%    0.001 s  __nss_database_lookup   ??:?
+  100.00%    0.001 s  std::char_traits<char>::copy(char*, char const*, unsigned long)   char_traits.h:432
+  100.00%    0.001 s  std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_S_copy(char*, char const*, unsigned long)   basic_string.h:457
+  100.00%    0.001 s  std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_append(char const*, unsigned long)   basic_string.tcc:484
+  100.00%    0.001 s  std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::append(char const*, unsigned long)   basic_string.h:1594
+  100.00%    0.001 s  std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::append(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)   basic_string.h:1560
+  100.00%    0.001 s  std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::operator+=(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)   basic_string.h:1502
+  100.00%    0.001 s  work   main.cpp:94
+  100.00%    0.001 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.001 s  __clone   ??:?
+
+Self time by source line:
+  100.00%    0.001 s  ??:?  __nss_database_lookup
+
+Call paths (outermost first):
+  100.00%  std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::operator+= > std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::append > std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::append > std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_append > std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_S_copy > std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_S_copy > std::char_traits<char>::copy > __nss_database_lookup

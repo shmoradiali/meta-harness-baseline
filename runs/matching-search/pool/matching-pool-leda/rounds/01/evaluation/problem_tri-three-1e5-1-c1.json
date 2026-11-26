@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "tri-three-1e5-1-c1",
+  "started": "2026-11-26T23:42:49+01:00",
+  "ended": "2026-11-26T23:42:50+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 25000 edges",
+        "size": 25000,
+        "n": 50001,
+        "m": 99999
+      },
+      "seconds": 0.034391,
+      "user_seconds": 0.020806,
+      "sys_seconds": 0.010898,
+      "cpu_seconds": 0.031704,
+      "max_rss_mb": 10.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        12
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_tri-three-1e5-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.041327,
+      "user_seconds": 0.01937,
+      "sys_seconds": 0.018401,
+      "cpu_seconds": 0.037771,
+      "max_rss_mb": 18.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        12
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_tri-three-1e5-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 21,
+        "seconds": 0.021,
+        "top": [
+          {
+            "function": "(anonymous namespace)::number(char const*&, char const*)",
+            "share": 0.1905
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.1905
+          },
+          {
+            "function": "leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+            "share": 0.0952
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.0952
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.0952
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.031704,
+      "speedup": null
+    }
+  }
+}

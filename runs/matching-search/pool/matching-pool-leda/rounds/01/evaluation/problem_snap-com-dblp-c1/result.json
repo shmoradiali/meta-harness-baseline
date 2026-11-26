@@ -1,0 +1,52 @@
+{
+  "id": "snap-com-dblp-c1",
+  "problem": "snap-com-dblp",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.600054,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.602481,
+  "cpu_seconds": 0.600054,
+  "max_rss_mb": 47.8,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 138074 edges",
+    "size": 138074,
+    "n": 317080,
+    "m": 1049866
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 577,
+    "seconds": 0.577,
+    "top": [
+      {
+        "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+        "share": 0.1889
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1716
+      },
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.1646
+      },
+      {
+        "function": "std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+        "share": 0.1092
+      },
+      {
+        "function": "leda::node_slist::pop()",
+        "share": 0.0468
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_snap-com-dblp-c1/solver-001"
+}

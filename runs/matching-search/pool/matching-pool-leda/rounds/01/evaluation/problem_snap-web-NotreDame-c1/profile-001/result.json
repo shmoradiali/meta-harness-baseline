@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.164195,
+  "user_seconds": 0.116689,
+  "sys_seconds": 0.043883,
+  "cpu_seconds": 0.160572,
+  "max_rss_mb": 54.5,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    13
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-web-NotreDame.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 879346,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 142,
+    "seconds": 0.142,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.169
+      },
+      {
+        "function": "(anonymous namespace)::number(char const*&, char const*)",
+        "share": 0.1268
+      },
+      {
+        "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+        "share": 0.0986
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.0704
+      },
+      {
+        "function": "char* std::__do_uninit_copy<std::move_iterator<char*>, std::move_iterator<char*>, char*>(std::move_iterator<char*>, std::move_iterator<char*>, char*)",
+        "share": 0.0634
+      }
+    ]
+  }
+}

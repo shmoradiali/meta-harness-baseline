@@ -87,10 +87,11 @@ node_modules/
 !/runs/*.console.log
 !/runs/*/
 !/runs/*/**
-/runs/*/workspace/
-/runs/*/.lock
-/runs/*/rounds/*/build/build-*/program/
-/runs/*/rounds/*/guarantee*/workspace/
+# (at any depth: the matching search keeps its pool's runs inside its own folder, runs/matching-search/pool/)
+/runs/**/workspace/
+/runs/**/.lock
+/runs/**/rounds/*/build/build-*/program/
+/runs/**/rounds/*/guarantee*/workspace/
 /runs/**/solver
 /runs/**/solver-dynamic
 /runs/**/*.sp

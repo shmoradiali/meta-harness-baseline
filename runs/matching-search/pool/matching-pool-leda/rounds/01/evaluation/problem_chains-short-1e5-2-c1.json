@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-short-1e5-2-c1",
+  "started": "2026-11-26T23:39:15+01:00",
+  "ended": "2026-11-26T23:39:15+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 13527 edges",
+        "size": 13527,
+        "n": 27055,
+        "m": 100075
+      },
+      "seconds": 0.03758,
+      "user_seconds": 0.023198,
+      "sys_seconds": 0.011599,
+      "cpu_seconds": 0.034797,
+      "max_rss_mb": 8.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        15
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_chains-short-1e5-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.044116,
+      "user_seconds": 0.025987,
+      "sys_seconds": 0.014553,
+      "cpu_seconds": 0.04054,
+      "max_rss_mb": 16.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        15
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_chains-short-1e5-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 23,
+        "seconds": 0.023,
+        "top": [
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.2174
+          },
+          {
+            "function": "(anonymous namespace)::number(char const*&, char const*)",
+            "share": 0.1739
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.1304
+          },
+          {
+            "function": "leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+            "share": 0.087
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.087
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.034797,
+      "speedup": null
+    }
+  }
+}

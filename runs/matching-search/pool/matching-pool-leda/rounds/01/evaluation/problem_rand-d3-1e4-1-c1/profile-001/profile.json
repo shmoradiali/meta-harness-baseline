@@ -1,0 +1,100 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 3,
+  "self": [
+    {
+      "function": "leda::node_partition::root(int)",
+      "samples": 2,
+      "share": 0.6667,
+      "seconds": 0.002,
+      "where": "./LEDA/graph/../../leda_shim.h:288"
+    },
+    {
+      "function": "leda::graph::inout_begin(leda::node) const",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "./LEDA/graph/../../leda_shim.h:212"
+    }
+  ],
+  "total": [
+    {
+      "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "_mc_matching.cpp:173"
+    },
+    {
+      "function": "(anonymous namespace)::work(void*)",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "main.cpp:83"
+    },
+    {
+      "function": "pthread_condattr_setpshared",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "__clone",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "leda::node_partition::root(int)",
+      "samples": 2,
+      "share": 0.6667,
+      "seconds": 0.002,
+      "where": "./LEDA/graph/../../leda_shim.h:288"
+    },
+    {
+      "function": "leda::node_partition::operator()(leda::node)",
+      "samples": 2,
+      "share": 0.6667,
+      "seconds": 0.002,
+      "where": "./LEDA/graph/../../leda_shim.h:264"
+    },
+    {
+      "function": "leda::graph::inout_begin(leda::node) const",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "./LEDA/graph/../../leda_shim.h:212"
+    }
+  ],
+  "lines": [
+    {
+      "line": "./LEDA/graph/../../leda_shim.h:288  leda::node_partition::root(int)",
+      "samples": 2,
+      "share": 0.6667,
+      "seconds": 0.002
+    },
+    {
+      "line": "./LEDA/graph/../../leda_shim.h:212  leda::graph::inout_begin(leda::node) const",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::node_partition::operator > leda::node_partition::root",
+      "samples": 2,
+      "share": 0.6667
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::graph::inout_begin",
+      "samples": 1,
+      "share": 0.3333
+    }
+  ],
+  "seconds": 0.003,
+  "sample_seconds": 0.001
+}

@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.729584,
+  "user_seconds": 0.626909,
+  "sys_seconds": 0.087126,
+  "cpu_seconds": 0.714035,
+  "max_rss_mb": 129.8,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    12
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-roadNet-PA.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 7379263,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 695,
+    "seconds": 0.695,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1971
+      },
+      {
+        "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+        "share": 0.1496
+      },
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.0964
+      },
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.0662
+      },
+      {
+        "function": "std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+        "share": 0.0576
+      }
+    ]
+  }
+}

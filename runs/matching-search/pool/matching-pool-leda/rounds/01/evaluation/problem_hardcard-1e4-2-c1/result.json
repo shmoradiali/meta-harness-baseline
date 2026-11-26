@@ -1,0 +1,36 @@
+{
+  "id": "hardcard-1e4-2-c1",
+  "problem": "hardcard-1e4-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.006116,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.011163,
+  "cpu_seconds": 0.006116,
+  "max_rss_mb": 7.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 105 edges",
+    "size": 105,
+    "n": 210,
+    "m": 9800
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 1,
+    "seconds": 0.001,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 1.0
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_hardcard-1e4-2-c1/solver-001"
+}

@@ -1,0 +1,38 @@
+Where solver's time went (gperftools: 6 samples, 0.006 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   16.67%    0.001 s  (anonymous namespace)::number(char const*&, char const*)   main.cpp:47
+   16.67%    0.001 s  (anonymous namespace)::work(void*)   main.cpp:72
+   16.67%    0.001 s  leda::graph::opposite(leda::edge, leda::node) const   ./LEDA/graph/../../leda_shim.h:202
+   16.67%    0.001 s  leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)   LEDA/graph/../../leda_shim.h:177
+   16.67%    0.001 s  std::vector<int, std::allocator<int> >::operator[](unsigned long)   stl_vector.h:1254
+   16.67%    0.001 s  leda::node_partition::root(int)   ./LEDA/graph/../../leda_shim.h:289
+
+Total time by function (the function and everything it called):
+  100.00%    0.006 s  (anonymous namespace)::work(void*)   main.cpp:72
+  100.00%    0.006 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.006 s  __clone   ??:?
+   33.33%    0.002 s  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)   _mc_matching.cpp:174
+   33.33%    0.002 s  leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)   LEDA/graph/../../leda_shim.h:177
+   16.67%    0.001 s  (anonymous namespace)::number(char const*&, char const*)   main.cpp:47
+   16.67%    0.001 s  leda::graph::opposite(leda::edge, leda::node) const   ./LEDA/graph/../../leda_shim.h:202
+   16.67%    0.001 s  leda::graph::opposite(leda::node, leda::edge) const   ./LEDA/graph/../../leda_shim.h:204
+   16.67%    0.001 s  std::vector<int, std::allocator<int> >::operator[](unsigned long)   stl_vector.h:1254
+   16.67%    0.001 s  leda::node_partition::root(int)   ./LEDA/graph/../../leda_shim.h:289
+   16.67%    0.001 s  leda::node_partition::operator()(leda::node)   ./LEDA/graph/../../leda_shim.h:264
+
+Self time by source line:
+   16.67%    0.001 s  main.cpp:47  (anonymous namespace)::number(char const*&, char const*)
+   16.67%    0.001 s  main.cpp:72  (anonymous namespace)::work(void*)
+   16.67%    0.001 s  ./LEDA/graph/../../leda_shim.h:202  leda::graph::opposite(leda::edge, leda::node) const
+   16.67%    0.001 s  LEDA/graph/../../leda_shim.h:177  leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)
+   16.67%    0.001 s  stl_vector.h:1254  std::vector<int, std::allocator<int> >::operator[](unsigned long)
+   16.67%    0.001 s  ./LEDA/graph/../../leda_shim.h:289  leda::node_partition::root(int)
+
+Call paths (outermost first):
+   16.67%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > (anonymous namespace)::number(char const*&, char const*)
+   16.67%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*)
+   16.67%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::graph::opposite > leda::graph::opposite
+   16.67%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::graph::graph
+   16.67%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::graph::graph > std::vector<int, std::allocator<int> >::operator[]
+   16.67%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::node_partition::operator > leda::node_partition::root

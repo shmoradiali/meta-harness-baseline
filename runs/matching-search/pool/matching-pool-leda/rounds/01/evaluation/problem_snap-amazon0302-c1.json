@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-amazon0302-c1",
+  "started": "2026-11-26T23:42:35+01:00",
+  "ended": "2026-11-26T23:42:39+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 130822 edges",
+        "size": 130822,
+        "n": 262111,
+        "m": 899792
+      },
+      "seconds": 1.41052,
+      "user_seconds": 1.376353,
+      "sys_seconds": 0.031961,
+      "cpu_seconds": 1.408314,
+      "max_rss_mb": 43.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        13
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_snap-amazon0302-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 1.398828,
+      "user_seconds": 1.34144,
+      "sys_seconds": 0.04698,
+      "cpu_seconds": 1.38842,
+      "max_rss_mb": 52.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        13
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_snap-amazon0302-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 1378,
+        "seconds": 1.378,
+        "top": [
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.2061
+          },
+          {
+            "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+            "share": 0.2032
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.1836
+          },
+          {
+            "function": "std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+            "share": 0.0994
+          },
+          {
+            "function": "leda::node_slist::pop()",
+            "share": 0.0581
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 1.408314,
+      "speedup": null
+    }
+  }
+}

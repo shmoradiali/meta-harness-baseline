@@ -1,0 +1,72 @@
+{
+  "status": "done",
+  "id": "hardcard-1e4-2-c1",
+  "started": "2026-11-26T23:41:01+01:00",
+  "ended": "2026-11-26T23:41:01+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 105 edges",
+        "size": 105,
+        "n": 210,
+        "m": 9800
+      },
+      "seconds": 0.011163,
+      "user_seconds": 0.001747,
+      "sys_seconds": 0.004369,
+      "cpu_seconds": 0.006116,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        12
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_hardcard-1e4-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.018603,
+      "user_seconds": 0.002856,
+      "sys_seconds": 0.005713,
+      "cpu_seconds": 0.008569,
+      "max_rss_mb": 12.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        12
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_hardcard-1e4-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 1,
+        "seconds": 0.001,
+        "top": [
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 1.0
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.006116,
+      "speedup": null
+    }
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "id": "rand-d3-1e4-1-c1",
+  "problem": "rand-d3-1e4-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.01619,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.018628,
+  "cpu_seconds": 0.01619,
+  "max_rss_mb": 7.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 3088 edges",
+    "size": 3088,
+    "n": 6667,
+    "m": 10000
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 3,
+    "seconds": 0.003,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.6667
+      },
+      {
+        "function": "leda::graph::inout_begin(leda::node) const",
+        "share": 0.3333
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_rand-d3-1e4-1-c1/solver-001"
+}

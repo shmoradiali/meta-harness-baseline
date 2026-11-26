@@ -1,0 +1,280 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 5,
+  "self": [
+    {
+      "function": "(anonymous namespace)::work(void*)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "main.cpp:73"
+    },
+    {
+      "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "_mc_matching.cpp:176"
+    },
+    {
+      "function": "leda::node_partition::root(int)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "./LEDA/graph/../../leda_shim.h:287"
+    },
+    {
+      "function": "__nss_database_lookup",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_free",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "total": [
+    {
+      "function": "(anonymous namespace)::work(void*)",
+      "samples": 5,
+      "share": 1.0,
+      "seconds": 0.005,
+      "where": "main.cpp:73"
+    },
+    {
+      "function": "pthread_condattr_setpshared",
+      "samples": 5,
+      "share": 1.0,
+      "seconds": 0.005,
+      "where": "??:?"
+    },
+    {
+      "function": "__clone",
+      "samples": 5,
+      "share": 1.0,
+      "seconds": 0.005,
+      "where": "??:?"
+    },
+    {
+      "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+      "samples": 3,
+      "share": 0.6,
+      "seconds": 0.003,
+      "where": "_mc_matching.cpp:176"
+    },
+    {
+      "function": "leda::node_partition::root(int)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "./LEDA/graph/../../leda_shim.h:287"
+    },
+    {
+      "function": "leda::node_partition::operator()(leda::node)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "./LEDA/graph/../../leda_shim.h:264"
+    },
+    {
+      "function": "__nss_database_lookup",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "void std::_Construct<int, int const&>(int*, int const&)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "stl_construct.h:133"
+    },
+    {
+      "function": "int* std::__do_uninit_fill_n<int*, unsigned long, int>(int*, unsigned long, int const&)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "stl_uninitialized.h:492"
+    },
+    {
+      "function": "int* std::uninitialized_fill_n<int*, unsigned long, int>(int*, unsigned long, int const&)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "stl_uninitialized.h:595"
+    },
+    {
+      "function": "int* std::__uninitialized_fill_n_a<int*, unsigned long, int, int>(int*, unsigned long, int const&, std::allocator<int>&)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "stl_uninitialized.h:778"
+    },
+    {
+      "function": "std::vector<int, std::allocator<int> >::_M_fill_initialize(unsigned long, int const&)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1990"
+    },
+    {
+      "function": "std::vector<int, std::allocator<int> >::vector(unsigned long, int const&, std::allocator<int> const&)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "stl_vector.h:592"
+    },
+    {
+      "function": "std::vector<int, std::allocator<int> >::_M_fill_assign(unsigned long, int const&)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "vector.tcc:282"
+    },
+    {
+      "function": "std::vector<int, std::allocator<int> >::assign(unsigned long, int const&)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "stl_vector.h:866"
+    },
+    {
+      "function": "leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "LEDA/graph/../../leda_shim.h:179"
+    },
+    {
+      "function": "__libc_free",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "std::__new_allocator<int>::deallocate(int*, unsigned long)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "new_allocator.h:183"
+    },
+    {
+      "function": "std::allocator<int>::deallocate(int*, unsigned long)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "allocator.h:218"
+    },
+    {
+      "function": "std::allocator_traits<std::allocator<int> >::deallocate(std::allocator<int>&, int*, unsigned long)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "alloc_traits.h:689"
+    },
+    {
+      "function": "std::_Vector_base<int, std::allocator<int> >::_M_deallocate(int*, unsigned long)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "stl_vector.h:398"
+    },
+    {
+      "function": "std::vector<int, std::allocator<int> >::_Guard_alloc::~_Guard_alloc()",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1873"
+    },
+    {
+      "function": "void std::vector<int, std::allocator<int> >::_M_realloc_append<int const&>(int const&)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "vector.tcc:649"
+    },
+    {
+      "function": "std::vector<int, std::allocator<int> >::push_back(int const&)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1417"
+    },
+    {
+      "function": "leda::node_slist::append(leda::node)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001,
+      "where": "./LEDA/graph/../../leda_shim.h:312"
+    }
+  ],
+  "lines": [
+    {
+      "line": "main.cpp:73  (anonymous namespace)::work(void*)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001
+    },
+    {
+      "line": "_mc_matching.cpp:176  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001
+    },
+    {
+      "line": "./LEDA/graph/../../leda_shim.h:287  leda::node_partition::root(int)",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001
+    },
+    {
+      "line": "??:?  __nss_database_lookup",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001
+    },
+    {
+      "line": "??:?  __libc_free",
+      "samples": 1,
+      "share": 0.2,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*)",
+      "samples": 1,
+      "share": 0.2
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING",
+      "samples": 1,
+      "share": 0.2
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::node_partition::operator > leda::node_partition::root",
+      "samples": 1,
+      "share": 0.2
+    },
+    {
+      "path": "std::vector<int, std::allocator<int> >::_M_fill_assign > std::vector<int, std::allocator<int> >::vector > std::vector<int, std::allocator<int> >::_M_fill_initialize > int* std::__uninitialized_fill_n_a<int*, unsigned long, int, int> > int* std::uninitialized_fill_n<int*, unsigned long, int> > int* std::__do_uninit_fill_n<int*, unsigned long, int> > void std::_Construct<int, int const&> > __nss_database_lookup",
+      "samples": 1,
+      "share": 0.2
+    },
+    {
+      "path": "void std::vector<int, std::allocator<int> >::_M_realloc_append<int const&> > std::vector<int, std::allocator<int> >::_Guard_alloc::~_Guard_alloc > std::_Vector_base<int, std::allocator<int> >::_M_deallocate > std::_Vector_base<int, std::allocator<int> >::_M_deallocate > std::allocator_traits<std::allocator<int> >::deallocate > std::allocator<int>::deallocate > std::__new_allocator<int>::deallocate > __libc_free",
+      "samples": 1,
+      "share": 0.2
+    }
+  ],
+  "seconds": 0.005,
+  "sample_seconds": 0.001
+}

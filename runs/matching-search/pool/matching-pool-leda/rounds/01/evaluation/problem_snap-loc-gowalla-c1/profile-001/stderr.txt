@@ -1,0 +1,2 @@
+solver: 81404 edges
+PROFILE: interrupts/evictions/bytes = 400/325/17128

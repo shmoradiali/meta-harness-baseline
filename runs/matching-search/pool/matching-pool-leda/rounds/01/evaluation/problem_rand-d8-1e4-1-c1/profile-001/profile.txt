@@ -1,0 +1,29 @@
+Where solver's time went (gperftools: 3 samples, 0.003 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   33.33%    0.001 s  leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)   LEDA/graph/../../leda_shim.h:192
+   33.33%    0.001 s  leda::graph::opposite(leda::edge, leda::node) const   ./LEDA/graph/../../leda_shim.h:202
+   33.33%    0.001 s  __open64   ??:?
+
+Total time by function (the function and everything it called):
+  100.00%    0.003 s  (anonymous namespace)::work(void*)   main.cpp:81
+  100.00%    0.003 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.003 s  __clone   ??:?
+   33.33%    0.001 s  leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)   LEDA/graph/../../leda_shim.h:192
+   33.33%    0.001 s  leda::graph::opposite(leda::edge, leda::node) const   ./LEDA/graph/../../leda_shim.h:202
+   33.33%    0.001 s  leda::graph::opposite(leda::node, leda::edge) const   ./LEDA/graph/../../leda_shim.h:204
+   33.33%    0.001 s  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)   _mc_matching.cpp:174
+   33.33%    0.001 s  __open64   ??:?
+   33.33%    0.001 s  _IO_file_open   ??:?
+   33.33%    0.001 s  _IO_file_fopen   ??:?
+   33.33%    0.001 s  fopen64   ??:?
+
+Self time by source line:
+   33.33%    0.001 s  LEDA/graph/../../leda_shim.h:192  leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)
+   33.33%    0.001 s  ./LEDA/graph/../../leda_shim.h:202  leda::graph::opposite(leda::edge, leda::node) const
+   33.33%    0.001 s  ??:?  __open64
+
+Call paths (outermost first):
+   33.33%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::graph::graph
+   33.33%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::graph::opposite > leda::graph::opposite
+   33.33%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > fopen64 > _IO_file_fopen > _IO_file_open > __open64

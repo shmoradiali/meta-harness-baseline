@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-email-Enron-c1",
+  "started": "2026-11-26T23:42:40+01:00",
+  "ended": "2026-11-26T23:42:41+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 12198 edges",
+        "size": 12198,
+        "n": 36692,
+        "m": 183831
+      },
+      "seconds": 0.04652,
+      "user_seconds": 0.04052,
+      "sys_seconds": 0.004052,
+      "cpu_seconds": 0.044572,
+      "max_rss_mb": 9.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        13
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_snap-email-Enron-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.070502,
+      "user_seconds": 0.044007,
+      "sys_seconds": 0.023004,
+      "cpu_seconds": 0.067011,
+      "max_rss_mb": 18.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        13
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_snap-email-Enron-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 50,
+        "seconds": 0.05,
+        "top": [
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.16
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.12
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.1
+          },
+          {
+            "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+            "share": 0.1
+          },
+          {
+            "function": "(anonymous namespace)::number(char const*&, char const*)",
+            "share": 0.06
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.044572,
+      "speedup": null
+    }
+  }
+}

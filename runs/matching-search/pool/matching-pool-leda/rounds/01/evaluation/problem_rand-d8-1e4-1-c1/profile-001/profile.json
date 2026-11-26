@@ -1,0 +1,146 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 3,
+  "self": [
+    {
+      "function": "leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "LEDA/graph/../../leda_shim.h:192"
+    },
+    {
+      "function": "leda::graph::opposite(leda::edge, leda::node) const",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "./LEDA/graph/../../leda_shim.h:202"
+    },
+    {
+      "function": "__open64",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "total": [
+    {
+      "function": "(anonymous namespace)::work(void*)",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "main.cpp:81"
+    },
+    {
+      "function": "pthread_condattr_setpshared",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "__clone",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "LEDA/graph/../../leda_shim.h:192"
+    },
+    {
+      "function": "leda::graph::opposite(leda::edge, leda::node) const",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "./LEDA/graph/../../leda_shim.h:202"
+    },
+    {
+      "function": "leda::graph::opposite(leda::node, leda::edge) const",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "./LEDA/graph/../../leda_shim.h:204"
+    },
+    {
+      "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "_mc_matching.cpp:174"
+    },
+    {
+      "function": "__open64",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "_IO_file_open",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "_IO_file_fopen",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "fopen64",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "lines": [
+    {
+      "line": "LEDA/graph/../../leda_shim.h:192  leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001
+    },
+    {
+      "line": "./LEDA/graph/../../leda_shim.h:202  leda::graph::opposite(leda::edge, leda::node) const",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001
+    },
+    {
+      "line": "??:?  __open64",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::graph::graph",
+      "samples": 1,
+      "share": 0.3333
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::graph::opposite > leda::graph::opposite",
+      "samples": 1,
+      "share": 0.3333
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > fopen64 > _IO_file_fopen > _IO_file_open > __open64",
+      "samples": 1,
+      "share": 0.3333
+    }
+  ],
+  "seconds": 0.003,
+  "sample_seconds": 0.001
+}

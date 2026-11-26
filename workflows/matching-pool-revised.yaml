@@ -7,7 +7,8 @@
 #   .venv/bin/python -B runner/run.py search --config workflows/matching-pool-revised.yaml
 version: 2
 folders:
-  run: ../runs/matching-pool-revised
+  # inside the search's own run folder (2026-11-26, the user's choice: History lists the search alone)
+  run: ../runs/matching-search/pool/matching-pool-revised
   # the evaluated instances: one scale (m about 10^6) of the collection, and SNAP graphs of that size
   problems: ../train-matching-58
   # the collection: every family at m about 10^4 .. 10^7, two of each, and SNAP graphs

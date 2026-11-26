@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.591175,
+  "user_seconds": 0.551337,
+  "sys_seconds": 0.036888,
+  "cpu_seconds": 0.588225,
+  "max_rss_mb": 56.4,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    14
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-com-dblp.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1828991,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 577,
+    "seconds": 0.577,
+    "top": [
+      {
+        "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+        "share": 0.1889
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1716
+      },
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.1646
+      },
+      {
+        "function": "std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+        "share": 0.1092
+      },
+      {
+        "function": "leda::node_slist::pop()",
+        "share": 0.0468
+      }
+    ]
+  }
+}

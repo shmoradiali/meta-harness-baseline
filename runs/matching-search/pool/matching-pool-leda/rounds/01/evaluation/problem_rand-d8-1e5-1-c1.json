@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "rand-d8-1e5-1-c1",
+  "started": "2026-11-26T23:42:30+01:00",
+  "ended": "2026-11-26T23:42:30+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 12496 edges",
+        "size": 12496,
+        "n": 25000,
+        "m": 100000
+      },
+      "seconds": 0.044549,
+      "user_seconds": 0.031848,
+      "sys_seconds": 0.009952,
+      "cpu_seconds": 0.0418,
+      "max_rss_mb": 8.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        13
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_rand-d8-1e5-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.051022,
+      "user_seconds": 0.030169,
+      "sys_seconds": 0.017096,
+      "cpu_seconds": 0.047265,
+      "max_rss_mb": 16.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        13
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_rand-d8-1e5-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 31,
+        "seconds": 0.031,
+        "top": [
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.129
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.129
+          },
+          {
+            "function": "leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+            "share": 0.0968
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.0968
+          },
+          {
+            "function": "(anonymous namespace)::number(char const*&, char const*)",
+            "share": 0.0645
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.0418,
+      "speedup": null
+    }
+  }
+}

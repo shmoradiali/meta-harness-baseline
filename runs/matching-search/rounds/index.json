@@ -2,19 +2,15 @@
   "flow": "search",
   "records": "/home/jyonggang/meta-harness-code/runs/matching-search",
   "rounds_folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds",
-  "written": "2026-11-26T23:33:32+01:00",
+  "written": "2026-11-26T23:37:03+01:00",
   "state": {
-    "state": "paused",
-    "reason": "requested",
-    "at": "2026-11-26T23:33:30+01:00",
+    "state": "running",
     "flow": "search",
-    "round": 7,
+    "round": 8,
     "node": "propose",
-    "step": null,
-    "after_round": 7,
-    "message": "Paused after round 7, as planned. Continue goes on with round 8.",
-    "interruption": null,
-    "blocked": [],
+    "step": "proposal",
+    "since": "2026-11-26T23:37:01+01:00",
+    "pid": 3676310,
     "next": {
       "round": 8,
       "node": "propose",
@@ -12559,5 +12555,5 @@
       }
     }
   },
-  "warnings": 4
+  "warnings": 9
 }

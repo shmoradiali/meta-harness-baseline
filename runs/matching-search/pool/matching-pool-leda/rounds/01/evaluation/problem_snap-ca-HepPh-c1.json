@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-ca-HepPh-c1",
+  "started": "2026-11-26T23:42:38+01:00",
+  "ended": "2026-11-26T23:42:39+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 5649 edges",
+        "size": 5649,
+        "n": 12008,
+        "m": 118489
+      },
+      "seconds": 0.06861,
+      "user_seconds": 0.056756,
+      "sys_seconds": 0.008961,
+      "cpu_seconds": 0.065717,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        14
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_snap-ca-HepPh-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.072953,
+      "user_seconds": 0.053638,
+      "sys_seconds": 0.015892,
+      "cpu_seconds": 0.06953,
+      "max_rss_mb": 15.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        12
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_snap-ca-HepPh-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 52,
+        "seconds": 0.052,
+        "top": [
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.3654
+          },
+          {
+            "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+            "share": 0.1154
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.0769
+          },
+          {
+            "function": "(anonymous namespace)::number(char const*&, char const*)",
+            "share": 0.0577
+          },
+          {
+            "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+            "share": 0.0577
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.065717,
+      "speedup": null
+    }
+  }
+}

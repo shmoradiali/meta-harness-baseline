@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.175666,
+  "user_seconds": 0.112611,
+  "sys_seconds": 0.059322,
+  "cpu_seconds": 0.171933,
+  "max_rss_mb": 86.1,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    12
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e6-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 5138911,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 150,
+    "seconds": 0.15,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.24
+      },
+      {
+        "function": "(anonymous namespace)::number(char const*&, char const*)",
+        "share": 0.1
+      },
+      {
+        "function": "char* std::__do_uninit_copy<std::move_iterator<char*>, std::move_iterator<char*>, char*>(std::move_iterator<char*>, std::move_iterator<char*>, char*)",
+        "share": 0.08
+      },
+      {
+        "function": "leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+        "share": 0.0733
+      },
+      {
+        "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+        "share": 0.0733
+      }
+    ]
+  }
+}

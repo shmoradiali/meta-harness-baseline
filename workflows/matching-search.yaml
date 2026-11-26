@@ -2,7 +2,7 @@
 # general graphs (the user's task of 2026-11-25). A proposer (Claude Fable 5.2 at effort max in
 # Claude Code) writes the program, src/ with build.sh, every round, starting from a pool of four
 # base programs it can read with their records on the same instances (seeds/matching-*, and their
-# round 1 in runs/matching-pool-*: workflows/matching-pool-*.yaml). There is no guarantee check
+# round 1 in runs/matching-search/pool/: workflows/matching-pool-*.yaml). There is no guarantee check
 # (the user, 2026-11-25: no checker); the evaluator checks every output. The prompt asks for wide,
 # substantially different exploration, any aspect of the program open to change, the algorithm
 # included.
@@ -30,12 +30,18 @@ folders:
   checker: ../datasets/matching/bin
   toolchain: ~/.local/share/mhc-toolchain
   # the pool: the four base programs (seeds/matching-*), and the records of their round 1 on the
-  # same instances (each folder named on its own: runs/ also holds this search's run)
+  # same instances, inside this search's run folder since round 8 (2026-11-26, the user's choice:
+  # History lists the search alone; until then they were runs/matching-pool-*)
   pool: ../seeds
-  pool_records_fable: ../runs/matching-pool-fable/rounds
-  pool_records_fable_heur: ../runs/matching-pool-fable-heur/rounds
-  pool_records_gabow: ../runs/matching-pool-gabow/rounds
-  pool_records_revised: ../runs/matching-pool-revised/rounds
+  pool_records_fable: ../runs/matching-search/pool/matching-pool-fable/rounds
+  pool_records_fable_heur: ../runs/matching-search/pool/matching-pool-fable-heur/rounds
+  pool_records_gabow: ../runs/matching-search/pool/matching-pool-gabow/rounds
+  pool_records_revised: ../runs/matching-search/pool/matching-pool-revised/rounds
+  # The LEDA library's MAX_CARD_MATCHING on the same instances (workflows/matching-pool-leda.yaml, the
+  # user's request of 2026-11-26): in the web UI's comparisons beside the pool, but not read by the
+  # proposer (steps.proposal.reads) and not in the speedups' base (base_seconds).
+  pool_records_leda: ../runs/matching-search/pool/matching-pool-leda/rounds
+  # (run.py check warns that these pool folders lie inside folders.run: as intended, see above.)
   papers: ../papers-matching
   runner: ../runner
 models:
@@ -79,7 +85,7 @@ flows:
       speedup_base: pool best
       # Per instance, the shortest mean CPU time among the four pool programs' round 1 (a run that
       # is not correct counted at the time limit): the speedups' base. Filled once from
-      # runs/matching-pool-*/now.json before the search starts.
+      # the pool runs' now.json (runs/matching-search/pool/) before the search started.
       base_seconds:
         chains-long-1e4-1: 0.012000
         chains-long-1e4-2: 0.013000

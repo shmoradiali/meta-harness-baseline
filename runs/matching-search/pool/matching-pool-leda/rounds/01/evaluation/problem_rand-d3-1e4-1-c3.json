@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "rand-d3-1e4-1-c3",
+  "started": "2026-11-26T23:41:07+01:00",
+  "ended": "2026-11-26T23:41:07+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 3088 edges",
+        "size": 3088,
+        "n": 6667,
+        "m": 10000
+      },
+      "seconds": 0.018684,
+      "user_seconds": 0.010104,
+      "sys_seconds": 0.006062,
+      "cpu_seconds": 0.016166,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        12
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_rand-d3-1e4-1-c3/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.016166,
+      "speedup": null
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "evaluate",
+  "step": "harness",
+  "kind": "copy",
+  "round": 1,
+  "visit": 1,
+  "started": "2026-11-26T23:36:01+01:00",
+  "ended": "2026-11-26T23:36:01+01:00",
+  "outputs": {
+    "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/harness",
+    "from": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/use_seed",
+    "files": {
+      "LEDA/core/array.h": "37fec48db54994388999b22647e6bf8d29539b482ccf3004dd3af7176ec8f96b",
+      "LEDA/core/string.h": "f10adebb47cc97237ac3e97fd91f61d55e958a2b1bf4fc85833073e1decce037",
+      "LEDA/graph/graph.h": "a9c944dcb51a0cab67177a28fc71986146a14fdbfa32563347752baf13c9e31a",
+      "LEDA/graph/graph_alg.h": "4c38a37972dad92b6c15cef712e88a00b0f91fafd6e66b66337446e5c7e43cdc",
+      "LEDA/graph/mc_matching.h": "4ff1b0d3fc2a306858c3f50ca6a8fd7bebeb88859ea3b6cc3d173320b5f821bc",
+      "LEDA/graph/node_partition.h": "decdc4332bf677af65a68342679907765904da812373d038bdab5bc5f0c4a50c",
+      "LEDA/graph/node_slist.h": "3b895ff702fa8b5f8299c8c46b8662b47acdb2ef8aa03aba8ee44ac5e12a1d9f",
+      "LEDA/system/assert.h": "c7b5ff4a3705505f06e134929c6413e57989c7cac77e9957843c646bb2109a69",
+      "_mc_matching.cpp": "0c46b8b95f1af274d3b929343a3052ea74163f295668aec5bb610d36b381e4d7",
+      "build.sh": "a12af8ac1642b70f1983e9c78575a5bfe75baac6e15b4c3256438232cae9c259",
+      "leda_shim.h": "0b980387e0843600bf307d28479904aa681c54f7ff8ad4feb6a7450d6dcf4549",
+      "main.cpp": "7b4f6c6d718c6b5b9904c80e14958f729172a4977cf4772c8259a70d2983dd7d",
+      "solver": "0addddf16e4f3dbb44e9ccfca93ba856cb66cc163e2d9fc3ebbc3b7e9f20b786"
+    }
+  },
+  "warnings": 0,
+  "set": {}
+}

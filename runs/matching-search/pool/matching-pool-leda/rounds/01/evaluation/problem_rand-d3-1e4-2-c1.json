@@ -1,0 +1,76 @@
+{
+  "status": "done",
+  "id": "rand-d3-1e4-2-c1",
+  "started": "2026-11-26T23:41:07+01:00",
+  "ended": "2026-11-26T23:41:08+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 3092 edges",
+        "size": 3092,
+        "n": 6667,
+        "m": 10000
+      },
+      "seconds": 0.019401,
+      "user_seconds": 0.012164,
+      "sys_seconds": 0.004678,
+      "cpu_seconds": 0.016842,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        12
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_rand-d3-1e4-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.01583,
+      "user_seconds": 0.003968,
+      "sys_seconds": 0.007937,
+      "cpu_seconds": 0.011905,
+      "max_rss_mb": 12.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        12
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_rand-d3-1e4-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 3,
+        "seconds": 0.003,
+        "top": [
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.6667
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.3333
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.016842,
+      "speedup": null
+    }
+  }
+}

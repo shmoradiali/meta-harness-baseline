@@ -1,0 +1,103 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 1,
+  "self": [
+    {
+      "function": "__nss_database_lookup",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "total": [
+    {
+      "function": "__nss_database_lookup",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "std::char_traits<char>::copy(char*, char const*, unsigned long)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "char_traits.h:432"
+    },
+    {
+      "function": "std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_S_copy(char*, char const*, unsigned long)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "basic_string.h:457"
+    },
+    {
+      "function": "std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_append(char const*, unsigned long)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "basic_string.tcc:484"
+    },
+    {
+      "function": "std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::append(char const*, unsigned long)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "basic_string.h:1594"
+    },
+    {
+      "function": "std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::append(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "basic_string.h:1560"
+    },
+    {
+      "function": "std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::operator+=(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "basic_string.h:1502"
+    },
+    {
+      "function": "work",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "main.cpp:94"
+    },
+    {
+      "function": "pthread_condattr_setpshared",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__clone",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "lines": [
+    {
+      "line": "??:?  __nss_database_lookup",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::operator+= > std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::append > std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::append > std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_append > std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_S_copy > std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_S_copy > std::char_traits<char>::copy > __nss_database_lookup",
+      "samples": 1,
+      "share": 1.0
+    }
+  ],
+  "seconds": 0.001,
+  "sample_seconds": 0.001
+}

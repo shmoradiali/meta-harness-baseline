@@ -1,0 +1,52 @@
+{
+  "id": "chains-long-1e6-2-c1",
+  "problem": "chains-long-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 110.30147,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 113.640393,
+  "cpu_seconds": 110.30147,
+  "max_rss_mb": 49.0,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 174676 edges",
+    "size": 174676,
+    "n": 349352,
+    "m": 1000013
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 159645,
+    "seconds": 159.645,
+    "top": [
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.6587
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.2768
+      },
+      {
+        "function": "std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+        "share": 0.027
+      },
+      {
+        "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+        "share": 0.0204
+      },
+      {
+        "function": "leda::node_slist::pop()",
+        "share": 0.0049
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_chains-long-1e6-2-c1/solver-001"
+}

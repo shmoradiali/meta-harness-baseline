@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-p2p-Gnutella08-c1",
+  "started": "2026-11-26T23:42:42+01:00",
+  "ended": "2026-11-26T23:42:42+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 2054 edges",
+        "size": 2054,
+        "n": 6301,
+        "m": 20777
+      },
+      "seconds": 0.022205,
+      "user_seconds": 0.013784,
+      "sys_seconds": 0.005907,
+      "cpu_seconds": 0.019691,
+      "max_rss_mb": 7.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        13
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_snap-p2p-Gnutella08-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.031454,
+      "user_seconds": 0.011478,
+      "sys_seconds": 0.016696,
+      "cpu_seconds": 0.028174,
+      "max_rss_mb": 12.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        13
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_snap-p2p-Gnutella08-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 11,
+        "seconds": 0.011,
+        "top": [
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.1818
+          },
+          {
+            "function": "__default_morecore",
+            "share": 0.1818
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.1818
+          },
+          {
+            "function": "(anonymous namespace)::number(char const*&, char const*)",
+            "share": 0.0909
+          },
+          {
+            "function": "std::_List_const_iterator<leda::node>::operator++()",
+            "share": 0.0909
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.019691,
+      "speedup": null
+    }
+  }
+}

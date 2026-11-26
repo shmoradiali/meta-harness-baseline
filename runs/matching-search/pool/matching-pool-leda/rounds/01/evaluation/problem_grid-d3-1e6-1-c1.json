@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "grid-d3-1e6-1-c1",
+  "started": "2026-11-26T23:40:54+01:00",
+  "ended": "2026-11-26T23:40:56+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 330720 edges",
+        "size": 330720,
+        "n": 665856,
+        "m": 998433
+      },
+      "seconds": 0.376627,
+      "user_seconds": 0.313272,
+      "sys_seconds": 0.060858,
+      "cpu_seconds": 0.37413,
+      "max_rss_mb": 73.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        12
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_grid-d3-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.377296,
+      "user_seconds": 0.315057,
+      "sys_seconds": 0.05801,
+      "cpu_seconds": 0.373067,
+      "max_rss_mb": 81.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        12
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_grid-d3-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 351,
+        "seconds": 0.351,
+        "top": [
+          {
+            "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+            "share": 0.1368
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.1168
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.114
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.1111
+          },
+          {
+            "function": "std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+            "share": 0.0826
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.37413,
+      "speedup": null
+    }
+  }
+}

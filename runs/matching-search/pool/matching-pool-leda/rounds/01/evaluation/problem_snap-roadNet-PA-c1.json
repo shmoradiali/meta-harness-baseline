@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-roadNet-PA-c1",
+  "started": "2026-11-26T23:42:42+01:00",
+  "ended": "2026-11-26T23:42:45+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 528802 edges",
+        "size": 528802,
+        "n": 1088092,
+        "m": 1541898
+      },
+      "seconds": 0.682301,
+      "user_seconds": 0.601294,
+      "sys_seconds": 0.079038,
+      "cpu_seconds": 0.680332,
+      "max_rss_mb": 121.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        12
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_snap-roadNet-PA-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.729584,
+      "user_seconds": 0.626909,
+      "sys_seconds": 0.087126,
+      "cpu_seconds": 0.714035,
+      "max_rss_mb": 129.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        12
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_snap-roadNet-PA-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 695,
+        "seconds": 0.695,
+        "top": [
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.1971
+          },
+          {
+            "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+            "share": 0.1496
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.0964
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.0662
+          },
+          {
+            "function": "std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+            "share": 0.0576
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.680332,
+      "speedup": null
+    }
+  }
+}

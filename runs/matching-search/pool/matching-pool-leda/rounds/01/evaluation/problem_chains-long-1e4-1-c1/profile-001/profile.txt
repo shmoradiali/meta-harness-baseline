@@ -1,0 +1,45 @@
+Where solver's time went (gperftools: 18 samples, 0.018 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   77.78%    0.014 s  leda::node_partition::root(int)   ./LEDA/graph/../../leda_shim.h:289
+   11.11%    0.002 s  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)   _mc_matching.cpp:176
+    5.56%    0.001 s  std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const   stl_vector.h:1273
+    5.56%    0.001 s  malloc   ??:?
+
+Total time by function (the function and everything it called):
+  100.00%    0.018 s  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)   _mc_matching.cpp:176
+  100.00%    0.018 s  (anonymous namespace)::work(void*)   main.cpp:83
+  100.00%    0.018 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.018 s  __clone   ??:?
+   77.78%    0.014 s  leda::node_partition::root(int)   ./LEDA/graph/../../leda_shim.h:289
+   72.22%    0.013 s  leda::node_partition::operator()(leda::node)   ./LEDA/graph/../../leda_shim.h:264
+   11.11%    0.002 s  shrink_path   _mc_matching.cpp:72
+    5.56%    0.001 s  std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const   stl_vector.h:1273
+    5.56%    0.001 s  leda::graph::opposite(leda::edge, leda::node) const   ./LEDA/graph/../../leda_shim.h:201
+    5.56%    0.001 s  leda::graph::opposite(leda::node, leda::edge) const   ./LEDA/graph/../../leda_shim.h:204
+    5.56%    0.001 s  leda::node_partition::union_blocks(leda::node, leda::node)   ./LEDA/graph/../../leda_shim.h:268
+    5.56%    0.001 s  malloc   ??:?
+    5.56%    0.001 s  operator new(unsigned long)   new_op.cc:50
+    5.56%    0.001 s  std::__new_allocator<int>::allocate(unsigned long, void const*)   new_allocator.h:162
+    5.56%    0.001 s  std::allocator<int>::allocate(unsigned long)   allocator.h:206
+    5.56%    0.001 s  std::allocator_traits<std::allocator<int> >::allocate(std::allocator<int>&, unsigned long)   alloc_traits.h:638
+    5.56%    0.001 s  std::_Vector_base<int, std::allocator<int> >::_M_allocate(unsigned long)   stl_vector.h:389
+    5.56%    0.001 s  void std::vector<int, std::allocator<int> >::_M_realloc_append<int const&>(int const&)   vector.tcc:580
+    5.56%    0.001 s  std::vector<int, std::allocator<int> >::push_back(int const&)   stl_vector.h:1417
+    5.56%    0.001 s  leda::node_slist::append(leda::node)   ./LEDA/graph/../../leda_shim.h:312
+
+Self time by source line:
+   33.33%    0.006 s  ./LEDA/graph/../../leda_shim.h:287  leda::node_partition::root(int)
+   22.22%    0.004 s  ./LEDA/graph/../../leda_shim.h:289  leda::node_partition::root(int)
+   22.22%    0.004 s  ./LEDA/graph/../../leda_shim.h:288  leda::node_partition::root(int)
+    5.56%    0.001 s  _mc_matching.cpp:213  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)
+    5.56%    0.001 s  _mc_matching.cpp:173  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)
+    5.56%    0.001 s  stl_vector.h:1273  std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const
+    5.56%    0.001 s  ??:?  malloc
+
+Call paths (outermost first):
+   72.22%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::node_partition::operator > leda::node_partition::root
+   11.11%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING
+    5.56%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::graph::opposite > leda::graph::opposite > std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[]
+    5.56%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > shrink_path > leda::node_partition::union_blocks > leda::node_partition::root
+    5.56%  std::vector<int, std::allocator<int> >::push_back > void std::vector<int, std::allocator<int> >::_M_realloc_append<int const&> > std::_Vector_base<int, std::allocator<int> >::_M_allocate > std::allocator_traits<std::allocator<int> >::allocate > std::allocator<int>::allocate > std::__new_allocator<int>::allocate > operator new > malloc

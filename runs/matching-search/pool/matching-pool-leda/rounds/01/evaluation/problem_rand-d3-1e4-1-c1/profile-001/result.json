@@ -1,0 +1,36 @@
+{
+  "status": "ok",
+  "seconds": 0.014736,
+  "user_seconds": 0.005803,
+  "sys_seconds": 0.004836,
+  "cpu_seconds": 0.010639,
+  "max_rss_mb": 12.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    12
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e4-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 29856,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 3,
+    "seconds": 0.003,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.6667
+      },
+      {
+        "function": "leda::graph::inout_begin(leda::node) const",
+        "share": 0.3333
+      }
+    ]
+  }
+}

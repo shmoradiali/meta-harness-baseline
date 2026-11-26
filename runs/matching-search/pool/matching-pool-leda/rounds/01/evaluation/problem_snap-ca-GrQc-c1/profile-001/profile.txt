@@ -1,0 +1,49 @@
+Where solver's time went (gperftools: 5 samples, 0.005 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   20.00%    0.001 s  (anonymous namespace)::work(void*)   main.cpp:73
+   20.00%    0.001 s  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)   _mc_matching.cpp:176
+   20.00%    0.001 s  leda::node_partition::root(int)   ./LEDA/graph/../../leda_shim.h:287
+   20.00%    0.001 s  __nss_database_lookup   ??:?
+   20.00%    0.001 s  __libc_free   ??:?
+
+Total time by function (the function and everything it called):
+  100.00%    0.005 s  (anonymous namespace)::work(void*)   main.cpp:73
+  100.00%    0.005 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.005 s  __clone   ??:?
+   60.00%    0.003 s  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)   _mc_matching.cpp:176
+   20.00%    0.001 s  leda::node_partition::root(int)   ./LEDA/graph/../../leda_shim.h:287
+   20.00%    0.001 s  leda::node_partition::operator()(leda::node)   ./LEDA/graph/../../leda_shim.h:264
+   20.00%    0.001 s  __nss_database_lookup   ??:?
+   20.00%    0.001 s  void std::_Construct<int, int const&>(int*, int const&)   stl_construct.h:133
+   20.00%    0.001 s  int* std::__do_uninit_fill_n<int*, unsigned long, int>(int*, unsigned long, int const&)   stl_uninitialized.h:492
+   20.00%    0.001 s  int* std::uninitialized_fill_n<int*, unsigned long, int>(int*, unsigned long, int const&)   stl_uninitialized.h:595
+   20.00%    0.001 s  int* std::__uninitialized_fill_n_a<int*, unsigned long, int, int>(int*, unsigned long, int const&, std::allocator<int>&)   stl_uninitialized.h:778
+   20.00%    0.001 s  std::vector<int, std::allocator<int> >::_M_fill_initialize(unsigned long, int const&)   stl_vector.h:1990
+   20.00%    0.001 s  std::vector<int, std::allocator<int> >::vector(unsigned long, int const&, std::allocator<int> const&)   stl_vector.h:592
+   20.00%    0.001 s  std::vector<int, std::allocator<int> >::_M_fill_assign(unsigned long, int const&)   vector.tcc:282
+   20.00%    0.001 s  std::vector<int, std::allocator<int> >::assign(unsigned long, int const&)   stl_vector.h:866
+   20.00%    0.001 s  leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)   LEDA/graph/../../leda_shim.h:179
+   20.00%    0.001 s  __libc_free   ??:?
+   20.00%    0.001 s  std::__new_allocator<int>::deallocate(int*, unsigned long)   new_allocator.h:183
+   20.00%    0.001 s  std::allocator<int>::deallocate(int*, unsigned long)   allocator.h:218
+   20.00%    0.001 s  std::allocator_traits<std::allocator<int> >::deallocate(std::allocator<int>&, int*, unsigned long)   alloc_traits.h:689
+   20.00%    0.001 s  std::_Vector_base<int, std::allocator<int> >::_M_deallocate(int*, unsigned long)   stl_vector.h:398
+   20.00%    0.001 s  std::vector<int, std::allocator<int> >::_Guard_alloc::~_Guard_alloc()   stl_vector.h:1873
+   20.00%    0.001 s  void std::vector<int, std::allocator<int> >::_M_realloc_append<int const&>(int const&)   vector.tcc:649
+   20.00%    0.001 s  std::vector<int, std::allocator<int> >::push_back(int const&)   stl_vector.h:1417
+   20.00%    0.001 s  leda::node_slist::append(leda::node)   ./LEDA/graph/../../leda_shim.h:312
+
+Self time by source line:
+   20.00%    0.001 s  main.cpp:73  (anonymous namespace)::work(void*)
+   20.00%    0.001 s  _mc_matching.cpp:176  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)
+   20.00%    0.001 s  ./LEDA/graph/../../leda_shim.h:287  leda::node_partition::root(int)
+   20.00%    0.001 s  ??:?  __nss_database_lookup
+   20.00%    0.001 s  ??:?  __libc_free
+
+Call paths (outermost first):
+   20.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*)
+   20.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING
+   20.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::node_partition::operator > leda::node_partition::root
+   20.00%  std::vector<int, std::allocator<int> >::_M_fill_assign > std::vector<int, std::allocator<int> >::vector > std::vector<int, std::allocator<int> >::_M_fill_initialize > int* std::__uninitialized_fill_n_a<int*, unsigned long, int, int> > int* std::uninitialized_fill_n<int*, unsigned long, int> > int* std::__do_uninit_fill_n<int*, unsigned long, int> > void std::_Construct<int, int const&> > __nss_database_lookup
+   20.00%  void std::vector<int, std::allocator<int> >::_M_realloc_append<int const&> > std::vector<int, std::allocator<int> >::_Guard_alloc::~_Guard_alloc > std::_Vector_base<int, std::allocator<int> >::_M_deallocate > std::_Vector_base<int, std::allocator<int> >::_M_deallocate > std::allocator_traits<std::allocator<int> >::deallocate > std::allocator<int>::deallocate > std::__new_allocator<int>::deallocate > __libc_free

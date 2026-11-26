@@ -1,7 +1,7 @@
 # Run index: runs/matching-search (flow search)
 
-Written 2026-11-26 23:33. Paused after round 7; next: round 8, Propose (proposal).
-Paths are relative to /home/jyonggang/meta-harness-code/runs/matching-search/rounds. Warnings: 4 (see the web UI).
+Written 2026-11-26 23:37. Running round 8, Propose (proposal).
+Paths are relative to /home/jyonggang/meta-harness-code/runs/matching-search/rounds. Warnings: 9 (see the web UI).
 
 ## Rounds
 | round | proposal | harness | build | evaluation | problems | runs | geomean_seconds | speedup | correct_rate | expected_seconds | expected_wall_seconds | seconds_total | solved | pass | wrong | limit_exceeded | crashes | cpu_rule | build_failures | max_rss_mb_max | set harness_to_evaluate | set speedup_base |

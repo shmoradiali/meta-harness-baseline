@@ -1,0 +1,22 @@
+Where solver's time went (gperftools: 2 samples, 0.002 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   50.00%    0.001 s  leda::node_partition::root(int)   ./LEDA/graph/../../leda_shim.h:288
+   50.00%    0.001 s  std::vector<int, std::allocator<int> >::operator[](unsigned long)   stl_vector.h:1254
+
+Total time by function (the function and everything it called):
+  100.00%    0.002 s  leda::node_partition::root(int)   ./LEDA/graph/../../leda_shim.h:288
+  100.00%    0.002 s  leda::node_partition::operator()(leda::node)   ./LEDA/graph/../../leda_shim.h:264
+  100.00%    0.002 s  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)   _mc_matching.cpp:176
+  100.00%    0.002 s  (anonymous namespace)::work(void*)   main.cpp:83
+  100.00%    0.002 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.002 s  __clone   ??:?
+   50.00%    0.001 s  std::vector<int, std::allocator<int> >::operator[](unsigned long)   stl_vector.h:1254
+
+Self time by source line:
+   50.00%    0.001 s  ./LEDA/graph/../../leda_shim.h:288  leda::node_partition::root(int)
+   50.00%    0.001 s  stl_vector.h:1254  std::vector<int, std::allocator<int> >::operator[](unsigned long)
+
+Call paths (outermost first):
+   50.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::node_partition::operator > leda::node_partition::root
+   50.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::node_partition::operator > leda::node_partition::root > std::vector<int, std::allocator<int> >::operator[]

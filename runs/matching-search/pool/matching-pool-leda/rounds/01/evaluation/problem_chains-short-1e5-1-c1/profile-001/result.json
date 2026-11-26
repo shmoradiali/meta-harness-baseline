@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 1.341777,
+  "user_seconds": 1.328377,
+  "sys_seconds": 0.008995,
+  "cpu_seconds": 1.337372,
+  "max_rss_mb": 16.5,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    15
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e5-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 151233,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 1330,
+    "seconds": 1.33,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.2504
+      },
+      {
+        "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+        "share": 0.2368
+      },
+      {
+        "function": "void leda::node_partition::split<leda::list<leda::node> >(leda::list<leda::node> const&)",
+        "share": 0.0789
+      },
+      {
+        "function": "std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()",
+        "share": 0.0632
+      },
+      {
+        "function": "leda::shrink_path(leda::node, leda::node, leda::node, leda::node_partition&, leda::node_array<leda::node>&, leda::node_array<leda::node>&, leda::node_array<leda::node>&, leda::node_array<leda::node>&, leda::node_slist&)",
+        "share": 0.0556
+      }
+    ]
+  }
+}

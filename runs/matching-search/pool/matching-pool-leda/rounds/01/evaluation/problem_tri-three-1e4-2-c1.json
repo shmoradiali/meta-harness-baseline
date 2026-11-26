@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "tri-three-1e4-2-c1",
+  "started": "2026-11-26T23:42:49+01:00",
+  "ended": "2026-11-26T23:42:49+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 2500 edges",
+        "size": 2500,
+        "n": 5001,
+        "m": 9999
+      },
+      "seconds": 0.015761,
+      "user_seconds": 0.008533,
+      "sys_seconds": 0.00474,
+      "cpu_seconds": 0.013273,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        12
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_tri-three-1e4-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.027234,
+      "user_seconds": 0.009112,
+      "sys_seconds": 0.014174,
+      "cpu_seconds": 0.023286,
+      "max_rss_mb": 12.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        12
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_tri-three-1e4-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 6,
+        "seconds": 0.006,
+        "top": [
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.3333
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.1667
+          },
+          {
+            "function": "void std::__detail::__to_chars_10_impl<unsigned int>(char*, unsigned int, unsigned int)",
+            "share": 0.1667
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.1667
+          },
+          {
+            "function": "_dl_deallocate_tls",
+            "share": 0.1667
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.013273,
+      "speedup": null
+    }
+  }
+}

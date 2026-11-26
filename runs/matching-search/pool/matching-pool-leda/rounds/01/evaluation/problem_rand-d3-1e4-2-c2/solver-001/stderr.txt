@@ -1,0 +1,1 @@
+solver: 3092 edges

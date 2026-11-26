@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-ca-GrQc-c1",
+  "started": "2026-11-26T23:42:37+01:00",
+  "ended": "2026-11-26T23:42:38+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 2329 edges",
+        "size": 2329,
+        "n": 5242,
+        "m": 14484
+      },
+      "seconds": 0.015838,
+      "user_seconds": 0.005172,
+      "sys_seconds": 0.007758,
+      "cpu_seconds": 0.01293,
+      "max_rss_mb": 7.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        14
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_snap-ca-GrQc-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.026587,
+      "user_seconds": 0.011429,
+      "sys_seconds": 0.011429,
+      "cpu_seconds": 0.022858,
+      "max_rss_mb": 12.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        14
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_snap-ca-GrQc-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 5,
+        "seconds": 0.005,
+        "top": [
+          {
+            "function": "(anonymous namespace)::work(void*)",
+            "share": 0.2
+          },
+          {
+            "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+            "share": 0.2
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.2
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.2
+          },
+          {
+            "function": "__libc_free",
+            "share": 0.2
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.01293,
+      "speedup": null
+    }
+  }
+}

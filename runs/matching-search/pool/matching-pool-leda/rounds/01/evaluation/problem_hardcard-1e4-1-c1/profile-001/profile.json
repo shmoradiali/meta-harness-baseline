@@ -1,0 +1,114 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 2,
+  "self": [
+    {
+      "function": "std::vector<double, std::allocator<double> >::operator[](unsigned long)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "__nss_database_lookup",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "total": [
+    {
+      "function": "pthread_condattr_setpshared",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "__clone",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "std::vector<double, std::allocator<double> >::operator[](unsigned long)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "leda::node_array<double>::operator[](leda::node)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "./LEDA/graph/../../leda_shim.h:232"
+    },
+    {
+      "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "_mc_matching.cpp:194"
+    },
+    {
+      "function": "(anonymous namespace)::work(void*)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "main.cpp:83"
+    },
+    {
+      "function": "__nss_database_lookup",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "memchr",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "string.h:102"
+    },
+    {
+      "function": "work",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "main.cpp:61"
+    }
+  ],
+  "lines": [
+    {
+      "line": "stl_vector.h:1254  std::vector<double, std::allocator<double> >::operator[](unsigned long)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001
+    },
+    {
+      "line": "??:?  __nss_database_lookup",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::node_array<double>::operator[] > std::vector<double, std::allocator<double> >::operator[]",
+      "samples": 1,
+      "share": 0.5
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > work > memchr > __nss_database_lookup",
+      "samples": 1,
+      "share": 0.5
+    }
+  ],
+  "seconds": 0.002,
+  "sample_seconds": 0.001
+}

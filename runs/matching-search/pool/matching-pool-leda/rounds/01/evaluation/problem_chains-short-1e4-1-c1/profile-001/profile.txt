@@ -1,0 +1,51 @@
+Where solver's time went (gperftools: 26 samples, 0.026 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   69.23%    0.018 s  leda::node_partition::root(int)   ./LEDA/graph/../../leda_shim.h:288
+   15.38%    0.004 s  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)   _mc_matching.cpp:176
+    3.85%    0.001 s  std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const   stl_vector.h:1273
+    3.85%    0.001 s  leda::graph::inout_end(leda::node) const   ./LEDA/graph/../../leda_shim.h:213
+    3.85%    0.001 s  leda::graph::opposite(leda::edge, leda::node) const   ./LEDA/graph/../../leda_shim.h:201
+    3.85%    0.001 s  __nss_database_lookup   ??:?
+
+Total time by function (the function and everything it called):
+  100.00%    0.026 s  (anonymous namespace)::work(void*)   main.cpp:83
+  100.00%    0.026 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.026 s  __clone   ??:?
+   96.15%    0.025 s  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)   _mc_matching.cpp:176
+   69.23%    0.018 s  leda::node_partition::root(int)   ./LEDA/graph/../../leda_shim.h:288
+   69.23%    0.018 s  leda::node_partition::operator()(leda::node)   ./LEDA/graph/../../leda_shim.h:264
+    7.69%    0.002 s  leda::graph::opposite(leda::edge, leda::node) const   ./LEDA/graph/../../leda_shim.h:201
+    7.69%    0.002 s  leda::graph::opposite(leda::node, leda::edge) const   ./LEDA/graph/../../leda_shim.h:204
+    3.85%    0.001 s  std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const   stl_vector.h:1273
+    3.85%    0.001 s  leda::graph::inout_end(leda::node) const   ./LEDA/graph/../../leda_shim.h:213
+    3.85%    0.001 s  __nss_database_lookup   ??:?
+    3.85%    0.001 s  void std::_Construct<int, int const&>(int*, int const&)   stl_construct.h:133
+    3.85%    0.001 s  int* std::__do_uninit_fill_n<int*, unsigned long, int>(int*, unsigned long, int const&)   stl_uninitialized.h:492
+    3.85%    0.001 s  int* std::uninitialized_fill_n<int*, unsigned long, int>(int*, unsigned long, int const&)   stl_uninitialized.h:595
+    3.85%    0.001 s  int* std::__uninitialized_fill_n_a<int*, unsigned long, int, int>(int*, unsigned long, int const&, std::allocator<int>&)   stl_uninitialized.h:778
+    3.85%    0.001 s  std::vector<int, std::allocator<int> >::_M_fill_initialize(unsigned long, int const&)   stl_vector.h:1990
+    3.85%    0.001 s  std::vector<int, std::allocator<int> >::vector(unsigned long, int const&, std::allocator<int> const&)   stl_vector.h:592
+    3.85%    0.001 s  std::vector<int, std::allocator<int> >::_M_fill_assign(unsigned long, int const&)   vector.tcc:282
+    3.85%    0.001 s  std::vector<int, std::allocator<int> >::assign(unsigned long, int const&)   stl_vector.h:866
+    3.85%    0.001 s  leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)   LEDA/graph/../../leda_shim.h:185
+
+Self time by source line:
+   57.69%    0.015 s  ./LEDA/graph/../../leda_shim.h:288  leda::node_partition::root(int)
+    7.69%    0.002 s  ./LEDA/graph/../../leda_shim.h:289  leda::node_partition::root(int)
+    7.69%    0.002 s  _mc_matching.cpp:173  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)
+    3.85%    0.001 s  _mc_matching.cpp:176  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)
+    3.85%    0.001 s  _mc_matching.cpp:210  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)
+    3.85%    0.001 s  stl_vector.h:1273  std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const
+    3.85%    0.001 s  ./LEDA/graph/../../leda_shim.h:287  leda::node_partition::root(int)
+    3.85%    0.001 s  ./LEDA/graph/../../leda_shim.h:213  leda::graph::inout_end(leda::node) const
+    3.85%    0.001 s  ./LEDA/graph/../../leda_shim.h:202  leda::graph::opposite(leda::edge, leda::node) const
+    3.85%    0.001 s  ??:?  __nss_database_lookup
+
+Call paths (outermost first):
+   69.23%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::node_partition::operator > leda::node_partition::root
+   15.38%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING
+    3.85%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::graph::opposite > leda::graph::opposite > std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[]
+    3.85%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::graph::inout_end
+    3.85%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::graph::opposite > leda::graph::opposite
+    3.85%  std::vector<int, std::allocator<int> >::_M_fill_assign > std::vector<int, std::allocator<int> >::vector > std::vector<int, std::allocator<int> >::_M_fill_initialize > int* std::__uninitialized_fill_n_a<int*, unsigned long, int, int> > int* std::uninitialized_fill_n<int*, unsigned long, int> > int* std::__do_uninit_fill_n<int*, unsigned long, int> > void std::_Construct<int, int const&> > __nss_database_lookup

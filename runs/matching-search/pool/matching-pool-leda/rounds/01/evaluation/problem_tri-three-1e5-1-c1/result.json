@@ -1,0 +1,52 @@
+{
+  "id": "tri-three-1e5-1-c1",
+  "problem": "tri-three-1e5-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.031704,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.034391,
+  "cpu_seconds": 0.031704,
+  "max_rss_mb": 10.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 25000 edges",
+    "size": 25000,
+    "n": 50001,
+    "m": 99999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 21,
+    "seconds": 0.021,
+    "top": [
+      {
+        "function": "(anonymous namespace)::number(char const*&, char const*)",
+        "share": 0.1905
+      },
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.1905
+      },
+      {
+        "function": "leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+        "share": 0.0952
+      },
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.0952
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.0952
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_tri-three-1e5-1-c1/solver-001"
+}

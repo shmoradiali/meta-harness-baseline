@@ -1,0 +1,25 @@
+{
+  "id": "chains-short-1e4-1-c2",
+  "problem": "chains-short-1e4-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.040963,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.043253,
+  "cpu_seconds": 0.040963,
+  "max_rss_mb": 7.4,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 1404 edges",
+    "size": 1404,
+    "n": 2808,
+    "m": 10088
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_chains-short-1e4-1-c2/solver-001"
+}

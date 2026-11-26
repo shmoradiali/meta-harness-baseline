@@ -1,0 +1,52 @@
+{
+  "id": "grid-d3-1e6-2-c1",
+  "problem": "grid-d3-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.372307,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.374804,
+  "cpu_seconds": 0.372307,
+  "max_rss_mb": 73.2,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 330879 edges",
+    "size": 330879,
+    "n": 665856,
+    "m": 996833
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 361,
+    "seconds": 0.361,
+    "top": [
+      {
+        "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+        "share": 0.1468
+      },
+      {
+        "function": "std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+        "share": 0.1219
+      },
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.1136
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1053
+      },
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.097
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/pool/matching-pool-leda/rounds/01/evaluation/problem_grid-d3-1e6-2-c1/solver-001"
+}

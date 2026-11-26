@@ -216,7 +216,10 @@ The search (`workflows/matching-search.yaml`, from 2026-11-25):
 - Claude Fable 5.2 at effort max proposes a program each round, for 10 rounds. There is no
   guarantee check.
 - It starts from the four base programs, which it reads together with their records on the same
-  instances (`workflows/matching-pool-NAME.yaml`, `runs/matching-pool-NAME`).
+  instances (`workflows/matching-pool-NAME.yaml`; their runs are inside the search's run folder,
+  `runs/matching-search/pool/matching-pool-NAME`). A fifth, `seeds/matching-leda` (the LEDA library's
+  `MAX_CARD_MATCHING`, LEDA 7.0's `_mc_matching.c` on the LEDA stand-in), is evaluated the same way for the
+  comparisons: the proposer does not read it, and the speedups' base leaves it out.
 - It is scored on the 58 graphs of 10⁴ to 10⁶ edges (`train-matching-58/`). The 18 graphs of 10⁷
   edges are kept for a later test set.
 - Speedups are over the best base program on each instance.

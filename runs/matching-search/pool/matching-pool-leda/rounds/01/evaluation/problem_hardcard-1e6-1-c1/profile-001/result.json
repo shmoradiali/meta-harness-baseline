@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.122567,
+  "user_seconds": 0.082081,
+  "sys_seconds": 0.035467,
+  "cpu_seconds": 0.117548,
+  "max_rss_mb": 31.6,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    12
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e6-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 9527,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 99,
+    "seconds": 0.099,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.1414
+      },
+      {
+        "function": "(anonymous namespace)::number(char const*&, char const*)",
+        "share": 0.1111
+      },
+      {
+        "function": "char* std::__do_uninit_copy<std::move_iterator<char*>, std::move_iterator<char*>, char*>(std::move_iterator<char*>, std::move_iterator<char*>, char*)",
+        "share": 0.101
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.0909
+      },
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.0909
+      }
+    ]
+  }
+}

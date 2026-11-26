@@ -11,3 +11,15 @@ Warning: Claude Code refused 1 action of the proposer: 1 Bash command. The sessi
   building /home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/harness in /home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/build/build-001/program
 Paused after round 7, as planned. Continue goes on with round 8. (/home/jyonggang/meta-harness-code/runs/matching-search)
 To continue: run.py search --config workflows/matching-search.yaml (or Continue in the web UI).
+Note: the workflow file changed since the copy 20261125-183353 (private/workflow/):
+  folders.pool_records_fable: ../runs/matching-pool-fable/rounds -> ../runs/matching-search/pool/matching-pool-fable/rounds
+  folders.pool_records_fable_heur: ../runs/matching-pool-fable-heur/rounds -> ../runs/matching-search/pool/matching-pool-fable-heur/rounds
+  folders.pool_records_gabow: ../runs/matching-pool-gabow/rounds -> ../runs/matching-search/pool/matching-pool-gabow/rounds
+  folders.pool_records_revised: ../runs/matching-pool-revised/rounds -> ../runs/matching-search/pool/matching-pool-revised/rounds
+  folders.pool_records_leda: added (../runs/matching-search/pool/matching-pool-leda/rounds)
+Finished steps keep what they ran with; the steps still to run use the file as it is now.
+Warning: folders.pool_records_fable is inside folders.run: keep the folders separate
+Warning: folders.pool_records_fable_heur is inside folders.run: keep the folders separate
+Warning: folders.pool_records_gabow is inside folders.run: keep the folders separate
+Warning: folders.pool_records_revised is inside folders.run: keep the folders separate
+Warning: folders.pool_records_leda is inside folders.run: keep the folders separate

@@ -1,0 +1,24 @@
+Where solver's time went (gperftools: 3 samples, 0.003 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   66.67%    0.002 s  leda::node_partition::root(int)   ./LEDA/graph/../../leda_shim.h:288
+   33.33%    0.001 s  leda::graph::opposite(leda::edge, leda::node) const   ./LEDA/graph/../../leda_shim.h:202
+
+Total time by function (the function and everything it called):
+  100.00%    0.003 s  leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)   _mc_matching.cpp:176
+  100.00%    0.003 s  (anonymous namespace)::work(void*)   main.cpp:83
+  100.00%    0.003 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.003 s  __clone   ??:?
+   66.67%    0.002 s  leda::node_partition::root(int)   ./LEDA/graph/../../leda_shim.h:288
+   66.67%    0.002 s  leda::node_partition::operator()(leda::node)   ./LEDA/graph/../../leda_shim.h:264
+   33.33%    0.001 s  leda::graph::opposite(leda::edge, leda::node) const   ./LEDA/graph/../../leda_shim.h:202
+   33.33%    0.001 s  leda::graph::opposite(leda::node, leda::edge) const   ./LEDA/graph/../../leda_shim.h:204
+
+Self time by source line:
+   33.33%    0.001 s  ./LEDA/graph/../../leda_shim.h:288  leda::node_partition::root(int)
+   33.33%    0.001 s  ./LEDA/graph/../../leda_shim.h:202  leda::graph::opposite(leda::edge, leda::node) const
+   33.33%    0.001 s  ./LEDA/graph/../../leda_shim.h:287  leda::node_partition::root(int)
+
+Call paths (outermost first):
+   66.67%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::node_partition::operator > leda::node_partition::root
+   33.33%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::MAX_CARD_MATCHING > leda::graph::opposite > leda::graph::opposite

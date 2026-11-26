@@ -1,0 +1,44 @@
+{
+  "status": "ok",
+  "seconds": 0.041656,
+  "user_seconds": 0.021403,
+  "sys_seconds": 0.014593,
+  "cpu_seconds": 0.035996,
+  "max_rss_mb": 12.8,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    15
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e4-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 17057,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 18,
+    "seconds": 0.018,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.7778
+      },
+      {
+        "function": "leda::MAX_CARD_MATCHING(leda::graph const&, leda::node_array<int>&, int)",
+        "share": 0.1111
+      },
+      {
+        "function": "std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+        "share": 0.0556
+      },
+      {
+        "function": "malloc",
+        "share": 0.0556
+      }
+    ]
+  }
+}
