@@ -160,7 +160,9 @@ async function readPoolProgram(member) {
   const base = from ? from.replace(/\/src\/?$/, '') : null;
   const notes = [];
   if (base && base !== from) {
-    for (const name of ['README.md', 'NOTES.md']) {
+    // (only the files that are there: no request for a NOTES.md that a seed does not have)
+    const present = new Set((await listing(base)).filter((item) => !item.dir).map((item) => item.name));
+    for (const name of ['README.md', 'NOTES.md'].filter((item) => present.has(item))) {
       const text = await readText(`${base}/${name}`);
       if (text) notes.push({ name, text });
     }
@@ -518,7 +520,8 @@ function drawPoolDetail() {
     + (Number.isFinite(summary.expected_seconds) ? ` · ${secondsText(summary.expected_seconds)} per instance` : '') : null;
   replace(root.head,
     h('div', { class: 'spread' },
-      h('div', { class: 'row' }, h('h2', null, `Pool program: ${member.label}`), badge('pool', 'info')),
+      h('div', { class: 'row' }, h('h2', null, `${member.read === false ? 'Compared program' : 'Pool program'}: ${member.label}`),
+        badge(member.read === false ? 'compared: the search does not read it' : 'pool', 'info')),
       h('div', { class: 'row' }, button({ label: 'Compare', icon: 'grid', small: true,
         tip: 'Show its running time beside the other programs\', instance by instance.', onClick: () => setView('compare') }))),
     kv([['Time', time ? h('span', { tip: figuresTip(summary) }, time) : null],
@@ -626,8 +629,8 @@ function poolItem(member) {
   const words = summary ? [Number.isFinite(summary.geomean_seconds) ? `${secondsText(summary.geomean_seconds)} geomean` : '',
     Number.isFinite(summary.correct_rate) ? `${percentText(summary.correct_rate)} correct` : ''].filter(Boolean).join(' · ') : 'not evaluated';
   return h('button', { type: 'button', class: 'list-item', 'aria-pressed': String(member.key === selected), dataset: { focus: 'pool-' + member.name },
-    tip: `Show the pool program ${member.label}: round ${member.entry.round} of ${member.name}.`, onclick: () => select(member.key) },
-  h('div', { class: 'spread' }, h('strong', null, member.label), badge('pool', 'info')),
+    tip: `Show the ${member.read === false ? 'compared' : 'pool'} program ${member.label}: round ${member.entry.round} of ${member.name}.`, onclick: () => select(member.key) },
+  h('div', { class: 'spread' }, h('strong', null, member.label), badge(member.read === false ? 'compared' : 'pool', 'info')),
   h('span', { class: 'tiny muted' }, words));
 }
 
@@ -638,7 +641,11 @@ function drawList() {
   const first = (index.rounds || []).find((entry) => entry.round === 1);
   const { review } = reviewSteps(outline());
   const heading = (text) => h('p', { class: 'tiny muted', style: { margin: '6px 2px 0' } }, text);
-  replace(root.list, pool.length ? [heading('Pool: the programs the search starts from'), pool.map(poolItem), heading('Rounds')] : null,
+  const proper = pool.filter((member) => member.read !== false);
+  const compared = pool.filter((member) => member.read === false);
+  replace(root.list, proper.length ? [heading('Pool: the programs the search starts from'), proper.map(poolItem)] : null,
+    compared.length ? [heading('Also compared (the search does not read them)'), compared.map(poolItem)] : null,
+    pool.length ? heading('Rounds') : null,
     rounds.length ? [...rounds].reverse().map((entry) => {
     const summary = Object.values(entry.summary || {})[0] || null;
     return h('button', { type: 'button', class: 'list-item', 'aria-pressed': String(entry.round === selected), dataset: { focus: 'round-' + entry.round },
@@ -700,7 +707,8 @@ function drawSwitcher() {
 // The Compare view: the pool programs and every evaluated round, drawn again only when their figures changed.
 function drawCompare(force) {
   const programs = [
-    ...pool.map((member) => ({ key: member.key, label: member.label, group: 'pool', title: `the pool program ${member.label} (round ${member.entry.round} of ${member.name})`,
+    ...pool.map((member) => ({ key: member.key, label: member.label, group: member.read === false ? 'reference' : 'pool',
+      title: `${member.read === false ? 'the compared program' : 'the pool program'} ${member.label} (round ${member.entry.round} of ${member.name})`,
       figures: figuresOf(member.index, member.entry.round) })),
     ...((index && index.rounds) || []).map((entry) => ({ key: `round:${entry.round}`, label: `Round ${entry.round}`, group: 'round',
       title: `round ${entry.round}'s program`, figures: figuresOf(index, entry.round) })),
@@ -780,7 +788,7 @@ export async function render(container, params) {
   root.split = h('div', { class: 'split' }, root.list, h('div', { class: 'card stack' }, root.detail));
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Programs'),
-      h('p', null, 'The program every round evaluated, and the pool programs the search starts from (round 1 of runs of their own): build.sh and its sources, '
+      h('p', null, 'The program every round evaluated, the pool programs the search starts from, and programs only compared with them (each round 1 of a run of its own): build.sh and its sources, '
         + 'frozen in the records (rounds/NN/harness/) and built once a round. Compare shows the chosen programs\' running time on every instance side by side; '
         + 'one by one, each program\'s build, where its running time went, its rationale or notes, and its calls.')),
       root.switcher),

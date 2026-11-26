@@ -127,36 +127,53 @@ function swatch(slot, size = 12) {
 }
 
 // ------------------------------------------------------------------ the chosen programs
-// The choice is remembered per workflow file: [[key, slot], ...]. Each chosen program keeps its slot (its colour and
-// shape) until it is unchosen; a newly chosen one takes the lowest free slot.
+// The choice is remembered per workflow file: { chosen: [[key, slot], ...], seen: [keys] }. Each chosen program keeps its
+// slot (its colour and shape) until it is unchosen; a newly chosen one takes the lowest free slot. A pool or compared
+// program the page has not offered before (seen) is chosen once, when a slot is free: a run added to the comparison
+// shows without a click.
 const storeKey = (config) => `mh-compare:${config || ''}`;
 
 function recall(config) {
   try {
     const raw = JSON.parse(localStorage.getItem(storeKey(config)) || 'null');
-    return Array.isArray(raw) ? new Map(raw.filter((pair) => Array.isArray(pair) && pair.length === 2)) : null;
+    const pairs = Array.isArray(raw) ? raw : raw && Array.isArray(raw.chosen) ? raw.chosen : null;
+    if (!pairs) return null;
+    const chosen = new Map(pairs.filter((pair) => Array.isArray(pair) && pair.length === 2));
+    // (the older form, the pairs alone, saw what it chose)
+    const seen = new Set(Array.isArray(raw) ? [...chosen.keys()] : raw.seen || []);
+    return { chosen, seen };
   } catch (error) {
     return null;
   }
 }
 
-function remember(config, chosen) {
-  try { localStorage.setItem(storeKey(config), JSON.stringify([...chosen.entries()])); } catch (error) { /* private mode */ }
+function remember(config, chosen, seen) {
+  try { localStorage.setItem(storeKey(config), JSON.stringify({ chosen: [...chosen.entries()], seen: [...seen] })); } catch (error) { /* private mode */ }
 }
 
 // ------------------------------------------------------------------ the Compare view
-// programs: [{key, label, group ('pool' or 'round'), title, figures (figuresOf)}], in the order the chips list them.
+// programs: [{key, label, group ('pool', 'reference' (only compared) or 'round'), title, figures (figuresOf)}], in the
+// order the chips list them.
 export function compareView({ config, programs }) {
   const usable = programs.filter((program) => program.figures);
-  let chosen = recall(config);
+  const recalled = recall(config);
+  let chosen = recalled ? recalled.chosen : null;
+  const seen = recalled ? recalled.seen : new Set();
+  const freeSlot = () => [...Array(MAX).keys()].find((slot) => ![...chosen.values()].includes(slot));
   if (!chosen) {
-    // First visit: every pool program and the newest evaluated round.
+    // First visit: every pool and compared program, and the newest evaluated round.
     chosen = new Map();
     const rounds = usable.filter((program) => program.group === 'round');
-    [...usable.filter((program) => program.group === 'pool'), rounds[rounds.length - 1]].filter(Boolean).slice(0, MAX)
+    [...usable.filter((program) => program.group !== 'round'), rounds[rounds.length - 1]].filter(Boolean).slice(0, MAX)
       .forEach((program, slot) => chosen.set(program.key, slot));
   }
   for (const key of [...chosen.keys()]) if (!usable.some((program) => program.key === key)) chosen.delete(key);
+  // A pool or compared program new to this page is chosen once, while a slot is free.
+  for (const program of usable) {
+    if (program.group !== 'round' && !seen.has(program.key) && !chosen.has(program.key) && chosen.size < MAX) chosen.set(program.key, freeSlot());
+  }
+  usable.forEach((program) => seen.add(program.key));
+  remember(config, chosen, seen);
   let asTable = false;
   const picks = h('div', { class: 'compare-groups' });
   const body = h('div');
@@ -164,19 +181,18 @@ export function compareView({ config, programs }) {
   const toggle = button({ label: 'Table', icon: 'table', small: true, kind: 'ghost', tip: 'Switch between the chart and a table of the same numbers.',
     onClick: () => { asTable = !asTable; draw(); } });
 
-  const freeSlot = () => [...Array(MAX).keys()].find((slot) => ![...chosen.values()].includes(slot));
   const flip = (program) => {
     if (chosen.has(program.key)) chosen.delete(program.key);
     else if (chosen.size >= MAX) { toast(`At most ${MAX} programs at once: unselect one first.`, 'warn'); return; }
     else chosen.set(program.key, freeSlot());
-    remember(config, chosen);
+    remember(config, chosen, seen);
     draw();
   };
 
   const draw = () => {
     toggle.setAttribute('aria-pressed', String(asTable));
     replace(controls, axisSwitch(draw), toggle);
-    const groups = [['pool', 'Pool'], ['round', 'Rounds']].map(([group, name]) => {
+    const groups = [['pool', 'Pool'], ['reference', 'Also compared'], ['round', 'Rounds']].map(([group, name]) => {
       const members = usable.filter((program) => program.group === group);
       if (!members.length) return null;
       return h('div', { class: 'compare-group' }, h('span', { class: 'label' }, name), members.map((program) => {
@@ -352,12 +368,15 @@ export function trajectoryView({ index, pool = [], planned = 0 }) {
   if (!points.length) return null;
   let best = Infinity;
   points.forEach((point) => { best = Math.min(best, point.geomean); point.best = best; });
-  // The references: each pool program's score, and that of the best pool program on each instance (its scored times).
+  // The references: each pool or compared program's score, and that of the best pool program on each instance (its scored
+  // times; of the pool proper, which the search's speedups compare with, not of the programs only compared).
   const members = pool.map((member) => ({ member, figures: figuresOf(member.index, member.entry.round) })).filter((item) => item.figures);
-  const references = members.map((item) => ({ label: item.member.label, value: item.figures.geomean })).filter((item) => Number.isFinite(item.value));
-  if (members.length > 1) {
-    const ids = [...new Set(members.flatMap((item) => Object.keys(item.figures.scored)))];
-    const mins = ids.map((id) => Math.min(...members.map((item) => item.figures.scored[id]).filter(Number.isFinite))).filter((value) => Number.isFinite(value) && value > 0);
+  const references = members.map((item) => ({ label: item.member.read === false ? `${item.member.label} (compared)` : item.member.label, value: item.figures.geomean }))
+    .filter((item) => Number.isFinite(item.value));
+  const proper = members.filter((item) => item.member.read !== false);
+  if (proper.length > 1) {
+    const ids = [...new Set(proper.flatMap((item) => Object.keys(item.figures.scored)))];
+    const mins = ids.map((id) => Math.min(...proper.map((item) => item.figures.scored[id]).filter(Number.isFinite))).filter((value) => Number.isFinite(value) && value > 0);
     if (mins.length) references.push({ label: 'pool best', value: Math.exp(mins.reduce((sum, value) => sum + Math.log(value), 0) / mins.length), best: true });
   }
   let asTable = false;

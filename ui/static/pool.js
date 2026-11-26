@@ -15,11 +15,22 @@ async function readJson(path) {
   }
 }
 
-// [{key, run, name, label, config, index, entry}]: key 'pool:<run folder>', name the run folder's name, label that name
-// without the prefix the pool's names share (matching-pool-fable -> fable), config the run's workflow file, index its
-// /api/rounds answer, entry its round 1 (else its first round). `index` is the search's own /api/rounds answer.
+// What the workflow's steps read (their reads formulas), in one text: a compared run whose folder a step reads is in the
+// pool (the search's proposer reads its records); one that no step reads is only compared (matching-search.yaml's
+// pool_records_leda, the LEDA library's matching: beside the pool in the pages, but not the search's reference).
+function readsText() {
+  const steps = (outline() || {}).steps || [];
+  return steps.flatMap((step) => (step.fields || []).filter((field) => field.key === 'reads')
+    .flatMap((field) => (Array.isArray(field.value) ? field.value : [field.value]))).join('\n');
+}
+
+// [{key, run, name, label, config, index, entry, read}]: key 'pool:<run folder>', name the run folder's name, label that
+// name without the prefix the pool's names share (matching-pool-fable -> fable), config the run's workflow file, index its
+// /api/rounds answer, entry its round 1 (else its first round), read whether a step reads it (the pool proper) or not (a
+// run only compared). `index` is the search's own /api/rounds answer.
 export async function loadPool(index) {
   const fields = (((outline() || {}).sections || {}).folders || {}).fields || [];
+  const reads = readsText();
   const own = String((index && index.rounds_folder) || '').replace(/\/+$/, '');
   const found = [];
   for (const field of fields) {
@@ -33,7 +44,8 @@ export async function loadPool(index) {
     try {
       const answer = await get('/api/rounds', { config });
       const entry = (answer.rounds || []).find((item) => item.round === 1) || (answer.rounds || [])[0];
-      if (entry) found.push({ key: `pool:${run}`, run, name: run.split('/').pop(), config, index: answer, entry });
+      const read = new RegExp(`\\bfolders\\.${field.key}\\b`).test(reads);
+      if (entry) found.push({ key: `pool:${run}`, run, name: run.split('/').pop(), config, index: answer, entry, read });
     } catch (error) { /* a run the page cannot read is left out */ }
   }
   const names = found.map((item) => item.name);
