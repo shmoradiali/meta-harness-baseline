@@ -187,6 +187,45 @@ cleaned on 2026-10-31 before round 2), and a run sees its instance only as a cop
 `/input/graph.sp`. `datasets/negsssp/README.md` gives their sources and recipes. The graphs are built (deterministic, checked against
 `MANIFEST.json`) and never tracked; the cards are.
 
+## Maximum cardinality matching (from 2026-11-25)
+
+A second task: a maximum matching in a general (not necessarily bipartite) graph. The statement is
+`datasets/matching/README-instances.md` (input in the DIMACS edge format, output `matching K` and
+the K pairs); the instances and the checker (which needs no reference: Berge's theorem with one
+Edmonds search) are in `datasets/matching/` (README.md there: the First DIMACS Implementation
+Challenge's generators, Huang and Stein's grids, the companion page's chain graphs and SNAP
+graphs), built into `data-matching/` and `train-matching/` (22 instances at m about 10⁶) by
+`python3 -I datasets/matching/build.py`. Three base programs, each the round 1 of a run of its own
+(`workflows/matching-NAME.yaml`, `runs/matching-NAME`), all for Mehlhorn and Nobahari's "Gabow's
+O(√n m) Maximum Cardinality Matching Algorithm, Revisited" (main.pdf):
+
+- `seeds/matching-fable`: written by Claude Fable 5.2 at effort max from the paper alone, told to
+  implement exactly its algorithm;
+- `seeds/matching-gabow`: Ansaripour, Danaei and Mehlhorn's implementation of Gabow's original
+  algorithm (arXiv:2409.14849), from the paper's companion page;
+- `seeds/matching-revised`: the authors' implementation of the revised algorithm, from the same
+  page.
+
+The last two are LEDA code, compiled unchanged against a small LEDA stand-in (`leda_shim.h`).
+`seeds/matching-fable-heur` is a fourth base program: Fable's program with the two heuristics of the
+authors' implementations added (a greedy initial matching, and one search per free vertex at the
+end), so that their effect shows apart. The `matching-NAME` workflows evaluate round 1 only, with no
+proposer. `reports/2026-11-25-matching-llm-experiment/` is the report on the first three base programs.
+
+The search (`workflows/matching-search.yaml`, from 2026-11-25):
+- Claude Fable 5.2 at effort max proposes a program each round, for 10 rounds. There is no
+  guarantee check.
+- It starts from the four base programs, which it reads together with their records on the same
+  instances (`workflows/matching-pool-NAME.yaml`, `runs/matching-pool-NAME`).
+- It is scored on the 58 graphs of 10⁴ to 10⁶ edges (`train-matching-58/`). The 18 graphs of 10⁷
+  edges are kept for a later test set.
+- Speedups are over the best base program on each instance.
+- Limits are those of the negative-weight search: 300 s per run, 1 core, k = 3, 4 runs at once,
+  CPU time scored.
+
+Results: the runs' records are in git, apart from graphs, scratch folders and built programs.
+`runs/README.md` lists every run with its figures and says how to read them.
+
 ## Limits and settings
 
 | setting | value | what it does |

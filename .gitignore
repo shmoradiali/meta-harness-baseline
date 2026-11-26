@@ -38,6 +38,7 @@ node_modules/
 
 # --- Workflow files: the shipped one only (workflow.local.yaml is yours and stays out) -----------
 !/workflows/workflow.yaml
+!/workflows/matching-*.yaml
 
 # --- The programs' toolchain: the installer and its README (the toolchain itself is built outside
 # the repository, in ~/.local/share/mhc-toolchain) ------------------------------------------------
@@ -70,10 +71,32 @@ node_modules/
 /data/README.md
 /papers/*
 !/papers/.gitkeep
+# The matching search's related work (2026-11-25): the index tracked, the papers not.
+/papers-matching/*
+!/papers-matching/index.md
 /memory/*
 !/memory/.gitkeep
 /runs/*
 !/runs/.gitkeep
+# The runs' records are pushed (2026-11-26, the user's choice: whoever pulls has the experiments' history; runs/README.md
+# lists them): every run folder with its rounds/ (each round's program, rationale, proposer calls, build log, and every
+# run's result, profile and output head), its private/ records, run.json, now.json and logs, and the console logs beside
+# them. Left out, as scratch or as what the records rebuild: the proposers' working folders, the checkers' ones, the
+# built programs (build/build-NNN/program/ and every binary named solver or solver-dynamic), graph files and the lock.
+!/runs/README.md
+!/runs/*.console.log
+!/runs/*/
+!/runs/*/**
+/runs/*/workspace/
+/runs/*/.lock
+/runs/*/rounds/*/build/build-*/program/
+/runs/*/rounds/*/guarantee*/workspace/
+/runs/**/solver
+/runs/**/solver-dynamic
+/runs/**/*.sp
+/runs/**/*.edge
+/runs/**/*.gr
+/runs/**/*.out
 /seeds/*
 !/seeds/.gitkeep
 /datasets/*
@@ -89,6 +112,29 @@ node_modules/
 !/datasets/negsssp/splib/**
 # Never tracked: the generators and the checker built from these sources.
 /datasets/negsssp/bin/
+
+# Maximum matching (2026-11-25): the instances' cards (train-matching/, data-matching/; the graphs
+# *.edge and the SNAP downloads are never tracked), the dataset's sources, and the base programs.
+/train-matching/*
+!/train-matching/*.md
+/train-matching/README.md
+/data-matching/*
+!/data-matching/*.md
+/data-matching/README.md
+# The search's 58 instances (2026-11-25, every graph of 10^4..10^6 edges; the 10^7 ones are kept
+# for a later test set): cards tracked, graphs never.
+/train-matching-58/*
+!/train-matching-58/*.md
+/train-matching-58/README.md
+!/datasets/matching/
+/datasets/matching/*
+!/datasets/matching/README.md
+!/datasets/matching/README-instances.md
+!/datasets/matching/MANIFEST.json
+!/datasets/matching/build.py
+!/datasets/matching/check.cpp
+!/seeds/matching-*/
+!/seeds/matching-*/**
 
 # The harness searches' seeds, kept as fixtures of the runner's harness tests.
 !/tests/harness_seeds/
@@ -117,3 +163,6 @@ node_modules/
 
 # Model selection and derived pricing (offline).
 !/tests/test_model_profiles.py
+
+# --- Reports written for people outside the project (reports/README.md lists them) ----------------
+!/reports/**
