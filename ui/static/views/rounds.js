@@ -17,7 +17,9 @@
 import { get } from '../api.js';
 import { h, button, badge, note, replace, fmt, emptyState, spinner, preserve, openDialog, kv, reportError } from '../ui.js';
 import { document_ } from '../text.js';
-import { store, configPath, isLive, navigate, folderName, handoverOf, outline } from '../store.js';
+import { store, configPath, isLive, navigate, folderName, handoverOf, outline, roundsPlanned } from '../store.js';
+import { trajectoryView } from './compare.js';
+import { loadPool } from '../pool.js';
 import { reviewSteps, visitsOf } from '../flow.js';
 import { openEvaluation, verdict, glyph, legend, legendOf, CATEGORY, PROGRAM_CATEGORIES } from './drawers.js';
 import { openTokens, openProposerTokens, tries, tryLabel } from './tokens.js';
@@ -36,6 +38,8 @@ let picked = null;      // the first cell picked: { id, round, folder }
 let table = null;       // which for_each step's table is shown (the first one by default)
 let lastLoad = 0;
 let request = 0;
+let pool = [];         // the pool programs, the trajectory's references (pool.js), read once per workflow file
+let poolFor = null;
 const opened = new Set(); // the rows (their keys) whose tries are shown under them, kept while the page is drawn again
 let focused = null;       // the item the address asked for, once the tries of its problem were shown for it
 
@@ -462,7 +466,7 @@ function bodyCell(cells, id, round, firstSha) {
       program && found.seconds !== null ? `Time ${found.time}${cell.category && cell.category !== 'PASS' ? ' (counted: the time limit, as the run was not correct)'
         : wall ? ' (its wall-clock time, as scored)' : ' (its CPU time, as scored)'}.` : '',
       program && numeric(cell.wall_seconds) && !wall ? `Wall clock ${secondsText(cell.wall_seconds)}.` : '',
-      program ? (found.speedup !== null ? `Speedup ${found.pace}: round 1's mean time on the instance divided by this run's.`
+      program ? (found.speedup !== null ? `Speedup ${found.pace}: the speedups' base time on the instance (round 1's mean time, unless the workflow sets another base) divided by this run's.`
         : round === 1 ? 'No speedup: round 1\'s times are the base.' : '') : '',
       !program && found.seconds !== null ? `Time ${fmt.seconds(found.seconds)}${numeric(cell.calls) ? ` (${cell.calls} call${cell.calls === 1 ? '' : 's'})` : ''}.` : '',
       found.cost_usd !== null ? `Cost ${usd(found.cost_usd)}${weighted !== null ? ` (${fmt.compact(weighted)} weighted tokens)` : ''}.`
@@ -650,6 +654,8 @@ function draw() {
     || Object.values((data.live && data.live.items) || {}).some(programCell);
   const noun = program ? 'instance' : 'problem';
   preserve(root.body, () => replace(root.body,
+    // A program's rounds (the code search): the geometric-mean time round by round, with the pool programs as references.
+    program ? trajectoryView({ index: data, pool, planned: roundsPlanned() }) : null,
     h('div', { class: 'spread' },
       h('div', { class: 'row' },
         tables.length > 1 ? h('select', { 'aria-label': 'Which table', onchange: (event) => { table = event.target.value; draw(); } },
@@ -704,6 +710,11 @@ async function load(force) {
     if (!root || mine !== request || config !== configPath()) return;
     data = rounds;
     problems = listed;
+    if (poolFor !== config) {
+      pool = await loadPool(rounds).catch(() => []);
+      poolFor = config;
+      if (!root || mine !== request || config !== configPath()) return;
+    }
     draw();
   } catch (error) {
     if (!root || mine !== request) return;
@@ -721,7 +732,7 @@ export async function render(container) {
   root = { body: h('div', { class: 'stack' }) };
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Rounds'),
-      h('p', null, 'Every instance in every round: the category of each run of the round\'s program, its time as the workflow scores it (a run that is not correct counts at the time limit) and its speedup over round 1\'s time on the instance. '
+      h('p', null, 'Every instance in every round: the category of each run of the round\'s program, its time as the workflow scores it (a run that is not correct counts at the time limit) and its speedup over the base time on the instance (round 1\'s, unless the workflow sets another). The trajectory above the table follows the geometric-mean time round by round. '
         + 'Each instance runs k times a round: one row sums up its runs, and ▸ shows them under it. A click opens a run: its result, the checker\'s verdict, where its time went and its output; "compare two rounds" puts two of them side by side. '
         + 'A round\'s head gives its speedup, correct rate and time per instance, and its time button breaks the round\'s running time down by instance and by function.'))),
     root.body);
@@ -735,6 +746,8 @@ export function update(topic) {
     data = null;
     problems = null;
     picked = null;
+    pool = [];
+    poolFor = null;
     replace(root.body, spinner('Reading the run index'));
     load(true);
   } else if (topic === 'state') {

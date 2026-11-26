@@ -58,6 +58,9 @@
   --series-3: #1baf7a;
   --series-4: #eda100;
   --series-5: #e87ba4;
+  --series-6: #008300;
+  --series-7: #6250d6;
+  --series-8: #e34948;
   --grid: #e1e5eb;
   --axis: #cfd5dd;
   --console-bg: #f8f9fb;
@@ -131,6 +134,9 @@
     --series-3: #199e70;
     --series-4: #c98500;
     --series-5: #d55181;
+    --series-6: #0ca30c;
+    --series-7: #9085e9;
+    --series-8: #e66767;
     --grid: #23272e;
     --axis: #323840;
     --console-bg: #0f1114;
@@ -197,6 +203,9 @@
   --series-3: #199e70;
   --series-4: #c98500;
   --series-5: #d55181;
+  --series-6: #0ca30c;
+  --series-7: #9085e9;
+  --series-8: #e66767;
   --grid: #23272e;
   --axis: #323840;
   --console-bg: #0f1114;
@@ -751,3 +760,42 @@ details.template > summary, details.turns > summary { cursor: pointer; }
   .split { grid-template-columns: 1fr; }
   .list { max-height: 260px; }
 }
+
+/* Programs page, Compare: the programs to compare (toggle chips with their series colour and marker), and the dot plot
+   of their times per instance (one row per instance; hovering a row lists every selected program's time on it). */
+.view-switch { display: inline-flex; border: 1px solid var(--line-2); border-radius: 999px; padding: 2px; gap: 2px; background: var(--surface); }
+.view-switch .btn { border-radius: 999px; border-color: transparent; }
+.view-switch .btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-ink); }
+.compare-groups { display: grid; gap: 8px; }
+.compare-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.compare-group > .label { font-size: 0.75rem; color: var(--muted); min-width: 56px; }
+.pick { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; padding: 3px 10px 3px 8px; border-radius: 999px;
+  border: 1px solid var(--line-2); background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.pick:hover { background: var(--surface-2); }
+.pick[aria-pressed="true"] { color: var(--ink); border-color: var(--line-2); background: var(--surface-2); }
+.pick svg { flex: none; }
+.pick .figure { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.75rem; }
+.pick[aria-pressed="true"] .figure { color: var(--ink-2); }
+.pick[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.row-label { font-size: 11px; fill: var(--ink-2); font-family: var(--mono); }
+.row-label.total { font-family: inherit; font-weight: 600; fill: var(--ink); font-size: 12px; }
+.row-band { fill: transparent; }
+.row-band:hover, .row-band.active { fill: var(--accent-wash); }
+.connector { stroke: var(--axis); stroke-width: 1.2; stroke-linecap: round; }
+.limit-line { stroke: var(--muted); stroke-width: 1; }
+.chart-tip .best { color: var(--good-ink); font-weight: 600; }
+/* Everything drawn over a row's band lets the pointer through to it: hovering a marker shows the row's tip too. */
+.compare-plot .mark, .compare-plot .connector, .compare-plot .row-label, .compare-plot .gridline, .compare-plot .axis-text,
+.compare-plot .limit-line, .compare-plot .baseline { pointer-events: none; }
+.compare-plot:focus { outline: none; }
+/* Rounds page, Trajectory: the rounds' geometric-mean time, the best so far, and the pool programs as references. */
+.trajectory-plot .round-line { fill: none; stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trajectory-plot .best-line { fill: none; stroke: var(--ink-2); stroke-width: 1.5; opacity: 0.55; }
+.trajectory-plot .ref-line { stroke: var(--axis); stroke-width: 1; }
+.trajectory-plot .ref-line.best { stroke: var(--muted); stroke-width: 1.4; }
+.trajectory-plot .ref-label { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.trajectory-plot .ref-label.best { fill: var(--ink-2); font-weight: 600; }
+.trajectory-plot .point-label { font-size: 11px; font-weight: 600; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.trajectory-plot .gridline, .trajectory-plot .axis-text, .trajectory-plot .ref-line, .trajectory-plot .ref-label, .trajectory-plot .round-dot,
+.trajectory-plot .round-line, .trajectory-plot .best-line, .trajectory-plot .point-label { pointer-events: none; }
+.trajectory-plot:focus { outline: none; }

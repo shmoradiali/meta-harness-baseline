@@ -77,9 +77,13 @@ export function ratioText(figures, first, name = 'round 1') {
   return ratio === null ? '' : `${ratio.toFixed(2)}× ${name}`;
 }
 
-// What round 1 is called in a ratio: 'seed' when its Propose copied the seed harness (its use_seed step ran), else 'round 1'.
-// `entry` is round 1's entry of the run index (index.json rounds).
+// What a ratio compares with: the words a run records for its speedups' base when they are not round 1's times (round 1
+// sets speedup_base: workflows/matching-search.yaml, whose base is the best of a pool of programs: 'pool best'), else
+// 'seed' when its Propose copied the seed harness (its use_seed step ran), else 'round 1'. `entry` is round 1's entry of
+// the run index (index.json rounds).
 export function firstName(entry) {
+  const named = entry && entry.set && typeof entry.set.speedup_base === 'string' ? entry.set.speedup_base.trim() : '';
+  if (named) return named;
   return entry && entry.steps && entry.steps.use_seed ? 'seed' : 'round 1';
 }
 
@@ -129,14 +133,19 @@ export function speedupText(value) {
 }
 
 // A program's round in parts: [its speedup ("speedup 1.23× seed"; in round 1, whose times are the base: "seed: the speedups'
-// base"), its correct rate ("100.0% correct"), its time ("0.53 s per instance", or "no correct run")], each '' when its
+// base"), its correct rate ("100.0% correct"), its time ("0.53 s per instance", or "no correct run"; with geomean_seconds in
+// the summary, "0.41 s geomean · 0.53 s per instance")], each '' when its
 // summary does not give it. `name` is what round 1 is called (see firstName); without `first` the round is round 1 itself.
 export function programParts(figures, first, name = 'round 1') {
   const found = object(figures);
   const speedup = known(found.speedup) ? `speedup ${speedupText(found.speedup)} ${name}` : !first ? `${name}: the speedups' base` : '';
   const correct = known(found.correct_rate) ? `${percentText(found.correct_rate)} correct` : '';
-  const time = known(found.expected_seconds) ? `${secondsText(found.expected_seconds)} per instance`
+  const mean = known(found.expected_seconds) ? `${secondsText(found.expected_seconds)} per instance`
     : found.correct_rate === 0 ? 'no correct run' : '';
+  // The goal's own figure, when the summary gives it: the geometric mean over the instances of each one's geometric-mean
+  // time, a run that is not correct counted at the time limit (geomean_seconds).
+  const time = known(found.geomean_seconds) ? [`${secondsText(found.geomean_seconds)} geomean`, mean].filter(Boolean).join(' · ')
+    : mean;
   return [speedup, correct, time];
 }
 

@@ -56,6 +56,11 @@ function showTip(event, title, series, values, format, anchor, summed = true) {
     summed ? h('div', { style: { marginTop: '4px', borderTop: '1px solid var(--line)', paddingTop: '4px' } }, h('i'), h('span', null, 'Total'), h('b', null, format(total))) : null,
   );
   box.hidden = false;
+  placeTip(box, event, anchor);
+}
+
+// The tip beside the pointer, or beside `anchor` without one (keyboard focus), kept inside the window.
+function placeTip(box, event, anchor) {
   const size = box.getBoundingClientRect();
   let x;
   let y;
@@ -71,7 +76,17 @@ function showTip(event, title, series, values, format, anchor, summed = true) {
   box.style.top = Math.max(8, Math.min(y, window.innerHeight - size.height - 8)) + 'px';
 }
 
-function hideTip() {
+// The same tip for a chart drawn elsewhere (views/compare.js): a title and rows [{color, label, value, className}].
+export function showRowsTip(event, anchor, title, rows) {
+  hideTip();
+  const box = tipBox(anchor);
+  replace(box, h('h4', null, title), rows.map((row) => h('div', { class: row.className || null },
+    h('i', { style: { background: row.color || 'transparent' } }), h('span', null, row.label), h('b', null, row.value))));
+  box.hidden = false;
+  placeTip(box, event, anchor);
+}
+
+export function hideTip() {
   document.querySelectorAll('.chart-tip').forEach((box) => { box.hidden = true; });
 }
 

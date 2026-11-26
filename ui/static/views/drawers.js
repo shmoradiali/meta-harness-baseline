@@ -332,7 +332,10 @@ function programResult(detail, info, close) {
     detail.result ? kv([
       ['Category', category ? `${verdict({ state: 'scored', category }).label} (${category})` : null],
       ['Time', known(result.seconds) ? `${secondsText(result.seconds)}${counted ? ' (counted: the time limit, as the run was not correct)' : scored}` : null],
-      ['Speedup', known(result.speedup) ? `${speedupText(result.speedup)}: round 1's mean time on ${problem} divided by this run's`
+      // (the base is round 1's mean time unless the workflow sets base_seconds otherwise: matching-search.yaml's is the best
+      // of a pool of programs; result.json gives the base itself)
+      ['Speedup', known(result.speedup) ? `${speedupText(result.speedup)}: ${known(result.base_seconds)
+        ? `the base time on ${problem} (${secondsText(result.base_seconds)}, the workflow's base_seconds)` : `round 1's mean time on ${problem}`} divided by this run's`
         : info.round === 1 ? 'none: round 1\'s times are the base of every later round\'s speedup' : 'none'],
       ['CPU time', cpu],
       ['Wall clock', known(wallSeconds) ? `${secondsText(wallSeconds)} (from its start to the end of its last process)` : null],

@@ -89,11 +89,12 @@ export function timePanel(data, close = null) {
       byFunction(data)));
 }
 
-// Draws round `round`'s breakdown into `container` (a spinner while it loads, a note when there is none).
-export async function renderTime(container, round, close = null) {
+// Draws round `round`'s breakdown into `container` (a spinner while it loads, a note when there is none). `config`: the
+// workflow file of another run (the Programs page's pool programs: round 1 of a run of their own), else the selected one.
+export async function renderTime(container, round, close = null, config = null) {
   replace(container, spinner('Reading the round\'s runs and profiles…'));
   try {
-    const data = await get('/api/round/time', { config: configPath(), round });
+    const data = await get('/api/round/time', { config: config || configPath(), round });
     replace(container, timePanel(data, close));
   } catch (error) {
     replace(container, note('info', error.message || String(error)));

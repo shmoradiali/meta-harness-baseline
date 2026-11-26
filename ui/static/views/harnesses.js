@@ -6,6 +6,10 @@
 // (figures.js), its build (the build step's marker: its status, time and the end of build.log), its running time (the Time
 // tab: timing.js, by instance and by function over the round's profiles) and its review (the Review tab: every version the
 // checker read in the round, the rejected ones with the checker's reasons, and the changes from one version to the next).
+// The pool: the programs a search starts from, when the workflow names other runs' records among its folders (a folder that
+// is a run's rounds/: matching-search.yaml's pool_records_*). Each is round 1 of its run, read through that run's workflow
+// file (its run.json names it): its files, build, running time, and the README.md (and NOTES.md) beside its sources. The
+// Compare view (compare.js) shows the chosen programs' times on every instance side by side, pool and rounds alike.
 
 import { get } from '../api.js';
 import { h, button, badge, note, replace, fmt, tabs, kv, emptyState, spinner, preserve, reportError } from '../ui.js';
@@ -16,12 +20,14 @@ import { reviewSteps, visitName, visitsOf } from '../flow.js';
 import { callName, sessionMark, viewButton } from './call.js';
 import { tokenPanel, proposerBlock } from './tokens.js';
 import { renderTime } from './timing.js';
+import { compareView, figuresOf } from './compare.js';
+import { loadPool } from '../pool.js';
 import {
   performanceText, costText, ratioText, firstName, percentText, usd, EXPECTED_TIP, isProgram, programText, programParts, runsText, secondsText,
   figuresTip,
 } from '../figures.js';
 
-const TABS = ['code', 'review', 'time', 'rationale', 'diff', 'proposal', 'source'];
+const TABS = ['code', 'review', 'time', 'rationale', 'diff', 'proposal', 'source', 'notes'];
 
 let root = null;
 let index = null;      // /api/rounds: which rounds have a harness, and their figures
@@ -35,6 +41,11 @@ let lastLoad = 0;
 // The Proposal tab's tokens of the round's proposer, while that tab is shown: { round, panel, marks (call name -> the call it
 // resumed, in words), box (the call buttons) }.
 let proposerTokens = null;
+let pool = [];         // the pool programs: [{key, run, name, label, config, index, entry}] (loadPool)
+let poolFor = null;    // the workflow file the pool was read for
+let compareShown = ''; // what the Compare view last drew, so a poll that changed nothing does not redraw it
+// The page's view: 'compare' (the chosen programs' times side by side) or 'details' (one program at a time).
+let view = (() => { try { return localStorage.getItem('mh-programs-view') === 'details' ? 'details' : 'compare'; } catch (error) { return 'compare'; } })();
 
 function stopTokens() {
   if (proposerTokens) proposerTokens.panel.stop();
@@ -50,10 +61,10 @@ function listedRounds() {
 }
 
 // The folder of a step of a round, absolute (index.json writes them relative to the rounds folder).
-function folderOf(entry, step) {
+function folderOf(entry, step, records = index) {
   const relative = entry && entry.steps ? entry.steps[step] : null;
-  if (!relative || !index) return null;
-  return String(relative).startsWith('/') ? relative : `${index.rounds_folder}/${relative}`;
+  if (!relative || !records) return null;
+  return String(relative).startsWith('/') ? relative : `${records.rounds_folder}/${relative}`;
 }
 
 async function listing(folder) {
@@ -96,11 +107,11 @@ async function readJson(path) {
 // The round's build, when its flow builds what it evaluates (a step of kind build: the code search builds the round's
 // program once): {step, folder, marker, outputs, result, log} from the step's marker (its outputs: status, seconds, error and
 // the end of build.log), its newest try (build-NNN/result.json) and that try's build.log (its path); null without one.
-async function readBuild(entry) {
+async function readBuild(entry, records = index) {
   const shape = outline();
   const named = ((shape && shape.steps) || []).filter((step) => step.kind === 'build').map((step) => step.id);
   for (const step of named.length ? named : ['build']) {
-    const folder = folderOf(entry, step);
+    const folder = folderOf(entry, step, records);
     if (!folder) continue;
     const marker = await readJson(`${folder}.json`);
     const tries = (await listing(folder)).filter((item) => item.dir && /^build-\d+$/.test(item.name)).map((item) => item.name).sort();
@@ -124,18 +135,46 @@ async function seedFrom(folder) {
   return { folder, from: marker && marker.outputs ? marker.outputs.from : null };
 }
 
-// One round's harness, read from its records.
-async function readHarness(entry) {
-  if (cache.has(entry.round)) return cache.get(entry.round);
-  const folder = folderOf(entry, 'harness') || `${index.rounds_folder}/${two(entry.round)}/harness`;
+// The files of a frozen folder with their texts: harness.py or build.sh first, then the files at the top, then those in
+// folders, each by name.
+async function readFiles(folder) {
   const files = [];
   for (const item of await filesOf(folder)) {
     // (a file too large to read here is listed without its text)
     files.push({ name: item.name, size: item.size, text: item.size > 2000000 ? '' : (await readText(`${folder}/${item.name}`)) || '' });
   }
-  // harness.py or build.sh first, then the files at the top, then those in folders, each by name.
   const rank = (name) => (name === 'harness.py' || name === 'build.sh' ? 0 : name.includes('/') ? 2 : 1);
   files.sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
+  return files;
+}
+
+// A pool program, read from its run's records: its frozen files, its build, where it was copied from, and the README.md and
+// NOTES.md beside the sources it was copied from (seeds/<name>/src -> seeds/<name>).
+async function readPoolProgram(member) {
+  if (cache.has(member.key)) return cache.get(member.key);
+  const folder = folderOf(member.entry, 'harness', member.index) || `${member.index.rounds_folder}/${two(member.entry.round)}/harness`;
+  const files = await readFiles(folder);
+  const marker = await readJson(`${folder}.json`);
+  const seed = await seedFrom(folderOf(member.entry, 'use_seed', member.index));
+  const base = seed && seed.from ? String(seed.from).replace(/\/src\/?$/, '') : null;
+  const notes = [];
+  if (base && base !== seed.from) {
+    for (const name of ['README.md', 'NOTES.md']) {
+      const text = await readText(`${base}/${name}`);
+      if (text) notes.push({ name, text });
+    }
+  }
+  const found = { pool: member, round: member.entry.round, folder, files, marker, rationale: null, calls: [], proposal: null, seed,
+    build: await readBuild(member.entry, member.index), reviews: [], notes };
+  cache.set(member.key, found);
+  return found;
+}
+
+// One round's harness, read from its records.
+async function readHarness(entry) {
+  if (cache.has(entry.round)) return cache.get(entry.round);
+  const folder = folderOf(entry, 'harness') || `${index.rounds_folder}/${two(entry.round)}/harness`;
+  const files = await readFiles(folder);
   let marker = null;
   const raw = await readText(`${folder}.json`);
   try { marker = raw ? JSON.parse(raw) : null; } catch (error) { marker = null; }
@@ -469,8 +508,48 @@ function buildView(build) {
       : build.marker ? h('p', { class: 'small muted' }, 'build.sh printed nothing.') : null);
 }
 
+// A pool program: its figures in its own run (round 1 there: no speedup), its build, and the tabs that apply to it.
+function drawPoolDetail() {
+  const member = detail.pool;
+  const summary = Object.values(member.entry.summary || {})[0] || null;
+  const shown = ['code', 'time', 'notes', 'source'].includes(tab) ? tab : 'code';
+  const time = summary && Number.isFinite(summary.geomean_seconds) ? `${secondsText(summary.geomean_seconds)} geomean`
+    + (Number.isFinite(summary.expected_seconds) ? ` · ${secondsText(summary.expected_seconds)} per instance` : '') : null;
+  replace(root.head,
+    h('div', { class: 'spread' },
+      h('div', { class: 'row' }, h('h2', null, `Pool program: ${member.label}`), badge('pool', 'info')),
+      h('div', { class: 'row' }, button({ label: 'Compare', icon: 'grid', small: true,
+        tip: 'Show its running time beside the other programs\', instance by instance.', onClick: () => setView('compare') }))),
+    kv([['Time', time ? h('span', { tip: figuresTip(summary) }, time) : null],
+      ['Correct', summary && Number.isFinite(summary.correct_rate) ? `${percentText(summary.correct_rate)} correct` : null],
+      ['Runs', summary ? runsText(summary) || null : null],
+      ['Solved', summary && summary.problems !== undefined ? `${summary.solved} of ${summary.problems} instances` : null],
+      ['Copied from', detail.seed && detail.seed.from ? h('span', { class: 'mono small' }, detail.seed.from) : null],
+      ['Evaluated in', h('span', { class: 'mono small' }, `${member.run}, round ${member.entry.round}`)],
+      ['Workflow', h('span', { class: 'mono small' }, member.config)]]),
+    buildView(detail.build));
+  replace(root.tabs, tabs([
+    { id: 'code', label: 'Files', count: detail.files.length, tip: 'build.sh and the sources, as its run froze them.' },
+    { id: 'time', label: 'Running time', tip: 'Where its time went in its evaluation: by instance, and by function over the instances\' profiles.' },
+    { id: 'notes', label: 'Notes', count: detail.notes.length || undefined, tip: 'Where the program comes from: the README.md (and NOTES.md) beside its sources.' },
+    { id: 'source', label: 'Source and hashes', tip: 'harness.json: where the copy came from, and the sha256 of every file.' },
+  ], shown, (next) => { tab = next; drawDetail(); }));
+  stopTokens();
+  let content;
+  if (shown === 'code') content = codeView();
+  else if (shown === 'time') {
+    content = h('div');
+    renderTime(content, member.entry.round, null, member.config);
+  } else if (shown === 'notes') {
+    content = detail.notes.length ? h('div', { class: 'stack' }, detail.notes.map((item) => document_(item.text, { label: item.name, name: item.name })))
+      : note('info', 'No README.md or NOTES.md beside the sources it was copied from.');
+  } else content = sourceView();
+  preserve(root.content, () => replace(root.content, content));
+}
+
 function drawDetail() {
   if (!root || !detail) return;
+  if (detail.pool) { drawPoolDetail(); return; }
   const rounds = (index && index.rounds) || [];
   const handover = handoverOf();
   const entry = rounds.find((item) => item.round === selected) || {};
@@ -540,13 +619,26 @@ function listWords(summary, round, first) {
   return [`${summary.solved}/${summary.problems} solved`, Number.isFinite(summary.tokens_weighted) ? `${fmt.compact(summary.tokens_weighted)} weighted` : ''].filter(Boolean).join(' · ');
 }
 
+// A pool program in the list: its geometric-mean time and correct rate in its own run.
+function poolItem(member) {
+  const summary = Object.values(member.entry.summary || {})[0] || null;
+  const words = summary ? [Number.isFinite(summary.geomean_seconds) ? `${secondsText(summary.geomean_seconds)} geomean` : '',
+    Number.isFinite(summary.correct_rate) ? `${percentText(summary.correct_rate)} correct` : ''].filter(Boolean).join(' · ') : 'not evaluated';
+  return h('button', { type: 'button', class: 'list-item', 'aria-pressed': String(member.key === selected), dataset: { focus: 'pool-' + member.name },
+    tip: `Show the pool program ${member.label}: round ${member.entry.round} of ${member.name}.`, onclick: () => select(member.key) },
+  h('div', { class: 'spread' }, h('strong', null, member.label), badge('pool', 'info')),
+  h('span', { class: 'tiny muted' }, words));
+}
+
 function drawList() {
   if (!root || !index) return;
   const rounds = listedRounds();
   const handover = handoverOf();
   const first = (index.rounds || []).find((entry) => entry.round === 1);
   const { review } = reviewSteps(outline());
-  replace(root.list, rounds.length ? [...rounds].reverse().map((entry) => {
+  const heading = (text) => h('p', { class: 'tiny muted', style: { margin: '6px 2px 0' } }, text);
+  replace(root.list, pool.length ? [heading('Pool: the programs the search starts from'), pool.map(poolItem), heading('Rounds')] : null,
+    rounds.length ? [...rounds].reverse().map((entry) => {
     const summary = Object.values(entry.summary || {})[0] || null;
     return h('button', { type: 'button', class: 'list-item', 'aria-pressed': String(entry.round === selected), dataset: { focus: 'round-' + entry.round },
       tip: `Show round ${entry.round}'s ${isProgram(summary) || (entry.steps && entry.steps.build) ? 'program' : 'harness'}.`, onclick: () => select(entry.round) },
@@ -564,6 +656,19 @@ async function select(round) {
   selected = round;
   detail = null;
   drawList();
+  if (typeof round === 'string') {
+    // A pool program (its key: pool:<run folder>).
+    const member = pool.find((item) => item.key === round);
+    if (!member) { replace(root.detail, note('info', 'That pool program is no longer named by the workflow file.')); return; }
+    replace(root.detail, spinner(`Reading the pool program ${member.label}`));
+    const found = await readPoolProgram(member);
+    if (!root || selected !== round) return;
+    detail = found;
+    if (!detail.files.some((item) => item.name === file)) file = detail.files.some((item) => item.name === 'build.sh') ? 'build.sh' : (detail.files[0] || {}).name || 'build.sh';
+    replace(root.detail, root.head, root.tabs, root.content);
+    drawDetail();
+    return;
+  }
   replace(root.detail, spinner(`Reading round ${round}'s program`));
   const entry = ((index && index.rounds) || []).find((item) => item.round === round);
   if (!entry) { replace(root.detail, note('info', `Round ${round} has no program yet.`)); return; }
@@ -575,6 +680,51 @@ async function select(round) {
   drawDetail();
 }
 
+// The time limit of a run, from the workflow file (limits.problem_timeout_seconds), or null.
+function limitSeconds() {
+  const fields = (((outline() || {}).sections || {}).limits || {}).fields || [];
+  const field = fields.find((item) => item.key === 'problem_timeout_seconds');
+  const value = field ? Number(field.value) : NaN;
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+const showPage = (element) => { if (element.parentNode !== root.page) replace(root.page, element); };
+
+function drawSwitcher() {
+  replace(root.switcher, h('div', { class: 'view-switch', role: 'group', 'aria-label': 'View' },
+    button({ label: 'Compare', icon: 'grid', small: true, pressed: view === 'compare', tip: 'The chosen programs\' running time on every instance, side by side.', onClick: () => setView('compare') }),
+    button({ label: 'One by one', icon: 'list', small: true, pressed: view === 'details', tip: 'One program at a time: its files, build, running time and notes.', onClick: () => setView('details') })));
+}
+
+// The Compare view: the pool programs and every evaluated round, drawn again only when their figures changed.
+function drawCompare(force) {
+  const programs = [
+    ...pool.map((member) => ({ key: member.key, label: member.label, group: 'pool', title: `the pool program ${member.label} (round ${member.entry.round} of ${member.name})`,
+      figures: figuresOf(member.index, member.entry.round) })),
+    ...((index && index.rounds) || []).map((entry) => ({ key: `round:${entry.round}`, label: `Round ${entry.round}`, group: 'round',
+      title: `round ${entry.round}'s program`, figures: figuresOf(index, entry.round) })),
+  ];
+  const shown = JSON.stringify([configPath(), programs.map((program) => [program.key, program.figures && program.figures.geomean, program.figures && program.figures.solved])]);
+  if (!force && shown === compareShown) return;
+  compareShown = shown;
+  replace(root.compare, compareView({ config: configPath(), programs, limit: limitSeconds() }));
+}
+
+async function setView(next) {
+  view = next;
+  try { localStorage.setItem('mh-programs-view', next); } catch (error) { /* private mode: the choice lasts until reload */ }
+  drawSwitcher();
+  if (view === 'compare') {
+    showPage(root.compare);
+    drawCompare(true);
+    return;
+  }
+  showPage(root.split);
+  drawList();
+  const rounds = listedRounds();
+  if (selected === null && (rounds.length || pool.length)) await select(rounds.length ? rounds[rounds.length - 1].round : pool[0].key);
+}
+
 async function load(force) {
   const config = configPath();
   if (!root || !config || (!force && Date.now() - lastLoad < (isLive() ? 8000 : 60000))) return;
@@ -584,17 +734,31 @@ async function load(force) {
     if (!root || config !== configPath()) return;
     const changed = JSON.stringify(answer.rounds) !== JSON.stringify(index && index.rounds);
     index = answer;
+    if (poolFor !== config) {
+      pool = await loadPool(index);
+      poolFor = config;
+      if (!root || config !== configPath()) return;
+    }
     const rounds = listedRounds();
-    if (!rounds.length) {
-      replace(root.page, emptyState('No programs yet', `Each round freezes the program it evaluates in ${folderName(index.records || '')}/rounds/NN/harness/, once the checker has accepted it. They appear here one by one as the rounds get that far.`));
+    if (!rounds.length && !pool.length) {
+      replace(root.page, emptyState('No programs yet', `Each round freezes the program it evaluates in ${folderName(index.records || '')}/rounds/NN/harness/, once its review (when the workflow has one) has accepted it. They appear here one by one as the rounds get that far.`));
       return;
     }
-    if (root.split.parentNode !== root.page) replace(root.page, root.split);
     if (changed) cache = new Map();
+    // A link to one round opens the one-by-one view at it.
+    if (root.wanted && view === 'compare') view = 'details';
+    drawSwitcher();
+    if (view === 'compare') {
+      showPage(root.compare);
+      drawCompare(false);
+      return;
+    }
+    showPage(root.split);
     drawList();
     const wanted = root.wanted && rounds.some((entry) => entry.round === root.wanted) ? root.wanted : null;
     root.wanted = null;
-    if (wanted || !selected || !rounds.some((entry) => entry.round === selected)) await select(wanted || rounds[rounds.length - 1].round);
+    const known = [...rounds.map((entry) => entry.round), ...pool.map((member) => member.key)];
+    if (wanted || selected === null || !known.includes(selected)) await select(wanted || (rounds.length ? rounds[rounds.length - 1].round : pool[0].key));
   } catch (error) {
     if (root) replace(root.page, note('bad', error.message));
   }
@@ -607,15 +771,18 @@ export async function render(container, params) {
   cache = new Map();
   against = null;
   tab = TABS.includes(params.tab) ? params.tab : 'code';
+  compareShown = '';
   root = {
-    page: h('div'), list: h('div', { class: 'list' }), detail: h('div', { class: 'stack' }),
+    page: h('div'), list: h('div', { class: 'list' }), detail: h('div', { class: 'stack' }), compare: h('div'), switcher: h('div'),
     head: h('div', { class: 'stack' }), tabs: h('div'), content: h('div'), wanted: params.round ? Number(params.round) : null,
   };
   root.split = h('div', { class: 'split' }, root.list, h('div', { class: 'card stack' }, root.detail));
   replace(container,
     h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Programs'),
-      h('p', null, 'The program every round evaluated: build.sh and its sources, frozen in the round\'s records (rounds/NN/harness/) once the checker accepted its guarantee, and built once a round. '
-        + 'With it: its build, where its running time went, the proposer\'s rationale and its calls, and what it changed against any other round.'))),
+      h('p', null, 'The program every round evaluated, and the pool programs the search starts from (round 1 of runs of their own): build.sh and its sources, '
+        + 'frozen in the records (rounds/NN/harness/) and built once a round. Compare shows the chosen programs\' running time on every instance side by side; '
+        + 'one by one, each program\'s build, where its running time went, its rationale or notes, and its calls.')),
+      root.switcher),
     root.page);
   replace(root.page, spinner('Reading the rounds'));
   await load(true);
@@ -628,6 +795,9 @@ export function update(topic) {
     detail = null;
     selected = null;
     cache = new Map();
+    pool = [];
+    poolFor = null;
+    compareShown = '';
     stopTokens();
     replace(root.page, spinner('Reading the rounds'));
     load(true);

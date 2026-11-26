@@ -1,0 +1,42 @@
+// The pool: the programs a search starts from, when its workflow names other runs' records among its folders (a folder
+// that is a run's rounds/, not the search's own: matching-search.yaml's pool_records_*). Each is round 1 of its run, read
+// through the workflow file its run.json names, with /api/rounds. The Programs page lists them (and compares them); the
+// Rounds page draws them as the references of the trajectory.
+
+import { get } from './api.js';
+import { outline } from './store.js';
+
+async function readJson(path) {
+  try {
+    const text = (await get('/api/file', { path })).text;
+    return text ? JSON.parse(text) : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+// [{key, run, name, label, config, index, entry}]: key 'pool:<run folder>', name the run folder's name, label that name
+// without the prefix the pool's names share (matching-pool-fable -> fable), config the run's workflow file, index its
+// /api/rounds answer, entry its round 1 (else its first round). `index` is the search's own /api/rounds answer.
+export async function loadPool(index) {
+  const fields = (((outline() || {}).sections || {}).folders || {}).fields || [];
+  const own = String((index && index.rounds_folder) || '').replace(/\/+$/, '');
+  const found = [];
+  for (const field of fields) {
+    const folder = String(field.resolved || '').replace(/\/+$/, '');
+    if (!folder.endsWith('/rounds') || folder === own || found.some((item) => item.index.rounds_folder === folder)) continue;
+    const run = folder.slice(0, -'/rounds'.length);
+    const record = await readJson(`${run}/run.json`);
+    if (!record || !record.workflow) continue;
+    try {
+      const answer = await get('/api/rounds', { config: record.workflow });
+      const entry = (answer.rounds || []).find((item) => item.round === 1) || (answer.rounds || [])[0];
+      if (entry) found.push({ key: `pool:${run}`, run, name: run.split('/').pop(), config: record.workflow, index: answer, entry });
+    } catch (error) { /* a run the page cannot read is left out */ }
+  }
+  const names = found.map((item) => item.name);
+  let prefix = names.length > 1 ? names.reduce((a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i += 1; return a.slice(0, i); }) : '';
+  prefix = prefix.slice(0, prefix.lastIndexOf('-') + 1);
+  found.forEach((item) => { item.label = item.name.slice(prefix.length) || item.name; });
+  return found;
+}

@@ -80,6 +80,7 @@ FIGURES = (
     "correct_rate",
     "expected_seconds",
     "expected_wall_seconds",
+    "geomean_seconds",
     "seconds_total",
     "wrong",
     "crashes",

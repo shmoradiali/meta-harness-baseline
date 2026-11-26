@@ -9,7 +9,7 @@ import { get, post } from '../api.js';
 import { h, button, badge, note, replace, fmt, emptyState, spinner, reportError, toast, openDialog, named, preserve } from '../ui.js';
 import { document_ } from '../text.js';
 import { configPath, refreshState, refreshPlan, roundsPlanned, runOf, runPhase, isLive, placeOf, runsFolderOf } from '../store.js';
-import { expectedText, percentText, usd, isProgram, speedupText } from '../figures.js';
+import { expectedText, percentText, usd, isProgram, speedupText, secondsText } from '../figures.js';
 
 let root = null;   // the page's parts while it is shown
 let data = null;   // the last /api/runs answer: { parent, current, runs }
@@ -67,11 +67,15 @@ const expected = (entry) => Number.isFinite(entry.expected_performance) || isPro
 
 // "R1 10/20 · R2 12/20": what each round solved; a round whose figures give its expected performance shows it, with its
 // expected cost per problem: "R1 87.0% (<cost>)"; a program's round its speedup and its correct rate: "R2 1.12× (100.0%)",
-// round 1 (the base of the speedups) its correct rate alone.
+// round 1 (the base of the speedups) its geometric-mean time and correct rate ("R1 6.55 s (100.0%)"), or its correct rate
+// alone when its summary has no geomean_seconds.
 function solvedText(run) {
+  // (a round without a speedup but with its geometric-mean time, as a round 1: "R1 6.55 s (100.0%)")
+  const lead = (entry) => (Number.isFinite(entry.speedup) ? speedupText(entry.speedup)
+    : Number.isFinite(entry.geomean_seconds) ? secondsText(entry.geomean_seconds) : '');
   const words = (entry) => (isProgram(entry)
-    ? [Number.isFinite(entry.speedup) ? speedupText(entry.speedup) : '', Number.isFinite(entry.correct_rate)
-      ? (Number.isFinite(entry.speedup) ? `(${percentText(entry.correct_rate)})` : `${percentText(entry.correct_rate)} correct`) : ''].filter(Boolean).join(' ') || '-'
+    ? [lead(entry), Number.isFinite(entry.correct_rate)
+      ? (lead(entry) ? `(${percentText(entry.correct_rate)})` : `${percentText(entry.correct_rate)} correct`) : ''].filter(Boolean).join(' ') || '-'
     : expected(entry)
       ? [percentText(entry.expected_performance), Number.isFinite(entry.expected_cost_usd) ? `(${usd(entry.expected_cost_usd)})` : ''].filter(Boolean).join(' ')
       : `${count(entry.solved)}/${count(entry.problems)}`);
