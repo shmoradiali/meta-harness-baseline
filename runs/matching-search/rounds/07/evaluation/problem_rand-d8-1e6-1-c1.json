@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "rand-d8-1e6-1-c1",
+  "started": "2026-11-26T23:33:20+01:00",
+  "ended": "2026-11-26T23:33:21+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 124958 edges",
+        "size": 124958,
+        "n": 250000,
+        "m": 1000000
+      },
+      "seconds": 0.055457,
+      "user_seconds": 0.046531,
+      "sys_seconds": 0.00708,
+      "cpu_seconds": 0.053611,
+      "max_rss_mb": 40.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/evaluation/problem_rand-d8-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.071612,
+      "user_seconds": 0.041785,
+      "sys_seconds": 0.023877,
+      "cpu_seconds": 0.065662,
+      "max_rss_mb": 52.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/evaluation/problem_rand-d8-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 46,
+        "seconds": 0.046,
+        "top": [
+          {
+            "function": "bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]",
+            "share": 0.2174
+          },
+          {
+            "function": "ks_init_near(Core&)",
+            "share": 0.1957
+          },
+          {
+            "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+            "share": 0.1522
+          },
+          {
+            "function": "bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)",
+            "share": 0.1304
+          },
+          {
+            "function": "ks_alive",
+            "share": 0.087
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.053611,
+      "speedup": 7.237320699110257
+    }
+  }
+}

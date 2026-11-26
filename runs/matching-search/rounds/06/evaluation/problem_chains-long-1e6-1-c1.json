@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-long-1e6-1-c1",
+  "started": "2026-11-26T21:26:22+01:00",
+  "ended": "2026-11-26T21:26:23+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 174676 edges",
+        "size": 174676,
+        "n": 349352,
+        "m": 1000013
+      },
+      "seconds": 0.04149,
+      "user_seconds": 0.03104,
+      "sys_seconds": 0.009011,
+      "cpu_seconds": 0.040051,
+      "max_rss_mb": 33.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_chains-long-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.052078,
+      "user_seconds": 0.026535,
+      "sys_seconds": 0.020412,
+      "cpu_seconds": 0.046947,
+      "max_rss_mb": 45.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_chains-long-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 29,
+        "seconds": 0.029,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.3793
+          },
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.2414
+          },
+          {
+            "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+            "share": 0.1724
+          },
+          {
+            "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+            "share": 0.069
+          },
+          {
+            "function": "_mm_maddubs_epi16(long long __vector(2), long long __vector(2))",
+            "share": 0.069
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.040051,
+      "speedup": 2.596689221242915
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "evaluate",
+  "step": "build",
+  "kind": "build",
+  "round": 5,
+  "visit": 1,
+  "started": "2026-11-26T20:15:33+01:00",
+  "ended": "2026-11-26T20:15:38+01:00",
+  "outputs": {
+    "status": "ok",
+    "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/build/build-001/program",
+    "seconds": 5.482,
+    "error": null,
+    "log": ""
+  },
+  "warnings": 0,
+  "set": {}
+}

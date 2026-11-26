@@ -1,0 +1,31 @@
+Where solver's time went (gperftools: 4 samples, 0.004 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   50.00%    0.002 s  ks_init_near(Core&)   core.h:387
+   25.00%    0.001 s  _mm256_cmpgt_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:261
+   25.00%    0.001 s  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)   solver.cpp:963
+
+Total time by function (the function and everything it called):
+  100.00%    0.004 s  run(int, char**)   solver.cpp:1426
+  100.00%    0.004 s  __libc_init_first   ??:?
+  100.00%    0.004 s  __libc_start_main   ??:?
+  100.00%    0.004 s  _start   ??:?
+   50.00%    0.002 s  ks_init_near(Core&)   core.h:387
+   50.00%    0.002 s  ks_init_near   core.h:556
+   25.00%    0.001 s  _mm256_cmpgt_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:261
+   25.00%    0.001 s  parse_avx2   solver.cpp:433
+   25.00%    0.001 s  ks_init_body   core.h:541
+   25.00%    0.001 s  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)   solver.cpp:963
+   25.00%    0.001 s  write_output   solver.cpp:1135
+
+Self time by source line:
+   25.00%    0.001 s  avx2intrin.h:261  _mm256_cmpgt_epi8(long long __vector(4), long long __vector(4))
+   25.00%    0.001 s  core.h:387  ks_init_near(Core&)
+   25.00%    0.001 s  core.h:233  ks_init_near(Core&)
+   25.00%    0.001 s  solver.cpp:963  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)
+
+Call paths (outermost first):
+   25.00%  run > parse_avx2 > _mm256_cmpgt_epi8
+   25.00%  run > run > ks_init_near > ks_init_near
+   25.00%  run > run > ks_init_near > ks_init_body > ks_init_near
+   25.00%  run > write_output > write_output

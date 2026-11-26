@@ -1,0 +1,111 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 3,
+  "self": [
+    {
+      "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "solver.cpp:474"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "core.h:324"
+    },
+    {
+      "function": "run(int, char**)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "solver.cpp:595"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "solver.cpp:595"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "solver.cpp:474"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "core.h:324"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:474  parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:324  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1269  run(int, char**)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > run > parse_avx2",
+      "samples": 1,
+      "share": 0.3333
+    },
+    {
+      "path": "run > ks_init",
+      "samples": 1,
+      "share": 0.3333
+    },
+    {
+      "path": "run",
+      "samples": 1,
+      "share": 0.3333
+    }
+  ],
+  "seconds": 0.003,
+  "sample_seconds": 0.001
+}

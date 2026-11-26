@@ -1,0 +1,52 @@
+{
+  "id": "tri-three-1e5-2-c1",
+  "problem": "tri-three-1e5-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.004428,
+  "speedup": 25.971093044263778,
+  "base_seconds": 0.115,
+  "wall_seconds": 0.005725,
+  "cpu_seconds": 0.004428,
+  "max_rss_mb": 7.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 25000 edges",
+    "size": 25000,
+    "n": 50001,
+    "m": 99999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 8,
+    "seconds": 0.008,
+    "top": [
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.5
+      },
+      {
+        "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+        "share": 0.125
+      },
+      {
+        "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+        "share": 0.125
+      },
+      {
+        "function": "_mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))",
+        "share": 0.125
+      },
+      {
+        "function": "run(int, char**)",
+        "share": 0.125
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_tri-three-1e5-2-c1/solver-001"
+}

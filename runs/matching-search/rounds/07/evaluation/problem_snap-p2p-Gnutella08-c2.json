@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "snap-p2p-Gnutella08-c2",
+  "started": "2026-11-26T23:33:23+01:00",
+  "ended": "2026-11-26T23:33:24+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 2054 edges",
+        "size": 2054,
+        "n": 6301,
+        "m": 20777
+      },
+      "seconds": 0.005419,
+      "user_seconds": 0.000902,
+      "sys_seconds": 0.002708,
+      "cpu_seconds": 0.00361,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/evaluation/problem_snap-p2p-Gnutella08-c2/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.00361,
+      "speedup": 6.64819944598338
+    }
+  }
+}

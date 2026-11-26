@@ -1,0 +1,49 @@
+Where solver's time went (gperftools: 9 samples, 0.009 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   22.22%    0.002 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:495
+   22.22%    0.002 s  forest_run(Core&)   core.h:742
+   11.11%    0.001 s  forest_scan   core.h:746
+   11.11%    0.001 s  ks_init_body   core.h:477
+   11.11%    0.001 s  ks_init_near(Core&)   core.h:527
+   11.11%    0.001 s  run(int, char**)   solver.cpp:1426
+   11.11%    0.001 s  [libprofiler.so.0.5.23]   ??:0
+
+Total time by function (the function and everything it called):
+  100.00%    0.009 s  __libc_init_first   ??:?
+  100.00%    0.009 s  __libc_start_main   ??:?
+  100.00%    0.009 s  _start   ??:?
+   88.89%    0.008 s  run(int, char**)   solver.cpp:1426
+   33.33%    0.003 s  forest_run   core.h:862
+   22.22%    0.002 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:495
+   22.22%    0.002 s  forest_run(Core&)   core.h:742
+   22.22%    0.002 s  forest_scan   core.h:746
+   22.22%    0.002 s  ks_init_near   core.h:556
+   11.11%    0.001 s  ks_init_body   core.h:477
+   11.11%    0.001 s  ks_init_near(Core&)   core.h:527
+   11.11%    0.001 s  [libprofiler.so.0.5.23]   ??:0
+   11.11%    0.001 s  [ld-linux-x86-64.so.2]   ??:0
+   11.11%    0.001 s  __nptl_change_stack_perm   ??:?
+   11.11%    0.001 s  erand48_r   ??:?
+   11.11%    0.001 s  exit   ??:?
+
+Self time by source line:
+   11.11%    0.001 s  solver.cpp:495  parse_avx2(char const*, char const*, char const*, Parsed&)
+   11.11%    0.001 s  core.h:742  forest_run(Core&)
+   11.11%    0.001 s  core.h:746  forest_scan
+   11.11%    0.001 s  core.h:572  forest_run(Core&)
+   11.11%    0.001 s  solver.cpp:429  parse_avx2(char const*, char const*, char const*, Parsed&)
+   11.11%    0.001 s  core.h:477  ks_init_body
+   11.11%    0.001 s  core.h:527  ks_init_near(Core&)
+   11.11%    0.001 s  solver.cpp:1639  run(int, char**)
+   11.11%    0.001 s  ??:0  [libprofiler.so.0.5.23]
+
+Call paths (outermost first):
+   22.22%  run > parse_avx2
+   11.11%  run > forest_run > forest_run
+   11.11%  run > forest_run > forest_scan
+   11.11%  run > forest_run > forest_scan > forest_run
+   11.11%  run > run > ks_init_near > ks_init_body
+   11.11%  run > run > ks_init_near > ks_init_near
+   11.11%  run
+   11.11%  exit > erand48_r > __nptl_change_stack_perm > [ld-linux-x86-64.so.2] > [libprofiler.so.0.5.23] > [libprofiler.so.0.5.23]

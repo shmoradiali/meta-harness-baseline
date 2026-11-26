@@ -1,0 +1,36 @@
+{
+  "id": "tri-three-1e4-2-c1",
+  "problem": "tri-three-1e4-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.003241,
+  "speedup": 6.479481641468683,
+  "base_seconds": 0.021,
+  "wall_seconds": 0.005044,
+  "cpu_seconds": 0.003241,
+  "max_rss_mb": 7.5,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 2500 edges",
+    "size": 2500,
+    "n": 5001,
+    "m": 9999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 1,
+    "seconds": 0.001,
+    "top": [
+      {
+        "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)",
+        "share": 1.0
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/evaluation/problem_tri-three-1e4-2-c1/solver-001"
+}

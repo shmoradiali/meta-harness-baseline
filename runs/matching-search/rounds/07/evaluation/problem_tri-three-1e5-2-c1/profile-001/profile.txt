@@ -1,0 +1,41 @@
+Where solver's time went (gperftools: 8 samples, 0.008 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   37.50%    0.003 s  ks_init_near(Core&)   core.h:541
+   25.00%    0.002 s  run(int, char**)   solver.cpp:1426
+   12.50%    0.001 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:543
+   12.50%    0.001 s  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)   solver.cpp:944
+   12.50%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+
+Total time by function (the function and everything it called):
+  100.00%    0.008 s  run(int, char**)   solver.cpp:1426
+  100.00%    0.008 s  __libc_init_first   ??:?
+  100.00%    0.008 s  __libc_start_main   ??:?
+  100.00%    0.008 s  _start   ??:?
+   37.50%    0.003 s  ks_init_near(Core&)   core.h:541
+   37.50%    0.003 s  ks_init_near   core.h:556
+   25.00%    0.002 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:543
+   25.00%    0.002 s  ks_init_body   core.h:536
+   12.50%    0.001 s  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)   solver.cpp:944
+   12.50%    0.001 s  write_output   solver.cpp:1104
+   12.50%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+   12.50%    0.001 s  ks_dec   core.h:229
+
+Self time by source line:
+   12.50%    0.001 s  solver.cpp:543  parse_avx2(char const*, char const*, char const*, Parsed&)
+   12.50%    0.001 s  core.h:541  ks_init_near(Core&)
+   12.50%    0.001 s  solver.cpp:1521  run(int, char**)
+   12.50%    0.001 s  solver.cpp:1641  run(int, char**)
+   12.50%    0.001 s  solver.cpp:944  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)
+   12.50%    0.001 s  emmintrin.h:1157  _mm_madd_epi16(long long __vector(2), long long __vector(2))
+   12.50%    0.001 s  core.h:247  ks_init_near(Core&)
+   12.50%    0.001 s  core.h:221  ks_init_near(Core&)
+
+Call paths (outermost first):
+   25.00%  run
+   12.50%  run > parse_avx2
+   12.50%  run > run > ks_init_near > ks_init_near
+   12.50%  run > write_output > write_output
+   12.50%  run > parse_avx2 > _mm_madd_epi16
+   12.50%  run > run > ks_init_near > ks_init_body > ks_init_near
+   12.50%  run > run > ks_init_near > ks_init_body > ks_dec > ks_init_near

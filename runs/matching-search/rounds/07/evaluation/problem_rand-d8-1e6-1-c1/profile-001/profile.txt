@@ -1,0 +1,90 @@
+Where solver's time went (gperftools: 46 samples, 0.046 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   21.74%    0.010 s  bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]   solver.cpp:736
+   19.57%    0.009 s  ks_init_near(Core&)   core.h:525
+   15.22%    0.007 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:543
+   13.04%    0.006 s  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)   solver.cpp:682
+    8.70%    0.004 s  ks_alive   core.h:221
+    6.52%    0.003 s  ks_init_body   core.h:479
+    2.17%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+    2.17%    0.001 s  _mm_prefetch(void const*, _mm_hint)   xmmintrin.h:56
+    2.17%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    2.17%    0.001 s  forest_run(Core&)   core.h:843
+    2.17%    0.001 s  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)   solver.cpp:963
+    2.17%    0.001 s  run(int, char**)   solver.cpp:1410
+    2.17%    0.001 s  __nptl_change_stack_perm   ??:?
+
+Total time by function (the function and everything it called):
+  100.00%    0.046 s  __libc_init_first   ??:?
+  100.00%    0.046 s  __libc_start_main   ??:?
+  100.00%    0.046 s  _start   ??:?
+   97.83%    0.045 s  run(int, char**)   solver.cpp:1410
+   34.78%    0.016 s  ks_init_near   core.h:556
+   28.26%    0.013 s  ks_init_body   core.h:479
+   21.74%    0.010 s  bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]   solver.cpp:736
+   19.57%    0.009 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:543
+   19.57%    0.009 s  ks_init_near(Core&)   core.h:525
+   13.04%    0.006 s  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)   solver.cpp:682
+   13.04%    0.006 s  bucket_scatter_bmi2   solver.cpp:707
+   13.04%    0.006 s  ks_dec   core.h:229
+    8.70%    0.004 s  ks_alive   core.h:221
+    2.17%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+    2.17%    0.001 s  _mm_prefetch(void const*, _mm_hint)   xmmintrin.h:56
+    2.17%    0.001 s  parse_avx2   solver.cpp:426
+    2.17%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    2.17%    0.001 s  forest_run(Core&)   core.h:843
+    2.17%    0.001 s  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)   solver.cpp:963
+    2.17%    0.001 s  write_output   solver.cpp:1100
+    2.17%    0.001 s  sys3   solver.cpp:39
+    2.17%    0.001 s  load_input   solver.cpp:200
+    2.17%    0.001 s  __nptl_change_stack_perm   ??:?
+    2.17%    0.001 s  erand48_r   ??:?
+    2.17%    0.001 s  exit   ??:?
+
+Self time by source line:
+   13.04%    0.006 s  solver.cpp:736  bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]
+    8.70%    0.004 s  solver.cpp:746  bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]
+    8.70%    0.004 s  core.h:221  ks_alive
+    6.52%    0.003 s  core.h:525  ks_init_near(Core&)
+    6.52%    0.003 s  solver.cpp:687  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)
+    4.35%    0.002 s  solver.cpp:545  parse_avx2(char const*, char const*, char const*, Parsed&)
+    4.35%    0.002 s  core.h:541  ks_init_body
+    4.35%    0.002 s  core.h:221  ks_init_near(Core&)
+    2.17%    0.001 s  solver.cpp:543  parse_avx2(char const*, char const*, char const*, Parsed&)
+    2.17%    0.001 s  solver.cpp:682  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)
+    2.17%    0.001 s  solver.cpp:485  parse_avx2(char const*, char const*, char const*, Parsed&)
+    2.17%    0.001 s  emmintrin.h:1157  _mm_madd_epi16(long long __vector(2), long long __vector(2))
+    2.17%    0.001 s  solver.cpp:474  parse_avx2(char const*, char const*, char const*, Parsed&)
+    2.17%    0.001 s  solver.cpp:555  parse_avx2(char const*, char const*, char const*, Parsed&)
+    2.17%    0.001 s  solver.cpp:473  parse_avx2(char const*, char const*, char const*, Parsed&)
+    2.17%    0.001 s  xmmintrin.h:56  _mm_prefetch(void const*, _mm_hint)
+    2.17%    0.001 s  solver.cpp:676  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)
+    2.17%    0.001 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    2.17%    0.001 s  core.h:479  ks_init_body
+    2.17%    0.001 s  solver.cpp:692  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)
+    2.17%    0.001 s  core.h:228  ks_init_near(Core&)
+    2.17%    0.001 s  core.h:232  ks_init_near(Core&)
+    2.17%    0.001 s  core.h:247  ks_init_near(Core&)
+    2.17%    0.001 s  core.h:291  ks_init_near(Core&)
+    2.17%    0.001 s  core.h:843  forest_run(Core&)
+    2.17%    0.001 s  solver.cpp:963  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)
+    2.17%    0.001 s  solver.cpp:29  run(int, char**)
+    2.17%    0.001 s  ??:?  __nptl_change_stack_perm
+
+Call paths (outermost first):
+   21.74%  run > bucket_build
+   15.22%  run > parse_avx2
+   13.04%  run > bucket_scatter_bmi2 > bucket_scatter_bmi2
+    8.70%  run > run > ks_init_near > ks_init_body > ks_init_near
+    8.70%  run > run > ks_init_near > ks_init_body > ks_dec > ks_alive
+    6.52%  run > run > ks_init_near > ks_init_body
+    6.52%  run > run > ks_init_near > ks_init_near
+    4.35%  run > run > ks_init_near > ks_init_body > ks_dec > ks_init_near
+    2.17%  run > parse_avx2 > _mm_madd_epi16
+    2.17%  run > parse_avx2 > _mm_prefetch
+    2.17%  run > parse_avx2 > _mm_storel_epi64
+    2.17%  run > forest_run
+    2.17%  run > write_output > write_output
+    2.17%  run > load_input > sys3 > run
+    2.17%  exit > erand48_r > __nptl_change_stack_perm

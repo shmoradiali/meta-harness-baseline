@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "chains-short-1e5-2-c3",
+  "started": "2026-11-26T21:26:23+01:00",
+  "ended": "2026-11-26T21:26:24+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 13527 edges",
+        "size": 13527,
+        "n": 27055,
+        "m": 100075
+      },
+      "seconds": 0.01238,
+      "user_seconds": 0.009452,
+      "sys_seconds": 0.00105,
+      "cpu_seconds": 0.010502,
+      "max_rss_mb": 7.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_chains-short-1e5-2-c3/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.010502,
+      "speedup": 3.4279184917158636
+    }
+  }
+}

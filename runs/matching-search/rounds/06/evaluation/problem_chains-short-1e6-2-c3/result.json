@@ -1,0 +1,25 @@
+{
+  "id": "chains-short-1e6-2-c3",
+  "problem": "chains-short-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.050468,
+  "speedup": 4.755488626456368,
+  "base_seconds": 0.24,
+  "wall_seconds": 0.052373,
+  "cpu_seconds": 0.050468,
+  "max_rss_mb": 32.7,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 133940 edges",
+    "size": 133940,
+    "n": 267881,
+    "m": 1000012
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_chains-short-1e6-2-c3/solver-001"
+}

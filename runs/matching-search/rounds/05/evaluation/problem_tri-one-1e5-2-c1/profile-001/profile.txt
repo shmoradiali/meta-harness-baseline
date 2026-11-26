@@ -1,0 +1,45 @@
+Where solver's time went (gperftools: 10 samples, 0.010 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   40.00%    0.004 s  ks_init(Core&)   core.h:185
+   20.00%    0.002 s  run(int, char**)   solver.cpp:453
+   10.00%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+   10.00%    0.001 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:682
+   10.00%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+   10.00%    0.001 s  _lzcnt_u64(unsigned long long)   lzcntintrin.h:66
+
+Total time by function (the function and everything it called):
+  100.00%    0.010 s  run(int, char**)   solver.cpp:453
+  100.00%    0.010 s  __libc_init_first   ??:?
+  100.00%    0.010 s  __libc_start_main   ??:?
+  100.00%    0.010 s  _start   ??:?
+   40.00%    0.004 s  ks_init(Core&)   core.h:185
+   30.00%    0.003 s  parse_avx2   solver.cpp:405
+   10.00%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+   10.00%    0.001 s  ks_dec   core.h:183
+   10.00%    0.001 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:682
+   10.00%    0.001 s  write_output   solver.cpp:716
+   10.00%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+   10.00%    0.001 s  _lzcnt_u64(unsigned long long)   lzcntintrin.h:66
+
+Self time by source line:
+   10.00%    0.001 s  emmintrin.h:1157  _mm_madd_epi16(long long __vector(2), long long __vector(2))
+   10.00%    0.001 s  core.h:185  ks_init(Core&)
+   10.00%    0.001 s  core.h:175  ks_init(Core&)
+   10.00%    0.001 s  core.h:373  ks_init(Core&)
+   10.00%    0.001 s  solver.cpp:682  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)
+   10.00%    0.001 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+   10.00%    0.001 s  lzcntintrin.h:66  _lzcnt_u64(unsigned long long)
+   10.00%    0.001 s  core.h:468  ks_init(Core&)
+   10.00%    0.001 s  solver.cpp:993  run(int, char**)
+   10.00%    0.001 s  solver.cpp:1091  run(int, char**)
+
+Call paths (outermost first):
+   20.00%  run > ks_init
+   20.00%  run
+   10.00%  run > run > parse_avx2 > _mm_madd_epi16
+   10.00%  run > ks_init > ks_init
+   10.00%  run > ks_init > ks_dec > ks_init
+   10.00%  run > write_output > write_output
+   10.00%  run > run > parse_avx2 > _mm_storel_epi64
+   10.00%  run > run > parse_avx2 > _lzcnt_u64

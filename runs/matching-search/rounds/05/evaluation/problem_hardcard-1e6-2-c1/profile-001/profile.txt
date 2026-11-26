@@ -1,0 +1,46 @@
+Where solver's time went (gperftools: 16 samples, 0.016 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   43.75%    0.007 s  run(int, char**)   solver.cpp:453
+   18.75%    0.003 s  ks_init(Core&)   core.h:194
+   12.50%    0.002 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:395
+   12.50%    0.002 s  _mm_popcnt_u64(unsigned long long)   popcntintrin.h:44
+    6.25%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    6.25%    0.001 s  __blsr_u64(unsigned long long)   bmiintrin.h:174
+
+Total time by function (the function and everything it called):
+  100.00%    0.016 s  run(int, char**)   solver.cpp:453
+  100.00%    0.016 s  __libc_init_first   ??:?
+  100.00%    0.016 s  __libc_start_main   ??:?
+  100.00%    0.016 s  _start   ??:?
+   25.00%    0.004 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:395
+   18.75%    0.003 s  ks_init(Core&)   core.h:194
+   12.50%    0.002 s  _mm_popcnt_u64(unsigned long long)   popcntintrin.h:44
+   12.50%    0.002 s  parse_avx2   solver.cpp:370
+    6.25%    0.001 s  ks_init   core.h:323
+    6.25%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    6.25%    0.001 s  __blsr_u64(unsigned long long)   bmiintrin.h:174
+    6.25%    0.001 s  _blsr_u64(unsigned long long)   bmiintrin.h:180
+
+Self time by source line:
+   18.75%    0.003 s  solver.cpp:1094  run(int, char**)
+   12.50%    0.002 s  popcntintrin.h:44  _mm_popcnt_u64(unsigned long long)
+   12.50%    0.002 s  core.h:453  ks_init(Core&)
+    6.25%    0.001 s  solver.cpp:395  parse_avx2(char const*, char const*, char const*, Parsed&)
+    6.25%    0.001 s  solver.cpp:995  run(int, char**)
+    6.25%    0.001 s  solver.cpp:1092  run(int, char**)
+    6.25%    0.001 s  solver.cpp:401  parse_avx2(char const*, char const*, char const*, Parsed&)
+    6.25%    0.001 s  core.h:194  ks_init(Core&)
+    6.25%    0.001 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    6.25%    0.001 s  bmiintrin.h:174  __blsr_u64(unsigned long long)
+    6.25%    0.001 s  solver.cpp:986  run(int, char**)
+    6.25%    0.001 s  solver.cpp:1087  run(int, char**)
+
+Call paths (outermost first):
+   43.75%  run
+   12.50%  run > run > parse_avx2
+   12.50%  run > run > parse_avx2 > _mm_popcnt_u64
+   12.50%  run > ks_init
+    6.25%  run > ks_init > ks_init
+    6.25%  run > run > parse_avx2 > _mm_storel_epi64
+    6.25%  run > run > parse_avx2 > _blsr_u64 > __blsr_u64

@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.035946,
+  "user_seconds": 0.013594,
+  "sys_seconds": 0.015536,
+  "cpu_seconds": 0.02913,
+  "max_rss_mb": 20.1,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-email-Enron.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 137879,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 12,
+    "seconds": 0.012,
+    "top": [
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.25
+      },
+      {
+        "function": "forest_run(Core&)",
+        "share": 0.1667
+      },
+      {
+        "function": "_mm_madd_epi16(long long __vector(2), long long __vector(2))",
+        "share": 0.1667
+      },
+      {
+        "function": "run(int, char**)",
+        "share": 0.1667
+      },
+      {
+        "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+        "share": 0.0833
+      }
+    ]
+  }
+}

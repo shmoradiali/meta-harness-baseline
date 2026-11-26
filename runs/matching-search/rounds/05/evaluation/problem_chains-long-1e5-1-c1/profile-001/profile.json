@@ -1,0 +1,92 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 3,
+  "self": [
+    {
+      "function": "run(int, char**)",
+      "samples": 2,
+      "share": 0.6667,
+      "seconds": 0.002,
+      "where": "solver.cpp:994"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "solver.cpp:694"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "solver.cpp:994"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "solver.cpp:694"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:994  run(int, char**)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1093  run(int, char**)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:694  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run",
+      "samples": 2,
+      "share": 0.6667
+    },
+    {
+      "path": "run > write_output",
+      "samples": 1,
+      "share": 0.3333
+    }
+  ],
+  "seconds": 0.003,
+  "sample_seconds": 0.001
+}

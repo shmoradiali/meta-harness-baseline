@@ -1,0 +1,52 @@
+{
+  "id": "hardcard-1e6-1-c1",
+  "problem": "hardcard-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.032616,
+  "speedup": 1.9315673289183224,
+  "base_seconds": 0.063,
+  "wall_seconds": 0.034303,
+  "cpu_seconds": 0.032616,
+  "max_rss_mb": 25.9,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 1062 edges",
+    "size": 1062,
+    "n": 2124,
+    "m": 1002528
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 25,
+    "seconds": 0.025,
+    "top": [
+      {
+        "function": "run(int, char**)",
+        "share": 0.4
+      },
+      {
+        "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+        "share": 0.16
+      },
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.16
+      },
+      {
+        "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+        "share": 0.16
+      },
+      {
+        "function": "_mm_maddubs_epi16(long long __vector(2), long long __vector(2))",
+        "share": 0.04
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/evaluation/problem_hardcard-1e6-1-c1/solver-001"
+}

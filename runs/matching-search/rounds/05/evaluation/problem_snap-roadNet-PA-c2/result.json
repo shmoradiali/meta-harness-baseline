@@ -1,0 +1,25 @@
+{
+  "id": "snap-roadNet-PA-c2",
+  "problem": "snap-roadNet-PA",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.247959,
+  "speedup": 27.61343609225719,
+  "base_seconds": 6.847,
+  "wall_seconds": 0.249392,
+  "cpu_seconds": 0.247959,
+  "max_rss_mb": 94.3,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 528802 edges",
+    "size": 528802,
+    "n": 1088092,
+    "m": 1541898
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/evaluation/problem_snap-roadNet-PA-c2/solver-001"
+}

@@ -1,0 +1,270 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 9,
+  "self": [
+    {
+      "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 2,
+      "share": 0.2222,
+      "seconds": 0.002,
+      "where": "solver.cpp:495"
+    },
+    {
+      "function": "forest_run(Core&)",
+      "samples": 2,
+      "share": 0.2222,
+      "seconds": 0.002,
+      "where": "core.h:742"
+    },
+    {
+      "function": "forest_scan",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "core.h:746"
+    },
+    {
+      "function": "ks_init_body",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "core.h:477"
+    },
+    {
+      "function": "ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "core.h:527"
+    },
+    {
+      "function": "run(int, char**)",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "solver.cpp:1426"
+    },
+    {
+      "function": "[libprofiler.so.0.5.23]",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "??:0"
+    }
+  ],
+  "total": [
+    {
+      "function": "__libc_init_first",
+      "samples": 9,
+      "share": 1.0,
+      "seconds": 0.009,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 9,
+      "share": 1.0,
+      "seconds": 0.009,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 9,
+      "share": 1.0,
+      "seconds": 0.009,
+      "where": "??:?"
+    },
+    {
+      "function": "run(int, char**)",
+      "samples": 8,
+      "share": 0.8889,
+      "seconds": 0.008,
+      "where": "solver.cpp:1426"
+    },
+    {
+      "function": "forest_run",
+      "samples": 3,
+      "share": 0.3333,
+      "seconds": 0.003,
+      "where": "core.h:862"
+    },
+    {
+      "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 2,
+      "share": 0.2222,
+      "seconds": 0.002,
+      "where": "solver.cpp:495"
+    },
+    {
+      "function": "forest_run(Core&)",
+      "samples": 2,
+      "share": 0.2222,
+      "seconds": 0.002,
+      "where": "core.h:742"
+    },
+    {
+      "function": "forest_scan",
+      "samples": 2,
+      "share": 0.2222,
+      "seconds": 0.002,
+      "where": "core.h:746"
+    },
+    {
+      "function": "ks_init_near",
+      "samples": 2,
+      "share": 0.2222,
+      "seconds": 0.002,
+      "where": "core.h:556"
+    },
+    {
+      "function": "ks_init_body",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "core.h:477"
+    },
+    {
+      "function": "ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "core.h:527"
+    },
+    {
+      "function": "[libprofiler.so.0.5.23]",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "??:0"
+    },
+    {
+      "function": "[ld-linux-x86-64.so.2]",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "??:0"
+    },
+    {
+      "function": "__nptl_change_stack_perm",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "erand48_r",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "exit",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:495  parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:742  forest_run(Core&)",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:746  forest_scan",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:572  forest_run(Core&)",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:429  parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:477  ks_init_body",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:527  ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1639  run(int, char**)",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001
+    },
+    {
+      "line": "??:0  [libprofiler.so.0.5.23]",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > parse_avx2",
+      "samples": 2,
+      "share": 0.2222
+    },
+    {
+      "path": "run > forest_run > forest_run",
+      "samples": 1,
+      "share": 0.1111
+    },
+    {
+      "path": "run > forest_run > forest_scan",
+      "samples": 1,
+      "share": 0.1111
+    },
+    {
+      "path": "run > forest_run > forest_scan > forest_run",
+      "samples": 1,
+      "share": 0.1111
+    },
+    {
+      "path": "run > run > ks_init_near > ks_init_body",
+      "samples": 1,
+      "share": 0.1111
+    },
+    {
+      "path": "run > run > ks_init_near > ks_init_near",
+      "samples": 1,
+      "share": 0.1111
+    },
+    {
+      "path": "run",
+      "samples": 1,
+      "share": 0.1111
+    },
+    {
+      "path": "exit > erand48_r > __nptl_change_stack_perm > [ld-linux-x86-64.so.2] > [libprofiler.so.0.5.23] > [libprofiler.so.0.5.23]",
+      "samples": 1,
+      "share": 0.1111
+    }
+  ],
+  "seconds": 0.009,
+  "sample_seconds": 0.001
+}

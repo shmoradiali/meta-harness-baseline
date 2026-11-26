@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-loc-gowalla-c1",
+  "started": "2026-11-26T23:33:23+01:00",
+  "ended": "2026-11-26T23:33:24+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 81404 edges",
+        "size": 81404,
+        "n": 196591,
+        "m": 950327
+      },
+      "seconds": 0.048796,
+      "user_seconds": 0.038032,
+      "sys_seconds": 0.009007,
+      "cpu_seconds": 0.047039,
+      "max_rss_mb": 36.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/evaluation/problem_snap-loc-gowalla-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.044163,
+      "user_seconds": 0.029159,
+      "sys_seconds": 0.009719,
+      "cpu_seconds": 0.038878,
+      "max_rss_mb": 48.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/evaluation/problem_snap-loc-gowalla-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 30,
+        "seconds": 0.03,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.3
+          },
+          {
+            "function": "ks_init_body",
+            "share": 0.2
+          },
+          {
+            "function": "forest_run(Core&)",
+            "share": 0.1667
+          },
+          {
+            "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+            "share": 0.1333
+          },
+          {
+            "function": "ks_init_near(Core&)",
+            "share": 0.1
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.047039,
+      "speedup": 13.095516486319863
+    }
+  }
+}

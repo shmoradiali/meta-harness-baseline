@@ -1,0 +1,75 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 1,
+  "self": [
+    {
+      "function": "Line::str(char const*)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:753"
+    }
+  ],
+  "total": [
+    {
+      "function": "Line::str(char const*)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:753"
+    },
+    {
+      "function": "Line::num(char const*, unsigned long)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:756"
+    },
+    {
+      "function": "run",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:1127"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:753  Line::str(char const*)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > Line::num > Line::str",
+      "samples": 1,
+      "share": 1.0
+    }
+  ],
+  "seconds": 0.001,
+  "sample_seconds": 0.001
+}

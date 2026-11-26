@@ -1,0 +1,107 @@
+Where solver's time went (gperftools: 124 samples, 0.124 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   29.84%    0.037 s  forest_run(Core&)   core.h:780
+   16.94%    0.021 s  ks_init(Core&)   core.h:291
+   16.13%    0.020 s  forest_revive   core.h:745
+    8.87%    0.011 s  run(int, char**)   solver.cpp:595
+    8.87%    0.011 s  forest_scan   core.h:691
+    8.06%    0.010 s  forest_grow   core.h:667
+    3.23%    0.004 s  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)   solver.cpp:847
+    1.61%    0.002 s  ks_dec   core.h:184
+    1.61%    0.002 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    0.81%    0.001 s  _mm_shuffle_epi8(long long __vector(2), long long __vector(2))   tmmintrin.h:138
+    0.81%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+    0.81%    0.001 s  ks_alive   core.h:176
+    0.81%    0.001 s  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:233
+    0.81%    0.001 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:429
+    0.81%    0.001 s  forest_path(Core&, unsigned int, unsigned int)   core.h:596
+
+Total time by function (the function and everything it called):
+  100.00%    0.124 s  run(int, char**)   solver.cpp:595
+  100.00%    0.124 s  __libc_init_first   ??:?
+  100.00%    0.124 s  __libc_start_main   ??:?
+  100.00%    0.124 s  _start   ??:?
+   63.71%    0.079 s  forest_run(Core&)   core.h:780
+   34.68%    0.043 s  forest_scan   core.h:691
+   19.35%    0.024 s  ks_init(Core&)   core.h:291
+   16.94%    0.021 s  forest_revive   core.h:745
+   13.71%    0.017 s  forest_augment   core.h:656
+    8.06%    0.010 s  forest_grow   core.h:667
+    4.03%    0.005 s  parse_avx2   solver.cpp:439
+    4.03%    0.005 s  ks_dec   core.h:184
+    3.23%    0.004 s  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)   solver.cpp:847
+    3.23%    0.004 s  write_output   solver.cpp:923
+    1.61%    0.002 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    0.81%    0.001 s  _mm_shuffle_epi8(long long __vector(2), long long __vector(2))   tmmintrin.h:138
+    0.81%    0.001 s  sys3   solver.cpp:39
+    0.81%    0.001 s  load_input   solver.cpp:200
+    0.81%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+    0.81%    0.001 s  ks_alive   core.h:176
+    0.81%    0.001 s  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:233
+    0.81%    0.001 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:429
+    0.81%    0.001 s  forest_path(Core&, unsigned int, unsigned int)   core.h:596
+
+Self time by source line:
+   13.71%    0.017 s  core.h:624  forest_run(Core&)
+    8.06%    0.010 s  core.h:687  forest_scan
+    6.45%    0.008 s  core.h:746  forest_revive
+    5.65%    0.007 s  core.h:667  forest_grow
+    4.03%    0.005 s  core.h:745  forest_revive
+    3.23%    0.004 s  core.h:795  forest_run(Core&)
+    2.42%    0.003 s  core.h:428  ks_init(Core&)
+    2.42%    0.003 s  core.h:430  ks_init(Core&)
+    2.42%    0.003 s  core.h:665  forest_run(Core&)
+    2.42%    0.003 s  core.h:684  forest_run(Core&)
+    1.61%    0.002 s  solver.cpp:1370  run(int, char**)
+    1.61%    0.002 s  core.h:176  ks_init(Core&)
+    1.61%    0.002 s  core.h:778  forest_run(Core&)
+    1.61%    0.002 s  core.h:800  forest_run(Core&)
+    1.61%    0.002 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    1.61%    0.002 s  core.h:742  forest_revive
+    1.61%    0.002 s  core.h:797  forest_run(Core&)
+    1.61%    0.002 s  core.h:747  forest_revive
+    1.61%    0.002 s  solver.cpp:847  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)
+    0.81%    0.001 s  tmmintrin.h:138  _mm_shuffle_epi8(long long __vector(2), long long __vector(2))
+    0.81%    0.001 s  solver.cpp:29  run(int, char**)
+    0.81%    0.001 s  solver.cpp:1262  run(int, char**)
+    0.81%    0.001 s  solver.cpp:1275  run(int, char**)
+    0.81%    0.001 s  solver.cpp:1365  run(int, char**)
+    0.81%    0.001 s  solver.cpp:1367  run(int, char**)
+    0.81%    0.001 s  emmintrin.h:1157  _mm_madd_epi16(long long __vector(2), long long __vector(2))
+    0.81%    0.001 s  core.h:291  ks_init(Core&)
+    0.81%    0.001 s  core.h:311  ks_init(Core&)
+    0.81%    0.001 s  core.h:300  ks_init(Core&)
+    0.81%    0.001 s  core.h:333  ks_init(Core&)
+    0.81%    0.001 s  core.h:357  ks_init(Core&)
+    0.81%    0.001 s  core.h:187  ks_dec
+    0.81%    0.001 s  core.h:385  ks_init(Core&)
+    0.81%    0.001 s  core.h:425  ks_init(Core&)
+    0.81%    0.001 s  core.h:246  ks_init(Core&)
+    0.81%    0.001 s  core.h:184  ks_dec
+    0.81%    0.001 s  core.h:209  ks_init(Core&)
+    0.81%    0.001 s  core.h:176  ks_alive
+    0.81%    0.001 s  core.h:183  ks_init(Core&)
+    0.81%    0.001 s  avx2intrin.h:233  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))
+
+Call paths (outermost first):
+   16.13%  run > forest_run > forest_revive
+   13.71%  run > forest_run > forest_scan > forest_augment > forest_run
+   12.90%  run > ks_init
+    8.87%  run > forest_run
+    8.87%  run > forest_run > forest_scan
+    8.06%  run
+    8.06%  run > forest_run > forest_scan > forest_grow
+    3.23%  run > forest_run > forest_scan > forest_run
+    3.23%  run > forest_run > forest_run
+    3.23%  run > write_output > write_output
+    2.42%  run > ks_init > ks_init
+    1.61%  run > ks_init > ks_dec > ks_init
+    1.61%  run > ks_init > ks_dec
+    1.61%  run > run > parse_avx2 > _mm_storel_epi64
+    0.81%  run > run > parse_avx2 > _mm_shuffle_epi8
+    0.81%  run > load_input > sys3 > run
+    0.81%  run > run > parse_avx2 > _mm_madd_epi16
+    0.81%  run > ks_init > ks_dec > ks_alive
+    0.81%  run > run > parse_avx2 > _mm256_cmpeq_epi8
+    0.81%  run > run > parse_avx2

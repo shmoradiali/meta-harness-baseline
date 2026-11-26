@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "snap-com-dblp-c3",
+  "started": "2026-11-26T20:15:51+01:00",
+  "ended": "2026-11-26T20:15:51+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 138074 edges",
+        "size": 138074,
+        "n": 317080,
+        "m": 1049866
+      },
+      "seconds": 0.078992,
+      "user_seconds": 0.06307,
+      "sys_seconds": 0.014015,
+      "cpu_seconds": 0.077085,
+      "max_rss_mb": 45.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/evaluation/problem_snap-com-dblp-c3/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.077085,
+      "speedup": 21.846014140234804
+    }
+  }
+}

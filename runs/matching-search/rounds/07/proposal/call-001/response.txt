@@ -1,0 +1,35 @@
+Round 7 is complete: `src/` (build.sh, core.h, solver.cpp) and `rationale.md` are written in the working folder, and the full test suite passes on the submitted source.
+
+**What changed from round 6** (the matching algorithm itself is unchanged):
+
+| Change | Effect at full clock speed |
+|---|---|
+| Output stage: fixed-layout text, one store per name with its separator, pairs collected eight vertices at a time | output stage −15 to −20 % on sparse graphs from 1e5 up |
+| Filling pass fetches ahead only for blocks whose targets are far apart | fill stage −12 to −19 % on ordered inputs |
+| Early fetches in the greedy for shuffled low-degree graphs, using a small table of list starts | greedy −19 % on the shuffled triangle chain, −11 % on chains-long, −8 % on the triangle strip |
+| Dense graphs built through a bit matrix, made symmetric by 64×64 block transposition | whole run −17 % (sorted) and −8 % (shuffled) on the dense stand-in at 1e6 |
+| Revival loop of the search fetches ahead | search stage −5 to −7 % on grids |
+
+Whole-run times at full clock speed drop 2–6.5 % on ordered sparse 1e6 graphs, 4–12 % on three shuffled chain families, and 0–2 % on random graphs.
+
+**The cold-start launcher does not confirm this cleanly.** The machine was unsteady during the round. Two full runs on the 48 stand-ins gave −1.2 % and +0.9 % overall; the 1e6 group gave −1.0 % and −4.6 %. Single small graphs swung by up to +138 % between runs of the same program. My estimate for the evaluation is about −2.5 % (12.85 → ~12.5 ms), with machine state able to move it by as much.
+
+**Experiments that failed and are not in the program:**
+- One-sided roots for bipartite kernels: the search got slower on grids (57 → 84 ms including the colouring pass).
+- AVX2 digit conversion for the output: no faster than the table loop.
+- Eight-at-a-time degree updates on dense lists: slower.
+- A chain-free count/fill for sorted inputs: 1.5–2× slower.
+
+**Tests on the final source, all with zero failures:**
+- 82 generated graphs through the checker; a build with the new paths off reproduces round 6 byte for byte on all 82.
+- 480 bucket-case runs, 11 build variants × 32 corner cases, 5,200 end-to-end graphs, 6,000 parser-fuzz files, two sanitizer builds.
+- 1,300 random dense graphs comparing the matrix build against the direct build.
+- 689,000 stress graphs against an independent reference.
+
+A fresh clean-environment build is byte-identical (after `strip`) to the tested and benchmarked binary.
+
+Two things I got wrong earlier and corrected:
+- My stage timings wrote the answer to /dev/null, so the output stage looked half as expensive as it is. `tools/phases.py` now has `-o FILE`.
+- The first version of the early-fetch gate counted vertices inside the build loops and cost 0.3–0.9 ms per million vertices. It now samples 1024 vertices instead.
+
+Logs are in `tools/logs-round7/`; experiment code and notes are in `tools/experiments/` (README, round 7 section).

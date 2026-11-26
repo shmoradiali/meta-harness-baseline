@@ -1,0 +1,340 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 29,
+  "self": [
+    {
+      "function": "run(int, char**)",
+      "samples": 11,
+      "share": 0.3793,
+      "seconds": 0.011,
+      "where": "solver.cpp:595"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 7,
+      "share": 0.2414,
+      "seconds": 0.007,
+      "where": "core.h:207"
+    },
+    {
+      "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+      "samples": 5,
+      "share": 0.1724,
+      "seconds": 0.005,
+      "where": "emmintrin.h:749"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+      "samples": 2,
+      "share": 0.069,
+      "seconds": 0.002,
+      "where": "solver.cpp:826"
+    },
+    {
+      "function": "_mm_maddubs_epi16(long long __vector(2), long long __vector(2))",
+      "samples": 2,
+      "share": 0.069,
+      "seconds": 0.002,
+      "where": "tmmintrin.h:114"
+    },
+    {
+      "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001,
+      "where": "solver.cpp:485"
+    },
+    {
+      "function": "_mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001,
+      "where": "avx2intrin.h:233"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 29,
+      "share": 1.0,
+      "seconds": 0.029,
+      "where": "solver.cpp:595"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 29,
+      "share": 1.0,
+      "seconds": 0.029,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 29,
+      "share": 1.0,
+      "seconds": 0.029,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 29,
+      "share": 1.0,
+      "seconds": 0.029,
+      "where": "??:?"
+    },
+    {
+      "function": "parse_avx2",
+      "samples": 8,
+      "share": 0.2759,
+      "seconds": 0.008,
+      "where": "solver.cpp:444"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 7,
+      "share": 0.2414,
+      "seconds": 0.007,
+      "where": "core.h:207"
+    },
+    {
+      "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+      "samples": 5,
+      "share": 0.1724,
+      "seconds": 0.005,
+      "where": "emmintrin.h:749"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+      "samples": 2,
+      "share": 0.069,
+      "seconds": 0.002,
+      "where": "solver.cpp:826"
+    },
+    {
+      "function": "write_output",
+      "samples": 2,
+      "share": 0.069,
+      "seconds": 0.002,
+      "where": "solver.cpp:927"
+    },
+    {
+      "function": "sys3",
+      "samples": 2,
+      "share": 0.069,
+      "seconds": 0.002,
+      "where": "solver.cpp:39"
+    },
+    {
+      "function": "load_input",
+      "samples": 2,
+      "share": 0.069,
+      "seconds": 0.002,
+      "where": "solver.cpp:200"
+    },
+    {
+      "function": "_mm_maddubs_epi16(long long __vector(2), long long __vector(2))",
+      "samples": 2,
+      "share": 0.069,
+      "seconds": 0.002,
+      "where": "tmmintrin.h:114"
+    },
+    {
+      "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001,
+      "where": "solver.cpp:485"
+    },
+    {
+      "function": "ks_init",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001,
+      "where": "core.h:316"
+    },
+    {
+      "function": "_mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001,
+      "where": "avx2intrin.h:233"
+    }
+  ],
+  "lines": [
+    {
+      "line": "emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+      "samples": 5,
+      "share": 0.1724,
+      "seconds": 0.005
+    },
+    {
+      "line": "solver.cpp:1368  run(int, char**)",
+      "samples": 2,
+      "share": 0.069,
+      "seconds": 0.002
+    },
+    {
+      "line": "solver.cpp:29  run(int, char**)",
+      "samples": 2,
+      "share": 0.069,
+      "seconds": 0.002
+    },
+    {
+      "line": "core.h:489  ks_init(Core&)",
+      "samples": 2,
+      "share": 0.069,
+      "seconds": 0.002
+    },
+    {
+      "line": "tmmintrin.h:114  _mm_maddubs_epi16(long long __vector(2), long long __vector(2))",
+      "samples": 2,
+      "share": 0.069,
+      "seconds": 0.002
+    },
+    {
+      "line": "solver.cpp:1271  run(int, char**)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1274  run(int, char**)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1367  run(int, char**)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1369  run(int, char**)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:485  parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:207  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:385  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:490  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:373  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:409  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001
+    },
+    {
+      "line": "avx2intrin.h:233  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:826  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1363  run(int, char**)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1263  run(int, char**)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1269  run(int, char**)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:823  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 0.0345,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run",
+      "samples": 9,
+      "share": 0.3103
+    },
+    {
+      "path": "run > ks_init",
+      "samples": 6,
+      "share": 0.2069
+    },
+    {
+      "path": "run > run > parse_avx2 > _mm_storel_epi64",
+      "samples": 5,
+      "share": 0.1724
+    },
+    {
+      "path": "run > write_output > write_output",
+      "samples": 2,
+      "share": 0.069
+    },
+    {
+      "path": "run > load_input > sys3 > run",
+      "samples": 2,
+      "share": 0.069
+    },
+    {
+      "path": "run > run > parse_avx2 > _mm_maddubs_epi16",
+      "samples": 2,
+      "share": 0.069
+    },
+    {
+      "path": "run > run > parse_avx2",
+      "samples": 1,
+      "share": 0.0345
+    },
+    {
+      "path": "run > ks_init > ks_init",
+      "samples": 1,
+      "share": 0.0345
+    },
+    {
+      "path": "run > run > parse_avx2 > _mm256_cmpeq_epi8",
+      "samples": 1,
+      "share": 0.0345
+    }
+  ],
+  "seconds": 0.029,
+  "sample_seconds": 0.001
+}

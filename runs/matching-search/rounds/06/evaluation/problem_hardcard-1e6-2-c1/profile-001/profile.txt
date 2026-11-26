@@ -1,0 +1,47 @@
+Where solver's time went (gperftools: 16 samples, 0.016 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   37.50%    0.006 s  run(int, char**)   solver.cpp:595
+   25.00%    0.004 s  ks_init(Core&)   core.h:324
+   18.75%    0.003 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:550
+    6.25%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    6.25%    0.001 s  _mm_sub_epi8(long long __vector(2), long long __vector(2))   emmintrin.h:1109
+    6.25%    0.001 s  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:233
+
+Total time by function (the function and everything it called):
+  100.00%    0.016 s  run(int, char**)   solver.cpp:595
+  100.00%    0.016 s  __libc_init_first   ??:?
+  100.00%    0.016 s  __libc_start_main   ??:?
+  100.00%    0.016 s  _start   ??:?
+   31.25%    0.005 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:550
+   25.00%    0.004 s  ks_init(Core&)   core.h:324
+    6.25%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    6.25%    0.001 s  _mm_sub_epi8(long long __vector(2), long long __vector(2))   emmintrin.h:1109
+    6.25%    0.001 s  ks_dec1   core.h:195
+    6.25%    0.001 s  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:233
+    6.25%    0.001 s  parse_avx2   solver.cpp:453
+
+Self time by source line:
+   12.50%    0.002 s  solver.cpp:1363  run(int, char**)
+   12.50%    0.002 s  core.h:489  ks_init(Core&)
+    6.25%    0.001 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    6.25%    0.001 s  solver.cpp:537  parse_avx2(char const*, char const*, char const*, Parsed&)
+    6.25%    0.001 s  solver.cpp:1271  run(int, char**)
+    6.25%    0.001 s  emmintrin.h:1109  _mm_sub_epi8(long long __vector(2), long long __vector(2))
+    6.25%    0.001 s  core.h:324  ks_init(Core&)
+    6.25%    0.001 s  core.h:176  ks_init(Core&)
+    6.25%    0.001 s  solver.cpp:1367  run(int, char**)
+    6.25%    0.001 s  solver.cpp:1264  run(int, char**)
+    6.25%    0.001 s  solver.cpp:1370  run(int, char**)
+    6.25%    0.001 s  solver.cpp:555  parse_avx2(char const*, char const*, char const*, Parsed&)
+    6.25%    0.001 s  avx2intrin.h:233  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))
+    6.25%    0.001 s  solver.cpp:543  parse_avx2(char const*, char const*, char const*, Parsed&)
+
+Call paths (outermost first):
+   37.50%  run
+   18.75%  run > run > parse_avx2
+   18.75%  run > ks_init
+    6.25%  run > run > parse_avx2 > _mm_storel_epi64
+    6.25%  run > run > parse_avx2 > _mm_sub_epi8
+    6.25%  run > ks_init > ks_dec1 > ks_init
+    6.25%  run > run > parse_avx2 > _mm256_cmpeq_epi8

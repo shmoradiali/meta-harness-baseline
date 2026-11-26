@@ -1,0 +1,628 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 72,
+  "self": [
+    {
+      "function": "run(int, char**)",
+      "samples": 17,
+      "share": 0.2361,
+      "seconds": 0.017,
+      "where": "solver.cpp:453"
+    },
+    {
+      "function": "forest_run(Core&)",
+      "samples": 15,
+      "share": 0.2083,
+      "seconds": 0.015,
+      "where": "core.h:752"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 13,
+      "share": 0.1806,
+      "seconds": 0.013,
+      "where": "core.h:307"
+    },
+    {
+      "function": "ks_rescue",
+      "samples": 7,
+      "share": 0.0972,
+      "seconds": 0.007,
+      "where": "core.h:245"
+    },
+    {
+      "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 6,
+      "share": 0.0833,
+      "seconds": 0.006,
+      "where": "solver.cpp:403"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 3,
+      "share": 0.0417,
+      "seconds": 0.003,
+      "where": "solver.cpp:674"
+    },
+    {
+      "function": "ks_dec",
+      "samples": 2,
+      "share": 0.0278,
+      "seconds": 0.002,
+      "where": "core.h:186"
+    },
+    {
+      "function": "uf_find",
+      "samples": 2,
+      "share": 0.0278,
+      "seconds": 0.002,
+      "where": "core.h:487"
+    },
+    {
+      "function": "_mm_packus_epi32(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "smmintrin.h:561"
+    },
+    {
+      "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "emmintrin.h:749"
+    },
+    {
+      "function": "forest_grow",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "core.h:645"
+    },
+    {
+      "function": "forest_scan",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "core.h:665"
+    },
+    {
+      "function": "forest_shrink(Core&, unsigned int, unsigned int, unsigned int)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "core.h:528"
+    },
+    {
+      "function": "_tzcnt_u64(unsigned long long)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "bmiintrin.h:192"
+    },
+    {
+      "function": "_mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "avx2intrin.h:233"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 72,
+      "share": 1.0,
+      "seconds": 0.072,
+      "where": "solver.cpp:453"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 72,
+      "share": 1.0,
+      "seconds": 0.072,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 72,
+      "share": 1.0,
+      "seconds": 0.072,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 72,
+      "share": 1.0,
+      "seconds": 0.072,
+      "where": "??:?"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 22,
+      "share": 0.3056,
+      "seconds": 0.022,
+      "where": "core.h:307"
+    },
+    {
+      "function": "forest_run(Core&)",
+      "samples": 20,
+      "share": 0.2778,
+      "seconds": 0.02,
+      "where": "core.h:752"
+    },
+    {
+      "function": "forest_scan",
+      "samples": 12,
+      "share": 0.1667,
+      "seconds": 0.012,
+      "where": "core.h:665"
+    },
+    {
+      "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 10,
+      "share": 0.1389,
+      "seconds": 0.01,
+      "where": "solver.cpp:403"
+    },
+    {
+      "function": "ks_rescue",
+      "samples": 7,
+      "share": 0.0972,
+      "seconds": 0.007,
+      "where": "core.h:245"
+    },
+    {
+      "function": "ks_dec",
+      "samples": 3,
+      "share": 0.0417,
+      "seconds": 0.003,
+      "where": "core.h:186"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 3,
+      "share": 0.0417,
+      "seconds": 0.003,
+      "where": "solver.cpp:674"
+    },
+    {
+      "function": "uf_find",
+      "samples": 2,
+      "share": 0.0278,
+      "seconds": 0.002,
+      "where": "core.h:487"
+    },
+    {
+      "function": "forest_augment",
+      "samples": 2,
+      "share": 0.0278,
+      "seconds": 0.002,
+      "where": "core.h:631"
+    },
+    {
+      "function": "_mm_packus_epi32(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "smmintrin.h:561"
+    },
+    {
+      "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "emmintrin.h:749"
+    },
+    {
+      "function": "sys3",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "solver.cpp:39"
+    },
+    {
+      "function": "load_input",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "solver.cpp:187"
+    },
+    {
+      "function": "ks_dec1",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "core.h:194"
+    },
+    {
+      "function": "forest_grow",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "core.h:645"
+    },
+    {
+      "function": "forest_revive",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "core.h:722"
+    },
+    {
+      "function": "forest_lca",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "core.h:510"
+    },
+    {
+      "function": "forest_shrink(Core&, unsigned int, unsigned int, unsigned int)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "core.h:528"
+    },
+    {
+      "function": "_tzcnt_u64(unsigned long long)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "bmiintrin.h:192"
+    },
+    {
+      "function": "_mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001,
+      "where": "avx2intrin.h:233"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:1092  run(int, char**)",
+      "samples": 7,
+      "share": 0.0972,
+      "seconds": 0.007
+    },
+    {
+      "line": "core.h:245  ks_rescue",
+      "samples": 3,
+      "share": 0.0417,
+      "seconds": 0.003
+    },
+    {
+      "line": "core.h:720  forest_run(Core&)",
+      "samples": 3,
+      "share": 0.0417,
+      "seconds": 0.003
+    },
+    {
+      "line": "solver.cpp:1087  run(int, char**)",
+      "samples": 2,
+      "share": 0.0278,
+      "seconds": 0.002
+    },
+    {
+      "line": "core.h:175  ks_init(Core&)",
+      "samples": 2,
+      "share": 0.0278,
+      "seconds": 0.002
+    },
+    {
+      "line": "core.h:186  ks_dec",
+      "samples": 2,
+      "share": 0.0278,
+      "seconds": 0.002
+    },
+    {
+      "line": "core.h:453  ks_init(Core&)",
+      "samples": 2,
+      "share": 0.0278,
+      "seconds": 0.002
+    },
+    {
+      "line": "core.h:232  ks_rescue",
+      "samples": 2,
+      "share": 0.0278,
+      "seconds": 0.002
+    },
+    {
+      "line": "core.h:640  forest_run(Core&)",
+      "samples": 2,
+      "share": 0.0278,
+      "seconds": 0.002
+    },
+    {
+      "line": "core.h:487  uf_find",
+      "samples": 2,
+      "share": 0.0278,
+      "seconds": 0.002
+    },
+    {
+      "line": "core.h:598  forest_run(Core&)",
+      "samples": 2,
+      "share": 0.0278,
+      "seconds": 0.002
+    },
+    {
+      "line": "solver.cpp:988  run(int, char**)",
+      "samples": 2,
+      "share": 0.0278,
+      "seconds": 0.002
+    },
+    {
+      "line": "solver.cpp:403  parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:395  parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "smmintrin.h:561  _mm_packus_epi32(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:388  parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:376  parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:29  run(int, char**)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:986  run(int, char**)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1094  run(int, char**)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:995  run(int, char**)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1090  run(int, char**)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:381  parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:307  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:206  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:316  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:303  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:248  ks_rescue",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:373  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:207  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:229  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:229  ks_rescue",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:182  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:434  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:752  forest_run(Core&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:750  forest_run(Core&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:645  forest_grow",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:515  forest_run(Core&)",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:674  forest_scan",
+      "samples": 1,
+      "share": 0.0139,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run",
+      "samples": 16,
+      "share": 0.2222
+    },
+    {
+      "path": "run > ks_init",
+      "samples": 7,
+      "share": 0.0972
+    },
+    {
+      "path": "run > ks_init > ks_rescue",
+      "samples": 7,
+      "share": 0.0972
+    },
+    {
+      "path": "run > run > parse_avx2",
+      "samples": 6,
+      "share": 0.0833
+    },
+    {
+      "path": "run > ks_init > ks_init",
+      "samples": 4,
+      "share": 0.0556
+    },
+    {
+      "path": "run > forest_run > forest_scan > forest_run",
+      "samples": 4,
+      "share": 0.0556
+    },
+    {
+      "path": "run > forest_run > forest_run",
+      "samples": 4,
+      "share": 0.0556
+    },
+    {
+      "path": "run > forest_run",
+      "samples": 3,
+      "share": 0.0417
+    },
+    {
+      "path": "run > ks_init > ks_dec",
+      "samples": 2,
+      "share": 0.0278
+    },
+    {
+      "path": "run > forest_run > forest_scan > uf_find",
+      "samples": 2,
+      "share": 0.0278
+    },
+    {
+      "path": "run > forest_run > forest_scan > forest_augment > forest_run",
+      "samples": 2,
+      "share": 0.0278
+    },
+    {
+      "path": "run > write_output > write_output",
+      "samples": 2,
+      "share": 0.0278
+    },
+    {
+      "path": "run > run > parse_avx2 > _mm_packus_epi32",
+      "samples": 1,
+      "share": 0.0139
+    },
+    {
+      "path": "run > run > parse_avx2 > _mm_storel_epi64",
+      "samples": 1,
+      "share": 0.0139
+    },
+    {
+      "path": "run > load_input > sys3 > run",
+      "samples": 1,
+      "share": 0.0139
+    },
+    {
+      "path": "run > ks_init > ks_dec1 > ks_init",
+      "samples": 1,
+      "share": 0.0139
+    },
+    {
+      "path": "run > ks_init > ks_dec > ks_init",
+      "samples": 1,
+      "share": 0.0139
+    },
+    {
+      "path": "run > forest_run > forest_scan > forest_grow",
+      "samples": 1,
+      "share": 0.0139
+    },
+    {
+      "path": "run > forest_run > forest_scan",
+      "samples": 1,
+      "share": 0.0139
+    },
+    {
+      "path": "run > forest_run > forest_revive > forest_run",
+      "samples": 1,
+      "share": 0.0139
+    }
+  ],
+  "seconds": 0.072,
+  "sample_seconds": 0.001
+}

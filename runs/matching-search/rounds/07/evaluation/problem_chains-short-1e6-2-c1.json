@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-short-1e6-2-c1",
+  "started": "2026-11-26T23:33:14+01:00",
+  "ended": "2026-11-26T23:33:15+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 133940 edges",
+        "size": 133940,
+        "n": 267881,
+        "m": 1000012
+      },
+      "seconds": 0.046958,
+      "user_seconds": 0.037091,
+      "sys_seconds": 0.008019,
+      "cpu_seconds": 0.04511,
+      "max_rss_mb": 32.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/evaluation/problem_chains-short-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.065042,
+      "user_seconds": 0.04493,
+      "sys_seconds": 0.014295,
+      "cpu_seconds": 0.059225,
+      "max_rss_mb": 44.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/evaluation/problem_chains-short-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 41,
+        "seconds": 0.041,
+        "top": [
+          {
+            "function": "ks_init_body",
+            "share": 0.2195
+          },
+          {
+            "function": "bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]",
+            "share": 0.1707
+          },
+          {
+            "function": "bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)",
+            "share": 0.122
+          },
+          {
+            "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+            "share": 0.0976
+          },
+          {
+            "function": "ks_init_far(Core&)",
+            "share": 0.0976
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.04511,
+      "speedup": 5.320328086898693
+    }
+  }
+}

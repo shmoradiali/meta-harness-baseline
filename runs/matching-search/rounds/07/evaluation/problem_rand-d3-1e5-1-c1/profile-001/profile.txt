@@ -1,0 +1,40 @@
+Where solver's time went (gperftools: 8 samples, 0.008 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   25.00%    0.002 s  run(int, char**)   solver.cpp:1426
+   25.00%    0.002 s  ks_init_body   core.h:541
+   25.00%    0.002 s  ks_init_near(Core&)   core.h:348
+   12.50%    0.001 s  _mm_shuffle_epi8(long long __vector(2), long long __vector(2))   tmmintrin.h:138
+   12.50%    0.001 s  _mm256_set1_epi32(int)   avxintrin.h:1281
+
+Total time by function (the function and everything it called):
+  100.00%    0.008 s  run(int, char**)   solver.cpp:1426
+  100.00%    0.008 s  __libc_init_first   ??:?
+  100.00%    0.008 s  __libc_start_main   ??:?
+  100.00%    0.008 s  _start   ??:?
+   50.00%    0.004 s  ks_init_near   core.h:556
+   37.50%    0.003 s  ks_init_body   core.h:541
+   25.00%    0.002 s  ks_init_near(Core&)   core.h:348
+   12.50%    0.001 s  _mm_shuffle_epi8(long long __vector(2), long long __vector(2))   tmmintrin.h:138
+   12.50%    0.001 s  parse_avx2   solver.cpp:545
+   12.50%    0.001 s  _mm256_set1_epi32(int)   avxintrin.h:1281
+   12.50%    0.001 s  collect_pairs_avx2   solver.cpp:1027
+   12.50%    0.001 s  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)   solver.cpp:1051
+
+Self time by source line:
+   12.50%    0.001 s  tmmintrin.h:138  _mm_shuffle_epi8(long long __vector(2), long long __vector(2))
+   12.50%    0.001 s  solver.cpp:1521  run(int, char**)
+   12.50%    0.001 s  solver.cpp:1643  run(int, char**)
+   12.50%    0.001 s  core.h:541  ks_init_body
+   12.50%    0.001 s  core.h:364  ks_init_body
+   12.50%    0.001 s  core.h:348  ks_init_near(Core&)
+   12.50%    0.001 s  core.h:253  ks_init_near(Core&)
+   12.50%    0.001 s  avxintrin.h:1281  _mm256_set1_epi32(int)
+
+Call paths (outermost first):
+   25.00%  run
+   25.00%  run > run > ks_init_near > ks_init_body
+   12.50%  run > parse_avx2 > _mm_shuffle_epi8
+   12.50%  run > run > ks_init_near > ks_init_near
+   12.50%  run > run > ks_init_near > ks_init_body > ks_init_near
+   12.50%  run > write_output > collect_pairs_avx2 > _mm256_set1_epi32

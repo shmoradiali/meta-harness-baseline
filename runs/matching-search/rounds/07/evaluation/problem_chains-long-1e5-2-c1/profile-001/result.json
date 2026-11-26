@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.029808,
+  "user_seconds": 0.007176,
+  "sys_seconds": 0.016404,
+  "cpu_seconds": 0.02358,
+  "max_rss_mb": 15.3,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e5-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 200253,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 7,
+    "seconds": 0.007,
+    "top": [
+      {
+        "function": "ks_init_near(Core&)",
+        "share": 0.2857
+      },
+      {
+        "function": "_mm_madd_epi16(long long __vector(2), long long __vector(2))",
+        "share": 0.1429
+      },
+      {
+        "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)",
+        "share": 0.1429
+      },
+      {
+        "function": "_pdep_u64(unsigned long long, unsigned long long)",
+        "share": 0.1429
+      },
+      {
+        "function": "ks_init_body",
+        "share": 0.1429
+      }
+    ]
+  }
+}

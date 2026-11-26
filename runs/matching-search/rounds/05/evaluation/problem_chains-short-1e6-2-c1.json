@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-short-1e6-2-c1",
+  "started": "2026-11-26T20:15:43+01:00",
+  "ended": "2026-11-26T20:15:44+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 133940 edges",
+        "size": 133940,
+        "n": 267881,
+        "m": 1000012
+      },
+      "seconds": 0.053725,
+      "user_seconds": 0.040604,
+      "sys_seconds": 0.011166,
+      "cpu_seconds": 0.05177,
+      "max_rss_mb": 34.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/evaluation/problem_chains-short-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.064316,
+      "user_seconds": 0.044183,
+      "sys_seconds": 0.014385,
+      "cpu_seconds": 0.058568,
+      "max_rss_mb": 46.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/evaluation/problem_chains-short-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 41,
+        "seconds": 0.041,
+        "top": [
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.2683
+          },
+          {
+            "function": "bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]",
+            "share": 0.1951
+          },
+          {
+            "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+            "share": 0.1707
+          },
+          {
+            "function": "bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)",
+            "share": 0.1463
+          },
+          {
+            "function": "_mm_popcnt_u64(unsigned long long)",
+            "share": 0.0488
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.05177,
+      "speedup": 4.635889511299981
+    }
+  }
+}

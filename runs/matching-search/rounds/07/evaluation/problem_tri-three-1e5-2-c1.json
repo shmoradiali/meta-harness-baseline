@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "tri-three-1e5-2-c1",
+  "started": "2026-11-26T23:33:27+01:00",
+  "ended": "2026-11-26T23:33:27+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 25000 edges",
+        "size": 25000,
+        "n": 50001,
+        "m": 99999
+      },
+      "seconds": 0.007939,
+      "user_seconds": 0.002796,
+      "sys_seconds": 0.003729,
+      "cpu_seconds": 0.006525,
+      "max_rss_mb": 7.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/evaluation/problem_tri-three-1e5-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.031172,
+      "user_seconds": 0.010384,
+      "sys_seconds": 0.015104,
+      "cpu_seconds": 0.025488,
+      "max_rss_mb": 15.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/evaluation/problem_tri-three-1e5-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 8,
+        "seconds": 0.008,
+        "top": [
+          {
+            "function": "ks_init_near(Core&)",
+            "share": 0.375
+          },
+          {
+            "function": "run(int, char**)",
+            "share": 0.25
+          },
+          {
+            "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+            "share": 0.125
+          },
+          {
+            "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)",
+            "share": 0.125
+          },
+          {
+            "function": "_mm_madd_epi16(long long __vector(2), long long __vector(2))",
+            "share": 0.125
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.006525,
+      "speedup": 17.624521072796934
+    }
+  }
+}

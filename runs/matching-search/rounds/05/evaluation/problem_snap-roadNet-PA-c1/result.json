@@ -1,0 +1,52 @@
+{
+  "id": "snap-roadNet-PA-c1",
+  "problem": "snap-roadNet-PA",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.243828,
+  "speedup": 28.08127040372722,
+  "base_seconds": 6.847,
+  "wall_seconds": 0.245204,
+  "cpu_seconds": 0.243828,
+  "max_rss_mb": 94.3,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 528802 edges",
+    "size": 528802,
+    "n": 1088092,
+    "m": 1541898
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 218,
+    "seconds": 0.218,
+    "top": [
+      {
+        "function": "forest_run(Core&)",
+        "share": 0.2431
+      },
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.1789
+      },
+      {
+        "function": "forest_scan",
+        "share": 0.1009
+      },
+      {
+        "function": "forest_revive",
+        "share": 0.0963
+      },
+      {
+        "function": "run(int, char**)",
+        "share": 0.078
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/evaluation/problem_snap-roadNet-PA-c1/solver-001"
+}

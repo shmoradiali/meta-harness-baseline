@@ -1,0 +1,100 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 2,
+  "self": [
+    {
+      "function": "forest_run(Core&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "core.h:780"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "solver.cpp:847"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "solver.cpp:1386"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "forest_run(Core&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "core.h:780"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "solver.cpp:847"
+    },
+    {
+      "function": "write_output",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "solver.cpp:945"
+    }
+  ],
+  "lines": [
+    {
+      "line": "core.h:780  forest_run(Core&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:847  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > forest_run",
+      "samples": 1,
+      "share": 0.5
+    },
+    {
+      "path": "run > write_output > write_output",
+      "samples": 1,
+      "share": 0.5
+    }
+  ],
+  "seconds": 0.002,
+  "sample_seconds": 0.001
+}

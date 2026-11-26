@@ -1,0 +1,30 @@
+Where solver's time went (gperftools: 6 samples, 0.006 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   33.33%    0.002 s  run(int, char**)   solver.cpp:1263
+   33.33%    0.002 s  ks_init(Core&)   core.h:490
+   16.67%    0.001 s  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:233
+   16.67%    0.001 s  _mm_packus_epi32(long long __vector(2), long long __vector(2))   smmintrin.h:561
+
+Total time by function (the function and everything it called):
+  100.00%    0.006 s  run(int, char**)   solver.cpp:1263
+  100.00%    0.006 s  __libc_init_first   ??:?
+  100.00%    0.006 s  __libc_start_main   ??:?
+  100.00%    0.006 s  _start   ??:?
+   33.33%    0.002 s  parse_avx2   solver.cpp:453
+   33.33%    0.002 s  ks_init(Core&)   core.h:490
+   16.67%    0.001 s  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:233
+   16.67%    0.001 s  _mm_packus_epi32(long long __vector(2), long long __vector(2))   smmintrin.h:561
+
+Self time by source line:
+   33.33%    0.002 s  core.h:490  ks_init(Core&)
+   16.67%    0.001 s  solver.cpp:1263  run(int, char**)
+   16.67%    0.001 s  solver.cpp:1367  run(int, char**)
+   16.67%    0.001 s  avx2intrin.h:233  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))
+   16.67%    0.001 s  smmintrin.h:561  _mm_packus_epi32(long long __vector(2), long long __vector(2))
+
+Call paths (outermost first):
+   33.33%  run
+   33.33%  run > ks_init
+   16.67%  run > run > parse_avx2 > _mm256_cmpeq_epi8
+   16.67%  run > run > parse_avx2 > _mm_packus_epi32

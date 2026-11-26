@@ -1,0 +1,72 @@
+{
+  "status": "done",
+  "id": "tri-one-1e4-2-c1",
+  "started": "2026-11-26T20:15:53+01:00",
+  "ended": "2026-11-26T20:15:53+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 3750 edges",
+        "size": 3750,
+        "n": 7500,
+        "m": 9999
+      },
+      "seconds": 0.005571,
+      "user_seconds": 0.00178,
+      "sys_seconds": 0.00178,
+      "cpu_seconds": 0.00356,
+      "max_rss_mb": 7.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/evaluation/problem_tri-one-1e4-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.024999,
+      "user_seconds": 0.005094,
+      "sys_seconds": 0.013245,
+      "cpu_seconds": 0.018339,
+      "max_rss_mb": 12.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/evaluation/problem_tri-one-1e4-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 1,
+        "seconds": 0.001,
+        "top": [
+          {
+            "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+            "share": 1.0
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.00356,
+      "speedup": 6.741573033707866
+    }
+  }
+}

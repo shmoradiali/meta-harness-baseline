@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "propose",
+  "step": "proposal",
+  "kind": "ask",
+  "round": 5,
+  "visit": 1,
+  "started": "2026-11-26T18:53:04+01:00",
+  "ended": "2026-11-26T20:15:28+01:00",
+  "outputs": {
+    "text": "Round 5 is ready: `src/` (three files) and `rationale.md` are in the working folder, built in a clean environment and tested.\n\n**What changed.** One thing, in `solver.cpp` only: a new way of building the adjacency lists for large inputs whose order carries no locality (shuffled names, random graphs). `core.h` is round 4's, byte for byte.\n\n- **Why:** round 4's records show the shuffled twin of each 1e6 family costing up to three times its ordered sibling. Counting plus filling alone took 22–66 ms on the eight shuffled or random 1e6 instances, against 8–12 ms on the ordered ones.\n- **How:** edges are split by ranges of node names while parsing, then the lists are built range by range, so every pass stays inside the cache. A small sample of the text decides whether the input is ordered; ordered or small inputs run the old code.\n- **Same output:** the lists come out in the same order as before, so outputs are byte-identical to round 4's on all 82 generated graphs.\n\n**Measured under the evaluator's launcher** (cold start, median of 7–9 alternating runs, machine at load 15–20):\n\n| group | round 4 | round 5 |\n|---|---|---|\n| 8 shuffled/random 1M-edge stand-ins | — | −1 % to −13 % each (seven of them −5 % or better) |\n| 40 stand-ins that keep the old build | — | unchanged (ratio 0.999) |\n| all 48 stand-ins, geomean | 11.28 ms | 11.11 ms (−1.5 %) |\n| 28 other graphs, geomean | 92.0 ms | 87.1 ms (−5.3 %) |\n\nI expect about 12.9 ms from 13.08 on a quiet machine, and more if the evaluation is as busy as in rounds 3 and 4, since the passes replaced are the ones that wait for memory. My tests cannot settle that part, and I don't know which SNAP graphs take the new path; the statistics line now reports it.\n\n**Tried and left out** (code and numbers kept under `tools/experiments/` and in the rationale):\n\n- **Neighbour list inside the vertex record:** wins only on the degree-4 triangle chain (−13 %); loses on sparse graphs because the records double the memory.\n- **Letting degree-1 vertices wait so their data can be fetched:** greedy −14 % on rand-d3, but seven times as many stranded vertices.\n- **Fetch-ahead on the greedy's lists:** no gain.\n- **Register-held counters in the build loops:** slower.\n\n**Tests** (all passed, logs in `tools/logs-round5/`): bucket boundary and malformed-input cases across seven builds, corner cases, 3,120 end-to-end graphs against the checker, parser fuzz, sanitizers, and the core stress test.",
+    "attempts": 1,
+    "failed_attempts": [],
+    "workspace": "/home/jyonggang/meta-harness-code/runs/matching-search/workspace",
+    "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/proposal",
+    "calls": 1,
+    "session": "7d846dd3-527d-4cf9-8944-6cdbfd3f9839",
+    "model": "claude-fable-5-2",
+    "effort": "max"
+  },
+  "warnings": 0,
+  "set": {
+    "harness_to_evaluate": "/home/jyonggang/meta-harness-code/runs/matching-search/workspace/src"
+  }
+}

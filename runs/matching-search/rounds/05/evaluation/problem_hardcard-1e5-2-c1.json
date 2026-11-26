@@ -1,0 +1,80 @@
+{
+  "status": "done",
+  "id": "hardcard-1e5-2-c1",
+  "started": "2026-11-26T20:15:46+01:00",
+  "ended": "2026-11-26T20:15:46+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 336 edges",
+        "size": 336,
+        "n": 672,
+        "m": 100352
+      },
+      "seconds": 0.009217,
+      "user_seconds": 0.00418,
+      "sys_seconds": 0.003135,
+      "cpu_seconds": 0.007315,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/evaluation/problem_hardcard-1e5-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.028481,
+      "user_seconds": 0.007566,
+      "sys_seconds": 0.014186,
+      "cpu_seconds": 0.021752,
+      "max_rss_mb": 14.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/evaluation/problem_hardcard-1e5-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 4,
+        "seconds": 0.004,
+        "top": [
+          {
+            "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+            "share": 0.5
+          },
+          {
+            "function": "run(int, char**)",
+            "share": 0.25
+          },
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.25
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.007315,
+      "speedup": 3.417634996582365
+    }
+  }
+}

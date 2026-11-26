@@ -1,0 +1,100 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 2,
+  "self": [
+    {
+      "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "solver.cpp:650"
+    },
+    {
+      "function": "run(int, char**)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "solver.cpp:1113"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "solver.cpp:1113"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "solver.cpp:650"
+    },
+    {
+      "function": "put_u32",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "solver.cpp:669"
+    },
+    {
+      "function": "write_output",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "solver.cpp:722"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:650  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1092  run(int, char**)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > write_output > put_u32 > write_output",
+      "samples": 1,
+      "share": 0.5
+    },
+    {
+      "path": "run",
+      "samples": 1,
+      "share": 0.5
+    }
+  ],
+  "seconds": 0.002,
+  "sample_seconds": 0.001
+}

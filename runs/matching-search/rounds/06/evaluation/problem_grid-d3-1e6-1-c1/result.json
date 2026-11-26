@@ -1,0 +1,52 @@
+{
+  "id": "grid-d3-1e6-1-c1",
+  "problem": "grid-d3-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.124414,
+  "speedup": 47.69559695854164,
+  "base_seconds": 5.934,
+  "wall_seconds": 0.125731,
+  "cpu_seconds": 0.124414,
+  "max_rss_mb": 55.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 330720 edges",
+    "size": 330720,
+    "n": 665856,
+    "m": 998433
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 113,
+    "seconds": 0.113,
+    "top": [
+      {
+        "function": "forest_run(Core&)",
+        "share": 0.2389
+      },
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.1416
+      },
+      {
+        "function": "forest_revive",
+        "share": 0.1416
+      },
+      {
+        "function": "forest_grow",
+        "share": 0.1327
+      },
+      {
+        "function": "forest_scan",
+        "share": 0.0796
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_grid-d3-1e6-1-c1/solver-001"
+}

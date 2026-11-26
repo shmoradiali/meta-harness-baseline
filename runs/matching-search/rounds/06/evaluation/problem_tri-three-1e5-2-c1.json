@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "tri-three-1e5-2-c1",
+  "started": "2026-11-26T21:26:36+01:00",
+  "ended": "2026-11-26T21:26:36+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 25000 edges",
+        "size": 25000,
+        "n": 50001,
+        "m": 99999
+      },
+      "seconds": 0.005725,
+      "user_seconds": 0.003321,
+      "sys_seconds": 0.001107,
+      "cpu_seconds": 0.004428,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_tri-three-1e5-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.02599,
+      "user_seconds": 0.010419,
+      "sys_seconds": 0.010419,
+      "cpu_seconds": 0.020838,
+      "max_rss_mb": 15.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_tri-three-1e5-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 8,
+        "seconds": 0.008,
+        "top": [
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.5
+          },
+          {
+            "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+            "share": 0.125
+          },
+          {
+            "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+            "share": 0.125
+          },
+          {
+            "function": "_mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))",
+            "share": 0.125
+          },
+          {
+            "function": "run(int, char**)",
+            "share": 0.125
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.004428,
+      "speedup": 25.971093044263778
+    }
+  }
+}

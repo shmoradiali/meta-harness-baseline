@@ -1,0 +1,80 @@
+{
+  "status": "done",
+  "id": "chains-short-1e5-2-c1",
+  "started": "2026-11-26T20:15:43+01:00",
+  "ended": "2026-11-26T20:15:43+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 13527 edges",
+        "size": 13527,
+        "n": 27055,
+        "m": 100075
+      },
+      "seconds": 0.012633,
+      "user_seconds": 0.006813,
+      "sys_seconds": 0.003893,
+      "cpu_seconds": 0.010706,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/evaluation/problem_chains-short-1e5-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.025145,
+      "user_seconds": 0.00813,
+      "sys_seconds": 0.00813,
+      "cpu_seconds": 0.01626,
+      "max_rss_mb": 17.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/evaluation/problem_chains-short-1e5-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 4,
+        "seconds": 0.004,
+        "top": [
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.5
+          },
+          {
+            "function": "run(int, char**)",
+            "share": 0.25
+          },
+          {
+            "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+            "share": 0.25
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.010706,
+      "speedup": 3.3626004109844945
+    }
+  }
+}

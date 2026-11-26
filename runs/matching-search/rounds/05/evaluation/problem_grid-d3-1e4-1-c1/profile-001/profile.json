@@ -1,0 +1,114 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 2,
+  "self": [
+    {
+      "function": "ks_init(Core&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "core.h:175"
+    },
+    {
+      "function": "forest_run(Core&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "core.h:664"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "solver.cpp:1108"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "core.h:175"
+    },
+    {
+      "function": "ks_dec",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "core.h:183"
+    },
+    {
+      "function": "ks_init",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "core.h:467"
+    },
+    {
+      "function": "forest_run(Core&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "core.h:664"
+    },
+    {
+      "function": "forest_run",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "core.h:773"
+    }
+  ],
+  "lines": [
+    {
+      "line": "core.h:175  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:664  forest_run(Core&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > ks_init > ks_dec > ks_init",
+      "samples": 1,
+      "share": 0.5
+    },
+    {
+      "path": "run > forest_run > forest_run",
+      "samples": 1,
+      "share": 0.5
+    }
+  ],
+  "seconds": 0.002,
+  "sample_seconds": 0.001
+}

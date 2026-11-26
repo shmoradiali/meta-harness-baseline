@@ -1,0 +1,46 @@
+Where solver's time went (gperftools: 12 samples, 0.012 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   41.67%    0.005 s  ks_init(Core&)   core.h:324
+   25.00%    0.003 s  forest_run(Core&)   core.h:799
+    8.33%    0.001 s  forest_scan   core.h:686
+    8.33%    0.001 s  forest_revive   core.h:746
+    8.33%    0.001 s  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)   solver.cpp:878
+    8.33%    0.001 s  run(int, char**)   solver.cpp:1384
+
+Total time by function (the function and everything it called):
+  100.00%    0.012 s  run(int, char**)   solver.cpp:1384
+  100.00%    0.012 s  __libc_init_first   ??:?
+  100.00%    0.012 s  __libc_start_main   ??:?
+  100.00%    0.012 s  _start   ??:?
+   41.67%    0.005 s  ks_init(Core&)   core.h:324
+   33.33%    0.004 s  forest_run(Core&)   core.h:799
+   16.67%    0.002 s  forest_run   core.h:803
+    8.33%    0.001 s  forest_scan   core.h:686
+    8.33%    0.001 s  forest_revive   core.h:746
+    8.33%    0.001 s  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)   solver.cpp:878
+    8.33%    0.001 s  ks_dec   core.h:184
+
+Self time by source line:
+    8.33%    0.001 s  core.h:324  ks_init(Core&)
+    8.33%    0.001 s  core.h:421  ks_init(Core&)
+    8.33%    0.001 s  core.h:686  forest_scan
+    8.33%    0.001 s  core.h:797  forest_run(Core&)
+    8.33%    0.001 s  core.h:745  forest_run(Core&)
+    8.33%    0.001 s  core.h:746  forest_revive
+    8.33%    0.001 s  core.h:686  forest_run(Core&)
+    8.33%    0.001 s  solver.cpp:878  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)
+    8.33%    0.001 s  core.h:489  ks_init(Core&)
+    8.33%    0.001 s  core.h:376  ks_init(Core&)
+    8.33%    0.001 s  core.h:176  ks_init(Core&)
+    8.33%    0.001 s  solver.cpp:1262  run(int, char**)
+
+Call paths (outermost first):
+   33.33%  run > ks_init
+   16.67%  run > forest_run > forest_run
+    8.33%  run > forest_run > forest_scan
+    8.33%  run > forest_run
+    8.33%  run > forest_run > forest_revive
+    8.33%  run > write_output
+    8.33%  run > ks_init > ks_dec > ks_init
+    8.33%  run

@@ -1,0 +1,75 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 1,
+  "self": [
+    {
+      "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:847"
+    }
+  ],
+  "total": [
+    {
+      "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:847"
+    },
+    {
+      "function": "write_output",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:945"
+    },
+    {
+      "function": "run(int, char**)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:1396"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:847  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > write_output > write_output",
+      "samples": 1,
+      "share": 1.0
+    }
+  ],
+  "seconds": 0.001,
+  "sample_seconds": 0.001
+}

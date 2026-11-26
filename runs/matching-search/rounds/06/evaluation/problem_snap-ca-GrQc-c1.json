@@ -1,0 +1,72 @@
+{
+  "status": "done",
+  "id": "snap-ca-GrQc-c1",
+  "started": "2026-11-26T21:26:31+01:00",
+  "ended": "2026-11-26T21:26:31+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 2329 edges",
+        "size": 2329,
+        "n": 5242,
+        "m": 14484
+      },
+      "seconds": 0.005813,
+      "user_seconds": 0.001711,
+      "sys_seconds": 0.002566,
+      "cpu_seconds": 0.004277,
+      "max_rss_mb": 7.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_snap-ca-GrQc-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.024936,
+      "user_seconds": 0.006031,
+      "sys_seconds": 0.014072,
+      "cpu_seconds": 0.020103,
+      "max_rss_mb": 12.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_snap-ca-GrQc-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 1,
+        "seconds": 0.001,
+        "top": [
+          {
+            "function": "forest_run(Core&)",
+            "share": 1.0
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.004277,
+      "speedup": 3.5071311667056344
+    }
+  }
+}

@@ -1,0 +1,39 @@
+Where solver's time went (gperftools: 8 samples, 0.008 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   37.50%    0.003 s  forest_run(Core&)   core.h:532
+   25.00%    0.002 s  run(int, char**)   solver.cpp:595
+   25.00%    0.002 s  ks_init(Core&)   core.h:187
+   12.50%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+
+Total time by function (the function and everything it called):
+  100.00%    0.008 s  run(int, char**)   solver.cpp:595
+  100.00%    0.008 s  __libc_init_first   ??:?
+  100.00%    0.008 s  __libc_start_main   ??:?
+  100.00%    0.008 s  _start   ??:?
+   37.50%    0.003 s  forest_run(Core&)   core.h:532
+   25.00%    0.002 s  forest_scan   core.h:699
+   25.00%    0.002 s  forest_run   core.h:799
+   25.00%    0.002 s  ks_init(Core&)   core.h:187
+   25.00%    0.002 s  ks_init   core.h:490
+   12.50%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+   12.50%    0.001 s  parse_avx2   solver.cpp:547
+   12.50%    0.001 s  forest_lca   core.h:536
+
+Self time by source line:
+   12.50%    0.001 s  emmintrin.h:1157  _mm_madd_epi16(long long __vector(2), long long __vector(2))
+   12.50%    0.001 s  core.h:532  forest_run(Core&)
+   12.50%    0.001 s  solver.cpp:1269  run(int, char**)
+   12.50%    0.001 s  solver.cpp:1370  run(int, char**)
+   12.50%    0.001 s  core.h:515  forest_run(Core&)
+   12.50%    0.001 s  core.h:187  ks_init(Core&)
+   12.50%    0.001 s  core.h:245  ks_init(Core&)
+   12.50%    0.001 s  core.h:800  forest_run(Core&)
+
+Call paths (outermost first):
+   25.00%  run
+   25.00%  run > ks_init > ks_init
+   12.50%  run > run > parse_avx2 > _mm_madd_epi16
+   12.50%  run > forest_run > forest_scan > forest_run
+   12.50%  run > forest_run > forest_scan > forest_lca > forest_run
+   12.50%  run > forest_run

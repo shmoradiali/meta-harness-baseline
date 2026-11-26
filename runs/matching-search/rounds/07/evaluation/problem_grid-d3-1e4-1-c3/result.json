@@ -1,0 +1,25 @@
+{
+  "id": "grid-d3-1e4-1-c3",
+  "problem": "grid-d3-1e4-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.004112,
+  "speedup": 3.8910505836575875,
+  "base_seconds": 0.016,
+  "wall_seconds": 0.006409,
+  "cpu_seconds": 0.004112,
+  "max_rss_mb": 7.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 3340 edges",
+    "size": 3340,
+    "n": 6724,
+    "m": 9981
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/evaluation/problem_grid-d3-1e4-1-c3/solver-001"
+}

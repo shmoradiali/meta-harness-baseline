@@ -1,0 +1,476 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 45,
+  "self": [
+    {
+      "function": "bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)",
+      "samples": 10,
+      "share": 0.2222,
+      "seconds": 0.01,
+      "where": "solver.cpp:536"
+    },
+    {
+      "function": "bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]",
+      "samples": 9,
+      "share": 0.2,
+      "seconds": 0.009,
+      "where": "solver.cpp:604"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 9,
+      "share": 0.2,
+      "seconds": 0.009,
+      "where": "core.h:332"
+    },
+    {
+      "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 3,
+      "share": 0.0667,
+      "seconds": 0.003,
+      "where": "solver.cpp:407"
+    },
+    {
+      "function": "ks_dec",
+      "samples": 3,
+      "share": 0.0667,
+      "seconds": 0.003,
+      "where": "core.h:185"
+    },
+    {
+      "function": "ks_alive",
+      "samples": 3,
+      "share": 0.0667,
+      "seconds": 0.003,
+      "where": "core.h:175"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 3,
+      "share": 0.0667,
+      "seconds": 0.003,
+      "where": "solver.cpp:701"
+    },
+    {
+      "function": "run(int, char**)",
+      "samples": 2,
+      "share": 0.0444,
+      "seconds": 0.002,
+      "where": "solver.cpp:453"
+    },
+    {
+      "function": "_mm_madd_epi16(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001,
+      "where": "emmintrin.h:1157"
+    },
+    {
+      "function": "_tzcnt_u64(unsigned long long)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001,
+      "where": "bmiintrin.h:192"
+    },
+    {
+      "function": "__blsr_u64(unsigned long long)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001,
+      "where": "bmiintrin.h:174"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 45,
+      "share": 1.0,
+      "seconds": 0.045,
+      "where": "solver.cpp:453"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 45,
+      "share": 1.0,
+      "seconds": 0.045,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 45,
+      "share": 1.0,
+      "seconds": 0.045,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 45,
+      "share": 1.0,
+      "seconds": 0.045,
+      "where": "??:?"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 15,
+      "share": 0.3333,
+      "seconds": 0.015,
+      "where": "core.h:332"
+    },
+    {
+      "function": "bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)",
+      "samples": 10,
+      "share": 0.2222,
+      "seconds": 0.01,
+      "where": "solver.cpp:536"
+    },
+    {
+      "function": "bucket_scatter_bmi2",
+      "samples": 10,
+      "share": 0.2222,
+      "seconds": 0.01,
+      "where": "solver.cpp:565"
+    },
+    {
+      "function": "ks_dec",
+      "samples": 10,
+      "share": 0.2222,
+      "seconds": 0.01,
+      "where": "core.h:185"
+    },
+    {
+      "function": "bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]",
+      "samples": 9,
+      "share": 0.2,
+      "seconds": 0.009,
+      "where": "solver.cpp:604"
+    },
+    {
+      "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 6,
+      "share": 0.1333,
+      "seconds": 0.006,
+      "where": "solver.cpp:407"
+    },
+    {
+      "function": "ks_alive",
+      "samples": 3,
+      "share": 0.0667,
+      "seconds": 0.003,
+      "where": "core.h:175"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 3,
+      "share": 0.0667,
+      "seconds": 0.003,
+      "where": "solver.cpp:701"
+    },
+    {
+      "function": "_mm_madd_epi16(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001,
+      "where": "emmintrin.h:1157"
+    },
+    {
+      "function": "_tzcnt_u64(unsigned long long)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001,
+      "where": "bmiintrin.h:192"
+    },
+    {
+      "function": "sys3",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001,
+      "where": "solver.cpp:39"
+    },
+    {
+      "function": "load_input",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001,
+      "where": "solver.cpp:187"
+    },
+    {
+      "function": "cpu_has_avx2_bmi2",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001,
+      "where": "solver.cpp:429"
+    },
+    {
+      "function": "which_parser",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001,
+      "where": "solver.cpp:457"
+    },
+    {
+      "function": "run",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001,
+      "where": "solver.cpp:853"
+    },
+    {
+      "function": "__blsr_u64(unsigned long long)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001,
+      "where": "bmiintrin.h:174"
+    },
+    {
+      "function": "_blsr_u64(unsigned long long)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001,
+      "where": "bmiintrin.h:180"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:604  bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]",
+      "samples": 7,
+      "share": 0.1556,
+      "seconds": 0.007
+    },
+    {
+      "line": "core.h:175  ks_init(Core&)",
+      "samples": 4,
+      "share": 0.0889,
+      "seconds": 0.004
+    },
+    {
+      "line": "solver.cpp:536  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)",
+      "samples": 3,
+      "share": 0.0667,
+      "seconds": 0.003
+    },
+    {
+      "line": "core.h:185  ks_dec",
+      "samples": 3,
+      "share": 0.0667,
+      "seconds": 0.003
+    },
+    {
+      "line": "core.h:175  ks_alive",
+      "samples": 3,
+      "share": 0.0667,
+      "seconds": 0.003
+    },
+    {
+      "line": "solver.cpp:546  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)",
+      "samples": 2,
+      "share": 0.0444,
+      "seconds": 0.002
+    },
+    {
+      "line": "solver.cpp:594  bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]",
+      "samples": 2,
+      "share": 0.0444,
+      "seconds": 0.002
+    },
+    {
+      "line": "core.h:184  ks_init(Core&)",
+      "samples": 2,
+      "share": 0.0444,
+      "seconds": 0.002
+    },
+    {
+      "line": "emmintrin.h:1157  _mm_madd_epi16(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:373  parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:540  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:555  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "bmiintrin.h:192  _tzcnt_u64(unsigned long long)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:537  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:395  parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:538  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:545  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:332  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:356  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:468  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:701  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:672  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:29  run(int, char**)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "cpuid.h:340  run(int, char**)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:682  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "bmiintrin.h:174  __blsr_u64(unsigned long long)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:392  parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.0222,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > bucket_scatter_bmi2 > bucket_scatter_bmi2",
+      "samples": 10,
+      "share": 0.2222
+    },
+    {
+      "path": "run > bucket_build",
+      "samples": 9,
+      "share": 0.2
+    },
+    {
+      "path": "run > ks_init > ks_dec > ks_init",
+      "samples": 4,
+      "share": 0.0889
+    },
+    {
+      "path": "run > run > parse_avx2",
+      "samples": 3,
+      "share": 0.0667
+    },
+    {
+      "path": "run > ks_init",
+      "samples": 3,
+      "share": 0.0667
+    },
+    {
+      "path": "run > ks_init > ks_dec",
+      "samples": 3,
+      "share": 0.0667
+    },
+    {
+      "path": "run > ks_init > ks_dec > ks_alive",
+      "samples": 3,
+      "share": 0.0667
+    },
+    {
+      "path": "run > ks_init > ks_init",
+      "samples": 2,
+      "share": 0.0444
+    },
+    {
+      "path": "run > write_output > write_output",
+      "samples": 2,
+      "share": 0.0444
+    },
+    {
+      "path": "run > run > parse_avx2 > _mm_madd_epi16",
+      "samples": 1,
+      "share": 0.0222
+    },
+    {
+      "path": "run > run > parse_avx2 > _tzcnt_u64",
+      "samples": 1,
+      "share": 0.0222
+    },
+    {
+      "path": "run > write_output",
+      "samples": 1,
+      "share": 0.0222
+    },
+    {
+      "path": "run > load_input > sys3 > run",
+      "samples": 1,
+      "share": 0.0222
+    },
+    {
+      "path": "run > which_parser > cpu_has_avx2_bmi2 > run",
+      "samples": 1,
+      "share": 0.0222
+    },
+    {
+      "path": "run > run > parse_avx2 > _blsr_u64 > __blsr_u64",
+      "samples": 1,
+      "share": 0.0222
+    }
+  ],
+  "seconds": 0.045,
+  "sample_seconds": 0.001
+}

@@ -1,0 +1,38 @@
+Where solver's time went (gperftools: 6 samples, 0.006 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   50.00%    0.003 s  ks_init(Core&)   core.h:291
+   16.67%    0.001 s  run(int, char**)   solver.cpp:1269
+   16.67%    0.001 s  __register_atfork   ??:?
+   16.67%    0.001 s  _mm256_loadu_si256(long long __vector(4) const*)   avxintrin.h:873
+
+Total time by function (the function and everything it called):
+  100.00%    0.006 s  __libc_init_first   ??:?
+  100.00%    0.006 s  __libc_start_main   ??:?
+  100.00%    0.006 s  _start   ??:?
+   83.33%    0.005 s  run(int, char**)   solver.cpp:1269
+   50.00%    0.003 s  ks_init(Core&)   core.h:291
+   16.67%    0.001 s  __register_atfork   ??:?
+   16.67%    0.001 s  __cxa_finalize   ??:?
+   16.67%    0.001 s  __do_global_dtors_aux   crtstuff.c:?
+   16.67%    0.001 s  [ld-linux-x86-64.so.2]   ??:0
+   16.67%    0.001 s  __nptl_change_stack_perm   ??:?
+   16.67%    0.001 s  erand48_r   ??:?
+   16.67%    0.001 s  exit   ??:?
+   16.67%    0.001 s  _mm256_loadu_si256(long long __vector(4) const*)   avxintrin.h:873
+   16.67%    0.001 s  parse_avx2   solver.cpp:427
+
+Self time by source line:
+   16.67%    0.001 s  solver.cpp:1269  run(int, char**)
+   16.67%    0.001 s  ??:?  __register_atfork
+   16.67%    0.001 s  avxintrin.h:873  _mm256_loadu_si256(long long __vector(4) const*)
+   16.67%    0.001 s  core.h:291  ks_init(Core&)
+   16.67%    0.001 s  core.h:201  ks_init(Core&)
+   16.67%    0.001 s  core.h:185  ks_init(Core&)
+
+Call paths (outermost first):
+   33.33%  run > ks_init > ks_init
+   16.67%  run
+   16.67%  exit > erand48_r > __nptl_change_stack_perm > [ld-linux-x86-64.so.2] > __do_global_dtors_aux > __cxa_finalize > __register_atfork
+   16.67%  run > run > parse_avx2 > _mm256_loadu_si256
+   16.67%  run > ks_init

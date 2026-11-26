@@ -1,0 +1,131 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 4,
+  "self": [
+    {
+      "function": "run(int, char**)",
+      "samples": 2,
+      "share": 0.5,
+      "seconds": 0.002,
+      "where": "solver.cpp:1426"
+    },
+    {
+      "function": "_mm_packus_epi32(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "smmintrin.h:561"
+    },
+    {
+      "function": "ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "core.h:540"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 4,
+      "share": 1.0,
+      "seconds": 0.004,
+      "where": "solver.cpp:1426"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 4,
+      "share": 1.0,
+      "seconds": 0.004,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 4,
+      "share": 1.0,
+      "seconds": 0.004,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 4,
+      "share": 1.0,
+      "seconds": 0.004,
+      "where": "??:?"
+    },
+    {
+      "function": "_mm_packus_epi32(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "smmintrin.h:561"
+    },
+    {
+      "function": "parse_avx2",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "solver.cpp:548"
+    },
+    {
+      "function": "ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "core.h:540"
+    },
+    {
+      "function": "ks_init_near",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "core.h:556"
+    }
+  ],
+  "lines": [
+    {
+      "line": "smmintrin.h:561  _mm_packus_epi32(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:540  ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1516  run(int, char**)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1652  run(int, char**)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run",
+      "samples": 2,
+      "share": 0.5
+    },
+    {
+      "path": "run > parse_avx2 > _mm_packus_epi32",
+      "samples": 1,
+      "share": 0.25
+    },
+    {
+      "path": "run > run > ks_init_near > ks_init_near",
+      "samples": 1,
+      "share": 0.25
+    }
+  ],
+  "seconds": 0.004,
+  "sample_seconds": 0.001
+}

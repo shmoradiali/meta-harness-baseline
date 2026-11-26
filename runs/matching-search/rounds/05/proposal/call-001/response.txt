@@ -1,0 +1,27 @@
+Round 5 is ready: `src/` (three files) and `rationale.md` are in the working folder, built in a clean environment and tested.
+
+**What changed.** One thing, in `solver.cpp` only: a new way of building the adjacency lists for large inputs whose order carries no locality (shuffled names, random graphs). `core.h` is round 4's, byte for byte.
+
+- **Why:** round 4's records show the shuffled twin of each 1e6 family costing up to three times its ordered sibling. Counting plus filling alone took 22–66 ms on the eight shuffled or random 1e6 instances, against 8–12 ms on the ordered ones.
+- **How:** edges are split by ranges of node names while parsing, then the lists are built range by range, so every pass stays inside the cache. A small sample of the text decides whether the input is ordered; ordered or small inputs run the old code.
+- **Same output:** the lists come out in the same order as before, so outputs are byte-identical to round 4's on all 82 generated graphs.
+
+**Measured under the evaluator's launcher** (cold start, median of 7–9 alternating runs, machine at load 15–20):
+
+| group | round 4 | round 5 |
+|---|---|---|
+| 8 shuffled/random 1M-edge stand-ins | — | −1 % to −13 % each (seven of them −5 % or better) |
+| 40 stand-ins that keep the old build | — | unchanged (ratio 0.999) |
+| all 48 stand-ins, geomean | 11.28 ms | 11.11 ms (−1.5 %) |
+| 28 other graphs, geomean | 92.0 ms | 87.1 ms (−5.3 %) |
+
+I expect about 12.9 ms from 13.08 on a quiet machine, and more if the evaluation is as busy as in rounds 3 and 4, since the passes replaced are the ones that wait for memory. My tests cannot settle that part, and I don't know which SNAP graphs take the new path; the statistics line now reports it.
+
+**Tried and left out** (code and numbers kept under `tools/experiments/` and in the rationale):
+
+- **Neighbour list inside the vertex record:** wins only on the degree-4 triangle chain (−13 %); loses on sparse graphs because the records double the memory.
+- **Letting degree-1 vertices wait so their data can be fetched:** greedy −14 % on rand-d3, but seven times as many stranded vertices.
+- **Fetch-ahead on the greedy's lists:** no gain.
+- **Register-held counters in the build loops:** slower.
+
+**Tests** (all passed, logs in `tools/logs-round5/`): bucket boundary and malformed-input cases across seven builds, corner cases, 3,120 end-to-end graphs against the checker, parser fuzz, sanitizers, and the core stress test.

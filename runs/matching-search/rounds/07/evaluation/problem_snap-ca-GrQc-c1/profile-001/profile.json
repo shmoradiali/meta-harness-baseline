@@ -1,0 +1,107 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 2,
+  "self": [
+    {
+      "function": "ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "core.h:527"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "solver.cpp:963"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "core.h:562"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "core.h:527"
+    },
+    {
+      "function": "ks_init_near",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "core.h:556"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "solver.cpp:963"
+    },
+    {
+      "function": "write_output",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "solver.cpp:1135"
+    }
+  ],
+  "lines": [
+    {
+      "line": "core.h:527  ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:963  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > run > ks_init_near > ks_init_near",
+      "samples": 1,
+      "share": 0.5
+    },
+    {
+      "path": "run > write_output > write_output",
+      "samples": 1,
+      "share": 0.5
+    }
+  ],
+  "seconds": 0.002,
+  "sample_seconds": 0.001
+}

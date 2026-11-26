@@ -1,0 +1,80 @@
+{
+  "status": "done",
+  "id": "grid-d3-1e5-1-c1",
+  "started": "2026-11-26T23:33:15+01:00",
+  "ended": "2026-11-26T23:33:16+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 33062 edges",
+        "size": 33062,
+        "n": 66564,
+        "m": 99686
+      },
+      "seconds": 0.020783,
+      "user_seconds": 0.016003,
+      "sys_seconds": 0.003,
+      "cpu_seconds": 0.019003,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/evaluation/problem_grid-d3-1e5-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.032107,
+      "user_seconds": 0.008719,
+      "sys_seconds": 0.005449,
+      "cpu_seconds": 0.014168,
+      "max_rss_mb": 17.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/evaluation/problem_grid-d3-1e5-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 6,
+        "seconds": 0.006,
+        "top": [
+          {
+            "function": "forest_run(Core&)",
+            "share": 0.5
+          },
+          {
+            "function": "ks_init_body",
+            "share": 0.3333
+          },
+          {
+            "function": "ks_init_near(Core&)",
+            "share": 0.1667
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.019003,
+      "speedup": 6.051676051149819
+    }
+  }
+}

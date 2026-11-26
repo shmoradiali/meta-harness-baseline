@@ -1,9 +1,13 @@
 {
-  "state": "running",
+  "state": "paused",
+  "reason": "requested",
+  "at": "2026-11-26T23:33:30+01:00",
   "flow": "search",
-  "round": 5,
+  "round": 7,
   "node": "propose",
-  "step": "proposal",
-  "since": "2026-11-26T18:53:02+01:00",
-  "pid": 459066
+  "step": null,
+  "after_round": 7,
+  "message": "Paused after round 7, as planned. Continue goes on with round 8.",
+  "interruption": null,
+  "blocked": []
 }

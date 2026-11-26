@@ -1,0 +1,52 @@
+{
+  "id": "chains-long-1e6-1-c1",
+  "problem": "chains-long-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.021272,
+  "speedup": 4.889056036103798,
+  "base_seconds": 0.104,
+  "wall_seconds": 0.022405,
+  "cpu_seconds": 0.021272,
+  "max_rss_mb": 33.3,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 174676 edges",
+    "size": 174676,
+    "n": 349352,
+    "m": 1000013
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 20,
+    "seconds": 0.02,
+    "top": [
+      {
+        "function": "run(int, char**)",
+        "share": 0.3
+      },
+      {
+        "function": "ks_init_body",
+        "share": 0.25
+      },
+      {
+        "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+        "share": 0.15
+      },
+      {
+        "function": "ks_init_near(Core&)",
+        "share": 0.1
+      },
+      {
+        "function": "_mm256_permute4x64_epi64(long long __vector(4), int)",
+        "share": 0.05
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/07/evaluation/problem_chains-long-1e6-1-c1/solver-001"
+}

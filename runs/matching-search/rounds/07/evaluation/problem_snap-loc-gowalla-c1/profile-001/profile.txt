@@ -1,0 +1,76 @@
+Where solver's time went (gperftools: 30 samples, 0.030 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   30.00%    0.009 s  run(int, char**)   solver.cpp:1426
+   20.00%    0.006 s  ks_init_body   core.h:373
+   16.67%    0.005 s  forest_run(Core&)   core.h:841
+   13.33%    0.004 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:391
+   10.00%    0.003 s  ks_init_near(Core&)   core.h:341
+    3.33%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    3.33%    0.001 s  _mm256_set1_epi32(int)   avxintrin.h:1281
+    3.33%    0.001 s  __nptl_change_stack_perm   ??:?
+
+Total time by function (the function and everything it called):
+  100.00%    0.030 s  __libc_init_first   ??:?
+  100.00%    0.030 s  __libc_start_main   ??:?
+  100.00%    0.030 s  _start   ??:?
+   96.67%    0.029 s  run(int, char**)   solver.cpp:1426
+   30.00%    0.009 s  ks_init_near   core.h:556
+   26.67%    0.008 s  ks_init_body   core.h:373
+   16.67%    0.005 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:391
+   16.67%    0.005 s  forest_run(Core&)   core.h:841
+   10.00%    0.003 s  ks_init_near(Core&)   core.h:341
+   10.00%    0.003 s  forest_scan   core.h:752
+    3.33%    0.001 s  ks_dec   core.h:229
+    3.33%    0.001 s  forest_augment   core.h:715
+    3.33%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    3.33%    0.001 s  _mm256_set1_epi32(int)   avxintrin.h:1281
+    3.33%    0.001 s  collect_pairs_avx2   solver.cpp:1027
+    3.33%    0.001 s  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)   solver.cpp:1051
+    3.33%    0.001 s  __nptl_change_stack_perm   ??:?
+    3.33%    0.001 s  erand48_r   ??:?
+    3.33%    0.001 s  exit   ??:?
+
+Self time by source line:
+   10.00%    0.003 s  solver.cpp:1646  run(int, char**)
+    6.67%    0.002 s  solver.cpp:543  parse_avx2(char const*, char const*, char const*, Parsed&)
+    6.67%    0.002 s  core.h:373  ks_init_body
+    3.33%    0.001 s  solver.cpp:391  parse_avx2(char const*, char const*, char const*, Parsed&)
+    3.33%    0.001 s  solver.cpp:1522  run(int, char**)
+    3.33%    0.001 s  solver.cpp:1641  run(int, char**)
+    3.33%    0.001 s  solver.cpp:1643  run(int, char**)
+    3.33%    0.001 s  core.h:341  ks_init_near(Core&)
+    3.33%    0.001 s  core.h:239  ks_init_near(Core&)
+    3.33%    0.001 s  core.h:350  ks_init_body
+    3.33%    0.001 s  core.h:356  ks_init_body
+    3.33%    0.001 s  core.h:221  ks_init_near(Core&)
+    3.33%    0.001 s  core.h:479  ks_init_body
+    3.33%    0.001 s  core.h:453  ks_init_body
+    3.33%    0.001 s  core.h:841  forest_run(Core&)
+    3.33%    0.001 s  core.h:576  forest_run(Core&)
+    3.33%    0.001 s  core.h:808  forest_run(Core&)
+    3.33%    0.001 s  core.h:685  forest_run(Core&)
+    3.33%    0.001 s  core.h:595  forest_run(Core&)
+    3.33%    0.001 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    3.33%    0.001 s  solver.cpp:451  parse_avx2(char const*, char const*, char const*, Parsed&)
+    3.33%    0.001 s  solver.cpp:1644  run(int, char**)
+    3.33%    0.001 s  solver.cpp:1516  run(int, char**)
+    3.33%    0.001 s  solver.cpp:1514  run(int, char**)
+    3.33%    0.001 s  avxintrin.h:1281  _mm256_set1_epi32(int)
+    3.33%    0.001 s  ??:?  __nptl_change_stack_perm
+
+Call paths (outermost first):
+   30.00%  run
+   20.00%  run > run > ks_init_near > ks_init_body
+   10.00%  run > parse_avx2
+    6.67%  run > forest_run > forest_scan > forest_run
+    3.33%  run > parse_avx2 > parse_avx2
+    3.33%  run > run > ks_init_near > ks_init_near
+    3.33%  run > run > ks_init_near > ks_init_body > ks_init_near
+    3.33%  run > run > ks_init_near > ks_init_body > ks_dec > ks_init_near
+    3.33%  run > forest_run
+    3.33%  run > forest_run > forest_run
+    3.33%  run > forest_run > forest_scan > forest_augment > forest_run
+    3.33%  run > parse_avx2 > _mm_storel_epi64
+    3.33%  run > write_output > collect_pairs_avx2 > _mm256_set1_epi32
+    3.33%  exit > erand48_r > __nptl_change_stack_perm

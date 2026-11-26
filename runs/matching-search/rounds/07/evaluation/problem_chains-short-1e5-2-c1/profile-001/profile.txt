@@ -1,0 +1,33 @@
+Where solver's time went (gperftools: 6 samples, 0.006 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   50.00%    0.003 s  ks_init_near(Core&)   core.h:230
+   16.67%    0.001 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:473
+   16.67%    0.001 s  run(int, char**)   solver.cpp:1426
+   16.67%    0.001 s  _lzcnt_u64(unsigned long long)   lzcntintrin.h:66
+
+Total time by function (the function and everything it called):
+  100.00%    0.006 s  run(int, char**)   solver.cpp:1426
+  100.00%    0.006 s  __libc_init_first   ??:?
+  100.00%    0.006 s  __libc_start_main   ??:?
+  100.00%    0.006 s  _start   ??:?
+   50.00%    0.003 s  ks_init_near(Core&)   core.h:230
+   50.00%    0.003 s  ks_init_body   core.h:540
+   50.00%    0.003 s  ks_init_near   core.h:556
+   16.67%    0.001 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:473
+   16.67%    0.001 s  _lzcnt_u64(unsigned long long)   lzcntintrin.h:66
+   16.67%    0.001 s  parse_avx2   solver.cpp:464
+
+Self time by source line:
+   16.67%    0.001 s  solver.cpp:473  parse_avx2(char const*, char const*, char const*, Parsed&)
+   16.67%    0.001 s  solver.cpp:1639  run(int, char**)
+   16.67%    0.001 s  core.h:230  ks_init_near(Core&)
+   16.67%    0.001 s  lzcntintrin.h:66  _lzcnt_u64(unsigned long long)
+   16.67%    0.001 s  core.h:240  ks_init_near(Core&)
+   16.67%    0.001 s  core.h:247  ks_init_near(Core&)
+
+Call paths (outermost first):
+   50.00%  run > run > ks_init_near > ks_init_body > ks_init_near
+   16.67%  run > parse_avx2
+   16.67%  run
+   16.67%  run > parse_avx2 > _lzcnt_u64

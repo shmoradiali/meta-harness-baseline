@@ -1,0 +1,99 @@
+Where solver's time went (gperftools: 44 samples, 0.044 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   25.00%    0.011 s  ks_init(Core&)   core.h:309
+   22.73%    0.010 s  run(int, char**)   solver.cpp:453
+   13.64%    0.006 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:408
+    9.09%    0.004 s  ks_rescue   core.h:248
+    9.09%    0.004 s  forest_run(Core&)   core.h:754
+    6.82%    0.003 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    2.27%    0.001 s  _mm_packus_epi32(long long __vector(2), long long __vector(2))   smmintrin.h:561
+    2.27%    0.001 s  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:233
+    2.27%    0.001 s  populate(void*, unsigned long) [clone .part.0]   solver.cpp:143
+    2.27%    0.001 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:706
+    2.27%    0.001 s  __blsr_u64(unsigned long long)   bmiintrin.h:174
+    2.27%    0.001 s  _mm256_cmpgt_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:261
+
+Total time by function (the function and everything it called):
+  100.00%    0.044 s  run(int, char**)   solver.cpp:453
+  100.00%    0.044 s  __libc_init_first   ??:?
+  100.00%    0.044 s  __libc_start_main   ??:?
+  100.00%    0.044 s  _start   ??:?
+   34.09%    0.015 s  ks_init(Core&)   core.h:309
+   27.27%    0.012 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:408
+    9.09%    0.004 s  ks_rescue   core.h:248
+    9.09%    0.004 s  forest_run(Core&)   core.h:754
+    6.82%    0.003 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    4.55%    0.002 s  forest_scan   core.h:665
+    4.55%    0.002 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:706
+    4.55%    0.002 s  write_output   solver.cpp:706
+    2.27%    0.001 s  _mm_packus_epi32(long long __vector(2), long long __vector(2))   smmintrin.h:561
+    2.27%    0.001 s  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:233
+    2.27%    0.001 s  sys3   solver.cpp:39
+    2.27%    0.001 s  load_input   solver.cpp:187
+    2.27%    0.001 s  forest_lca   core.h:510
+    2.27%    0.001 s  populate(void*, unsigned long) [clone .part.0]   solver.cpp:143
+    2.27%    0.001 s  put_u32   solver.cpp:669
+    2.27%    0.001 s  __blsr_u64(unsigned long long)   bmiintrin.h:174
+    2.27%    0.001 s  _blsr_u64(unsigned long long)   bmiintrin.h:180
+    2.27%    0.001 s  _mm256_cmpgt_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:261
+    2.27%    0.001 s  parse_avx2   solver.cpp:373
+
+Self time by source line:
+    6.82%    0.003 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    6.82%    0.003 s  solver.cpp:1087  run(int, char**)
+    6.82%    0.003 s  core.h:248  ks_rescue
+    2.27%    0.001 s  solver.cpp:395  parse_avx2(char const*, char const*, char const*, Parsed&)
+    2.27%    0.001 s  smmintrin.h:561  _mm_packus_epi32(long long __vector(2), long long __vector(2))
+    2.27%    0.001 s  solver.cpp:413  parse_avx2(char const*, char const*, char const*, Parsed&)
+    2.27%    0.001 s  solver.cpp:410  parse_avx2(char const*, char const*, char const*, Parsed&)
+    2.27%    0.001 s  avx2intrin.h:233  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))
+    2.27%    0.001 s  solver.cpp:373  parse_avx2(char const*, char const*, char const*, Parsed&)
+    2.27%    0.001 s  solver.cpp:29  run(int, char**)
+    2.27%    0.001 s  solver.cpp:1089  run(int, char**)
+    2.27%    0.001 s  solver.cpp:1092  run(int, char**)
+    2.27%    0.001 s  solver.cpp:1094  run(int, char**)
+    2.27%    0.001 s  solver.cpp:392  parse_avx2(char const*, char const*, char const*, Parsed&)
+    2.27%    0.001 s  core.h:309  ks_init(Core&)
+    2.27%    0.001 s  core.h:206  ks_init(Core&)
+    2.27%    0.001 s  core.h:193  ks_init(Core&)
+    2.27%    0.001 s  core.h:459  ks_init(Core&)
+    2.27%    0.001 s  core.h:357  ks_init(Core&)
+    2.27%    0.001 s  core.h:244  ks_init(Core&)
+    2.27%    0.001 s  core.h:468  ks_init(Core&)
+    2.27%    0.001 s  core.h:230  ks_rescue
+    2.27%    0.001 s  core.h:451  ks_init(Core&)
+    2.27%    0.001 s  core.h:453  ks_init(Core&)
+    2.27%    0.001 s  core.h:184  ks_init(Core&)
+    2.27%    0.001 s  core.h:474  ks_init(Core&)
+    2.27%    0.001 s  core.h:754  forest_run(Core&)
+    2.27%    0.001 s  core.h:641  forest_run(Core&)
+    2.27%    0.001 s  core.h:661  forest_run(Core&)
+    2.27%    0.001 s  core.h:491  forest_run(Core&)
+    2.27%    0.001 s  solver.cpp:986  run(int, char**)
+    2.27%    0.001 s  solver.cpp:987  run(int, char**)
+    2.27%    0.001 s  solver.cpp:995  run(int, char**)
+    2.27%    0.001 s  solver.cpp:143  populate(void*, unsigned long) [clone .part.0]
+    2.27%    0.001 s  solver.cpp:654  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)
+    2.27%    0.001 s  bmiintrin.h:174  __blsr_u64(unsigned long long)
+    2.27%    0.001 s  solver.cpp:409  parse_avx2(char const*, char const*, char const*, Parsed&)
+    2.27%    0.001 s  avx2intrin.h:261  _mm256_cmpgt_epi8(long long __vector(4), long long __vector(4))
+
+Call paths (outermost first):
+   20.45%  run
+   15.91%  run > ks_init
+   13.64%  run > run > parse_avx2
+    9.09%  run > ks_init > ks_init
+    9.09%  run > ks_init > ks_rescue
+    6.82%  run > run > parse_avx2 > _mm_storel_epi64
+    2.27%  run > run > parse_avx2 > _mm_packus_epi32
+    2.27%  run > run > parse_avx2 > _mm256_cmpeq_epi8
+    2.27%  run > load_input > sys3 > run
+    2.27%  run > forest_run
+    2.27%  run > forest_run > forest_scan > forest_run
+    2.27%  run > forest_run > forest_run
+    2.27%  run > forest_run > forest_scan > forest_lca > forest_run
+    2.27%  run > write_output > write_output > populate
+    2.27%  run > write_output > put_u32 > write_output
+    2.27%  run > run > parse_avx2 > _blsr_u64 > __blsr_u64
+    2.27%  run > run > parse_avx2 > _mm256_cmpgt_epi8

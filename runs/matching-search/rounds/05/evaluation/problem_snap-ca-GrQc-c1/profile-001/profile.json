@@ -1,0 +1,82 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 1,
+  "self": [
+    {
+      "function": "forest_shrink(Core&, unsigned int, unsigned int, unsigned int)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "core.h:520"
+    }
+  ],
+  "total": [
+    {
+      "function": "forest_shrink(Core&, unsigned int, unsigned int, unsigned int)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "core.h:520"
+    },
+    {
+      "function": "forest_run(Core&)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "core.h:675"
+    },
+    {
+      "function": "forest_run",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "core.h:773"
+    },
+    {
+      "function": "run(int, char**)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:1110"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "lines": [
+    {
+      "line": "core.h:520  forest_shrink(Core&, unsigned int, unsigned int, unsigned int)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > forest_run > forest_run > forest_shrink",
+      "samples": 1,
+      "share": 1.0
+    }
+  ],
+  "seconds": 0.001,
+  "sample_seconds": 0.001
+}

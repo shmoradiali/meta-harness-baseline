@@ -1,0 +1,155 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 6,
+  "self": [
+    {
+      "function": "forest_run(Core&)",
+      "samples": 3,
+      "share": 0.5,
+      "seconds": 0.003,
+      "where": "core.h:726"
+    },
+    {
+      "function": "ks_init_body",
+      "samples": 2,
+      "share": 0.3333,
+      "seconds": 0.002,
+      "where": "core.h:479"
+    },
+    {
+      "function": "ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001,
+      "where": "core.h:357"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 6,
+      "share": 1.0,
+      "seconds": 0.006,
+      "where": "core.h:562"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 6,
+      "share": 1.0,
+      "seconds": 0.006,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 6,
+      "share": 1.0,
+      "seconds": 0.006,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 6,
+      "share": 1.0,
+      "seconds": 0.006,
+      "where": "??:?"
+    },
+    {
+      "function": "ks_init_near",
+      "samples": 3,
+      "share": 0.5,
+      "seconds": 0.003,
+      "where": "core.h:556"
+    },
+    {
+      "function": "forest_run(Core&)",
+      "samples": 3,
+      "share": 0.5,
+      "seconds": 0.003,
+      "where": "core.h:726"
+    },
+    {
+      "function": "forest_scan",
+      "samples": 2,
+      "share": 0.3333,
+      "seconds": 0.002,
+      "where": "core.h:750"
+    },
+    {
+      "function": "ks_init_body",
+      "samples": 2,
+      "share": 0.3333,
+      "seconds": 0.002,
+      "where": "core.h:479"
+    },
+    {
+      "function": "ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001,
+      "where": "core.h:357"
+    }
+  ],
+  "lines": [
+    {
+      "line": "core.h:357  ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:726  forest_run(Core&)",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:569  forest_run(Core&)",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:479  ks_init_body",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:481  ks_init_body",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:860  forest_run(Core&)",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > forest_run > forest_scan > forest_run",
+      "samples": 2,
+      "share": 0.3333
+    },
+    {
+      "path": "run > run > ks_init_near > ks_init_body",
+      "samples": 2,
+      "share": 0.3333
+    },
+    {
+      "path": "run > run > ks_init_near > ks_init_near",
+      "samples": 1,
+      "share": 0.1667
+    },
+    {
+      "path": "run > forest_run",
+      "samples": 1,
+      "share": 0.1667
+    }
+  ],
+  "seconds": 0.006,
+  "sample_seconds": 0.001
+}

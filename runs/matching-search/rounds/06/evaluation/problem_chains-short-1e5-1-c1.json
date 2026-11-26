@@ -1,0 +1,76 @@
+{
+  "status": "done",
+  "id": "chains-short-1e5-1-c1",
+  "started": "2026-11-26T21:26:23+01:00",
+  "ended": "2026-11-26T21:26:23+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 13527 edges",
+        "size": 13527,
+        "n": 27055,
+        "m": 100075
+      },
+      "seconds": 0.00859,
+      "user_seconds": 0.004891,
+      "sys_seconds": 0.001956,
+      "cpu_seconds": 0.006847,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_chains-short-1e5-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.027938,
+      "user_seconds": 0.010048,
+      "sys_seconds": 0.012057,
+      "cpu_seconds": 0.022105,
+      "max_rss_mb": 15.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_chains-short-1e5-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 4,
+        "seconds": 0.004,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.5
+          },
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.5
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.006847,
+      "speedup": 4.235431575872646
+    }
+  }
+}

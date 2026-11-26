@@ -1,0 +1,125 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 3,
+  "self": [
+    {
+      "function": "dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "solver.cpp:799"
+    },
+    {
+      "function": "dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "solver.cpp:862"
+    },
+    {
+      "function": "ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "core.h:527"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "solver.cpp:1373"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "solver.cpp:799"
+    },
+    {
+      "function": "dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "solver.cpp:862"
+    },
+    {
+      "function": "ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "core.h:527"
+    },
+    {
+      "function": "ks_init_near",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "core.h:556"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:799  dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:862  dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:527  ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > dense_set",
+      "samples": 1,
+      "share": 0.3333
+    },
+    {
+      "path": "run > dense_build",
+      "samples": 1,
+      "share": 0.3333
+    },
+    {
+      "path": "run > run > ks_init_near > ks_init_near",
+      "samples": 1,
+      "share": 0.3333
+    }
+  ],
+  "seconds": 0.003,
+  "sample_seconds": 0.001
+}

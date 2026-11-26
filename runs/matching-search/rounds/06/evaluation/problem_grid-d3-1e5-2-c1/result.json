@@ -1,0 +1,52 @@
+{
+  "id": "grid-d3-1e5-2-c1",
+  "problem": "grid-d3-1e5-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.019809,
+  "speedup": 5.553031450350851,
+  "base_seconds": 0.11,
+  "wall_seconds": 0.02171,
+  "cpu_seconds": 0.019809,
+  "max_rss_mb": 7.5,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 33054 edges",
+    "size": 33054,
+    "n": 66564,
+    "m": 99207
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 12,
+    "seconds": 0.012,
+    "top": [
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.4167
+      },
+      {
+        "function": "forest_run(Core&)",
+        "share": 0.25
+      },
+      {
+        "function": "forest_scan",
+        "share": 0.0833
+      },
+      {
+        "function": "forest_revive",
+        "share": 0.0833
+      },
+      {
+        "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+        "share": 0.0833
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_grid-d3-1e5-2-c1/solver-001"
+}

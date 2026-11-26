@@ -1,0 +1,7 @@
+{
+  "correct": true,
+  "reason": "a maximum matching of 3750 edges",
+  "size": 3750,
+  "n": 7500,
+  "m": 9999
+}

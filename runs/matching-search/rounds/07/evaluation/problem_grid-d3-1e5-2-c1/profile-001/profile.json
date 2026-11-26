@@ -1,0 +1,253 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 12,
+  "self": [
+    {
+      "function": "ks_init_body",
+      "samples": 4,
+      "share": 0.3333,
+      "seconds": 0.004,
+      "where": "core.h:478"
+    },
+    {
+      "function": "forest_run(Core&)",
+      "samples": 4,
+      "share": 0.3333,
+      "seconds": 0.004,
+      "where": "core.h:726"
+    },
+    {
+      "function": "ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001,
+      "where": "core.h:358"
+    },
+    {
+      "function": "forest_scan",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001,
+      "where": "core.h:749"
+    },
+    {
+      "function": "run(int, char**)",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001,
+      "where": "core.h:562"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001,
+      "where": "solver.cpp:1116"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 12,
+      "share": 1.0,
+      "seconds": 0.012,
+      "where": "core.h:562"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 12,
+      "share": 1.0,
+      "seconds": 0.012,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 12,
+      "share": 1.0,
+      "seconds": 0.012,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 12,
+      "share": 1.0,
+      "seconds": 0.012,
+      "where": "??:?"
+    },
+    {
+      "function": "ks_init_near",
+      "samples": 5,
+      "share": 0.4167,
+      "seconds": 0.005,
+      "where": "core.h:556"
+    },
+    {
+      "function": "forest_run",
+      "samples": 5,
+      "share": 0.4167,
+      "seconds": 0.005,
+      "where": "core.h:862"
+    },
+    {
+      "function": "ks_init_body",
+      "samples": 4,
+      "share": 0.3333,
+      "seconds": 0.004,
+      "where": "core.h:478"
+    },
+    {
+      "function": "forest_scan",
+      "samples": 4,
+      "share": 0.3333,
+      "seconds": 0.004,
+      "where": "core.h:749"
+    },
+    {
+      "function": "forest_run(Core&)",
+      "samples": 4,
+      "share": 0.3333,
+      "seconds": 0.004,
+      "where": "core.h:726"
+    },
+    {
+      "function": "forest_augment",
+      "samples": 2,
+      "share": 0.1667,
+      "seconds": 0.002,
+      "where": "core.h:716"
+    },
+    {
+      "function": "ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001,
+      "where": "core.h:358"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001,
+      "where": "solver.cpp:1116"
+    }
+  ],
+  "lines": [
+    {
+      "line": "core.h:358  ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:478  ks_init_body",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:749  forest_scan",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:726  forest_run(Core&)",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:683  forest_run(Core&)",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:684  forest_run(Core&)",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:745  forest_run(Core&)",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1514  run(int, char**)",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1116  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:507  ks_init_body",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:418  ks_init_body",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:480  ks_init_body",
+      "samples": 1,
+      "share": 0.0833,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > run > ks_init_near > ks_init_body",
+      "samples": 4,
+      "share": 0.3333
+    },
+    {
+      "path": "run > forest_run > forest_scan > forest_augment > forest_run",
+      "samples": 2,
+      "share": 0.1667
+    },
+    {
+      "path": "run > run > ks_init_near > ks_init_near",
+      "samples": 1,
+      "share": 0.0833
+    },
+    {
+      "path": "run > forest_run > forest_scan",
+      "samples": 1,
+      "share": 0.0833
+    },
+    {
+      "path": "run > forest_run > forest_scan > forest_run",
+      "samples": 1,
+      "share": 0.0833
+    },
+    {
+      "path": "run > forest_run > forest_run",
+      "samples": 1,
+      "share": 0.0833
+    },
+    {
+      "path": "run",
+      "samples": 1,
+      "share": 0.0833
+    },
+    {
+      "path": "run > write_output",
+      "samples": 1,
+      "share": 0.0833
+    }
+  ],
+  "seconds": 0.012,
+  "sample_seconds": 0.001
+}

@@ -1,0 +1,80 @@
+{
+  "status": "done",
+  "id": "rand-d8-1e5-1-c1",
+  "started": "2026-11-26T21:26:30+01:00",
+  "ended": "2026-11-26T21:26:30+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 12496 edges",
+        "size": 12496,
+        "n": 25000,
+        "m": 100000
+      },
+      "seconds": 0.011993,
+      "user_seconds": 0.008109,
+      "sys_seconds": 0.002027,
+      "cpu_seconds": 0.010136,
+      "max_rss_mb": 7.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_rand-d8-1e5-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.029498,
+      "user_seconds": 0.009932,
+      "sys_seconds": 0.012911,
+      "cpu_seconds": 0.022843,
+      "max_rss_mb": 15.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_rand-d8-1e5-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 5,
+        "seconds": 0.005,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.4
+          },
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.4
+          },
+          {
+            "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+            "share": 0.2
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.010136,
+      "speedup": 2.1704814522494082
+    }
+  }
+}

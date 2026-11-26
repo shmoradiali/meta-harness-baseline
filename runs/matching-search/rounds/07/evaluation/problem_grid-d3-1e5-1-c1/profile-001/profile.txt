@@ -1,0 +1,31 @@
+Where solver's time went (gperftools: 6 samples, 0.006 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   50.00%    0.003 s  forest_run(Core&)   core.h:726
+   33.33%    0.002 s  ks_init_body   core.h:479
+   16.67%    0.001 s  ks_init_near(Core&)   core.h:357
+
+Total time by function (the function and everything it called):
+  100.00%    0.006 s  run(int, char**)   core.h:562
+  100.00%    0.006 s  __libc_init_first   ??:?
+  100.00%    0.006 s  __libc_start_main   ??:?
+  100.00%    0.006 s  _start   ??:?
+   50.00%    0.003 s  ks_init_near   core.h:556
+   50.00%    0.003 s  forest_run(Core&)   core.h:726
+   33.33%    0.002 s  forest_scan   core.h:750
+   33.33%    0.002 s  ks_init_body   core.h:479
+   16.67%    0.001 s  ks_init_near(Core&)   core.h:357
+
+Self time by source line:
+   16.67%    0.001 s  core.h:357  ks_init_near(Core&)
+   16.67%    0.001 s  core.h:726  forest_run(Core&)
+   16.67%    0.001 s  core.h:569  forest_run(Core&)
+   16.67%    0.001 s  core.h:479  ks_init_body
+   16.67%    0.001 s  core.h:481  ks_init_body
+   16.67%    0.001 s  core.h:860  forest_run(Core&)
+
+Call paths (outermost first):
+   33.33%  run > forest_run > forest_scan > forest_run
+   33.33%  run > run > ks_init_near > ks_init_body
+   16.67%  run > run > ks_init_near > ks_init_near
+   16.67%  run > forest_run

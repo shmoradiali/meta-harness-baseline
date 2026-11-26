@@ -1,0 +1,202 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 6,
+  "self": [
+    {
+      "function": "ks_init(Core&)",
+      "samples": 3,
+      "share": 0.5,
+      "seconds": 0.003,
+      "where": "core.h:291"
+    },
+    {
+      "function": "run(int, char**)",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001,
+      "where": "solver.cpp:1269"
+    },
+    {
+      "function": "__register_atfork",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "_mm256_loadu_si256(long long __vector(4) const*)",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001,
+      "where": "avxintrin.h:873"
+    }
+  ],
+  "total": [
+    {
+      "function": "__libc_init_first",
+      "samples": 6,
+      "share": 1.0,
+      "seconds": 0.006,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 6,
+      "share": 1.0,
+      "seconds": 0.006,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 6,
+      "share": 1.0,
+      "seconds": 0.006,
+      "where": "??:?"
+    },
+    {
+      "function": "run(int, char**)",
+      "samples": 5,
+      "share": 0.8333,
+      "seconds": 0.005,
+      "where": "solver.cpp:1269"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 3,
+      "share": 0.5,
+      "seconds": 0.003,
+      "where": "core.h:291"
+    },
+    {
+      "function": "__register_atfork",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__cxa_finalize",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__do_global_dtors_aux",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001,
+      "where": "crtstuff.c:?"
+    },
+    {
+      "function": "[ld-linux-x86-64.so.2]",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001,
+      "where": "??:0"
+    },
+    {
+      "function": "__nptl_change_stack_perm",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "erand48_r",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "exit",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "_mm256_loadu_si256(long long __vector(4) const*)",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001,
+      "where": "avxintrin.h:873"
+    },
+    {
+      "function": "parse_avx2",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001,
+      "where": "solver.cpp:427"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:1269  run(int, char**)",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001
+    },
+    {
+      "line": "??:?  __register_atfork",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001
+    },
+    {
+      "line": "avxintrin.h:873  _mm256_loadu_si256(long long __vector(4) const*)",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:291  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:201  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:185  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.1667,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > ks_init > ks_init",
+      "samples": 2,
+      "share": 0.3333
+    },
+    {
+      "path": "run",
+      "samples": 1,
+      "share": 0.1667
+    },
+    {
+      "path": "exit > erand48_r > __nptl_change_stack_perm > [ld-linux-x86-64.so.2] > __do_global_dtors_aux > __cxa_finalize > __register_atfork",
+      "samples": 1,
+      "share": 0.1667
+    },
+    {
+      "path": "run > run > parse_avx2 > _mm256_loadu_si256",
+      "samples": 1,
+      "share": 0.1667
+    },
+    {
+      "path": "run > ks_init",
+      "samples": 1,
+      "share": 0.1667
+    }
+  ],
+  "seconds": 0.006,
+  "sample_seconds": 0.001
+}

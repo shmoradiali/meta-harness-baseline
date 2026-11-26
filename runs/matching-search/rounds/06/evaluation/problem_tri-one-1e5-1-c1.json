@@ -1,0 +1,84 @@
+{
+  "status": "done",
+  "id": "tri-one-1e5-1-c1",
+  "started": "2026-11-26T21:26:34+01:00",
+  "ended": "2026-11-26T21:26:35+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 37500 edges",
+        "size": 37500,
+        "n": 75000,
+        "m": 99999
+      },
+      "seconds": 0.011814,
+      "user_seconds": 0.007991,
+      "sys_seconds": 0.001997,
+      "cpu_seconds": 0.009988,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_tri-one-1e5-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.029857,
+      "user_seconds": 0.0116,
+      "sys_seconds": 0.0116,
+      "cpu_seconds": 0.0232,
+      "max_rss_mb": 17.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_tri-one-1e5-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 5,
+        "seconds": 0.005,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.4
+          },
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.2
+          },
+          {
+            "function": "ks_first_alive",
+            "share": 0.2
+          },
+          {
+            "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+            "share": 0.2
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.009988,
+      "speedup": 3.2038446135362433
+    }
+  }
+}

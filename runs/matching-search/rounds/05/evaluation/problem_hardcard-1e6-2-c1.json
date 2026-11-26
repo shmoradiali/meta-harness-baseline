@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "hardcard-1e6-2-c1",
+  "started": "2026-11-26T20:15:46+01:00",
+  "ended": "2026-11-26T20:15:46+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 1062 edges",
+        "size": 1062,
+        "n": 2124,
+        "m": 1002528
+      },
+      "seconds": 0.025663,
+      "user_seconds": 0.020337,
+      "sys_seconds": 0.003873,
+      "cpu_seconds": 0.02421,
+      "max_rss_mb": 26.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/evaluation/problem_hardcard-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.049453,
+      "user_seconds": 0.017263,
+      "sys_seconds": 0.006092,
+      "cpu_seconds": 0.023355,
+      "max_rss_mb": 38.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/evaluation/problem_hardcard-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 16,
+        "seconds": 0.016,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.4375
+          },
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.1875
+          },
+          {
+            "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+            "share": 0.125
+          },
+          {
+            "function": "_mm_popcnt_u64(unsigned long long)",
+            "share": 0.125
+          },
+          {
+            "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+            "share": 0.0625
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.02421,
+      "speedup": 2.932672449401074
+    }
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "id": "rand-d8-1e6-2-c1",
+  "problem": "rand-d8-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.053946,
+  "speedup": 3.8186334482630775,
+  "base_seconds": 0.206,
+  "wall_seconds": 0.055953,
+  "cpu_seconds": 0.053946,
+  "max_rss_mb": 36.7,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 124955 edges",
+    "size": 124955,
+    "n": 250000,
+    "m": 1000000
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 45,
+    "seconds": 0.045,
+    "top": [
+      {
+        "function": "bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)",
+        "share": 0.2222
+      },
+      {
+        "function": "bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]",
+        "share": 0.2
+      },
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.2
+      },
+      {
+        "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+        "share": 0.0667
+      },
+      {
+        "function": "ks_dec",
+        "share": 0.0667
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/evaluation/problem_rand-d8-1e6-2-c1/solver-001"
+}

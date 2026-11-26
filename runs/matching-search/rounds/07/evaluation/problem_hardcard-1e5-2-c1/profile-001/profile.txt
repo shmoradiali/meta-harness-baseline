@@ -1,0 +1,26 @@
+Where solver's time went (gperftools: 3 samples, 0.003 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   33.33%    0.001 s  dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)   solver.cpp:799
+   33.33%    0.001 s  dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)   solver.cpp:862
+   33.33%    0.001 s  ks_init_near(Core&)   core.h:527
+
+Total time by function (the function and everything it called):
+  100.00%    0.003 s  run(int, char**)   solver.cpp:1373
+  100.00%    0.003 s  __libc_init_first   ??:?
+  100.00%    0.003 s  __libc_start_main   ??:?
+  100.00%    0.003 s  _start   ??:?
+   33.33%    0.001 s  dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)   solver.cpp:799
+   33.33%    0.001 s  dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)   solver.cpp:862
+   33.33%    0.001 s  ks_init_near(Core&)   core.h:527
+   33.33%    0.001 s  ks_init_near   core.h:556
+
+Self time by source line:
+   33.33%    0.001 s  solver.cpp:799  dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)
+   33.33%    0.001 s  solver.cpp:862  dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)
+   33.33%    0.001 s  core.h:527  ks_init_near(Core&)
+
+Call paths (outermost first):
+   33.33%  run > dense_set
+   33.33%  run > dense_build
+   33.33%  run > run > ks_init_near > ks_init_near

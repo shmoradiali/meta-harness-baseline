@@ -1,0 +1,53 @@
+Where solver's time went (gperftools: 11 samples, 0.011 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   18.18%    0.002 s  dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)   solver.cpp:806
+   18.18%    0.002 s  dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)   solver.cpp:861
+   18.18%    0.002 s  ks_init_near(Core&)   core.h:239
+    9.09%    0.001 s  __popcountdi2   libgcc2.c:829
+    9.09%    0.001 s  ks_dec1   core.h:242
+    9.09%    0.001 s  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)   solver.cpp:963
+    9.09%    0.001 s  _mm_sub_epi8(long long __vector(2), long long __vector(2))   emmintrin.h:1109
+    9.09%    0.001 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:437
+
+Total time by function (the function and everything it called):
+  100.00%    0.011 s  run(int, char**)   solver.cpp:1373
+  100.00%    0.011 s  __libc_init_first   ??:?
+  100.00%    0.011 s  __libc_start_main   ??:?
+  100.00%    0.011 s  _start   ??:?
+   27.27%    0.003 s  ks_init_near   core.h:556
+   18.18%    0.002 s  dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)   solver.cpp:806
+   18.18%    0.002 s  dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)   solver.cpp:861
+   18.18%    0.002 s  ks_init_near(Core&)   core.h:239
+   18.18%    0.002 s  ks_init_body   core.h:373
+    9.09%    0.001 s  __popcountdi2   libgcc2.c:829
+    9.09%    0.001 s  ks_dec1   core.h:242
+    9.09%    0.001 s  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)   solver.cpp:963
+    9.09%    0.001 s  write_output   solver.cpp:1135
+    9.09%    0.001 s  _mm_sub_epi8(long long __vector(2), long long __vector(2))   emmintrin.h:1109
+    9.09%    0.001 s  parse_avx2   solver.cpp:438
+    9.09%    0.001 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:437
+
+Self time by source line:
+    9.09%    0.001 s  solver.cpp:806  dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)
+    9.09%    0.001 s  libgcc2.c:829  __popcountdi2
+    9.09%    0.001 s  solver.cpp:861  dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)
+    9.09%    0.001 s  solver.cpp:862  dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)
+    9.09%    0.001 s  core.h:239  ks_init_near(Core&)
+    9.09%    0.001 s  core.h:242  ks_dec1
+    9.09%    0.001 s  core.h:540  ks_init_near(Core&)
+    9.09%    0.001 s  solver.cpp:963  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)
+    9.09%    0.001 s  emmintrin.h:1109  _mm_sub_epi8(long long __vector(2), long long __vector(2))
+    9.09%    0.001 s  solver.cpp:437  parse_avx2(char const*, char const*, char const*, Parsed&)
+    9.09%    0.001 s  solver.cpp:804  dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)
+
+Call paths (outermost first):
+   18.18%  run > dense_set
+   18.18%  run > dense_build
+    9.09%  run > run > __popcountdi2
+    9.09%  run > run > ks_init_near > ks_init_body > ks_init_near
+    9.09%  run > run > ks_init_near > ks_init_body > ks_dec1
+    9.09%  run > run > ks_init_near > ks_init_near
+    9.09%  run > write_output > write_output
+    9.09%  run > parse_avx2 > _mm_sub_epi8
+    9.09%  run > parse_avx2

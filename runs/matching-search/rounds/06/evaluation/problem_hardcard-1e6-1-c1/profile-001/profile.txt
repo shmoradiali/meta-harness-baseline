@@ -1,0 +1,51 @@
+Where solver's time went (gperftools: 23 samples, 0.023 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   56.52%    0.013 s  run(int, char**)   solver.cpp:595
+   17.39%    0.004 s  ks_init(Core&)   core.h:324
+   13.04%    0.003 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:438
+    4.35%    0.001 s  _mm_sub_epi8(long long __vector(2), long long __vector(2))   emmintrin.h:1109
+    4.35%    0.001 s  _mm_shuffle_epi8(long long __vector(2), long long __vector(2))   tmmintrin.h:138
+    4.35%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+
+Total time by function (the function and everything it called):
+  100.00%    0.023 s  run(int, char**)   solver.cpp:595
+  100.00%    0.023 s  __libc_init_first   ??:?
+  100.00%    0.023 s  __libc_start_main   ??:?
+  100.00%    0.023 s  _start   ??:?
+   26.09%    0.006 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:438
+   17.39%    0.004 s  ks_init(Core&)   core.h:324
+    4.35%    0.001 s  _mm_sub_epi8(long long __vector(2), long long __vector(2))   emmintrin.h:1109
+    4.35%    0.001 s  sys3   solver.cpp:39
+    4.35%    0.001 s  load_input   solver.cpp:200
+    4.35%    0.001 s  _mm_shuffle_epi8(long long __vector(2), long long __vector(2))   tmmintrin.h:138
+    4.35%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+
+Self time by source line:
+   13.04%    0.003 s  solver.cpp:1269  run(int, char**)
+    8.70%    0.002 s  solver.cpp:543  parse_avx2(char const*, char const*, char const*, Parsed&)
+    8.70%    0.002 s  solver.cpp:1370  run(int, char**)
+    8.70%    0.002 s  solver.cpp:1363  run(int, char**)
+    8.70%    0.002 s  solver.cpp:1369  run(int, char**)
+    4.35%    0.001 s  emmintrin.h:1109  _mm_sub_epi8(long long __vector(2), long long __vector(2))
+    4.35%    0.001 s  solver.cpp:29  run(int, char**)
+    4.35%    0.001 s  solver.cpp:1367  run(int, char**)
+    4.35%    0.001 s  tmmintrin.h:138  _mm_shuffle_epi8(long long __vector(2), long long __vector(2))
+    4.35%    0.001 s  core.h:324  ks_init(Core&)
+    4.35%    0.001 s  core.h:197  ks_init(Core&)
+    4.35%    0.001 s  core.h:475  ks_init(Core&)
+    4.35%    0.001 s  solver.cpp:1368  run(int, char**)
+    4.35%    0.001 s  solver.cpp:1264  run(int, char**)
+    4.35%    0.001 s  core.h:183  ks_init(Core&)
+    4.35%    0.001 s  solver.cpp:437  parse_avx2(char const*, char const*, char const*, Parsed&)
+    4.35%    0.001 s  emmintrin.h:1157  _mm_madd_epi16(long long __vector(2), long long __vector(2))
+
+Call paths (outermost first):
+   52.17%  run
+   13.04%  run > run > parse_avx2
+    8.70%  run > ks_init
+    8.70%  run > ks_init > ks_init
+    4.35%  run > run > parse_avx2 > _mm_sub_epi8
+    4.35%  run > load_input > sys3 > run
+    4.35%  run > run > parse_avx2 > _mm_shuffle_epi8
+    4.35%  run > run > parse_avx2 > _mm_madd_epi16

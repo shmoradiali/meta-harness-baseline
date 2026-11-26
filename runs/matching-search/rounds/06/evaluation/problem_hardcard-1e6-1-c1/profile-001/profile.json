@@ -1,0 +1,276 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 23,
+  "self": [
+    {
+      "function": "run(int, char**)",
+      "samples": 13,
+      "share": 0.5652,
+      "seconds": 0.013,
+      "where": "solver.cpp:595"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 4,
+      "share": 0.1739,
+      "seconds": 0.004,
+      "where": "core.h:324"
+    },
+    {
+      "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 3,
+      "share": 0.1304,
+      "seconds": 0.003,
+      "where": "solver.cpp:438"
+    },
+    {
+      "function": "_mm_sub_epi8(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001,
+      "where": "emmintrin.h:1109"
+    },
+    {
+      "function": "_mm_shuffle_epi8(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001,
+      "where": "tmmintrin.h:138"
+    },
+    {
+      "function": "_mm_madd_epi16(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001,
+      "where": "emmintrin.h:1157"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 23,
+      "share": 1.0,
+      "seconds": 0.023,
+      "where": "solver.cpp:595"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 23,
+      "share": 1.0,
+      "seconds": 0.023,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 23,
+      "share": 1.0,
+      "seconds": 0.023,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 23,
+      "share": 1.0,
+      "seconds": 0.023,
+      "where": "??:?"
+    },
+    {
+      "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 6,
+      "share": 0.2609,
+      "seconds": 0.006,
+      "where": "solver.cpp:438"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 4,
+      "share": 0.1739,
+      "seconds": 0.004,
+      "where": "core.h:324"
+    },
+    {
+      "function": "_mm_sub_epi8(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001,
+      "where": "emmintrin.h:1109"
+    },
+    {
+      "function": "sys3",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001,
+      "where": "solver.cpp:39"
+    },
+    {
+      "function": "load_input",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001,
+      "where": "solver.cpp:200"
+    },
+    {
+      "function": "_mm_shuffle_epi8(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001,
+      "where": "tmmintrin.h:138"
+    },
+    {
+      "function": "_mm_madd_epi16(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001,
+      "where": "emmintrin.h:1157"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:1269  run(int, char**)",
+      "samples": 3,
+      "share": 0.1304,
+      "seconds": 0.003
+    },
+    {
+      "line": "solver.cpp:543  parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 2,
+      "share": 0.087,
+      "seconds": 0.002
+    },
+    {
+      "line": "solver.cpp:1370  run(int, char**)",
+      "samples": 2,
+      "share": 0.087,
+      "seconds": 0.002
+    },
+    {
+      "line": "solver.cpp:1363  run(int, char**)",
+      "samples": 2,
+      "share": 0.087,
+      "seconds": 0.002
+    },
+    {
+      "line": "solver.cpp:1369  run(int, char**)",
+      "samples": 2,
+      "share": 0.087,
+      "seconds": 0.002
+    },
+    {
+      "line": "emmintrin.h:1109  _mm_sub_epi8(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:29  run(int, char**)",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1367  run(int, char**)",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001
+    },
+    {
+      "line": "tmmintrin.h:138  _mm_shuffle_epi8(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:324  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:197  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:475  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1368  run(int, char**)",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:1264  run(int, char**)",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:183  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:437  parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001
+    },
+    {
+      "line": "emmintrin.h:1157  _mm_madd_epi16(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0435,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run",
+      "samples": 12,
+      "share": 0.5217
+    },
+    {
+      "path": "run > run > parse_avx2",
+      "samples": 3,
+      "share": 0.1304
+    },
+    {
+      "path": "run > ks_init",
+      "samples": 2,
+      "share": 0.087
+    },
+    {
+      "path": "run > ks_init > ks_init",
+      "samples": 2,
+      "share": 0.087
+    },
+    {
+      "path": "run > run > parse_avx2 > _mm_sub_epi8",
+      "samples": 1,
+      "share": 0.0435
+    },
+    {
+      "path": "run > load_input > sys3 > run",
+      "samples": 1,
+      "share": 0.0435
+    },
+    {
+      "path": "run > run > parse_avx2 > _mm_shuffle_epi8",
+      "samples": 1,
+      "share": 0.0435
+    },
+    {
+      "path": "run > run > parse_avx2 > _mm_madd_epi16",
+      "samples": 1,
+      "share": 0.0435
+    }
+  ],
+  "seconds": 0.023,
+  "sample_seconds": 0.001
+}

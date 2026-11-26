@@ -1,0 +1,21 @@
+Where solver's time went (gperftools: 3 samples, 0.003 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   66.67%    0.002 s  run(int, char**)   solver.cpp:994
+   33.33%    0.001 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:694
+
+Total time by function (the function and everything it called):
+  100.00%    0.003 s  run(int, char**)   solver.cpp:994
+  100.00%    0.003 s  __libc_init_first   ??:?
+  100.00%    0.003 s  __libc_start_main   ??:?
+  100.00%    0.003 s  _start   ??:?
+   33.33%    0.001 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:694
+
+Self time by source line:
+   33.33%    0.001 s  solver.cpp:994  run(int, char**)
+   33.33%    0.001 s  solver.cpp:1093  run(int, char**)
+   33.33%    0.001 s  solver.cpp:694  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)
+
+Call paths (outermost first):
+   66.67%  run
+   33.33%  run > write_output

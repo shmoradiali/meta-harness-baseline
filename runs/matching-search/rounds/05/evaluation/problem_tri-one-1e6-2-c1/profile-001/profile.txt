@@ -1,0 +1,98 @@
+Where solver's time went (gperftools: 76 samples, 0.076 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   34.21%    0.026 s  ks_init(Core&)   core.h:291
+   13.16%    0.010 s  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)   solver.cpp:541
+   11.84%    0.009 s  bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]   solver.cpp:604
+    9.21%    0.007 s  ks_dec   core.h:186
+    9.21%    0.007 s  ks_alive   core.h:175
+    6.58%    0.005 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:404
+    6.58%    0.005 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:674
+    2.63%    0.002 s  ks_first_alive   core.h:208
+    1.32%    0.001 s  map_anon(unsigned long, bool)   solver.cpp:124
+    1.32%    0.001 s  _mm_maddubs_epi16(long long __vector(2), long long __vector(2))   tmmintrin.h:114
+    1.32%    0.001 s  _mm256_cmpgt_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:261
+    1.32%    0.001 s  run(int, char**)   solver.cpp:843
+    1.32%    0.001 s  populate(void*, unsigned long) [clone .part.0]   solver.cpp:143
+
+Total time by function (the function and everything it called):
+  100.00%    0.076 s  run(int, char**)   solver.cpp:843
+  100.00%    0.076 s  __libc_init_first   ??:?
+  100.00%    0.076 s  __libc_start_main   ??:?
+  100.00%    0.076 s  _start   ??:?
+   55.26%    0.042 s  ks_init(Core&)   core.h:291
+   22.37%    0.017 s  ks_dec   core.h:186
+   13.16%    0.010 s  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)   solver.cpp:541
+   13.16%    0.010 s  bucket_scatter_bmi2   solver.cpp:565
+   11.84%    0.009 s  bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]   solver.cpp:604
+    9.21%    0.007 s  ks_alive   core.h:175
+    7.89%    0.006 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:404
+    7.89%    0.006 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:674
+    2.63%    0.002 s  ks_first_alive   core.h:208
+    1.32%    0.001 s  map_anon(unsigned long, bool)   solver.cpp:124
+    1.32%    0.001 s  _mm_maddubs_epi16(long long __vector(2), long long __vector(2))   tmmintrin.h:114
+    1.32%    0.001 s  _mm256_cmpgt_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:261
+    1.32%    0.001 s  parse_avx2   solver.cpp:373
+    1.32%    0.001 s  write_output   solver.cpp:722
+    1.32%    0.001 s  sys3   solver.cpp:39
+    1.32%    0.001 s  load_input   solver.cpp:187
+    1.32%    0.001 s  populate(void*, unsigned long) [clone .part.0]   solver.cpp:143
+
+Self time by source line:
+    9.21%    0.007 s  core.h:207  ks_init(Core&)
+    9.21%    0.007 s  core.h:175  ks_alive
+    9.21%    0.007 s  core.h:408  ks_init(Core&)
+    5.26%    0.004 s  solver.cpp:604  bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]
+    5.26%    0.004 s  solver.cpp:594  bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]
+    3.95%    0.003 s  solver.cpp:538  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)
+    3.95%    0.003 s  core.h:407  ks_init(Core&)
+    3.95%    0.003 s  core.h:186  ks_dec
+    3.95%    0.003 s  core.h:175  ks_init(Core&)
+    2.63%    0.002 s  solver.cpp:536  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)
+    2.63%    0.002 s  solver.cpp:546  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)
+    2.63%    0.002 s  core.h:185  ks_dec
+    2.63%    0.002 s  core.h:208  ks_first_alive
+    2.63%    0.002 s  core.h:187  ks_dec
+    1.32%    0.001 s  solver.cpp:124  map_anon(unsigned long, bool)
+    1.32%    0.001 s  solver.cpp:541  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)
+    1.32%    0.001 s  tmmintrin.h:114  _mm_maddubs_epi16(long long __vector(2), long long __vector(2))
+    1.32%    0.001 s  solver.cpp:554  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)
+    1.32%    0.001 s  avx2intrin.h:261  _mm256_cmpgt_epi8(long long __vector(4), long long __vector(4))
+    1.32%    0.001 s  solver.cpp:409  parse_avx2(char const*, char const*, char const*, Parsed&)
+    1.32%    0.001 s  solver.cpp:401  parse_avx2(char const*, char const*, char const*, Parsed&)
+    1.32%    0.001 s  solver.cpp:389  parse_avx2(char const*, char const*, char const*, Parsed&)
+    1.32%    0.001 s  solver.cpp:378  parse_avx2(char const*, char const*, char const*, Parsed&)
+    1.32%    0.001 s  solver.cpp:598  bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]
+    1.32%    0.001 s  solver.cpp:545  bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)
+    1.32%    0.001 s  core.h:291  ks_init(Core&)
+    1.32%    0.001 s  core.h:332  ks_init(Core&)
+    1.32%    0.001 s  core.h:183  ks_init(Core&)
+    1.32%    0.001 s  core.h:468  ks_init(Core&)
+    1.32%    0.001 s  solver.cpp:381  parse_avx2(char const*, char const*, char const*, Parsed&)
+    1.32%    0.001 s  core.h:387  ks_init(Core&)
+    1.32%    0.001 s  core.h:475  ks_init(Core&)
+    1.32%    0.001 s  solver.cpp:674  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)
+    1.32%    0.001 s  solver.cpp:682  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)
+    1.32%    0.001 s  solver.cpp:721  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)
+    1.32%    0.001 s  solver.cpp:671  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)
+    1.32%    0.001 s  solver.cpp:29  run(int, char**)
+    1.32%    0.001 s  solver.cpp:719  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)
+    1.32%    0.001 s  solver.cpp:143  populate(void*, unsigned long) [clone .part.0]
+
+Call paths (outermost first):
+   19.74%  run > ks_init
+   13.16%  run > bucket_scatter_bmi2 > bucket_scatter_bmi2
+   11.84%  run > bucket_build
+   10.53%  run > ks_init > ks_init
+    9.21%  run > ks_init > ks_dec
+    9.21%  run > ks_init > ks_dec > ks_alive
+    6.58%  run > run > parse_avx2
+    3.95%  run > ks_init > ks_dec > ks_init
+    3.95%  run > write_output > write_output
+    2.63%  run > ks_init > ks_first_alive
+    2.63%  run > write_output
+    1.32%  run > map_anon
+    1.32%  run > run > parse_avx2 > _mm_maddubs_epi16
+    1.32%  run > run > parse_avx2 > _mm256_cmpgt_epi8
+    1.32%  run > load_input > sys3 > run
+    1.32%  run > write_output > write_output > populate

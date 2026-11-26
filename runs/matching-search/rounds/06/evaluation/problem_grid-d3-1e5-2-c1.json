@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "grid-d3-1e5-2-c1",
+  "started": "2026-11-26T21:26:25+01:00",
+  "ended": "2026-11-26T21:26:25+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 33054 edges",
+        "size": 33054,
+        "n": 66564,
+        "m": 99207
+      },
+      "seconds": 0.02171,
+      "user_seconds": 0.015639,
+      "sys_seconds": 0.00417,
+      "cpu_seconds": 0.019809,
+      "max_rss_mb": 7.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_grid-d3-1e5-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.035927,
+      "user_seconds": 0.01465,
+      "sys_seconds": 0.015627,
+      "cpu_seconds": 0.030277,
+      "max_rss_mb": 17.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_grid-d3-1e5-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 12,
+        "seconds": 0.012,
+        "top": [
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.4167
+          },
+          {
+            "function": "forest_run(Core&)",
+            "share": 0.25
+          },
+          {
+            "function": "forest_scan",
+            "share": 0.0833
+          },
+          {
+            "function": "forest_revive",
+            "share": 0.0833
+          },
+          {
+            "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+            "share": 0.0833
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.019809,
+      "speedup": 5.553031450350851
+    }
+  }
+}

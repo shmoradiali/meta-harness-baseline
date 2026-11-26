@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "propose",
+  "step": "proposal",
+  "kind": "ask",
+  "round": 6,
+  "visit": 1,
+  "started": "2026-11-26T20:15:59+01:00",
+  "ended": "2026-11-26T21:26:07+01:00",
+  "outputs": {
+    "text": "Round 6 is ready: `src/` (three files) and `rationale.md` are in the working folder, built in a clean environment, and that build is the one tested.\n\n**Round 5's records.** The score stayed flat (13.14 ms against 13.08) because the evaluation machine was quiet. The 1e6 group gained 14 %, while the 1e5 group ran 25 % slower with unchanged code, because its runs started on slow cores. A simple model fits those runs to a few percent: time = 1.5 ms + clock ramp applied to the hot work. So for the 32 small and mid-sized instances only the hot work itself matters.\n\n**Experiment that failed: folding degree-2 vertices again.** I rebuilt it on a much leaner design. It shrinks the grid kernel threefold and makes the search 2.7 times cheaper, but its own cost equals what it saves (82.0 → 80.4 ms hot on the 1M-edge grid, worse on a sparser one). It is not shipped; code and numbers are in `tools/experiments/fold-round6/`.\n\n**What is shipped** — five changes that cut hot work; outputs are byte-identical to round 5's on all 82 generated graphs:\n\n- **Memory layout for directly built graphs:** fewer 2 MB pages cleared; −4 % on the 1e5 stand-ins.\n- **Mates left in place when the search won't run:** saves a pass over all vertices and the mate array's pages.\n- **Stale entries skipped in the greedy:** −5 to −9 % of that stage.\n- **Output:** text assembled in spare memory, and a four-digit lookup table for numbers; the write stage drops about 35 %.\n- **Parser:** a fast path for windows whose lines share one layout; −10 to −39 % of parsing on ordered files, +1 to +3 % on random ones.\n\n**Measured under the evaluator's launcher** (cold start, medians of 7–11 alternating runs):\n\n| group | round 5 | round 6 |\n|---|---|---|\n| 48 stand-ins, geomean | 10.90 ms | 10.30 ms (−5.6 %) |\n| — 1e4 / 1e5 / 1e6 | | −3.4 % / −8.0 % / −5.4 % |\n| — 24 ordered / 24 shuffled or random | | −8.7 % / −2.4 % |\n| 28 other graphs, geomean | 88.8 ms | 86.0 ms (−3.2 %) |\n\nI expect about 12.4 ms if the machine is as quiet as in round 5. If it is busy, the small instances get faster cores and the large ones slower memory, so the comparison has to be made by group.\n\n**Tests** (all passed, logs in `tools/logs-round6/`): checker on every output, six test builds, bucket and corner cases, 3,120 end-to-end graphs, a parser fuzz of 6,000 files extended this round to exercise the new fast path, sanitizers, and the core stress test (183,000 graphs plus 20,000 under sanitizers).",
+    "attempts": 1,
+    "failed_attempts": [],
+    "workspace": "/home/jyonggang/meta-harness-code/runs/matching-search/workspace",
+    "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/proposal",
+    "calls": 1,
+    "session": "7d846dd3-527d-4cf9-8944-6cdbfd3f9839",
+    "model": "claude-fable-5-2",
+    "effort": "max"
+  },
+  "warnings": 0,
+  "set": {
+    "harness_to_evaluate": "/home/jyonggang/meta-harness-code/runs/matching-search/workspace/src"
+  }
+}

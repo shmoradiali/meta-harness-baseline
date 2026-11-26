@@ -1,0 +1,294 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 11,
+  "self": [
+    {
+      "function": "dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)",
+      "samples": 2,
+      "share": 0.1818,
+      "seconds": 0.002,
+      "where": "solver.cpp:806"
+    },
+    {
+      "function": "dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)",
+      "samples": 2,
+      "share": 0.1818,
+      "seconds": 0.002,
+      "where": "solver.cpp:861"
+    },
+    {
+      "function": "ks_init_near(Core&)",
+      "samples": 2,
+      "share": 0.1818,
+      "seconds": 0.002,
+      "where": "core.h:239"
+    },
+    {
+      "function": "__popcountdi2",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001,
+      "where": "libgcc2.c:829"
+    },
+    {
+      "function": "ks_dec1",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001,
+      "where": "core.h:242"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001,
+      "where": "solver.cpp:963"
+    },
+    {
+      "function": "_mm_sub_epi8(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001,
+      "where": "emmintrin.h:1109"
+    },
+    {
+      "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001,
+      "where": "solver.cpp:437"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 11,
+      "share": 1.0,
+      "seconds": 0.011,
+      "where": "solver.cpp:1373"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 11,
+      "share": 1.0,
+      "seconds": 0.011,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 11,
+      "share": 1.0,
+      "seconds": 0.011,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 11,
+      "share": 1.0,
+      "seconds": 0.011,
+      "where": "??:?"
+    },
+    {
+      "function": "ks_init_near",
+      "samples": 3,
+      "share": 0.2727,
+      "seconds": 0.003,
+      "where": "core.h:556"
+    },
+    {
+      "function": "dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)",
+      "samples": 2,
+      "share": 0.1818,
+      "seconds": 0.002,
+      "where": "solver.cpp:806"
+    },
+    {
+      "function": "dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)",
+      "samples": 2,
+      "share": 0.1818,
+      "seconds": 0.002,
+      "where": "solver.cpp:861"
+    },
+    {
+      "function": "ks_init_near(Core&)",
+      "samples": 2,
+      "share": 0.1818,
+      "seconds": 0.002,
+      "where": "core.h:239"
+    },
+    {
+      "function": "ks_init_body",
+      "samples": 2,
+      "share": 0.1818,
+      "seconds": 0.002,
+      "where": "core.h:373"
+    },
+    {
+      "function": "__popcountdi2",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001,
+      "where": "libgcc2.c:829"
+    },
+    {
+      "function": "ks_dec1",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001,
+      "where": "core.h:242"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001,
+      "where": "solver.cpp:963"
+    },
+    {
+      "function": "write_output",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001,
+      "where": "solver.cpp:1135"
+    },
+    {
+      "function": "_mm_sub_epi8(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001,
+      "where": "emmintrin.h:1109"
+    },
+    {
+      "function": "parse_avx2",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001,
+      "where": "solver.cpp:438"
+    },
+    {
+      "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001,
+      "where": "solver.cpp:437"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:806  dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001
+    },
+    {
+      "line": "libgcc2.c:829  __popcountdi2",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:861  dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:862  dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:239  ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:242  ks_dec1",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:540  ks_init_near(Core&)",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:963  write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, bool, unsigned int const*, char*, unsigned long)",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001
+    },
+    {
+      "line": "emmintrin.h:1109  _mm_sub_epi8(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:437  parse_avx2(char const*, char const*, char const*, Parsed&)",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:804  dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)",
+      "samples": 1,
+      "share": 0.0909,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > dense_set",
+      "samples": 2,
+      "share": 0.1818
+    },
+    {
+      "path": "run > dense_build",
+      "samples": 2,
+      "share": 0.1818
+    },
+    {
+      "path": "run > run > __popcountdi2",
+      "samples": 1,
+      "share": 0.0909
+    },
+    {
+      "path": "run > run > ks_init_near > ks_init_body > ks_init_near",
+      "samples": 1,
+      "share": 0.0909
+    },
+    {
+      "path": "run > run > ks_init_near > ks_init_body > ks_dec1",
+      "samples": 1,
+      "share": 0.0909
+    },
+    {
+      "path": "run > run > ks_init_near > ks_init_near",
+      "samples": 1,
+      "share": 0.0909
+    },
+    {
+      "path": "run > write_output > write_output",
+      "samples": 1,
+      "share": 0.0909
+    },
+    {
+      "path": "run > parse_avx2 > _mm_sub_epi8",
+      "samples": 1,
+      "share": 0.0909
+    },
+    {
+      "path": "run > parse_avx2",
+      "samples": 1,
+      "share": 0.0909
+    }
+  ],
+  "seconds": 0.011,
+  "sample_seconds": 0.001
+}

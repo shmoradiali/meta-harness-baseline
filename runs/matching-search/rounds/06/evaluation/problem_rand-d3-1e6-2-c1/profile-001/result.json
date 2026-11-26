@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.080206,
+  "user_seconds": 0.047275,
+  "sys_seconds": 0.027577,
+  "cpu_seconds": 0.074852,
+  "max_rss_mb": 71.2,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e6-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 4223338,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 57,
+    "seconds": 0.057,
+    "top": [
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.3333
+      },
+      {
+        "function": "bucket_scatter_bmi2(Buckets&, unsigned int const*, unsigned long)",
+        "share": 0.1404
+      },
+      {
+        "function": "bucket_build(Buckets const&, KRec*, unsigned int*) [clone .isra.0]",
+        "share": 0.1404
+      },
+      {
+        "function": "write_output(char const*, unsigned int const*, KRec const*, unsigned int, unsigned int*, unsigned int const*, char*, unsigned long)",
+        "share": 0.0702
+      },
+      {
+        "function": "parse_avx2(char const*, char const*, char const*, Parsed&)",
+        "share": 0.0526
+      }
+    ]
+  }
+}

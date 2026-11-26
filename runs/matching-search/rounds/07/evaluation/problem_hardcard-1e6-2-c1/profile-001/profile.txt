@@ -1,0 +1,77 @@
+Where solver's time went (gperftools: 22 samples, 0.022 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   18.18%    0.004 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:543
+   13.64%    0.003 s  dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)   solver.cpp:802
+    9.09%    0.002 s  dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)   solver.cpp:861
+    9.09%    0.002 s  ks_init_near(Core&)   core.h:242
+    9.09%    0.002 s  run(int, char**)   solver.cpp:1373
+    9.09%    0.002 s  _mm_packus_epi32(long long __vector(2), long long __vector(2))   smmintrin.h:561
+    4.55%    0.001 s  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:233
+    4.55%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    4.55%    0.001 s  dense_symmetric(unsigned long*, unsigned long)   solver.cpp:833
+    4.55%    0.001 s  ks_dec1   core.h:242
+    4.55%    0.001 s  ks_init_body   core.h:373
+    4.55%    0.001 s  _mm_popcnt_u64(unsigned long long)   popcntintrin.h:44
+    4.55%    0.001 s  _tzcnt_u64(unsigned long long)   bmiintrin.h:192
+
+Total time by function (the function and everything it called):
+  100.00%    0.022 s  run(int, char**)   solver.cpp:1373
+  100.00%    0.022 s  __libc_init_first   ??:?
+  100.00%    0.022 s  __libc_start_main   ??:?
+  100.00%    0.022 s  _start   ??:?
+   36.36%    0.008 s  parse_avx2(char const*, char const*, char const*, Parsed&)   solver.cpp:543
+   18.18%    0.004 s  ks_init_near   core.h:556
+   13.64%    0.003 s  dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)   solver.cpp:802
+   13.64%    0.003 s  ks_init_body   core.h:373
+    9.09%    0.002 s  parse_avx2   solver.cpp:453
+    9.09%    0.002 s  dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)   solver.cpp:861
+    9.09%    0.002 s  ks_init_near(Core&)   core.h:242
+    9.09%    0.002 s  _mm_packus_epi32(long long __vector(2), long long __vector(2))   smmintrin.h:561
+    4.55%    0.001 s  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:233
+    4.55%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    4.55%    0.001 s  dense_symmetric(unsigned long*, unsigned long)   solver.cpp:833
+    4.55%    0.001 s  ks_dec1   core.h:242
+    4.55%    0.001 s  sys3   solver.cpp:39
+    4.55%    0.001 s  load_input   solver.cpp:200
+    4.55%    0.001 s  _mm_popcnt_u64(unsigned long long)   popcntintrin.h:44
+    4.55%    0.001 s  _tzcnt_u64(unsigned long long)   bmiintrin.h:192
+
+Self time by source line:
+    9.09%    0.002 s  solver.cpp:537  parse_avx2(char const*, char const*, char const*, Parsed&)
+    9.09%    0.002 s  smmintrin.h:561  _mm_packus_epi32(long long __vector(2), long long __vector(2))
+    4.55%    0.001 s  solver.cpp:802  dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)
+    4.55%    0.001 s  avx2intrin.h:233  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))
+    4.55%    0.001 s  solver.cpp:543  parse_avx2(char const*, char const*, char const*, Parsed&)
+    4.55%    0.001 s  solver.cpp:461  parse_avx2(char const*, char const*, char const*, Parsed&)
+    4.55%    0.001 s  solver.cpp:799  dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)
+    4.55%    0.001 s  solver.cpp:806  dense_set(unsigned long*, unsigned long, unsigned int const*, unsigned long, unsigned int)
+    4.55%    0.001 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    4.55%    0.001 s  solver.cpp:833  dense_symmetric(unsigned long*, unsigned long)
+    4.55%    0.001 s  solver.cpp:861  dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)
+    4.55%    0.001 s  solver.cpp:862  dense_build(unsigned long const*, unsigned long, unsigned int, KRec*, unsigned int*)
+    4.55%    0.001 s  core.h:242  ks_dec1
+    4.55%    0.001 s  core.h:242  ks_init_near(Core&)
+    4.55%    0.001 s  core.h:541  ks_init_body
+    4.55%    0.001 s  solver.cpp:29  run(int, char**)
+    4.55%    0.001 s  solver.cpp:848  run(int, char**)
+    4.55%    0.001 s  core.h:525  ks_init_near(Core&)
+    4.55%    0.001 s  popcntintrin.h:44  _mm_popcnt_u64(unsigned long long)
+    4.55%    0.001 s  bmiintrin.h:192  _tzcnt_u64(unsigned long long)
+
+Call paths (outermost first):
+   18.18%  run > parse_avx2
+   13.64%  run > dense_set
+    9.09%  run > dense_build
+    9.09%  run > parse_avx2 > _mm_packus_epi32
+    4.55%  run > parse_avx2 > _mm256_cmpeq_epi8
+    4.55%  run > parse_avx2 > _mm_storel_epi64
+    4.55%  run > dense_symmetric
+    4.55%  run > run > ks_init_near > ks_init_body > ks_dec1
+    4.55%  run > run > ks_init_near > ks_init_body > ks_init_near
+    4.55%  run > run > ks_init_near > ks_init_body
+    4.55%  run > load_input > sys3 > run
+    4.55%  run > run
+    4.55%  run > run > ks_init_near > ks_init_near
+    4.55%  run > parse_avx2 > _mm_popcnt_u64
+    4.55%  run > parse_avx2 > _tzcnt_u64

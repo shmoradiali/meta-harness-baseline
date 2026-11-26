@@ -1,0 +1,25 @@
+{
+  "id": "snap-email-Enron-c3",
+  "problem": "snap-email-Enron",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.018791,
+  "speedup": 3.24623489968602,
+  "base_seconds": 0.061,
+  "wall_seconds": 0.02089,
+  "cpu_seconds": 0.018791,
+  "max_rss_mb": 8.3,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 12198 edges",
+    "size": 12198,
+    "n": 36692,
+    "m": 183831
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/05/evaluation/problem_snap-email-Enron-c3/solver-001"
+}

@@ -1,0 +1,25 @@
+{
+  "id": "hardcard-1e6-2-c2",
+  "problem": "hardcard-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.036417,
+  "speedup": 1.9496389049070488,
+  "base_seconds": 0.071,
+  "wall_seconds": 0.037917,
+  "cpu_seconds": 0.036417,
+  "max_rss_mb": 26.5,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 1062 edges",
+    "size": 1062,
+    "n": 2124,
+    "m": 1002528
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/06/evaluation/problem_hardcard-1e6-2-c2/solver-001"
+}
