@@ -1,0 +1,114 @@
+Where solver's time went (gperftools: 91 samples, 0.091 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   18.68%    0.017 s  forest_run(Core&)   core.h:754
+   16.48%    0.015 s  run(int, char**)   solver.cpp:451
+   14.29%    0.013 s  ks_init(Core&)   core.h:407
+   14.29%    0.013 s  forest_kill   core.h:598
+    7.69%    0.007 s  forest_scan   core.h:665
+    4.40%    0.004 s  forest_revive   core.h:719
+    3.30%    0.003 s  parse_avx2(char const*, unsigned long, Parsed&)   solver.cpp:397
+    3.30%    0.003 s  forest_lca   core.h:508
+    3.30%    0.003 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    2.20%    0.002 s  ks_dec   core.h:183
+    2.20%    0.002 s  ks_rescue   core.h:227
+    2.20%    0.002 s  uf_find   core.h:487
+    2.20%    0.002 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:496
+    1.10%    0.001 s  ks_alive   core.h:175
+    1.10%    0.001 s  _mm256_loadu_si256(long long __vector(4) const*)   avxintrin.h:873
+    1.10%    0.001 s  forest_grow   core.h:641
+    1.10%    0.001 s  forest_shrink(Core&, unsigned int, unsigned int, unsigned int)   core.h:487
+    1.10%    0.001 s  forest_path(Core&, unsigned int, unsigned int)   core.h:580
+
+Total time by function (the function and everything it called):
+  100.00%    0.091 s  run(int, char**)   solver.cpp:451
+  100.00%    0.091 s  __libc_init_first   ??:?
+  100.00%    0.091 s  __libc_start_main   ??:?
+  100.00%    0.091 s  _start   ??:?
+   53.85%    0.049 s  forest_run(Core&)   core.h:754
+   39.56%    0.036 s  forest_scan   core.h:665
+   17.58%    0.016 s  ks_init(Core&)   core.h:407
+   16.48%    0.015 s  forest_augment   core.h:631
+   14.29%    0.013 s  forest_kill   core.h:598
+    6.59%    0.006 s  parse_avx2(char const*, unsigned long, Parsed&)   solver.cpp:397
+    6.59%    0.006 s  forest_lca   core.h:508
+    6.59%    0.006 s  forest_revive   core.h:719
+    5.49%    0.005 s  ks_dec   core.h:183
+    3.30%    0.003 s  ks_init   core.h:359
+    3.30%    0.003 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    2.20%    0.002 s  ks_rescue   core.h:227
+    2.20%    0.002 s  uf_find   core.h:487
+    2.20%    0.002 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:496
+    2.20%    0.002 s  write_output   solver.cpp:530
+    1.10%    0.001 s  ks_alive   core.h:175
+    1.10%    0.001 s  _mm256_loadu_si256(long long __vector(4) const*)   avxintrin.h:873
+    1.10%    0.001 s  parse_avx2   solver.cpp:368
+    1.10%    0.001 s  forest_grow   core.h:641
+    1.10%    0.001 s  forest_shrink(Core&, unsigned int, unsigned int, unsigned int)   core.h:487
+    1.10%    0.001 s  forest_shrink   core.h:525
+    1.10%    0.001 s  forest_path(Core&, unsigned int, unsigned int)   core.h:580
+    1.10%    0.001 s  put_u32   solver.cpp:483
+
+Self time by source line:
+   14.29%    0.013 s  core.h:598  forest_kill
+    6.59%    0.006 s  solver.cpp:856  run(int, char**)
+    6.59%    0.006 s  core.h:661  forest_scan
+    3.30%    0.003 s  core.h:453  ks_init(Core&)
+    3.30%    0.003 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    2.20%    0.002 s  solver.cpp:753  run(int, char**)
+    2.20%    0.002 s  solver.cpp:855  run(int, char**)
+    2.20%    0.002 s  core.h:175  ks_init(Core&)
+    2.20%    0.002 s  core.h:641  forest_run(Core&)
+    2.20%    0.002 s  core.h:487  forest_run(Core&)
+    2.20%    0.002 s  core.h:500  forest_run(Core&)
+    2.20%    0.002 s  core.h:510  forest_lca
+    2.20%    0.002 s  core.h:769  forest_run(Core&)
+    2.20%    0.002 s  core.h:487  uf_find
+    2.20%    0.002 s  core.h:658  forest_run(Core&)
+    2.20%    0.002 s  core.h:720  forest_revive
+    2.20%    0.002 s  solver.cpp:754  run(int, char**)
+    2.20%    0.002 s  solver.cpp:858  run(int, char**)
+    1.10%    0.001 s  solver.cpp:397  parse_avx2(char const*, unsigned long, Parsed&)
+    1.10%    0.001 s  solver.cpp:768  run(int, char**)
+    1.10%    0.001 s  solver.cpp:403  parse_avx2(char const*, unsigned long, Parsed&)
+    1.10%    0.001 s  core.h:407  ks_init(Core&)
+    1.10%    0.001 s  core.h:186  ks_dec
+    1.10%    0.001 s  core.h:183  ks_init(Core&)
+    1.10%    0.001 s  core.h:450  ks_init(Core&)
+    1.10%    0.001 s  core.h:232  ks_init(Core&)
+    1.10%    0.001 s  core.h:175  ks_alive
+    1.10%    0.001 s  core.h:182  ks_init(Core&)
+    1.10%    0.001 s  core.h:392  ks_init(Core&)
+    1.10%    0.001 s  core.h:184  ks_dec
+    1.10%    0.001 s  core.h:227  ks_rescue
+    1.10%    0.001 s  core.h:408  ks_init(Core&)
+    1.10%    0.001 s  core.h:367  ks_init(Core&)
+    1.10%    0.001 s  core.h:256  ks_rescue
+    1.10%    0.001 s  core.h:754  forest_run(Core&)
+    1.10%    0.001 s  core.h:508  forest_lca
+    1.10%    0.001 s  core.h:598  forest_run(Core&)
+    1.10%    0.001 s  solver.cpp:391  parse_avx2(char const*, unsigned long, Parsed&)
+    1.10%    0.001 s  core.h:484  forest_run(Core&)
+    1.10%    0.001 s  core.h:668  forest_scan
+
+Call paths (outermost first):
+   16.48%  run
+   14.29%  run > forest_run > forest_scan > forest_augment > forest_kill
+    8.79%  run > ks_init
+    7.69%  run > forest_run > forest_scan
+    5.49%  run > forest_run > forest_scan > forest_run
+    4.40%  run > forest_run
+    4.40%  run > forest_run > forest_revive
+    3.30%  run > run > parse_avx2
+    3.30%  run > ks_init > ks_init
+    3.30%  run > forest_run > forest_scan > forest_lca
+    3.30%  run > forest_run > forest_run
+    3.30%  run > run > parse_avx2 > _mm_storel_epi64
+    2.20%  run > ks_init > ks_dec > ks_init
+    2.20%  run > ks_init > ks_dec
+    2.20%  run > ks_init > ks_rescue
+    2.20%  run > forest_run > forest_scan > forest_augment > forest_run
+    2.20%  run > forest_run > forest_scan > forest_lca > forest_run
+    1.10%  run > ks_init > ks_dec > ks_alive
+    1.10%  run > run > parse_avx2 > _mm256_loadu_si256
+    1.10%  run > forest_run > forest_scan > uf_find

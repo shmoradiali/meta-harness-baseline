@@ -1,0 +1,80 @@
+{
+  "status": "done",
+  "id": "rand-d8-1e5-2-c1",
+  "started": "2026-11-26T18:52:50+01:00",
+  "ended": "2026-11-26T18:52:50+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 12494 edges",
+        "size": 12494,
+        "n": 25000,
+        "m": 100000
+      },
+      "seconds": 0.009905,
+      "user_seconds": 0.004038,
+      "sys_seconds": 0.001009,
+      "cpu_seconds": 0.005047,
+      "max_rss_mb": 7.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/evaluation/problem_rand-d8-1e5-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.022242,
+      "user_seconds": 0.006037,
+      "sys_seconds": 0.008625,
+      "cpu_seconds": 0.014662,
+      "max_rss_mb": 17.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/evaluation/problem_rand-d8-1e5-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 4,
+        "seconds": 0.004,
+        "top": [
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.5
+          },
+          {
+            "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+            "share": 0.25
+          },
+          {
+            "function": "run(int, char**)",
+            "share": 0.25
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.005047,
+      "speedup": 8.123637804636418
+    }
+  }
+}

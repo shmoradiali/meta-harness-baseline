@@ -1,0 +1,52 @@
+{
+  "id": "tri-three-1e6-2-c1",
+  "problem": "tri-three-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.094828,
+  "speedup": 45.53507402876787,
+  "base_seconds": 4.318,
+  "wall_seconds": 0.137714,
+  "cpu_seconds": 0.094828,
+  "max_rss_mb": 40.3,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 250000 edges",
+    "size": 250000,
+    "n": 500001,
+    "m": 999999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 85,
+    "seconds": 0.085,
+    "top": [
+      {
+        "function": "run(int, char**)",
+        "share": 0.5529
+      },
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.2706
+      },
+      {
+        "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+        "share": 0.0588
+      },
+      {
+        "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+        "share": 0.0353
+      },
+      {
+        "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+        "share": 0.0353
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/evaluation/problem_tri-three-1e6-2-c1/solver-001"
+}

@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "propose",
+  "step": "proposal",
+  "kind": "ask",
+  "round": 4,
+  "visit": 1,
+  "started": "2026-11-26T18:04:13+01:00",
+  "ended": "2026-11-26T18:52:22+01:00",
+  "outputs": {
+    "text": "Round 4 is submitted: `src/` (build.sh, core.h, solver.cpp) and `rationale.md` are in the working folder, and a clean build gives code identical to the binaries I tested.\n\n## What round 3's records showed\n\n- **Busy machine:** round 3 was evaluated under heavy load (wall-clock time 1.29× CPU time on the large instances), so its 13.7 ms against round 2's 13.4 is not a clean comparison. The stage counters are, though.\n- **Queue order hurt clustered graphs:** the round-3 change to queue order in the greedy made the search stage do 2.4× the work on amazon0302 (78 → 158 ms), and 36–71 % more on com-dblp and gowalla. It helped on grid-d3 and roadNet-PA as intended (a third and 15 % fewer augmentations).\n- **Hardcard luck gone:** the small hardcard instances ran cold this time, as warned; that alone is about +4.8 % on the score.\n\nThe swing on clustered graphs comes from a tail. The first round of the search finds 77–99 % of the augmentations for about a third of the scans; after that, two trees hold most of the kernel, and each time they meet, everything is regrown. Whether that happens once or three times depends on details of the start matching, not on its quality.\n\n## What is in the program\n\n- **List order chosen by the kernel:** queue order when fewer than a third of kernel vertices have degree 4 or more (grids, road maps), stack order otherwise. The grid side is a systematic effect; the other side is a tie-break taken from the records, and the rationale says so.\n- **Revival from the smaller side:** when the dead outnumber the living 16 to 1, the living trees are rescanned instead of every dead vertex asking its neighbours.\n- **Blossom links in their own 4-byte array.** Together with the two search changes above, this cut the search stage 9–30 % on the clustered stand-ins against round 2's build.\n- **No root scan when at most one root exists.** This saves 0.2–1 ms on the instances without a search.\n\nAgainst round 3's build at full clock on 48 generated instances: −0.7 % on the minima, −2.7 % on the medians. A clustered stand-in I built that reproduces the amazon0302 behaviour went from 88 to 54 ms. On a quiet machine I expect about 12.8 ms; the SNAP group should be 15–20 % faster than in round 3.\n\n## What was built and left out\n\n- **One root at a time, depth-first with look-ahead:** 3–40× slower than the current search on grids and clustered graphs, because roots on the same side of a near-bipartite region each re-explore it. Level only on clique rings.\n- **Keeping the labels of a dead tree's hanging subtrees:** correct, but only about 10 % of killed vertices can be re-attached, so times did not move.\n- **A second look-ahead stage in the search queue:** −4 % to +9 %, nothing clear.\n\nBoth larger experiments are archived with notes in `tools/experiments/`.\n\n## Tests on the submitted build\n\n- 1,945,000 random graphs against an independent reference, plus 68,500 under sanitizers: no failure. The stress test now also verifies the root count used to skip the scan (about 801,000 graphs, no mismatch).\n- 3,120 small graphs, 32 corner cases and 76 generated graphs up to 4M edges: all correct (the evaluator's checker, or exact output for the five corner cases it cannot judge).\n- 3,000 fuzzed files: the three parsers and the reference reader agree.",
+    "attempts": 1,
+    "failed_attempts": [],
+    "workspace": "/home/jyonggang/meta-harness-code/runs/matching-search/workspace",
+    "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/proposal",
+    "calls": 1,
+    "session": "7d846dd3-527d-4cf9-8944-6cdbfd3f9839",
+    "model": "claude-fable-5-2",
+    "effort": "max"
+  },
+  "warnings": 0,
+  "set": {
+    "harness_to_evaluate": "/home/jyonggang/meta-harness-code/runs/matching-search/workspace/src"
+  }
+}

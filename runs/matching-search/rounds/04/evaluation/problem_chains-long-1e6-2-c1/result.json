@@ -1,0 +1,52 @@
+{
+  "id": "chains-long-1e6-2-c1",
+  "problem": "chains-long-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.072474,
+  "speedup": 38.275795457681376,
+  "base_seconds": 2.774,
+  "wall_seconds": 0.096302,
+  "cpu_seconds": 0.072474,
+  "max_rss_mb": 36.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 174676 edges",
+    "size": 174676,
+    "n": 349352,
+    "m": 1000013
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 60,
+    "seconds": 0.06,
+    "top": [
+      {
+        "function": "run(int, char**)",
+        "share": 0.4833
+      },
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.35
+      },
+      {
+        "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+        "share": 0.05
+      },
+      {
+        "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+        "share": 0.0333
+      },
+      {
+        "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+        "share": 0.0167
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/evaluation/problem_chains-long-1e6-2-c1/solver-001"
+}

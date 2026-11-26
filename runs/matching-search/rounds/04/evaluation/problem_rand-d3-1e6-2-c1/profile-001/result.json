@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.180954,
+  "user_seconds": 0.097209,
+  "sys_seconds": 0.013028,
+  "cpu_seconds": 0.110237,
+  "max_rss_mb": 69.4,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e6-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 4223338,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 99,
+    "seconds": 0.099,
+    "top": [
+      {
+        "function": "run(int, char**)",
+        "share": 0.4343
+      },
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.2929
+      },
+      {
+        "function": "ks_alive",
+        "share": 0.0606
+      },
+      {
+        "function": "ks_first_alive",
+        "share": 0.0404
+      },
+      {
+        "function": "forest_run(Core&)",
+        "share": 0.0404
+      }
+    ]
+  }
+}

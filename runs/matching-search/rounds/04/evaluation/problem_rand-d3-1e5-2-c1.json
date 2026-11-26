@@ -1,0 +1,84 @@
+{
+  "status": "done",
+  "id": "rand-d3-1e5-2-c1",
+  "started": "2026-11-26T18:52:47+01:00",
+  "ended": "2026-11-26T18:52:47+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 30908 edges",
+        "size": 30908,
+        "n": 66667,
+        "m": 100000
+      },
+      "seconds": 0.017835,
+      "user_seconds": 0.009414,
+      "sys_seconds": 0.00523,
+      "cpu_seconds": 0.014644,
+      "max_rss_mb": 7.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/evaluation/problem_rand-d3-1e5-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.020911,
+      "user_seconds": 0.005765,
+      "sys_seconds": 0.008647,
+      "cpu_seconds": 0.014412,
+      "max_rss_mb": 19.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/evaluation/problem_rand-d3-1e5-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 5,
+        "seconds": 0.005,
+        "top": [
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.4
+          },
+          {
+            "function": "run(int, char**)",
+            "share": 0.2
+          },
+          {
+            "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+            "share": 0.2
+          },
+          {
+            "function": "populate(void*, unsigned long) [clone .part.0]",
+            "share": 0.2
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.014644,
+      "speedup": 6.419011199125921
+    }
+  }
+}

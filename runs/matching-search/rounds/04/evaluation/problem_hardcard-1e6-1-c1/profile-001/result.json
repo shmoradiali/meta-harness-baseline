@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.057356,
+  "user_seconds": 0.025246,
+  "sys_seconds": 0.013128,
+  "cpu_seconds": 0.038374,
+  "max_rss_mb": 38.0,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e6-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 9527,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 25,
+    "seconds": 0.025,
+    "top": [
+      {
+        "function": "run(int, char**)",
+        "share": 0.48
+      },
+      {
+        "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+        "share": 0.16
+      },
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.12
+      },
+      {
+        "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+        "share": 0.08
+      },
+      {
+        "function": "_mm_madd_epi16(long long __vector(2), long long __vector(2))",
+        "share": 0.08
+      }
+    ]
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.111189,
+  "user_seconds": 0.065358,
+  "sys_seconds": 0.02146,
+  "cpu_seconds": 0.086818,
+  "max_rss_mb": 57.2,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-com-dblp.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1832782,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 72,
+    "seconds": 0.072,
+    "top": [
+      {
+        "function": "run(int, char**)",
+        "share": 0.2778
+      },
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.2639
+      },
+      {
+        "function": "forest_run(Core&)",
+        "share": 0.0972
+      },
+      {
+        "function": "ks_rescue",
+        "share": 0.0833
+      },
+      {
+        "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+        "share": 0.0556
+      }
+    ]
+  }
+}

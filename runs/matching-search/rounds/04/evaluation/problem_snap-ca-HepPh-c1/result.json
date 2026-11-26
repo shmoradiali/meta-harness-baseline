@@ -1,0 +1,52 @@
+{
+  "id": "snap-ca-HepPh-c1",
+  "problem": "snap-ca-HepPh",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.006708,
+  "speedup": 4.174120453190221,
+  "base_seconds": 0.028,
+  "wall_seconds": 0.00855,
+  "cpu_seconds": 0.006708,
+  "max_rss_mb": 7.5,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 5649 edges",
+    "size": 5649,
+    "n": 12008,
+    "m": 118489
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 7,
+    "seconds": 0.007,
+    "top": [
+      {
+        "function": "run(int, char**)",
+        "share": 0.2857
+      },
+      {
+        "function": "forest_run(Core&)",
+        "share": 0.2857
+      },
+      {
+        "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+        "share": 0.1429
+      },
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.1429
+      },
+      {
+        "function": "forest_scan",
+        "share": 0.1429
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/evaluation/problem_snap-ca-HepPh-c1/solver-001"
+}

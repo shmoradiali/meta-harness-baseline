@@ -1,0 +1,40 @@
+{
+  "id": "rand-d8-1e5-1-c1",
+  "problem": "rand-d8-1e5-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.009376,
+  "speedup": 2.3464163822525594,
+  "base_seconds": 0.022,
+  "wall_seconds": 0.014772,
+  "cpu_seconds": 0.009376,
+  "max_rss_mb": 7.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 12496 edges",
+    "size": 12496,
+    "n": 25000,
+    "m": 100000
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 2,
+    "seconds": 0.002,
+    "top": [
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.5
+      },
+      {
+        "function": "run(int, char**)",
+        "share": 0.5
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/evaluation/problem_rand-d8-1e5-1-c1/solver-001"
+}

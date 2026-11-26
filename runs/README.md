@@ -8,11 +8,15 @@ grows with every round.
 | Run | Workflow file | Started | What it is | Result |
 |---|---|---|---|---|
 | `search-negsssp` | `workflows/workflow.yaml` (as of 2026-10-31) | 2026-10-31 | Code search for single-source shortest paths with negative arc lengths. GPT-6.1 Sol at effort max is both the proposer and the guarantee checker. There is no seed program. It is scored on the 20 graphs of about 10^6 arcs of `data/`. | 12 rounds evaluated, stopped in round 13. The geometric-mean time fell from 0.631 s (round 1) to 0.160 s (round 9), a 3.94× speedup. |
-| `matching-fable`, `matching-revised`, `matching-gabow`, `matching-fable-heur` | `workflows/matching-<name>.yaml` | 2026-11-25 | Round 1 only, with no model call: the base matching programs on `train-matching/`, 22 graphs of about 10^6 edges. The first three are the comparison reported to Kurt Mehlhorn (`reports/2026-11-25-matching-llm-experiment/`). | Geometric means: fable 0.989 s, revised 4.52 s, gabow ≥ 7.38 s (3 runs over the 300 s limit), fable-heur 0.963 s. |
 | `matching-pool-fable`, `matching-pool-revised`, `matching-pool-gabow`, `matching-pool-fable-heur` | `workflows/matching-pool-<name>.yaml` | 2026-11-25 | The same four programs on the search's 58 graphs (`train-matching-58/`, 10^4 to 10^6 edges). They are the matching search's pool, and the base of its speedups. | Geometric means: fable 0.121 s, revised 0.261 s, gabow 0.332 s, fable-heur 0.116 s. The best of the four on each graph gives 0.0917 s. |
 | `matching-search` | `workflows/matching-search.yaml` | 2026-11-25 (running when committed) | Code search for maximum cardinality matching: Claude Fable 5.2 at effort max proposes a program each round, starting from the pool. 10 rounds, 58 graphs, no guarantee check. | Round 1: 0.0153 s (6.01× the pool's best). Round 2: 0.0134 s (6.85×). Later rounds are in its `rounds/index.md`. |
 
 The `*.console.log` files beside the folders are what each run printed on its console.
+
+Removed on 2026-11-26 at the user's request: `matching-fable`, `matching-revised`, `matching-gabow` and
+`matching-fable-heur`, the base programs' round 1 on `train-matching/` (22 graphs of about 10^6 edges), behind the
+report to Kurt Mehlhorn. That report is self-contained (`reports/2026-11-25-matching-llm-experiment/`), and the
+records are in git history at commit 3aed64a4: `git show 3aed64a4:runs/matching-fable/rounds/index.md`.
 
 ## What a run folder holds
 

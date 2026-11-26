@@ -1,1 +1,0 @@
-PROFILE: interrupts/evictions/bytes = 3165/1613/125008

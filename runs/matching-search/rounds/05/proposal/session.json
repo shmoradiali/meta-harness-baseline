@@ -1,0 +1,10 @@
+{
+  "backend": "claude",
+  "id": "7d846dd3-527d-4cf9-8944-6cdbfd3f9839",
+  "created": "2026-11-26T18:53:05+01:00",
+  "call": "call-001",
+  "model": "claude-fable-5-2",
+  "workspace": "/home/jyonggang/meta-harness-code/runs/matching-search/workspace",
+  "flow": "search",
+  "step": "proposal"
+}

@@ -1,0 +1,52 @@
+{
+  "id": "snap-email-Enron-c1",
+  "problem": "snap-email-Enron",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.017657,
+  "speedup": 3.454720507447471,
+  "base_seconds": 0.061,
+  "wall_seconds": 0.02444,
+  "cpu_seconds": 0.017657,
+  "max_rss_mb": 8.3,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 12198 edges",
+    "size": 12198,
+    "n": 36692,
+    "m": 183831
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 9,
+    "seconds": 0.009,
+    "top": [
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.3333
+      },
+      {
+        "function": "forest_run(Core&)",
+        "share": 0.2222
+      },
+      {
+        "function": "run(int, char**)",
+        "share": 0.2222
+      },
+      {
+        "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+        "share": 0.1111
+      },
+      {
+        "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+        "share": 0.1111
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/evaluation/problem_snap-email-Enron-c1/solver-001"
+}

@@ -1,0 +1,9 @@
+Where solver's time went (gperftools: 1 samples, 0.001 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+
+Total time by function (the function and everything it called):
+
+Self time by source line:
+
+Call paths (outermost first):

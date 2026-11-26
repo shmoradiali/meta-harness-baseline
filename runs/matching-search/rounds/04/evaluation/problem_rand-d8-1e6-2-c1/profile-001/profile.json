@@ -1,0 +1,342 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 54,
+  "self": [
+    {
+      "function": "run(int, char**)",
+      "samples": 28,
+      "share": 0.5185,
+      "seconds": 0.028,
+      "where": "solver.cpp:451"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 13,
+      "share": 0.2407,
+      "seconds": 0.013,
+      "where": "core.h:334"
+    },
+    {
+      "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+      "samples": 7,
+      "share": 0.1296,
+      "seconds": 0.007,
+      "where": "solver.cpp:397"
+    },
+    {
+      "function": "ks_alive",
+      "samples": 2,
+      "share": 0.037,
+      "seconds": 0.002,
+      "where": "core.h:175"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 2,
+      "share": 0.037,
+      "seconds": 0.002,
+      "where": "solver.cpp:496"
+    },
+    {
+      "function": "_pdep_u64(unsigned long long, unsigned long long)",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001,
+      "where": "bmi2intrin.h:71"
+    },
+    {
+      "function": "ks_dec",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001,
+      "where": "core.h:183"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 54,
+      "share": 1.0,
+      "seconds": 0.054,
+      "where": "solver.cpp:451"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 54,
+      "share": 1.0,
+      "seconds": 0.054,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 54,
+      "share": 1.0,
+      "seconds": 0.054,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 54,
+      "share": 1.0,
+      "seconds": 0.054,
+      "where": "??:?"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 16,
+      "share": 0.2963,
+      "seconds": 0.016,
+      "where": "core.h:334"
+    },
+    {
+      "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+      "samples": 8,
+      "share": 0.1481,
+      "seconds": 0.008,
+      "where": "solver.cpp:397"
+    },
+    {
+      "function": "ks_dec",
+      "samples": 6,
+      "share": 0.1111,
+      "seconds": 0.006,
+      "where": "core.h:183"
+    },
+    {
+      "function": "ks_alive",
+      "samples": 2,
+      "share": 0.037,
+      "seconds": 0.002,
+      "where": "core.h:175"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 2,
+      "share": 0.037,
+      "seconds": 0.002,
+      "where": "solver.cpp:496"
+    },
+    {
+      "function": "write_output",
+      "samples": 2,
+      "share": 0.037,
+      "seconds": 0.002,
+      "where": "solver.cpp:530"
+    },
+    {
+      "function": "_pdep_u64(unsigned long long, unsigned long long)",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001,
+      "where": "bmi2intrin.h:71"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:856  run(int, char**)",
+      "samples": 11,
+      "share": 0.2037,
+      "seconds": 0.011
+    },
+    {
+      "line": "solver.cpp:754  run(int, char**)",
+      "samples": 5,
+      "share": 0.0926,
+      "seconds": 0.005
+    },
+    {
+      "line": "core.h:175  ks_init(Core&)",
+      "samples": 3,
+      "share": 0.0556,
+      "seconds": 0.003
+    },
+    {
+      "line": "core.h:453  ks_init(Core&)",
+      "samples": 3,
+      "share": 0.0556,
+      "seconds": 0.003
+    },
+    {
+      "line": "solver.cpp:391  parse_avx2(char const*, unsigned long, Parsed&)",
+      "samples": 3,
+      "share": 0.0556,
+      "seconds": 0.003
+    },
+    {
+      "line": "solver.cpp:753  run(int, char**)",
+      "samples": 3,
+      "share": 0.0556,
+      "seconds": 0.003
+    },
+    {
+      "line": "solver.cpp:854  run(int, char**)",
+      "samples": 2,
+      "share": 0.037,
+      "seconds": 0.002
+    },
+    {
+      "line": "solver.cpp:857  run(int, char**)",
+      "samples": 2,
+      "share": 0.037,
+      "seconds": 0.002
+    },
+    {
+      "line": "solver.cpp:855  run(int, char**)",
+      "samples": 2,
+      "share": 0.037,
+      "seconds": 0.002
+    },
+    {
+      "line": "core.h:175  ks_alive",
+      "samples": 2,
+      "share": 0.037,
+      "seconds": 0.002
+    },
+    {
+      "line": "core.h:408  ks_init(Core&)",
+      "samples": 2,
+      "share": 0.037,
+      "seconds": 0.002
+    },
+    {
+      "line": "solver.cpp:496  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 2,
+      "share": 0.037,
+      "seconds": 0.002
+    },
+    {
+      "line": "solver.cpp:397  parse_avx2(char const*, unsigned long, Parsed&)",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:403  parse_avx2(char const*, unsigned long, Parsed&)",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:375  parse_avx2(char const*, unsigned long, Parsed&)",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:760  run(int, char**)",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:853  run(int, char**)",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:858  run(int, char**)",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001
+    },
+    {
+      "line": "bmi2intrin.h:71  _pdep_u64(unsigned long long, unsigned long long)",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:334  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:356  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:184  ks_dec",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:182  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:185  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:377  parse_avx2(char const*, unsigned long, Parsed&)",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:475  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.0185,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run",
+      "samples": 28,
+      "share": 0.5185
+    },
+    {
+      "path": "run > ks_init",
+      "samples": 8,
+      "share": 0.1481
+    },
+    {
+      "path": "run > run > parse_avx2",
+      "samples": 7,
+      "share": 0.1296
+    },
+    {
+      "path": "run > ks_init > ks_dec > ks_init",
+      "samples": 3,
+      "share": 0.0556
+    },
+    {
+      "path": "run > ks_init > ks_init",
+      "samples": 2,
+      "share": 0.037
+    },
+    {
+      "path": "run > ks_init > ks_dec > ks_alive",
+      "samples": 2,
+      "share": 0.037
+    },
+    {
+      "path": "run > write_output > write_output",
+      "samples": 2,
+      "share": 0.037
+    },
+    {
+      "path": "run > run > parse_avx2 > _pdep_u64",
+      "samples": 1,
+      "share": 0.0185
+    },
+    {
+      "path": "run > ks_init > ks_dec",
+      "samples": 1,
+      "share": 0.0185
+    }
+  ],
+  "seconds": 0.054,
+  "sample_seconds": 0.001
+}

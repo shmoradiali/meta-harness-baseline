@@ -1,0 +1,28 @@
+{
+  "status": "ok",
+  "seconds": 0.057791,
+  "user_seconds": 0.032368,
+  "sys_seconds": 0.009103,
+  "cpu_seconds": 0.041471,
+  "max_rss_mb": 36.6,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-loc-gowalla.edge",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 1048261,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 81404 edges",
+    "size": 81404,
+    "n": 196591,
+    "m": 950327
+  },
+  "correct": true
+}

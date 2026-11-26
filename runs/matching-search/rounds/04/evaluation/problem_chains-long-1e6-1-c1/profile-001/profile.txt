@@ -1,0 +1,69 @@
+Where solver's time went (gperftools: 28 samples, 0.028 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   32.14%    0.009 s  ks_init(Core&)   core.h:291
+   28.57%    0.008 s  run(int, char**)   solver.cpp:451
+   10.71%    0.003 s  parse_avx2(char const*, unsigned long, Parsed&)   solver.cpp:403
+   10.71%    0.003 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:465
+    3.57%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    3.57%    0.001 s  _lzcnt_u64(unsigned long long)   lzcntintrin.h:66
+    3.57%    0.001 s  put_u32   solver.cpp:483
+    3.57%    0.001 s  _mm_packus_epi32(long long __vector(2), long long __vector(2))   smmintrin.h:561
+    3.57%    0.001 s  _tzcnt_u64(unsigned long long)   bmiintrin.h:192
+
+Total time by function (the function and everything it called):
+  100.00%    0.028 s  run(int, char**)   solver.cpp:451
+  100.00%    0.028 s  __libc_init_first   ??:?
+  100.00%    0.028 s  __libc_start_main   ??:?
+  100.00%    0.028 s  _start   ??:?
+   32.14%    0.009 s  ks_init(Core&)   core.h:291
+   21.43%    0.006 s  parse_avx2(char const*, unsigned long, Parsed&)   solver.cpp:403
+   14.29%    0.004 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:465
+    7.14%    0.002 s  put_u32   solver.cpp:483
+    3.57%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    3.57%    0.001 s  _lzcnt_u64(unsigned long long)   lzcntintrin.h:66
+    3.57%    0.001 s  parse_avx2   solver.cpp:381
+    3.57%    0.001 s  ks_dec   core.h:183
+    3.57%    0.001 s  write_output   solver.cpp:536
+    3.57%    0.001 s  _mm_packus_epi32(long long __vector(2), long long __vector(2))   smmintrin.h:561
+    3.57%    0.001 s  _tzcnt_u64(unsigned long long)   bmiintrin.h:192
+
+Self time by source line:
+    7.14%    0.002 s  solver.cpp:403  parse_avx2(char const*, unsigned long, Parsed&)
+    7.14%    0.002 s  solver.cpp:754  run(int, char**)
+    7.14%    0.002 s  solver.cpp:856  run(int, char**)
+    7.14%    0.002 s  core.h:467  ks_init(Core&)
+    3.57%    0.001 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    3.57%    0.001 s  lzcntintrin.h:66  _lzcnt_u64(unsigned long long)
+    3.57%    0.001 s  solver.cpp:855  run(int, char**)
+    3.57%    0.001 s  solver.cpp:857  run(int, char**)
+    3.57%    0.001 s  core.h:291  ks_init(Core&)
+    3.57%    0.001 s  core.h:334  ks_init(Core&)
+    3.57%    0.001 s  core.h:373  ks_init(Core&)
+    3.57%    0.001 s  core.h:378  ks_init(Core&)
+    3.57%    0.001 s  core.h:175  ks_init(Core&)
+    3.57%    0.001 s  core.h:387  ks_init(Core&)
+    3.57%    0.001 s  core.h:475  ks_init(Core&)
+    3.57%    0.001 s  solver.cpp:465  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)
+    3.57%    0.001 s  solver.cpp:486  put_u32
+    3.57%    0.001 s  solver.cpp:533  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)
+    3.57%    0.001 s  solver.cpp:762  run(int, char**)
+    3.57%    0.001 s  solver.cpp:858  run(int, char**)
+    3.57%    0.001 s  solver.cpp:486  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)
+    3.57%    0.001 s  solver.cpp:412  parse_avx2(char const*, unsigned long, Parsed&)
+    3.57%    0.001 s  smmintrin.h:561  _mm_packus_epi32(long long __vector(2), long long __vector(2))
+    3.57%    0.001 s  bmiintrin.h:192  _tzcnt_u64(unsigned long long)
+
+Call paths (outermost first):
+   28.57%  run
+   28.57%  run > ks_init
+   10.71%  run > run > parse_avx2
+    3.57%  run > run > parse_avx2 > _mm_storel_epi64
+    3.57%  run > run > parse_avx2 > _lzcnt_u64
+    3.57%  run > ks_init > ks_dec > ks_init
+    3.57%  run > write_output > put_u32 > write_output
+    3.57%  run > write_output > put_u32
+    3.57%  run > write_output
+    3.57%  run > write_output > write_output
+    3.57%  run > run > parse_avx2 > _mm_packus_epi32
+    3.57%  run > run > parse_avx2 > _tzcnt_u64

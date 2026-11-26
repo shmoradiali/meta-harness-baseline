@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-com-amazon-c1",
+  "started": "2026-11-26T18:52:52+01:00",
+  "ended": "2026-11-26T18:52:53+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 148485 edges",
+        "size": 148485,
+        "n": 334863,
+        "m": 925872
+      },
+      "seconds": 0.127809,
+      "user_seconds": 0.089049,
+      "sys_seconds": 0.012058,
+      "cpu_seconds": 0.101107,
+      "max_rss_mb": 41.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/evaluation/problem_snap-com-amazon-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.212521,
+      "user_seconds": 0.10407,
+      "sys_seconds": 0.014009,
+      "cpu_seconds": 0.118079,
+      "max_rss_mb": 53.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/evaluation/problem_snap-com-amazon-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 106,
+        "seconds": 0.106,
+        "top": [
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.217
+          },
+          {
+            "function": "run(int, char**)",
+            "share": 0.1887
+          },
+          {
+            "function": "forest_run(Core&)",
+            "share": 0.1792
+          },
+          {
+            "function": "ks_rescue",
+            "share": 0.066
+          },
+          {
+            "function": "forest_kill",
+            "share": 0.066
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.101107,
+      "speedup": 29.463835342755694
+    }
+  }
+}

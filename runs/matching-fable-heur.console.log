@@ -1,3 +1,0 @@
-Warning: models is missing: no step can call a model
-  building /home/jyonggang/meta-harness-code/runs/matching-fable-heur/rounds/01/harness in /home/jyonggang/meta-harness-code/runs/matching-fable-heur/rounds/01/build/build-001/program
-Finished: the flow search reached its end (round 1). (/home/jyonggang/meta-harness-code/runs/matching-fable-heur)

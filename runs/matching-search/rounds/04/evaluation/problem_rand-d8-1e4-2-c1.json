@@ -1,0 +1,66 @@
+{
+  "status": "done",
+  "id": "rand-d8-1e4-2-c1",
+  "started": "2026-11-26T18:52:49+01:00",
+  "ended": "2026-11-26T18:52:50+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 1250 edges",
+        "size": 1250,
+        "n": 2500,
+        "m": 10000
+      },
+      "seconds": 0.008202,
+      "user_seconds": 0.002026,
+      "sys_seconds": 0.001013,
+      "cpu_seconds": 0.003039,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/evaluation/problem_rand-d8-1e4-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.039008,
+      "user_seconds": 0.002107,
+      "sys_seconds": 0.012644,
+      "cpu_seconds": 0.014751,
+      "max_rss_mb": 12.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/04/evaluation/problem_rand-d8-1e4-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 1,
+        "seconds": 0.001
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.003039,
+      "speedup": 1.6452780519907864
+    }
+  }
+}

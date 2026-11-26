@@ -1,0 +1,28 @@
+{
+  "status": "ok",
+  "seconds": 0.131851,
+  "user_seconds": 0.079899,
+  "sys_seconds": 0.007891,
+  "cpu_seconds": 0.08779,
+  "max_rss_mb": 45.2,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    3
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-com-dblp.edge",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 1832782,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 138074 edges",
+    "size": 138074,
+    "n": 317080,
+    "m": 1049866
+  },
+  "correct": true
+}

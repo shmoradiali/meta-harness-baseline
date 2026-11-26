@@ -1,0 +1,32 @@
+{
+  "status": "ok",
+  "seconds": 0.024197,
+  "user_seconds": 0.006032,
+  "sys_seconds": 0.004826,
+  "cpu_seconds": 0.010858,
+  "max_rss_mb": 17.1,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e5-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 151235,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 2,
+    "seconds": 0.002,
+    "top": [
+      {
+        "function": "ks_init(Core&)",
+        "share": 1.0
+      }
+    ]
+  }
+}

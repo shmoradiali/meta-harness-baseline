@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 1,
+  "self": [],
+  "total": [],
+  "lines": [],
+  "paths": [],
+  "seconds": 0.001,
+  "sample_seconds": 0.001
+}
