@@ -4,7 +4,7 @@
 // Rounds page draws them as the references of the trajectory.
 
 import { get } from './api.js';
-import { outline } from './store.js';
+import { outline, localPath } from './store.js';
 
 async function readJson(path) {
   try {
@@ -28,10 +28,12 @@ export async function loadPool(index) {
     const run = folder.slice(0, -'/rounds'.length);
     const record = await readJson(`${run}/run.json`);
     if (!record || !record.workflow) continue;
+    // (a run pulled from git recorded the workflow file's path in the checkout it was made in)
+    const config = localPath(record.workflow);
     try {
-      const answer = await get('/api/rounds', { config: record.workflow });
+      const answer = await get('/api/rounds', { config });
       const entry = (answer.rounds || []).find((item) => item.round === 1) || (answer.rounds || [])[0];
-      if (entry) found.push({ key: `pool:${run}`, run, name: run.split('/').pop(), config: record.workflow, index: answer, entry });
+      if (entry) found.push({ key: `pool:${run}`, run, name: run.split('/').pop(), config, index: answer, entry });
     } catch (error) { /* a run the page cannot read is left out */ }
   }
   const names = found.map((item) => item.name);

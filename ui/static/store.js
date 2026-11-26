@@ -78,6 +78,18 @@ export function navigate(name, params) {
   location.hash = '#/' + name + (query ? '?' + query : '');
 }
 
+// A path a record holds (run.json's workflow, a marker's folder), as it is in this checkout: a run made in another checkout
+// or on another machine (pulled from git) recorded its own absolute paths. When the path is not under this checkout's root,
+// the part from a top-level folder of the project on (workflows/, runs/, seeds/, ...) is taken under this root; else, and
+// when no such folder is in it, the path is returned as it is.
+export function localPath(recorded) {
+  const root = String((store.boot && store.boot.root) || '').replace(/\/+$/, '');
+  const path = String(recorded || '');
+  if (!root || !path || path === root || path.startsWith(root + '/')) return path;
+  const match = path.match(/\/((?:workflows|runs|seeds|datasets|prompts|reports|papers[\w-]*|train[\w-]*|data[\w-]*)\/.*)$/);
+  return match ? `${root}/${match[1]}` : path;
+}
+
 export async function selectConfig(path) {
   store.context = await get('/api/workflow', { path, pick: '1' });
   store.plan = null;

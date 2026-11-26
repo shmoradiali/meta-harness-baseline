@@ -14,7 +14,7 @@
 import { get } from '../api.js';
 import { h, button, badge, note, replace, fmt, tabs, kv, emptyState, spinner, preserve, reportError } from '../ui.js';
 import { codeBlock, document_, languageOf } from '../text.js';
-import { configPath, isLive, navigate, runOf, folderName, handoverOf, outline } from '../store.js';
+import { configPath, isLive, navigate, runOf, folderName, handoverOf, outline, localPath } from '../store.js';
 import { openCall } from './drawers.js';
 import { reviewSteps, visitName, visitsOf } from '../flow.js';
 import { callName, sessionMark, viewButton } from './call.js';
@@ -156,9 +156,10 @@ async function readPoolProgram(member) {
   const files = await readFiles(folder);
   const marker = await readJson(`${folder}.json`);
   const seed = await seedFrom(folderOf(member.entry, 'use_seed', member.index));
-  const base = seed && seed.from ? String(seed.from).replace(/\/src\/?$/, '') : null;
+  const from = seed && seed.from ? localPath(seed.from) : null;
+  const base = from ? from.replace(/\/src\/?$/, '') : null;
   const notes = [];
-  if (base && base !== seed.from) {
+  if (base && base !== from) {
     for (const name of ['README.md', 'NOTES.md']) {
       const text = await readText(`${base}/${name}`);
       if (text) notes.push({ name, text });
