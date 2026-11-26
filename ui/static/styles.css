@@ -799,3 +799,5 @@ details.template > summary, details.turns > summary { cursor: pointer; }
 .trajectory-plot .gridline, .trajectory-plot .axis-text, .trajectory-plot .ref-line, .trajectory-plot .ref-label, .trajectory-plot .round-dot,
 .trajectory-plot .round-line, .trajectory-plot .best-line, .trajectory-plot .point-label { pointer-events: none; }
 .trajectory-plot:focus { outline: none; }
+/* A row of the Compare chart opens its instance (instance.js). */
+.compare-plot .row-band.instance { cursor: pointer; }

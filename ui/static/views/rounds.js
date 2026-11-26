@@ -19,6 +19,7 @@ import { h, button, badge, note, replace, fmt, emptyState, spinner, preserve, op
 import { document_ } from '../text.js';
 import { store, configPath, isLive, navigate, folderName, handoverOf, outline, roundsPlanned } from '../store.js';
 import { trajectoryView } from './compare.js';
+import { openInstance } from './instance.js';
 import { loadPool } from '../pool.js';
 import { reviewSteps, visitsOf } from '../flow.js';
 import { openEvaluation, verdict, glyph, legend, legendOf, CATEGORY, PROGRAM_CATEGORIES } from './drawers.js';
@@ -588,6 +589,13 @@ function problemInfo(problem) {
   return rows.find((row) => row.id === problem) || null;
 }
 
+// An instance's name in its row: a link that opens its card (instance.js: its size, where it comes from), read from the
+// problems the page has.
+function instanceLink(id, info, about) {
+  return button({ label: id, kind: 'link', small: true, tip: `${about ? `${about} ` : ''}Click for its card: its size and where it comes from.`,
+    onClick: (event) => { if (event) event.stopPropagation(); openInstance(id, { statement: info ? info.statement : null }); } });
+}
+
 // The rows of one problem: one row as before for a problem without tries; for a problem with tries, the row that sums them
 // up in each round and, when it is open, one row per try (each cell as a single run's: it opens that try's evaluation).
 // The problem asked for is selected with its tries; a try asked for is selected alone.
@@ -606,7 +614,7 @@ function problemRows(cells, group, rounds, focusItem) {
   if (!group.grouped) {
     const [id] = group.ids;
     return h('tr', { class: chosen(id) ? 'selected' : '', 'data-item': id },
-      h('th', { scope: 'row', class: 'item', tip: about }, h('span', { class: 'mono small' }, id), answered),
+      h('th', { scope: 'row', class: 'item' }, instanceLink(id, info, about), answered),
       rounds.map((round) => bodyCell(cells, id, round, firstShas[id])));
   }
   const shown = opened.has(group.key);
@@ -617,7 +625,7 @@ function problemRows(cells, group, rounds, focusItem) {
     h('th', { scope: 'row', class: 'item', tip: about },
       h('button', { type: 'button', class: 'group-toggle', 'aria-expanded': String(shown), 'data-focus': `toggle-${group.key}`,
         'aria-label': `${shown ? 'Hide' : 'Show'} the ${count(group.ids.length)} of ${name}`, onclick: () => toggle(group.key) }),
-      h('span', { class: 'mono small' }, group.problem), ' ', h('span', { class: 'tiny muted' }, `${group.part ? `${group.part} · ` : ''}${count(group.ids.length)}`), answered),
+      instanceLink(group.problem, info, about), ' ', h('span', { class: 'tiny muted' }, `${group.part ? `${group.part} · ` : ''}${count(group.ids.length)}`), answered),
     rounds.map((round) => groupCell(cells, group, round, firstShas, partial)));
   if (!shown) return head;
   return [head, group.ids.map((id) => h('tr', { class: 'try' + (chosen(id) ? ' selected' : ''), 'data-item': id },

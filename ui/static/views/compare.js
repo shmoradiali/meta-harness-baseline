@@ -18,6 +18,7 @@
 import { h, s, replace, button, toast } from '../ui.js';
 import { showRowsTip, hideTip } from '../charts.js';
 import { secondsText, percentText } from '../figures.js';
+import { openInstance } from './instance.js';
 
 const MAX = 8;                       // the palette's categorical slots (--series-1 .. --series-8)
 const SHAPES = ['circle', 'square', 'triangle', 'diamond', 'down', 'pentagon', 'hexagon', 'star'];
@@ -193,7 +194,7 @@ export function compareView({ config, programs }) {
     const list = usable.filter((program) => chosen.has(program.key)).map((program) => ({ ...program, slot: chosen.get(program.key) }))
       .sort((a, b) => a.slot - b.slot);
     replace(body, !list.length ? h('p', { class: 'small muted' }, 'Choose programs above to compare them.')
-      : asTable ? table(list, rowsOf(usable)) : plot(list, rowsOf(usable)));
+      : asTable ? table(list, rowsOf(usable)) : plot(list, rowsOf(usable), config));
   };
   draw();
   return h('figure', { class: 'chart card stack' },
@@ -201,7 +202,7 @@ export function compareView({ config, programs }) {
       h('div', { style: { flex: '1 1 480px', minWidth: '0' } }, h('h2', null, 'Running time per instance'),
         h('p', null, 'Each marker: the mean CPU time of the program\'s correct runs on the instance. Hollow: some of its runs were not correct; '
           + 'at the slow end with an arrow: none was. The last row is the score, the geometric mean over the instances (a run that is not correct counts at the time limit). '
-          + 'Rows: slowest first, by the pool\'s best time. Hover a row for every chosen program on it.')),
+          + 'Rows: slowest first, by the pool\'s best time. Hover a row for every chosen program on it; click it for the graph itself (its size, where it comes from).')),
       controls),
     picks, body);
 }
@@ -218,7 +219,7 @@ function rowsOf(programs) {
   return ids.map((id) => ({ id, reference: reference(id) })).sort((a, b) => b.reference - a.reference || a.id.localeCompare(b.id));
 }
 
-function plot(list, rows) {
+function plot(list, rows, config) {
   const ids = rows.map((row) => row.id);
   const real = list.flatMap((program) => ids.map((id) => program.figures.seconds[id])).filter((value) => Number.isFinite(value) && value > 0);
   if (!real.length) return h('p', { class: 'small muted' }, 'No correct run of the chosen programs: nothing to place on a time axis.');
@@ -282,7 +283,8 @@ function plot(list, rows) {
   rows.forEach((row, position) => {
     const y = top + position * rowHeight + rowHeight / 2;
     const band = drawRow(y, row.id, (program) => program.figures.seconds[row.id], (program) => (program.figures.failed[row.id] || 0) > 0, false);
-    bands.push({ band, title: row.id, lines: () => tipLines(list, (program) => program.figures.seconds[row.id], (program) => {
+    band.classList.add('instance');
+    bands.push({ band, id: row.id, title: row.id, lines: () => tipLines(list, (program) => program.figures.seconds[row.id], (program) => {
       const failed = program.figures.failed[row.id] || 0;
       const runs = program.figures.runs[row.id] || 0;
       if (!runs) return 'not run';
@@ -304,13 +306,28 @@ function plot(list, rows) {
     bands.forEach((item, position) => item.band.classList.toggle('active', position === current));
     showRowsTip(event, bands[current].band, bands[current].title, bands[current].lines());
   };
+  // A click (or Enter on the focused row) opens the instance: its card, with the chosen programs' times on it.
+  const open = (item) => {
+    if (!item.id) return;
+    hideTip();
+    const failedWords = (program) => {
+      const failed = program.figures.failed[item.id] || 0;
+      const runs = program.figures.runs[item.id] || 0;
+      return !runs ? 'not run' : failed === runs ? `no correct run of ${runs}` : failed ? `${failed} of ${runs} runs not correct` : '';
+    };
+    const times = list.map((program) => ({ label: program.label, color: color(program.slot), seconds: program.figures.seconds[item.id], note: failedWords(program) }))
+      .sort((a, b) => (Number.isFinite(a.seconds) ? a.seconds : Infinity) - (Number.isFinite(b.seconds) ? b.seconds : Infinity));
+    openInstance(item.id, { config, times });
+  };
   bands.forEach((item, position) => {
     item.band.addEventListener('pointermove', (event) => show(position, event));
     item.band.addEventListener('pointerleave', hideTip);
+    item.band.addEventListener('click', () => open(item));
   });
   svg.addEventListener('focus', () => show(current, null));
   svg.addEventListener('blur', hideTip);
   svg.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); open(bands[current]); return; }
     const moves = { ArrowUp: -1, ArrowDown: 1, Home: -bands.length, End: bands.length };
     if (!(event.key in moves)) return;
     event.preventDefault();
