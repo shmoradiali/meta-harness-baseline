@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "grid-d3-1e6-2-c2",
+  "started": "2026-11-25T12:14:40+01:00",
+  "ended": "2026-11-25T12:15:01+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 330879 edges",
+        "size": 330879,
+        "n": 665856,
+        "m": 996833
+      },
+      "seconds": 20.740932,
+      "user_seconds": 19.839716,
+      "sys_seconds": 0.08998,
+      "cpu_seconds": 19.929696,
+      "max_rss_mb": 153.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/evaluation/problem_grid-d3-1e6-2-c2/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 19.929696,
+      "speedup": null
+    }
+  }
+}

@@ -1,0 +1,144 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 4,
+  "self": [
+    {
+      "function": "leda::node_partition::root(int)",
+      "samples": 3,
+      "share": 0.75,
+      "seconds": 0.003,
+      "where": "leda_shim.h:274"
+    },
+    {
+      "function": "G_card_matching::d(leda::node const&)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:188"
+    }
+  ],
+  "total": [
+    {
+      "function": "G_card_matching::solve(leda::node_array<int>&, int&, double, bool)",
+      "samples": 4,
+      "share": 1.0,
+      "seconds": 0.004,
+      "where": "GabowBeautified.h:595"
+    },
+    {
+      "function": "(anonymous namespace)::work(void*)",
+      "samples": 4,
+      "share": 1.0,
+      "seconds": 0.004,
+      "where": "main.cpp:91"
+    },
+    {
+      "function": "pthread_condattr_setpshared",
+      "samples": 4,
+      "share": 1.0,
+      "seconds": 0.004,
+      "where": "??:?"
+    },
+    {
+      "function": "__clone",
+      "samples": 4,
+      "share": 1.0,
+      "seconds": 0.004,
+      "where": "??:?"
+    },
+    {
+      "function": "leda::node_partition::root(int)",
+      "samples": 3,
+      "share": 0.75,
+      "seconds": 0.003,
+      "where": "leda_shim.h:274"
+    },
+    {
+      "function": "leda::node_partition::operator()(leda::node)",
+      "samples": 3,
+      "share": 0.75,
+      "seconds": 0.003,
+      "where": "leda_shim.h:250"
+    },
+    {
+      "function": "G_card_matching::scan_edge(leda::edge const&, leda::node const&)",
+      "samples": 3,
+      "share": 0.75,
+      "seconds": 0.003,
+      "where": "GabowBeautified.h:197"
+    },
+    {
+      "function": "G_card_matching::phase_1()",
+      "samples": 3,
+      "share": 0.75,
+      "seconds": 0.003,
+      "where": "GabowBeautified.h:134"
+    },
+    {
+      "function": "G_card_matching::d(leda::node const&)",
+      "samples": 2,
+      "share": 0.5,
+      "seconds": 0.002,
+      "where": "GabowBeautified.h:188"
+    },
+    {
+      "function": "G_card_matching::shrink_path(leda::node, leda::node, leda::node, leda::list<leda::node>&)",
+      "samples": 2,
+      "share": 0.5,
+      "seconds": 0.002,
+      "where": "GabowBeautified.h:223"
+    },
+    {
+      "function": "G_card_matching::find_aug_path(leda::node, leda::node)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:261"
+    }
+  ],
+  "lines": [
+    {
+      "line": "leda_shim.h:274  leda::node_partition::root(int)",
+      "samples": 2,
+      "share": 0.5,
+      "seconds": 0.002
+    },
+    {
+      "line": "GabowBeautified.h:188  G_card_matching::d(leda::node const&)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001
+    },
+    {
+      "line": "leda_shim.h:275  leda::node_partition::root(int)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > leda::node_partition::operator > leda::node_partition::root",
+      "samples": 1,
+      "share": 0.25
+    },
+    {
+      "path": "(anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > G_card_matching::shrink_path > G_card_matching::scan_edge > G_card_matching::d > leda::node_partition::operator > leda::node_partition::root",
+      "samples": 1,
+      "share": 0.25
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > G_card_matching::shrink_path > G_card_matching::scan_edge > G_card_matching::d",
+      "samples": 1,
+      "share": 0.25
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > G_card_matching::scan_edge > leda::node_partition::operator > leda::node_partition::root",
+      "samples": 1,
+      "share": 0.25
+    }
+  ],
+  "seconds": 0.004,
+  "sample_seconds": 0.001
+}

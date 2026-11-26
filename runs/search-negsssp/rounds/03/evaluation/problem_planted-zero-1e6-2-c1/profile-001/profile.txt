@@ -1,0 +1,140 @@
+Where solver's time went (gperftools: 996 samples, 0.996 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   49.10%    0.489 s  bounded_topological   main.cpp:292
+    9.94%    0.099 s  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)   dag_potential.h:36
+    9.44%    0.094 s  std::vector<long, std::allocator<long> >::operator[](unsigned long)   stl_vector.h:1254
+    8.53%    0.085 s  std::vector<Arc, std::allocator<Arc> >::operator[](unsigned long) const   stl_vector.h:1273
+    5.62%    0.056 s  bool bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)   tree_repair.h:48
+    3.82%    0.038 s  Input::integer()   main.cpp:40
+    3.41%    0.034 s  main   main.cpp:367
+    2.71%    0.027 s  Graph::Graph(char const*)   main.cpp:70
+    1.10%    0.011 s  Input::space()   main.cpp:34
+    0.90%    0.009 s  std::vector<unsigned char, std::allocator<unsigned char> >::operator[](unsigned long)   stl_vector.h:1254
+    0.70%    0.007 s  std::vector<unsigned int, std::allocator<unsigned int> >::operator[](unsigned long) const   stl_vector.h:1273
+    0.60%    0.006 s  long const& std::max<long>(long const&, long const&)   stl_algobase.h:261
+    0.50%    0.005 s  bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)::{lambda()#1}::operator()() const   tree_repair.h:56
+    0.40%    0.004 s  _ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_   stl_construct.h:110
+    0.40%    0.004 s  std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long)   stl_vector.h:1254
+    0.30%    0.003 s  void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)   stl_algobase.h:923
+    0.30%    0.003 s  _ZSt12construct_atIjJRKjEQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S2_pispcl7declvalIT0_EEEEEPS2_S5_DpOS4_   stl_construct.h:110
+    0.30%    0.003 s  bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)::{lambda(unsigned long)#1}::operator()(unsigned long) const   tree_repair.h:31
+    0.30%    0.003 s  Output::integer(long)   main.cpp:108
+    0.30%    0.003 s  __nss_database_lookup   ??:?
+    0.20%    0.002 s  std::vector<unsigned int, std::allocator<unsigned int> >::push_back(unsigned int const&)   stl_vector.h:1408
+    0.20%    0.002 s  __munmap   ??:?
+    0.10%    0.001 s  Raw& std::vector<Raw, std::allocator<Raw> >::emplace_back<Raw>(Raw&&)   vector.tcc:121
+    0.10%    0.001 s  std::vector<unsigned int, std::allocator<unsigned int> >::size() const   stl_vector.h:1109
+    0.10%    0.001 s  bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)::{lambda(unsigned int)#1}::operator()(unsigned int) const   tree_repair.h:42
+    0.10%    0.001 s  void std::_Construct<long, long const&>(long*, long const&)   stl_construct.h:133
+    0.10%    0.001 s  bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)::{lambda(unsigned int)#2}::operator()(unsigned int) const   tree_repair.h:46
+    0.10%    0.001 s  void std::_Construct<unsigned int, unsigned int const&>(unsigned int*, unsigned int const&)   stl_construct.h:133
+    0.10%    0.001 s  std::vector<unsigned int, std::allocator<unsigned int> >::pop_back()   stl_vector.h:1450
+    0.10%    0.001 s  __write   ??:?
+    0.10%    0.001 s  Output::flush()   main.cpp:103
+
+Total time by function (the function and everything it called):
+  100.00%    0.996 s  main   main.cpp:367
+  100.00%    0.996 s  __libc_init_first   ??:?
+  100.00%    0.996 s  __libc_start_main   ??:?
+  100.00%    0.996 s  _start   ??:?
+   69.08%    0.688 s  bounded_topological   main.cpp:292
+   11.14%    0.111 s  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)   dag_potential.h:36
+    9.44%    0.094 s  std::vector<long, std::allocator<long> >::operator[](unsigned long)   stl_vector.h:1254
+    8.63%    0.086 s  Graph::Graph(char const*)   main.cpp:70
+    8.53%    0.085 s  std::vector<Arc, std::allocator<Arc> >::operator[](unsigned long) const   stl_vector.h:1273
+    7.03%    0.070 s  bool bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)   tree_repair.h:48
+    4.92%    0.049 s  Input::integer()   main.cpp:40
+    1.10%    0.011 s  Input::space()   main.cpp:34
+    0.90%    0.009 s  std::vector<unsigned char, std::allocator<unsigned char> >::operator[](unsigned long)   stl_vector.h:1254
+    0.70%    0.007 s  std::vector<unsigned int, std::allocator<unsigned int> >::operator[](unsigned long) const   stl_vector.h:1273
+    0.60%    0.006 s  long const& std::max<long>(long const&, long const&)   stl_algobase.h:261
+    0.50%    0.005 s  Raw& std::vector<Raw, std::allocator<Raw> >::emplace_back<Raw>(Raw&&)   vector.tcc:121
+    0.50%    0.005 s  std::vector<Raw, std::allocator<Raw> >::push_back(Raw&&)   stl_vector.h:1424
+    0.50%    0.005 s  std::vector<unsigned int, std::allocator<unsigned int> >::push_back(unsigned int const&)   stl_vector.h:1408
+    0.50%    0.005 s  bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)::{lambda()#1}::operator()() const   tree_repair.h:56
+    0.50%    0.005 s  Output::integer(long)   main.cpp:108
+    0.50%    0.005 s  Output::distances(Graph const&, std::vector<long, std::allocator<long> > const&)   main.cpp:119
+    0.40%    0.004 s  _ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_   stl_construct.h:110
+    0.40%    0.004 s  void std::allocator_traits<std::allocator<Raw> >::construct<Raw, Raw>(std::allocator<Raw>&, Raw*, Raw&&)   alloc_traits.h:716
+    0.40%    0.004 s  std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long)   stl_vector.h:1254
+    0.30%    0.003 s  void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)   stl_algobase.h:923
+    0.30%    0.003 s  void std::__fill_a<Arc*, Arc>(Arc*, Arc*, Arc const&)   stl_algobase.h:977
+    0.30%    0.003 s  Arc* std::__fill_n_a<Arc*, unsigned long, Arc>(Arc*, unsigned long, Arc const&, std::random_access_iterator_tag)   stl_algobase.h:1154
+    0.30%    0.003 s  Arc* std::fill_n<Arc*, unsigned long, Arc>(Arc*, unsigned long, Arc const&)   stl_algobase.h:1184
+    0.30%    0.003 s  Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long>(Arc*, unsigned long)   stl_uninitialized.h:947
+    0.30%    0.003 s  Arc* std::__uninitialized_default_n<Arc*, unsigned long>(Arc*, unsigned long)   stl_uninitialized.h:998
+    0.30%    0.003 s  Arc* std::__uninitialized_default_n_a<Arc*, unsigned long, Arc>(Arc*, unsigned long, std::allocator<Arc>&)   stl_uninitialized.h:1053
+    0.30%    0.003 s  std::vector<Arc, std::allocator<Arc> >::_M_default_append(unsigned long)   vector.tcc:862
+    0.30%    0.003 s  std::vector<Arc, std::allocator<Arc> >::resize(unsigned long)   stl_vector.h:1136
+    0.30%    0.003 s  _ZSt12construct_atIjJRKjEQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S2_pispcl7declvalIT0_EEEEEPS2_S5_DpOS4_   stl_construct.h:110
+    0.30%    0.003 s  void std::allocator_traits<std::allocator<unsigned int> >::construct<unsigned int, unsigned int const&>(std::allocator<unsigned int>&, unsigned int*, unsigned int const&)   alloc_traits.h:716
+    0.30%    0.003 s  bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)::{lambda(unsigned long)#1}::operator()(unsigned long) const   tree_repair.h:31
+    0.30%    0.003 s  __nss_database_lookup   ??:?
+    0.20%    0.002 s  void std::_Construct<unsigned int, unsigned int const&>(unsigned int*, unsigned int const&)   stl_construct.h:133
+    0.20%    0.002 s  unsigned int* std::__do_uninit_fill_n<unsigned int*, unsigned long, unsigned int>(unsigned int*, unsigned long, unsigned int const&)   stl_uninitialized.h:492
+    0.20%    0.002 s  unsigned int* std::uninitialized_fill_n<unsigned int*, unsigned long, unsigned int>(unsigned int*, unsigned long, unsigned int const&)   stl_uninitialized.h:595
+
+Self time by source line:
+   18.57%    0.185 s  main.cpp:321  bounded_topological
+    9.44%    0.094 s  stl_vector.h:1254  std::vector<long, std::allocator<long> >::operator[](unsigned long)
+    8.53%    0.085 s  stl_vector.h:1273  std::vector<Arc, std::allocator<Arc> >::operator[](unsigned long) const
+    8.13%    0.081 s  main.cpp:320  bounded_topological
+    3.82%    0.038 s  main.cpp:343  bounded_topological
+    3.01%    0.030 s  dag_potential.h:55  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)
+    2.71%    0.027 s  main.cpp:307  bounded_topological
+    2.21%    0.022 s  dag_potential.h:57  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)
+    1.61%    0.016 s  main.cpp:39  Input::integer()
+    1.61%    0.016 s  dag_potential.h:64  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)
+    1.51%    0.015 s  tree_repair.h:83  bool bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)
+    1.51%    0.015 s  tree_repair.h:78  bool bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)
+    1.51%    0.015 s  main.cpp:322  bounded_topological
+    1.41%    0.014 s  main.cpp:349  bounded_topological
+    1.31%    0.013 s  main.cpp:347  bounded_topological
+    1.20%    0.012 s  main.cpp:93  Graph::Graph(char const*)
+    1.20%    0.012 s  dag_potential.h:68  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)
+    1.20%    0.012 s  main.cpp:345  bounded_topological
+    1.20%    0.012 s  main.cpp:384  main
+    1.10%    0.011 s  main.cpp:34  Input::space()
+    1.10%    0.011 s  main.cpp:313  bounded_topological
+    1.10%    0.011 s  main.cpp:383  main
+    1.00%    0.010 s  main.cpp:344  bounded_topological
+    0.90%    0.009 s  dag_potential.h:69  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)
+    0.90%    0.009 s  tree_repair.h:76  bool bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)
+    0.90%    0.009 s  stl_vector.h:1254  std::vector<unsigned char, std::allocator<unsigned char> >::operator[](unsigned long)
+    0.90%    0.009 s  main.cpp:323  bounded_topological
+    0.90%    0.009 s  main.cpp:346  bounded_topological
+    0.90%    0.009 s  main.cpp:348  bounded_topological
+    0.90%    0.009 s  main.cpp:359  bounded_topological
+    0.80%    0.008 s  main.cpp:341  bounded_topological
+    0.70%    0.007 s  main.cpp:43  Input::integer()
+    0.70%    0.007 s  stl_vector.h:1273  std::vector<unsigned int, std::allocator<unsigned int> >::operator[](unsigned long) const
+    0.70%    0.007 s  tree_repair.h:84  bool bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)
+    0.60%    0.006 s  main.cpp:90  Graph::Graph(char const*)
+    0.60%    0.006 s  stl_algobase.h:261  long const& std::max<long>(long const&, long const&)
+    0.60%    0.006 s  dag_potential.h:62  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)
+    0.60%    0.006 s  main.cpp:312  bounded_topological
+    0.60%    0.006 s  main.cpp:318  bounded_topological
+    0.50%    0.005 s  main.cpp:40  Input::integer()
+
+Call paths (outermost first):
+   49.10%  main > bounded_topological
+    9.94%  main > bool certified_dag_potential<Graph>
+    9.34%  main > bounded_topological > std::vector<long, std::allocator<long> >::operator[]
+    8.43%  main > bounded_topological > std::vector<Arc, std::allocator<Arc> >::operator[]
+    5.62%  main > bool bounded_tree_repair<Graph>
+    3.82%  main > Graph::Graph > Input::integer
+    3.01%  main
+    2.71%  main > Graph::Graph
+    1.10%  main > Graph::Graph > Input::integer > Input::space
+    1.00%  main > bool bounded_tree_repair<Graph> > bounded_tree_repair<Graph>
+    0.80%  main > bounded_topological > std::vector<unsigned char, std::allocator<unsigned char> >::operator[]
+    0.60%  main > bool certified_dag_potential<Graph> > long const& std::max<long>
+    0.50%  main > bounded_topological > std::vector<unsigned int, std::allocator<unsigned int> >::operator[]
+    0.40%  main > Graph::Graph > std::vector<Raw, std::allocator<Raw> >::push_back > Raw& std::vector<Raw, std::allocator<Raw> >::emplace_back<Raw> > void std::allocator_traits<std::allocator<Raw> >::construct<Raw, Raw> > _ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_
+    0.40%  main > bounded_topological > std::vector<unsigned long, std::allocator<unsigned long> >::operator[]
+    0.40%  main > main
+    0.30%  Arc* std::__uninitialized_default_n_a<Arc*, unsigned long, Arc> > Arc* std::__uninitialized_default_n<Arc*, unsigned long> > Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long> > Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long> > Arc* std::fill_n<Arc*, unsigned long, Arc> > Arc* std::__fill_n_a<Arc*, unsigned long, Arc> > void std::__fill_a<Arc*, Arc> > void std::__fill_a1<Arc*, Arc>
+    0.30%  main > Output::distances > Output::distances > Output::integer
+    0.20%  main > bool bounded_tree_repair<Graph> > std::vector<unsigned int, std::allocator<unsigned int> >::operator[]
+    0.20%  main > bounded_topological > std::vector<unsigned int, std::allocator<unsigned int> >::push_back > void std::allocator_traits<std::allocator<unsigned int> >::construct<unsigned int, unsigned int const&> > _ZSt12construct_atIjJRKjEQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S2_pispcl7declvalIT0_EEEEEPS2_S5_DpOS4_

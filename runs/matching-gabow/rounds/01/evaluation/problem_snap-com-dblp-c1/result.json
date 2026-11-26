@@ -1,0 +1,52 @@
+{
+  "id": "snap-com-dblp-c1",
+  "problem": "snap-com-dblp",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 20.251317,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 21.159534,
+  "cpu_seconds": 20.251317,
+  "max_rss_mb": 99.5,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 138074 edges",
+    "size": 138074,
+    "n": 317080,
+    "m": 1049866
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 20193,
+    "seconds": 20.193,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.112
+      },
+      {
+        "function": "G_card_matching::phase_1()",
+        "share": 0.0988
+      },
+      {
+        "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+        "share": 0.0572
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.0542
+      },
+      {
+        "function": "G_card_matching::d(leda::node const&)",
+        "share": 0.0493
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/evaluation/problem_snap-com-dblp-c1/solver-001"
+}

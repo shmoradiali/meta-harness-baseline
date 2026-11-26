@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "rand-d3-1e6-1-c2",
+  "started": "2026-11-25T18:09:48+01:00",
+  "ended": "2026-11-25T18:09:51+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 309172 edges",
+        "size": 309172,
+        "n": 666667,
+        "m": 1000000
+      },
+      "seconds": 3.161021,
+      "user_seconds": 3.074555,
+      "sys_seconds": 0.083014,
+      "cpu_seconds": 3.157569,
+      "max_rss_mb": 84.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_rand-d3-1e6-1-c2/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 3.157569,
+      "speedup": null
+    }
+  }
+}

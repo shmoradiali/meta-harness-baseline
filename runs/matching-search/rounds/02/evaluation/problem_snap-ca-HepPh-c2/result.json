@@ -1,0 +1,25 @@
+{
+  "id": "snap-ca-HepPh-c2",
+  "problem": "snap-ca-HepPh",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.004843,
+  "speedup": 5.781540367540781,
+  "base_seconds": 0.028,
+  "wall_seconds": 0.006386,
+  "cpu_seconds": 0.004843,
+  "max_rss_mb": 7.5,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 5649 edges",
+    "size": 5649,
+    "n": 12008,
+    "m": 118489
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/evaluation/problem_snap-ca-HepPh-c2/solver-001"
+}

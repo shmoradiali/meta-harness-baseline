@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "rand-d3-1e4-2-c1",
+  "started": "2026-11-25T18:09:47+01:00",
+  "ended": "2026-11-25T18:09:47+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 3092 edges",
+        "size": 3092,
+        "n": 6667,
+        "m": 10000
+      },
+      "seconds": 0.031232,
+      "user_seconds": 0.008309,
+      "sys_seconds": 0.019736,
+      "cpu_seconds": 0.028045,
+      "max_rss_mb": 19.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_rand-d3-1e4-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.038756,
+      "user_seconds": 0.016385,
+      "sys_seconds": 0.017409,
+      "cpu_seconds": 0.033794,
+      "max_rss_mb": 27.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_rand-d3-1e4-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 18,
+        "seconds": 0.018,
+        "top": [
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.6111
+          },
+          {
+            "function": "mcm::Matcher::growthSteps()",
+            "share": 0.1667
+          },
+          {
+            "function": "main",
+            "share": 0.0556
+          },
+          {
+            "function": "mcm::Matcher::findAp()",
+            "share": 0.0556
+          },
+          {
+            "function": "mcm::Matcher::Matcher(int, unsigned int const*, int const*)",
+            "share": 0.0556
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.028045,
+      "speedup": null
+    }
+  }
+}

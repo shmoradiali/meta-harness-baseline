@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "rand-d3-1e5-1-c3",
+  "started": "2026-11-25T18:23:20+01:00",
+  "ended": "2026-11-25T18:23:21+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 30904 edges",
+        "size": 30904,
+        "n": 66667,
+        "m": 100000
+      },
+      "seconds": 0.585643,
+      "user_seconds": 0.567948,
+      "sys_seconds": 0.014972,
+      "cpu_seconds": 0.58292,
+      "max_rss_mb": 19.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_rand-d3-1e5-1-c3/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.58292,
+      "speedup": null
+    }
+  }
+}

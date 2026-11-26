@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "tri-one-1e5-1-c1",
+  "started": "2026-11-25T18:26:30+01:00",
+  "ended": "2026-11-25T18:26:30+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 37500 edges",
+        "size": 37500,
+        "n": 75000,
+        "m": 99999
+      },
+      "seconds": 0.069748,
+      "user_seconds": 0.046147,
+      "sys_seconds": 0.021067,
+      "cpu_seconds": 0.067214,
+      "max_rss_mb": 23.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_tri-one-1e5-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.077153,
+      "user_seconds": 0.051135,
+      "sys_seconds": 0.021055,
+      "cpu_seconds": 0.07219,
+      "max_rss_mb": 31.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_tri-one-1e5-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 54,
+        "seconds": 0.054,
+        "top": [
+          {
+            "function": "(anonymous namespace)::number(char const*&, char const*)",
+            "share": 0.0741
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.0741
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.0741
+          },
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+            "share": 0.0556
+          },
+          {
+            "function": "G_card_matching::solve(leda::node_array<int>&, int&, double, bool)",
+            "share": 0.0556
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.067214,
+      "speedup": null
+    }
+  }
+}

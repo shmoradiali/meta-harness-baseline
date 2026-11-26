@@ -1,0 +1,52 @@
+{
+  "id": "tri-three-1e6-1-c1",
+  "problem": "tri-three-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.212613,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.215005,
+  "cpu_seconds": 0.212613,
+  "max_rss_mb": 166.0,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 250000 edges",
+    "size": 250000,
+    "n": 500001,
+    "m": 999999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 200,
+    "seconds": 0.2,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.16
+      },
+      {
+        "function": "G_card_matching::find_aug_path(leda::node, leda::node)",
+        "share": 0.105
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.085
+      },
+      {
+        "function": "(anonymous namespace)::number(char const*&, char const*)",
+        "share": 0.065
+      },
+      {
+        "function": "char* std::__do_uninit_copy<std::move_iterator<char*>, std::move_iterator<char*>, char*>(std::move_iterator<char*>, std::move_iterator<char*>, char*)",
+        "share": 0.06
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_tri-three-1e6-1-c1/solver-001"
+}

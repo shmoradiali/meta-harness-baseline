@@ -1,0 +1,9 @@
+[
+  {
+    "input_tokens": 658736,
+    "cached_input_tokens": 594688,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 16761,
+    "reasoning_output_tokens": 13554
+  }
+]

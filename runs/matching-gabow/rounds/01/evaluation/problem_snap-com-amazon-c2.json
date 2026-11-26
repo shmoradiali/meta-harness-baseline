@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "snap-com-amazon-c2",
+  "started": "2026-11-25T12:04:20+01:00",
+  "ended": "2026-11-25T12:04:56+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 148485 edges",
+        "size": 148485,
+        "n": 334863,
+        "m": 925872
+      },
+      "seconds": 36.148216,
+      "user_seconds": 34.256525,
+      "sys_seconds": 0.095959,
+      "cpu_seconds": 34.352484,
+      "max_rss_mb": 99.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/evaluation/problem_snap-com-amazon-c2/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 34.352484,
+      "speedup": null
+    }
+  }
+}

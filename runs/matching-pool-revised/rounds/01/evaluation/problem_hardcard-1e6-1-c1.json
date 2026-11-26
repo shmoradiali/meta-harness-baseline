@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "hardcard-1e6-1-c1",
+  "started": "2026-11-25T18:12:38+01:00",
+  "ended": "2026-11-25T18:12:39+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 1062 edges",
+        "size": 1062,
+        "n": 2124,
+        "m": 1002528
+      },
+      "seconds": 0.119949,
+      "user_seconds": 0.071391,
+      "sys_seconds": 0.038209,
+      "cpu_seconds": 0.1096,
+      "max_rss_mb": 52.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_hardcard-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.12659,
+      "user_seconds": 0.071098,
+      "sys_seconds": 0.052071,
+      "cpu_seconds": 0.123169,
+      "max_rss_mb": 60.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_hardcard-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 103,
+        "seconds": 0.103,
+        "top": [
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.1456
+          },
+          {
+            "function": "void std::_Construct<char, char>(char*, char&&)",
+            "share": 0.1262
+          },
+          {
+            "function": "(anonymous namespace)::number(char const*&, char const*)",
+            "share": 0.0874
+          },
+          {
+            "function": "leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+            "share": 0.0777
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.068
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.1096,
+      "speedup": null
+    }
+  }
+}

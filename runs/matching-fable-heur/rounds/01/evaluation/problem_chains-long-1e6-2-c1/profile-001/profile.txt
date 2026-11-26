@@ -1,0 +1,149 @@
+Where solver's time went (gperftools: 3165 samples, 3.165 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   24.52%    0.776 s  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const   blossom_sets.hpp:69
+   18.58%    0.588 s  mcm::Matcher::scanForBridges(int)   matching.cpp:228
+   13.84%    0.438 s  mcm::Matcher::singleSearch(int)   matching.cpp:975
+   12.83%    0.406 s  mcm::Matcher::findAp()   matching.cpp:572
+    7.87%    0.249 s  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::base(int) const   blossom_sets.hpp:79
+    6.10%    0.193 s  mcm::Matcher::growthSteps()   matching.cpp:294
+    4.93%    0.156 s  mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find(int) const   blossom_sets.hpp:69
+    1.83%    0.058 s  main   main.cpp:287
+    1.83%    0.058 s  std::vector<mcm::Matcher::BridgeEvent, mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::size() const   stl_vector.h:1109
+    1.71%    0.054 s  mcm::Matcher::bridgeSteps()   matching.cpp:319
+    0.63%    0.020 s  parseNumber   main.cpp:88
+    0.63%    0.020 s  __nss_database_lookup   ??:?
+    0.57%    0.018 s  contains   matching.cpp:496
+    0.54%    0.017 s  mcm::Matcher::cleanup()   matching.cpp:801
+    0.41%    0.013 s  std::vector<mcm::Matcher::BridgeEvent, mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::push_back(mcm::Matcher::BridgeEvent const&)   stl_vector.h:1408
+    0.32%    0.010 s  std::vector<int, std::allocator<int> >::push_back(int const&)   stl_vector.h:1408
+    0.32%    0.010 s  void std::_Construct<mcm::Matcher::BridgeEvent, mcm::Matcher::BridgeEvent const&>(mcm::Matcher::BridgeEvent*, mcm::Matcher::BridgeEvent const&)   stl_construct.h:133
+    0.19%    0.006 s  std::vector<int, std::allocator<int> >::operator[](unsigned long)   stl_vector.h:1254
+    0.19%    0.006 s  mcm::Matcher::addPath(int, int, int)   matching.cpp:733
+    0.16%    0.005 s  mcm::Matcher::scheduleGrowth(int)   matching.cpp:199
+    0.16%    0.005 s  localOrder   main.cpp:227
+    0.16%    0.005 s  _IO_vfprintf   ??:?
+    0.13%    0.004 s  mcm::Matcher::augment()   matching.cpp:784
+    0.13%    0.004 s  mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::base(int) const   blossom_sets.hpp:79
+    0.13%    0.004 s  LabelsInH   matching.cpp:485
+    0.09%    0.003 s  parse   main.cpp:115
+    0.09%    0.003 s  void std::__new_allocator<int>::construct<int, int>(int*, int&&)   new_allocator.h:203
+    0.09%    0.003 s  std::vector<mcm::Matcher::Frame, std::allocator<mcm::Matcher::Frame> >::push_back(mcm::Matcher::Frame const&)   stl_vector.h:1413
+    0.09%    0.003 s  parse_printf_format   ??:?
+    0.09%    0.003 s  mcm::Matcher::Matcher(int, unsigned int const*, int const*)   matching.cpp:32
+    0.06%    0.002 s  void std::_Construct<mcm::HotRecord>(mcm::HotRecord*)   stl_construct.h:133
+    0.06%    0.002 s  mcm::Matcher::part2()   matching.cpp:452
+    0.06%    0.002 s  mcm::Matcher::part3()   matching.cpp:527
+    0.06%    0.002 s  mcm::Matcher::part1()   matching.cpp:270
+    0.06%    0.002 s  mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::makeSet(int) const   blossom_sets.hpp:59
+    0.06%    0.002 s  __strtof128_nan   ??:?
+    0.03%    0.001 s  int& std::vector<int, std::allocator<int> >::emplace_back<int>(int&&)   vector.tcc:123
+    0.03%    0.001 s  void std::_Construct<int, int const&>(int*, int const&)   stl_construct.h:133
+    0.03%    0.001 s  void std::_Construct<mcm::ColdRecord>(mcm::ColdRecord*)   stl_construct.h:133
+    0.03%    0.001 s  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::makeSet(int) const   blossom_sets.hpp:59
+
+Total time by function (the function and everything it called):
+  100.00%    3.165 s  main   main.cpp:287
+  100.00%    3.165 s  __libc_init_first   ??:?
+  100.00%    3.165 s  __libc_start_main   ??:?
+  100.00%    3.165 s  _start   ??:?
+   95.73%    3.030 s  mcm::Matcher::run(long long)   matching.cpp:171
+   36.71%    1.162 s  mcm::Matcher::singleSearch(int)   matching.cpp:975
+   36.71%    1.162 s  mcm::Matcher::finishWithSingleSearches()   matching.cpp:900
+   34.72%    1.099 s  mcm::Matcher::part1()   matching.cpp:270
+   24.52%    0.776 s  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const   blossom_sets.hpp:69
+   23.51%    0.744 s  mcm::Matcher::part3()   matching.cpp:527
+   23.38%    0.740 s  mcm::Matcher::findAp()   matching.cpp:572
+   22.72%    0.719 s  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::base(int) const   blossom_sets.hpp:79
+   21.55%    0.682 s  mcm::Matcher::growthSteps()   matching.cpp:294
+   21.26%    0.673 s  mcm::Matcher::scanForBridges(int)   matching.cpp:228
+   21.17%    0.670 s  mcm::Matcher::becomeEven(int)   matching.cpp:248
+   12.83%    0.406 s  mcm::Matcher::bridgeSteps()   matching.cpp:319
+    6.07%    0.192 s  mcm::Matcher::formBlossom(int, int, int, int, int)   matching.cpp:411
+    5.06%    0.160 s  mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::base(int) const   blossom_sets.hpp:79
+    4.93%    0.156 s  mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find(int) const   blossom_sets.hpp:69
+    1.83%    0.058 s  std::vector<mcm::Matcher::BridgeEvent, mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::size() const   stl_vector.h:1109
+    0.98%    0.031 s  parse   main.cpp:115
+    0.73%    0.023 s  parseNumber   main.cpp:88
+    0.73%    0.023 s  std::vector<mcm::Matcher::BridgeEvent, mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::push_back(mcm::Matcher::BridgeEvent const&)   stl_vector.h:1408
+    0.63%    0.020 s  __nss_database_lookup   ??:?
+    0.60%    0.019 s  mcm::Matcher::cleanup()   matching.cpp:801
+    0.57%    0.018 s  contains   matching.cpp:496
+    0.44%    0.014 s  snprintf   ??:?
+    0.41%    0.013 s  _IO_vfprintf   ??:?
+    0.41%    0.013 s  vscanf   ??:?
+    0.38%    0.012 s  __gnu_cxx::__enable_if<std::__is_byte<char>::__value&&(std::__are_same<char, char>::__value||std::__memcpyable_integer<char>::__width), void>::__type std::__fill_a1<char, char>(char*, char*, char const&)   stl_algobase.h:949
+    0.38%    0.012 s  void std::__fill_a<char*, char>(char*, char*, char const&)   stl_algobase.h:977
+    0.38%    0.012 s  char* std::__fill_n_a<char*, unsigned long, char>(char*, unsigned long, char const&, std::random_access_iterator_tag)   stl_algobase.h:1154
+    0.38%    0.012 s  char* std::fill_n<char*, unsigned long, char>(char*, unsigned long, char const&)   stl_algobase.h:1184
+    0.38%    0.012 s  char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long>(char*, unsigned long)   stl_uninitialized.h:947
+    0.38%    0.012 s  char* std::__uninitialized_default_n<char*, unsigned long>(char*, unsigned long)   stl_uninitialized.h:998
+    0.38%    0.012 s  char* std::__uninitialized_default_n_a<char*, unsigned long, char>(char*, unsigned long, std::allocator<char>&)   stl_uninitialized.h:1053
+    0.38%    0.012 s  std::vector<char, std::allocator<char> >::_M_default_append(unsigned long)   vector.tcc:862
+    0.38%    0.012 s  std::vector<char, std::allocator<char> >::resize(unsigned long)   stl_vector.h:1136
+    0.38%    0.012 s  readFile   main.cpp:49
+    0.35%    0.011 s  std::vector<int, std::allocator<int> >::push_back(int const&)   stl_vector.h:1408
+
+Self time by source line:
+   18.23%    0.577 s  blossom_sets.hpp:69  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const
+    7.87%    0.249 s  blossom_sets.hpp:79  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::base(int) const
+    5.66%    0.179 s  matching.cpp:222  mcm::Matcher::scanForBridges(int)
+    4.58%    0.145 s  matching.cpp:496  mcm::Matcher::findAp()
+    4.58%    0.145 s  matching.cpp:570  mcm::Matcher::findAp()
+    4.52%    0.143 s  matching.cpp:223  mcm::Matcher::scanForBridges(int)
+    3.92%    0.124 s  matching.cpp:967  mcm::Matcher::singleSearch(int)
+    3.22%    0.102 s  matching.cpp:954  mcm::Matcher::singleSearch(int)
+    2.75%    0.087 s  matching.cpp:215  mcm::Matcher::scanForBridges(int)
+    2.65%    0.084 s  matching.cpp:966  mcm::Matcher::singleSearch(int)
+    2.59%    0.082 s  blossom_sets.hpp:69  mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find(int) const
+    2.34%    0.074 s  matching.cpp:296  mcm::Matcher::growthSteps()
+    2.18%    0.069 s  matching.cpp:302  mcm::Matcher::growthSteps()
+    2.09%    0.066 s  blossom_sets.hpp:70  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const
+    2.02%    0.064 s  blossom_sets.hpp:68  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const
+    1.83%    0.058 s  stl_vector.h:1109  std::vector<mcm::Matcher::BridgeEvent, mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::size() const
+    1.48%    0.047 s  matching.cpp:319  mcm::Matcher::bridgeSteps()
+    1.36%    0.043 s  matching.cpp:225  mcm::Matcher::scanForBridges(int)
+    1.33%    0.042 s  blossom_sets.hpp:71  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const
+    1.30%    0.041 s  matching.cpp:229  mcm::Matcher::scanForBridges(int)
+    1.26%    0.040 s  matching.cpp:970  mcm::Matcher::singleSearch(int)
+    1.26%    0.040 s  matching.cpp:221  mcm::Matcher::scanForBridges(int)
+    1.04%    0.033 s  blossom_sets.hpp:70  mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find(int) const
+    1.01%    0.032 s  matching.cpp:571  mcm::Matcher::findAp()
+    0.95%    0.030 s  matching.cpp:972  mcm::Matcher::singleSearch(int)
+    0.88%    0.028 s  matching.cpp:228  mcm::Matcher::scanForBridges(int)
+    0.85%    0.027 s  blossom_sets.hpp:72  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const
+    0.70%    0.022 s  matching.cpp:295  mcm::Matcher::growthSteps()
+    0.63%    0.020 s  blossom_sets.hpp:68  mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find(int) const
+    0.63%    0.020 s  ??:?  __nss_database_lookup
+    0.60%    0.019 s  matching.cpp:542  mcm::Matcher::findAp()
+    0.60%    0.019 s  matching.cpp:662  mcm::Matcher::findAp()
+    0.60%    0.019 s  matching.cpp:952  mcm::Matcher::singleSearch(int)
+    0.57%    0.018 s  matching.cpp:496  contains
+    0.54%    0.017 s  matching.cpp:801  mcm::Matcher::cleanup()
+    0.47%    0.015 s  matching.cpp:572  mcm::Matcher::findAp()
+    0.47%    0.015 s  matching.cpp:290  mcm::Matcher::growthSteps()
+    0.44%    0.014 s  matching.cpp:953  mcm::Matcher::singleSearch(int)
+    0.35%    0.011 s  blossom_sets.hpp:71  mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find(int) const
+    0.35%    0.011 s  main.cpp:433  main
+
+Call paths (outermost first):
+   14.85%  main > mcm::Matcher::run > mcm::Matcher::finishWithSingleSearches > mcm::Matcher::singleSearch > mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::base > mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find
+   14.22%  main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::growthSteps > mcm::Matcher::becomeEven > mcm::Matcher::scanForBridges
+   13.84%  main > mcm::Matcher::run > mcm::Matcher::finishWithSingleSearches > mcm::Matcher::singleSearch
+    9.51%  main > mcm::Matcher::run > mcm::Matcher::part3 > mcm::Matcher::findAp > mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find
+    8.21%  main > mcm::Matcher::run > mcm::Matcher::part3 > mcm::Matcher::findAp
+    7.87%  main > mcm::Matcher::run > mcm::Matcher::finishWithSingleSearches > mcm::Matcher::singleSearch > mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::base
+    6.10%  main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::growthSteps
+    4.74%  main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::bridgeSteps > mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::base > mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find
+    4.61%  main > mcm::Matcher::run > mcm::Matcher::part3 > mcm::Matcher::findAp > mcm::Matcher::findAp
+    4.23%  main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::bridgeSteps > mcm::Matcher::formBlossom > mcm::Matcher::becomeEven > mcm::Matcher::scanForBridges
+    1.71%  main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::bridgeSteps
+    1.55%  main
+    1.17%  main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::bridgeSteps > mcm::Matcher::formBlossom > mcm::Matcher::becomeEven > mcm::Matcher::scanForBridges > std::vector<mcm::Matcher::BridgeEvent, mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::size
+    0.66%  main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::growthSteps > mcm::Matcher::becomeEven > mcm::Matcher::scanForBridges > std::vector<mcm::Matcher::BridgeEvent, mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::size
+    0.60%  main > parse > parseNumber > parseNumber
+    0.57%  main > mcm::Matcher::run > mcm::Matcher::part3 > mcm::Matcher::findAp > contains
+    0.54%  main > mcm::Matcher::run > mcm::Matcher::cleanup
+    0.38%  char* std::__uninitialized_default_n<char*, unsigned long> > char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long> > char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long> > char* std::fill_n<char*, unsigned long, char> > char* std::__fill_n_a<char*, unsigned long, char> > void std::__fill_a<char*, char> > __gnu_cxx::__enable_if<std::__is_byte<char>::__value&&(std::__are_same<char, char>::__value||std::__memcpyable_integer<char>::__width), void>::__type std::__fill_a1<char, char> > __nss_database_lookup
+    0.28%  main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::bridgeSteps > mcm::Matcher::formBlossom > mcm::Matcher::becomeEven > mcm::Matcher::scanForBridges > std::vector<mcm::Matcher::BridgeEvent, mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::push_back
+    0.22%  main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::growthSteps > std::vector<int, std::allocator<int> >::push_back

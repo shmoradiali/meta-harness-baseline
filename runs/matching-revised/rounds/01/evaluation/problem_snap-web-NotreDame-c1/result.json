@@ -1,0 +1,52 @@
+{
+  "id": "snap-web-NotreDame-c1",
+  "problem": "snap-web-NotreDame",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 3.183244,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 3.74459,
+  "cpu_seconds": 3.183244,
+  "max_rss_mb": 103.5,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 66160 edges",
+    "size": 66160,
+    "n": 325729,
+    "m": 1090108
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 3308,
+    "seconds": 3.308,
+    "top": [
+      {
+        "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+        "share": 0.1019
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.0822
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.0744
+      },
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.0671
+      },
+      {
+        "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long) const",
+        "share": 0.055
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/evaluation/problem_snap-web-NotreDame-c1/solver-001"
+}

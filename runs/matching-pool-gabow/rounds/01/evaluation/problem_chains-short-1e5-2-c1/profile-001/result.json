@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.058847,
+  "user_seconds": 0.033202,
+  "sys_seconds": 0.022134,
+  "cpu_seconds": 0.055336,
+  "max_rss_mb": 20.2,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e5-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 151233,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 37,
+    "seconds": 0.037,
+    "top": [
+      {
+        "function": "(anonymous namespace)::number(char const*&, char const*)",
+        "share": 0.1351
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.0811
+      },
+      {
+        "function": "G_card_matching::phase_1()",
+        "share": 0.0541
+      },
+      {
+        "function": "char* std::__do_uninit_copy<std::move_iterator<char*>, std::move_iterator<char*>, char*>(std::move_iterator<char*>, std::move_iterator<char*>, char*)",
+        "share": 0.0541
+      },
+      {
+        "function": "void std::_Construct<char, char>(char*, char&&)",
+        "share": 0.0541
+      }
+    ]
+  }
+}

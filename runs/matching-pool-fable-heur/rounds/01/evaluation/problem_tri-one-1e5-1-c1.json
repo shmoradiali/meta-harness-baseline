@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "tri-one-1e5-1-c1",
+  "started": "2026-11-25T18:10:10+01:00",
+  "ended": "2026-11-25T18:10:11+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 37500 edges",
+        "size": 37500,
+        "n": 75000,
+        "m": 99999
+      },
+      "seconds": 0.044747,
+      "user_seconds": 0.023696,
+      "sys_seconds": 0.018544,
+      "cpu_seconds": 0.04224,
+      "max_rss_mb": 20.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_tri-one-1e5-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.051244,
+      "user_seconds": 0.014697,
+      "sys_seconds": 0.032334,
+      "cpu_seconds": 0.047031,
+      "max_rss_mb": 28.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_tri-one-1e5-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 30,
+        "seconds": 0.03,
+        "top": [
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.5333
+          },
+          {
+            "function": "_IO_vfprintf",
+            "share": 0.0667
+          },
+          {
+            "function": "void std::__new_allocator<int>::construct<int, int>(int*, int&&)",
+            "share": 0.0667
+          },
+          {
+            "function": "__munmap",
+            "share": 0.0333
+          },
+          {
+            "function": "void std::_Construct<mcm::HotRecord>(mcm::HotRecord*)",
+            "share": 0.0333
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.04224,
+      "speedup": null
+    }
+  }
+}

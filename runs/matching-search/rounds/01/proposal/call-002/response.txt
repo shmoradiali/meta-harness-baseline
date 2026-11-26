@@ -1,0 +1,5 @@
+The background task that was just stopped is the first attempt at the end-to-end test, and it does not need restarting.
+
+It hung in my test-graph generator, not in the solver: `gen rand8` was asked for 21 distinct edges on 5 nodes, which is more than the complete graph has, so it looped forever before writing anything. I capped the edge count in `tools/gen.cpp` and reran the same test in the foreground: 3,120 small graphs of 26 kinds, 0 failures. That rerun is the figure in `rationale.md`.
+
+Round 1 is unchanged and complete: `src/` (`build.sh`, `core.h`, `solver.cpp`) and `rationale.md` are in the working folder.

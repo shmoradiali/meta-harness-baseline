@@ -1,0 +1,90 @@
+Where solver's time went (gperftools: 60 samples, 0.060 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   46.67%    0.028 s  run(int, char**)   solver.cpp:451
+   21.67%    0.013 s  ks_init(Core&)   core.h:390
+    8.33%    0.005 s  parse_avx2(char const*, unsigned long, Parsed&)   solver.cpp:398
+    5.00%    0.003 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+    5.00%    0.003 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:515
+    5.00%    0.003 s  ks_alive   core.h:163
+    1.67%    0.001 s  _tzcnt_u64(unsigned long long)   bmiintrin.h:192
+    1.67%    0.001 s  _mm256_cmpgt_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:261
+    1.67%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    1.67%    0.001 s  forest_run(Core&)   core.h:702
+    1.67%    0.001 s  digits8   solver.cpp:469
+
+Total time by function (the function and everything it called):
+  100.00%    0.060 s  run(int, char**)   solver.cpp:451
+  100.00%    0.060 s  __libc_init_first   ??:?
+  100.00%    0.060 s  __libc_start_main   ??:?
+  100.00%    0.060 s  _start   ??:?
+   26.67%    0.016 s  ks_init(Core&)   core.h:390
+   16.67%    0.010 s  parse_avx2(char const*, unsigned long, Parsed&)   solver.cpp:398
+    6.67%    0.004 s  ks_dec   core.h:171
+    6.67%    0.004 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:515
+    5.00%    0.003 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+    5.00%    0.003 s  ks_alive   core.h:163
+    3.33%    0.002 s  put_u32   solver.cpp:483
+    1.67%    0.001 s  _tzcnt_u64(unsigned long long)   bmiintrin.h:192
+    1.67%    0.001 s  _mm256_cmpgt_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:261
+    1.67%    0.001 s  parse_avx2   solver.cpp:375
+    1.67%    0.001 s  sys3   solver.cpp:39
+    1.67%    0.001 s  load_input   solver.cpp:187
+    1.67%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    1.67%    0.001 s  forest_run(Core&)   core.h:702
+    1.67%    0.001 s  digits8   solver.cpp:469
+
+Self time by source line:
+   15.00%    0.009 s  solver.cpp:851  run(int, char**)
+    8.33%    0.005 s  core.h:435  ks_init(Core&)
+    5.00%    0.003 s  emmintrin.h:1157  _mm_madd_epi16(long long __vector(2), long long __vector(2))
+    5.00%    0.003 s  solver.cpp:852  run(int, char**)
+    5.00%    0.003 s  core.h:163  ks_alive
+    5.00%    0.003 s  solver.cpp:752  run(int, char**)
+    3.33%    0.002 s  solver.cpp:850  run(int, char**)
+    3.33%    0.002 s  core.h:390  ks_init(Core&)
+    3.33%    0.002 s  core.h:170  ks_init(Core&)
+    3.33%    0.002 s  core.h:449  ks_init(Core&)
+    3.33%    0.002 s  solver.cpp:758  run(int, char**)
+    1.67%    0.001 s  bmiintrin.h:192  _tzcnt_u64(unsigned long long)
+    1.67%    0.001 s  solver.cpp:382  parse_avx2(char const*, unsigned long, Parsed&)
+    1.67%    0.001 s  avx2intrin.h:261  _mm256_cmpgt_epi8(long long __vector(4), long long __vector(4))
+    1.67%    0.001 s  solver.cpp:415  parse_avx2(char const*, unsigned long, Parsed&)
+    1.67%    0.001 s  solver.cpp:411  parse_avx2(char const*, unsigned long, Parsed&)
+    1.67%    0.001 s  solver.cpp:29  run(int, char**)
+    1.67%    0.001 s  solver.cpp:759  run(int, char**)
+    1.67%    0.001 s  solver.cpp:753  run(int, char**)
+    1.67%    0.001 s  solver.cpp:751  run(int, char**)
+    1.67%    0.001 s  solver.cpp:853  run(int, char**)
+    1.67%    0.001 s  solver.cpp:760  run(int, char**)
+    1.67%    0.001 s  solver.cpp:846  run(int, char**)
+    1.67%    0.001 s  solver.cpp:848  run(int, char**)
+    1.67%    0.001 s  solver.cpp:849  run(int, char**)
+    1.67%    0.001 s  solver.cpp:405  parse_avx2(char const*, unsigned long, Parsed&)
+    1.67%    0.001 s  solver.cpp:377  parse_avx2(char const*, unsigned long, Parsed&)
+    1.67%    0.001 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    1.67%    0.001 s  core.h:354  ks_init(Core&)
+    1.67%    0.001 s  core.h:163  ks_init(Core&)
+    1.67%    0.001 s  core.h:702  forest_run(Core&)
+    1.67%    0.001 s  solver.cpp:515  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)
+    1.67%    0.001 s  solver.cpp:496  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)
+    1.67%    0.001 s  solver.cpp:462  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)
+    1.67%    0.001 s  solver.cpp:469  digits8
+
+Call paths (outermost first):
+   45.00%  run
+   16.67%  run > ks_init
+    8.33%  run > run > parse_avx2
+    5.00%  run > run > parse_avx2 > _mm_madd_epi16
+    5.00%  run > ks_init > ks_dec > ks_alive
+    3.33%  run > ks_init > ks_init
+    1.67%  run > run > parse_avx2 > _tzcnt_u64
+    1.67%  run > run > parse_avx2 > _mm256_cmpgt_epi8
+    1.67%  run > load_input > sys3 > run
+    1.67%  run > run > parse_avx2 > _mm_storel_epi64
+    1.67%  run > ks_init > ks_dec > ks_init
+    1.67%  run > forest_run
+    1.67%  run > write_output
+    1.67%  run > write_output > write_output
+    1.67%  run > write_output > put_u32 > write_output
+    1.67%  run > write_output > put_u32 > digits8

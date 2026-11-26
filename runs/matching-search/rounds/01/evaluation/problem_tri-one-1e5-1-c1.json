@@ -1,0 +1,80 @@
+{
+  "status": "done",
+  "id": "tri-one-1e5-1-c1",
+  "started": "2026-11-26T14:31:03+01:00",
+  "ended": "2026-11-26T14:31:03+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 37500 edges",
+        "size": 37500,
+        "n": 75000,
+        "m": 99999
+      },
+      "seconds": 0.007925,
+      "user_seconds": 0.00275,
+      "sys_seconds": 0.003667,
+      "cpu_seconds": 0.006417,
+      "max_rss_mb": 7.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_tri-one-1e5-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.032549,
+      "user_seconds": 0.014761,
+      "sys_seconds": 0.010825,
+      "cpu_seconds": 0.025586,
+      "max_rss_mb": 16.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_tri-one-1e5-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 8,
+        "seconds": 0.008,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.5
+          },
+          {
+            "function": "ks_init",
+            "share": 0.25
+          },
+          {
+            "function": "parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]",
+            "share": 0.25
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.006417,
+      "speedup": 4.986753934860527
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "snap-loc-gowalla-c2",
+  "started": "2026-11-26T14:31:01+01:00",
+  "ended": "2026-11-26T14:31:01+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 81404 edges",
+        "size": 81404,
+        "n": 196591,
+        "m": 950327
+      },
+      "seconds": 0.061627,
+      "user_seconds": 0.048634,
+      "sys_seconds": 0.010917,
+      "cpu_seconds": 0.059551,
+      "max_rss_mb": 42.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_snap-loc-gowalla-c2/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.059551,
+      "speedup": 10.3440748266192
+    }
+  }
+}

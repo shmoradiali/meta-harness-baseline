@@ -1,0 +1,28 @@
+{
+  "status": "ok",
+  "seconds": 0.003362,
+  "user_seconds": 0.001795,
+  "sys_seconds": 0.0,
+  "cpu_seconds": 0.001795,
+  "max_rss_mb": 7.5,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-ca-GrQc.edge",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 22260,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 2329 edges",
+    "size": 2329,
+    "n": 5242,
+    "m": 14484
+  },
+  "correct": true
+}

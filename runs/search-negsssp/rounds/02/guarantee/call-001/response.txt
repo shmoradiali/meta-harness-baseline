@@ -1,0 +1,8 @@
+<verdict>reject</verdict>
+<reasons>
+Correctness: main.cpp, Graph::Graph, line 68 narrows n to int; vertex counts and indices elsewhere also use int. The guarantee imposes no signed-32-bit limit on n.
+
+For example, input `p sp 4294967297 0` followed by `n 1 s` describes a valid edgeless graph. The supplied executable parses n as 1 and outputs only `distances\n0\n`, omitting all 4294967296 unreachable nodes.
+
+Fix the narrowing and use sufficiently wide counts and indices throughout graph storage, heaps, and the restricted solver, with compatible arithmetic.
+</reasons>

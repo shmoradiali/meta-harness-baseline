@@ -1,0 +1,8 @@
+{
+  "status": "ok",
+  "error": null,
+  "seconds": 12.656,
+  "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/08/build/build-001/program",
+  "produces": "solver",
+  "source": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/08/harness"
+}

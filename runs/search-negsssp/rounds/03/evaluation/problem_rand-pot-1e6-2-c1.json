@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "rand-pot-1e6-2-c1",
+  "started": "2026-10-31T22:51:01+01:00",
+  "ended": "2026-10-31T22:51:02+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 250000,
+        "m": 1000000,
+        "reachable": 250000
+      },
+      "seconds": 0.406157,
+      "user_seconds": 0.38093,
+      "sys_seconds": 0.020996,
+      "cpu_seconds": 0.401926,
+      "max_rss_mb": 46.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/03/evaluation/problem_rand-pot-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.37971,
+      "user_seconds": 0.344894,
+      "sys_seconds": 0.028991,
+      "cpu_seconds": 0.373885,
+      "max_rss_mb": 54.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/03/evaluation/problem_rand-pot-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 357,
+        "seconds": 0.357,
+        "top": [
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.2241
+          },
+          {
+            "function": "bounded_topological",
+            "share": 0.1989
+          },
+          {
+            "function": "bool bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.1176
+          },
+          {
+            "function": "Input::integer()",
+            "share": 0.112
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.0672
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.401926,
+      "speedup": 0.5274602787577812
+    }
+  }
+}

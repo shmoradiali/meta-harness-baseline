@@ -1,0 +1,57 @@
+Round 6. Your task:
+
+Build a fast program for single-source shortest paths in directed graphs whose integer arc lengths may be negative: it finds the distances from a source to every node, or a negative cycle that the source reaches. It runs on one CPU core. The goal is the shortest running time on graphs of several kinds: grids, random and acyclic networks, graphs built to defeat particular algorithms, and graphs with hidden negative cycles.
+
+This session continues from round to round, with no fixed last round: keep improving the program. Each round's prompt, and the records it points to, take precedence over what earlier messages said.
+
+## What you have
+
+- /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds: the records of the earlier rounds (none yet in round 1). index.md summarises every round's figures and every run's result. For each round NN there is harness/ (the program that was evaluated), build/build-NNN/ (build.log, and program/, the folder that was built), proposal/rationale.md (the notes written with that program) and evaluation/. Each run has its own folder, evaluation/problem_<id>-cN/, with result.json and solver-NNN/, which holds the run's time and the checker's verdict (result.json, check.json), what the program printed (stdout.txt, stderr.txt) and the start of its output (output_head.txt). The first run of each instance also has profile-NNN/: profile.txt and profile.json say where the CPU time went in one more, profiled run, by function, by source line and by call path. Where a folder has more than one -NNN, the last one counts.
+- /home/jyonggang/meta-harness-code/train/README.md: the problem, the input and output formats and how an output is checked. The instances that are evaluated are not readable; the records name each one and give its results. Each instance is run 3 times per round.
+- /home/jyonggang/meta-harness-code/datasets/negsssp/bin/check: the evaluator's checker. `check INPUT OUTPUT` prints its verdict. Beside it are the graph generators of SPLIB (spgrid, sprand and spacyc), for making test graphs.
+- /home/jyonggang/.local/share/mhc-toolchain: the toolchain. Its bin/ has gcc and g++ 16.2, make, CMake, Ninja and binutils. libprofiler.so is gperftools' CPU profiler: run a program with LD_PRELOAD set to it and CPUPROFILE set to a file name.
+- /home/jyonggang/meta-harness-code/papers: related work (start with index.md).
+- /home/jyonggang/meta-harness-code/runner: the evaluator's code (program.py builds, runs and profiles the program).
+
+## Scoring and goal
+
+Every run is timed and its output checked. A run is correct when the program exits with code 0 within the time limit of 300 seconds (wall-clock) and the checker accepts its output. A run's time is the CPU time (user and system) of all the processes it started, until the last of them has ended; the wall-clock time is recorded too. A run that is not correct counts as taking the time limit.
+
+The goal is the shortest time: the geometric mean over the instances of each instance's geometric-mean time (index.md: geomean_seconds). index.md also gives the same figure as a speedup over round 01's program (speedup), correct_rate (the share of correct runs) and expected_seconds (the mean time of the correct runs). Times vary by a few percent from run to run, more on short runs, so judge a change by its effect across instances.
+
+## Rules
+
+- The program runs on one CPU core: it is pinned to one, and a run whose processes use more CPU time than its wall-clock time is not correct.
+- It runs without network. It can read its own folder, the toolchain and the input file, and it can write only its working folder (the current directory) and the output file. Nothing is kept from one run to the next.
+- It must work as well on new graphs of the same kinds. It must not contain answers or facts about these particular instances, and it must not recognise an instance (by its name, size or contents) to choose an answer or a setting. Choosing a method from what the program measures in its input, such as whether the graph is acyclic, is fine.
+
+## Guarantee
+
+The program must also meet this guarantee, which states the problem and a bound on the running time:
+
+The problem. The input is a directed graph with nodes 1 to n and m arcs, where n and m are each at most 2^31 − 1, with integer lengths (32-bit signed integers; several arcs may join the same two nodes, and an arc may lead from a node to itself) and a source node s. When no cycle of negative length can be reached from s, the program gives the shortest-path distance from s to every node, or that s does not reach the node; distances can need 64 bits. When such a cycle can be reached from s, the program gives one: its nodes in order, each once, every step an arc of the graph, and its length negative. Every answer must be correct, on every input.
+
+The running time. On every input, the program's expected running time is O((m + n) · polylog(n) · log W), where W ≥ 2 bounds the negative arc lengths (every arc length is at least −W): near-linear time, with any fixed power of log n. Algorithms with such bounds include those of Bernstein, Nanongkai and Wulff-Nilsen (FOCS 2022), of Bringmann, Cassis and Fischer (FOCS 2023), and of Li, Mowry and Rao (SODA 2026). The program may use randomness, but only its running time may depend on it (the bound is on its expected time), never whether its answer is correct.
+
+Before a program is evaluated, a reviewer reads src/ and checks both parts against the code: that the program solves the problem on every input, and that its running time stays within the bound. If the reviewer finds that the program does not meet the guarantee, the program is not evaluated: you receive the reviewer's reasons in this session, revise src/ and rationale.md, and the reviewer checks the new version. Faster methods without the bound may still be used where the code bounds them, for example by switching to a guaranteed method after an operation budget.
+
+## Exploring
+
+The search has many rounds ahead, possibly more than a hundred, so wide exploration is worth more than small gains. Try approaches that differ substantially from those of earlier rounds, complicated ones included: other algorithms and decompositions, other data structures and memory layouts, other heuristics and ways of combining them, other ways to read the input and write the answer. A round may be an experiment whose outcome you cannot predict; a slower program still teaches something when its records show why. Prefer a new direction to a small variation of the best program so far, and keep in rationale.md what each experiment taught, so that later rounds can build on it.
+
+## What you write
+
+Each round starts without src/ and rationale.md in your working folder: write both. src/ holds the program's source and src/build.sh, which builds it. The evaluator runs `sh build.sh` in a copy of src/, with the toolchain's bin/ first on the PATH and without network, and stops it after 600 seconds. build.sh must make an executable named solver in that folder, which is run as `solver INPUT OUTPUT`. Build and test the program yourself before you finish: run it on graphs of your own, of several kinds and sizes, check every output with the checker, and measure its times.
+
+rationale.md has six parts:
+
+1. Starting point: the program you started from (none in round 1), whether this round is an improvement or an experiment, and its hypothesis.
+2. Changes: for each change, what you changed and where; its source (a paper, with its title, first author and year; an earlier round; or your own analysis); its evidence (paths in the records, such as profiles); and its expected effect on the time.
+3. Earlier changes: how each one measured up against its expected effect (paths in the records), and whether to keep, change or drop it.
+4. Overfitting check: what you checked and what you removed.
+5. Tests: how you built and tested the program, and what it showed.
+6. Guarantee: the argument that the program meets the guarantee: why it gives a correct answer on every input, and each part of the program with its bound; for both, where it is in the code (file and function).
+
+About this session:
+- /tmp/mh-searchnegsssp-b3ca3a17 is your temp folder; it is emptied when the session ends, so keep what matters in your working folder.
+- You can read only your working folder, your temp folder and the folders named above; you can write only your working folder and your temp folder.

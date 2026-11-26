@@ -1,0 +1,859 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 338,
+  "self": [
+    {
+      "function": "bounded_topological",
+      "samples": 92,
+      "share": 0.2722,
+      "seconds": 0.092,
+      "where": "main.cpp:505"
+    },
+    {
+      "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 52,
+      "share": 0.1538,
+      "seconds": 0.052,
+      "where": "dag_potential.h:40"
+    },
+    {
+      "function": "main",
+      "samples": 45,
+      "share": 0.1331,
+      "seconds": 0.045,
+      "where": "main.cpp:593"
+    },
+    {
+      "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+      "samples": 34,
+      "share": 0.1006,
+      "seconds": 0.034,
+      "where": "full_scc.h:28"
+    },
+    {
+      "function": "bool bounded_ordered<4u, true, false, false, Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 26,
+      "share": 0.0769,
+      "seconds": 0.026,
+      "where": "ordered.h:91"
+    },
+    {
+      "function": "Graph::Graph(char const*)",
+      "samples": 20,
+      "share": 0.0592,
+      "seconds": 0.02,
+      "where": "main.cpp:255"
+    },
+    {
+      "function": "arc_tokens",
+      "samples": 8,
+      "share": 0.0237,
+      "seconds": 0.008,
+      "where": "main.cpp:115"
+    },
+    {
+      "function": "_mm_cvtsi128_si32(long long __vector(2))",
+      "samples": 5,
+      "share": 0.0148,
+      "seconds": 0.005,
+      "where": "emmintrin.h:230"
+    },
+    {
+      "function": "_ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "stl_construct.h:110"
+    },
+    {
+      "function": "_mm256_sub_epi8(long long __vector(4), long long __vector(4))",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "avx2intrin.h:803"
+    },
+    {
+      "function": "decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)::{lambda(unsigned int)#1}::operator()(unsigned int) const",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "full_scc.h:60"
+    },
+    {
+      "function": "std::vector<long, std::allocator<long> >::operator[](unsigned long)",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "bool bounded_fanout<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&, FanoutStats*)",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "fanout.h:50"
+    },
+    {
+      "function": "bounded_ordered<4u, true, false, false, Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)::{lambda()#1}::operator()() const",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "ordered.h:53"
+    },
+    {
+      "function": "Output::integer(long)",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "main.cpp:314"
+    },
+    {
+      "function": "Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)",
+      "samples": 3,
+      "share": 0.0089,
+      "seconds": 0.003,
+      "where": "main.cpp:220"
+    },
+    {
+      "function": "__munmap",
+      "samples": 3,
+      "share": 0.0089,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "_mm_madd_epi16(long long __vector(2), long long __vector(2))",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "emmintrin.h:1157"
+    },
+    {
+      "function": "_mm_extract_epi32(long long __vector(2), int)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "smmintrin.h:450"
+    },
+    {
+      "function": "Input::line_end()",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "main.cpp:65"
+    },
+    {
+      "function": "_mm256_loadu_si256(long long __vector(4) const*)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "avxintrin.h:873"
+    },
+    {
+      "function": "void std::_Construct<unsigned int, unsigned int const&>(unsigned int*, unsigned int const&)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "stl_construct.h:133"
+    },
+    {
+      "function": "std::vector<unsigned int, std::allocator<unsigned int> >::operator[](unsigned long)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "__nss_database_lookup",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "_mm_load_si128(long long __vector(2) const*)",
+      "samples": 1,
+      "share": 0.003,
+      "seconds": 0.001,
+      "where": "emmintrin.h:701"
+    },
+    {
+      "function": "unsigned int const& std::min<unsigned int>(unsigned int const&, unsigned int const&)",
+      "samples": 1,
+      "share": 0.003,
+      "seconds": 0.001,
+      "where": "stl_algobase.h:237"
+    },
+    {
+      "function": "bool bounded_chain<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&, ChainStats*)",
+      "samples": 1,
+      "share": 0.003,
+      "seconds": 0.001,
+      "where": "chain.h:46"
+    },
+    {
+      "function": "std::vector<unsigned int, std::allocator<unsigned int> >::size() const",
+      "samples": 1,
+      "share": 0.003,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1109"
+    },
+    {
+      "function": "std::vector<unsigned int, std::allocator<unsigned int> >::push_back(unsigned int const&)",
+      "samples": 1,
+      "share": 0.003,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1408"
+    },
+    {
+      "function": "std::vector<unsigned char, std::allocator<unsigned char> >::operator[](unsigned long)",
+      "samples": 1,
+      "share": 0.003,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "operator()",
+      "samples": 1,
+      "share": 0.003,
+      "seconds": 0.001,
+      "where": "main.cpp:112"
+    },
+    {
+      "function": "void std::_Construct<long, long const&>(long*, long const&)",
+      "samples": 1,
+      "share": 0.003,
+      "seconds": 0.001,
+      "where": "stl_construct.h:133"
+    }
+  ],
+  "total": [
+    {
+      "function": "main",
+      "samples": 338,
+      "share": 1.0,
+      "seconds": 0.338,
+      "where": "main.cpp:593"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 338,
+      "share": 1.0,
+      "seconds": 0.338,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 338,
+      "share": 1.0,
+      "seconds": 0.338,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 338,
+      "share": 1.0,
+      "seconds": 0.338,
+      "where": "??:?"
+    },
+    {
+      "function": "bounded_topological",
+      "samples": 141,
+      "share": 0.4172,
+      "seconds": 0.141,
+      "where": "main.cpp:505"
+    },
+    {
+      "function": "Graph::Graph(char const*)",
+      "samples": 54,
+      "share": 0.1598,
+      "seconds": 0.054,
+      "where": "main.cpp:255"
+    },
+    {
+      "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 54,
+      "share": 0.1598,
+      "seconds": 0.054,
+      "where": "dag_potential.h:40"
+    },
+    {
+      "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+      "samples": 45,
+      "share": 0.1331,
+      "seconds": 0.045,
+      "where": "full_scc.h:28"
+    },
+    {
+      "function": "Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)",
+      "samples": 33,
+      "share": 0.0976,
+      "seconds": 0.033,
+      "where": "main.cpp:220"
+    },
+    {
+      "function": "bool bounded_ordered<4u, true, false, false, Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 32,
+      "share": 0.0947,
+      "seconds": 0.032,
+      "where": "ordered.h:91"
+    },
+    {
+      "function": "arc_tokens",
+      "samples": 25,
+      "share": 0.074,
+      "seconds": 0.025,
+      "where": "main.cpp:115"
+    },
+    {
+      "function": "operator()",
+      "samples": 11,
+      "share": 0.0325,
+      "seconds": 0.011,
+      "where": "main.cpp:112"
+    },
+    {
+      "function": "_mm_cvtsi128_si32(long long __vector(2))",
+      "samples": 5,
+      "share": 0.0148,
+      "seconds": 0.005,
+      "where": "emmintrin.h:230"
+    },
+    {
+      "function": "_ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "stl_construct.h:110"
+    },
+    {
+      "function": "void std::allocator_traits<std::allocator<Raw> >::construct<Raw, Raw const&>(std::allocator<Raw>&, Raw*, Raw const&)",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "alloc_traits.h:716"
+    },
+    {
+      "function": "std::vector<Raw, std::allocator<Raw> >::push_back(Raw const&)",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "stl_vector.h:1411"
+    },
+    {
+      "function": "_mm256_sub_epi8(long long __vector(4), long long __vector(4))",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "avx2intrin.h:803"
+    },
+    {
+      "function": "decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)::{lambda(unsigned int)#1}::operator()(unsigned int) const",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "full_scc.h:60"
+    },
+    {
+      "function": "std::vector<long, std::allocator<long> >::operator[](unsigned long)",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "bool bounded_fanout<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&, FanoutStats*)",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "fanout.h:50"
+    },
+    {
+      "function": "bounded_ordered<4u, true, false, false, Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)::{lambda()#1}::operator()() const",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "ordered.h:53"
+    },
+    {
+      "function": "Output::integer(long)",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "main.cpp:314"
+    },
+    {
+      "function": "Output::distances(Graph const&, std::vector<long, std::allocator<long> > const&)",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004,
+      "where": "main.cpp:325"
+    },
+    {
+      "function": "__munmap",
+      "samples": 3,
+      "share": 0.0089,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "_mm_madd_epi16(long long __vector(2), long long __vector(2))",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "emmintrin.h:1157"
+    },
+    {
+      "function": "_mm_extract_epi32(long long __vector(2), int)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "smmintrin.h:450"
+    },
+    {
+      "function": "Input::line_end()",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "main.cpp:65"
+    },
+    {
+      "function": "_mm256_loadu_si256(long long __vector(4) const*)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "avxintrin.h:873"
+    },
+    {
+      "function": "void std::_Construct<unsigned int, unsigned int const&>(unsigned int*, unsigned int const&)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "stl_construct.h:133"
+    },
+    {
+      "function": "unsigned int* std::__do_uninit_fill_n<unsigned int*, unsigned long, unsigned int>(unsigned int*, unsigned long, unsigned int const&)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "stl_uninitialized.h:492"
+    },
+    {
+      "function": "unsigned int* std::uninitialized_fill_n<unsigned int*, unsigned long, unsigned int>(unsigned int*, unsigned long, unsigned int const&)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "stl_uninitialized.h:595"
+    },
+    {
+      "function": "unsigned int* std::__uninitialized_fill_n_a<unsigned int*, unsigned long, unsigned int, unsigned int>(unsigned int*, unsigned long, unsigned int const&, std::allocator<unsigned int>&)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "stl_uninitialized.h:778"
+    },
+    {
+      "function": "std::vector<unsigned int, std::allocator<unsigned int> >::_M_fill_initialize(unsigned long, unsigned int const&)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "stl_vector.h:1990"
+    },
+    {
+      "function": "std::vector<unsigned int, std::allocator<unsigned int> >::vector(unsigned long, unsigned int const&, std::allocator<unsigned int> const&)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "stl_vector.h:592"
+    },
+    {
+      "function": "std::vector<unsigned int, std::allocator<unsigned int> >::operator[](unsigned long)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "__libc_free",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "__nss_database_lookup",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "_mm_load_si128(long long __vector(2) const*)",
+      "samples": 1,
+      "share": 0.003,
+      "seconds": 0.001,
+      "where": "emmintrin.h:701"
+    },
+    {
+      "function": "std::vector<unsigned int, std::allocator<unsigned int> >::_M_fill_assign(unsigned long, unsigned int const&)",
+      "samples": 1,
+      "share": 0.003,
+      "seconds": 0.001,
+      "where": "vector.tcc:282"
+    },
+    {
+      "function": "std::vector<unsigned int, std::allocator<unsigned int> >::assign(unsigned long, unsigned int const&)",
+      "samples": 1,
+      "share": 0.003,
+      "seconds": 0.001,
+      "where": "stl_vector.h:866"
+    }
+  ],
+  "lines": [
+    {
+      "line": "main.cpp:501  main",
+      "samples": 44,
+      "share": 0.1302,
+      "seconds": 0.044
+    },
+    {
+      "line": "main.cpp:545  bounded_topological",
+      "samples": 29,
+      "share": 0.0858,
+      "seconds": 0.029
+    },
+    {
+      "line": "main.cpp:569  bounded_topological",
+      "samples": 28,
+      "share": 0.0828,
+      "seconds": 0.028
+    },
+    {
+      "line": "full_scc.h:72  FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+      "samples": 19,
+      "share": 0.0562,
+      "seconds": 0.019
+    },
+    {
+      "line": "main.cpp:299  Graph::Graph(char const*)",
+      "samples": 14,
+      "share": 0.0414,
+      "seconds": 0.014
+    },
+    {
+      "line": "ordered.h:80  bool bounded_ordered<4u, true, false, false, Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 13,
+      "share": 0.0385,
+      "seconds": 0.013
+    },
+    {
+      "line": "full_scc.h:79  FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+      "samples": 10,
+      "share": 0.0296,
+      "seconds": 0.01
+    },
+    {
+      "line": "dag_potential.h:40  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 10,
+      "share": 0.0296,
+      "seconds": 0.01
+    },
+    {
+      "line": "dag_potential.h:42  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 10,
+      "share": 0.0296,
+      "seconds": 0.01
+    },
+    {
+      "line": "dag_potential.h:85  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 10,
+      "share": 0.0296,
+      "seconds": 0.01
+    },
+    {
+      "line": "main.cpp:585  bounded_topological",
+      "samples": 9,
+      "share": 0.0266,
+      "seconds": 0.009
+    },
+    {
+      "line": "main.cpp:296  Graph::Graph(char const*)",
+      "samples": 6,
+      "share": 0.0178,
+      "seconds": 0.006
+    },
+    {
+      "line": "dag_potential.h:49  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 6,
+      "share": 0.0178,
+      "seconds": 0.006
+    },
+    {
+      "line": "ordered.h:91  bool bounded_ordered<4u, true, false, false, Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 6,
+      "share": 0.0178,
+      "seconds": 0.006
+    },
+    {
+      "line": "emmintrin.h:230  _mm_cvtsi128_si32(long long __vector(2))",
+      "samples": 5,
+      "share": 0.0148,
+      "seconds": 0.005
+    },
+    {
+      "line": "dag_potential.h:54  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 5,
+      "share": 0.0148,
+      "seconds": 0.005
+    },
+    {
+      "line": "ordered.h:88  bool bounded_ordered<4u, true, false, false, Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 5,
+      "share": 0.0148,
+      "seconds": 0.005
+    },
+    {
+      "line": "main.cpp:548  bounded_topological",
+      "samples": 5,
+      "share": 0.0148,
+      "seconds": 0.005
+    },
+    {
+      "line": "stl_construct.h:110  _ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004
+    },
+    {
+      "line": "avx2intrin.h:803  _mm256_sub_epi8(long long __vector(4), long long __vector(4))",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004
+    },
+    {
+      "line": "stl_vector.h:1254  std::vector<long, std::allocator<long> >::operator[](unsigned long)",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004
+    },
+    {
+      "line": "dag_potential.h:47  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 4,
+      "share": 0.0118,
+      "seconds": 0.004
+    },
+    {
+      "line": "main.cpp:96  arc_tokens",
+      "samples": 3,
+      "share": 0.0089,
+      "seconds": 0.003
+    },
+    {
+      "line": "full_scc.h:60  decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)::{lambda(unsigned int)#1}::operator()(unsigned int) const",
+      "samples": 3,
+      "share": 0.0089,
+      "seconds": 0.003
+    },
+    {
+      "line": "dag_potential.h:53  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 3,
+      "share": 0.0089,
+      "seconds": 0.003
+    },
+    {
+      "line": "main.cpp:523  bounded_topological",
+      "samples": 3,
+      "share": 0.0089,
+      "seconds": 0.003
+    },
+    {
+      "line": "main.cpp:538  bounded_topological",
+      "samples": 3,
+      "share": 0.0089,
+      "seconds": 0.003
+    },
+    {
+      "line": "main.cpp:316  Output::integer(long)",
+      "samples": 3,
+      "share": 0.0089,
+      "seconds": 0.003
+    },
+    {
+      "line": "??:?  __munmap",
+      "samples": 3,
+      "share": 0.0089,
+      "seconds": 0.003
+    },
+    {
+      "line": "emmintrin.h:1157  _mm_madd_epi16(long long __vector(2), long long __vector(2))",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002
+    },
+    {
+      "line": "main.cpp:95  arc_tokens",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002
+    },
+    {
+      "line": "smmintrin.h:450  _mm_extract_epi32(long long __vector(2), int)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002
+    },
+    {
+      "line": "main.cpp:65  Input::line_end()",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002
+    },
+    {
+      "line": "main.cpp:117  arc_tokens",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002
+    },
+    {
+      "line": "avxintrin.h:873  _mm256_loadu_si256(long long __vector(4) const*)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002
+    },
+    {
+      "line": "stl_construct.h:133  void std::_Construct<unsigned int, unsigned int const&>(unsigned int*, unsigned int const&)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002
+    },
+    {
+      "line": "stl_vector.h:1254  std::vector<unsigned int, std::allocator<unsigned int> >::operator[](unsigned long)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002
+    },
+    {
+      "line": "full_scc.h:85  FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002
+    },
+    {
+      "line": "fanout.h:50  bool bounded_fanout<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&, FanoutStats*)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002
+    },
+    {
+      "line": "dag_potential.h:83  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 2,
+      "share": 0.0059,
+      "seconds": 0.002
+    }
+  ],
+  "paths": [
+    {
+      "path": "main > bounded_topological",
+      "samples": 92,
+      "share": 0.2722
+    },
+    {
+      "path": "main > bool certified_dag_potential<Graph>",
+      "samples": 52,
+      "share": 0.1538
+    },
+    {
+      "path": "main > bounded_topological > main",
+      "samples": 44,
+      "share": 0.1302
+    },
+    {
+      "path": "main > FullSCCData decompose_full_scc<Graph>",
+      "samples": 34,
+      "share": 0.1006
+    },
+    {
+      "path": "main > bool bounded_ordered<4u, true, false, false, Graph>",
+      "samples": 26,
+      "share": 0.0769
+    },
+    {
+      "path": "main > Graph::Graph",
+      "samples": 20,
+      "share": 0.0592
+    },
+    {
+      "path": "main > Graph::Graph > Graph::read_simd > arc_tokens",
+      "samples": 8,
+      "share": 0.0237
+    },
+    {
+      "path": "main > Graph::Graph > Graph::read_simd > arc_tokens > operator > _mm_cvtsi128_si32",
+      "samples": 5,
+      "share": 0.0148
+    },
+    {
+      "path": "main > Graph::Graph > Graph::read_simd > std::vector<Raw, std::allocator<Raw> >::push_back > void std::allocator_traits<std::allocator<Raw> >::construct<Raw, Raw const&> > _ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_",
+      "samples": 4,
+      "share": 0.0118
+    },
+    {
+      "path": "main > Graph::Graph > Graph::read_simd > arc_tokens > _mm256_sub_epi8",
+      "samples": 4,
+      "share": 0.0118
+    },
+    {
+      "path": "main > FullSCCData decompose_full_scc<Graph> > decompose_full_scc<Graph>",
+      "samples": 4,
+      "share": 0.0118
+    },
+    {
+      "path": "main > bool bounded_fanout<Graph>",
+      "samples": 4,
+      "share": 0.0118
+    },
+    {
+      "path": "main > bool bounded_ordered<4u, true, false, false, Graph> > bounded_ordered<4u, true, false, false, Graph>",
+      "samples": 4,
+      "share": 0.0118
+    },
+    {
+      "path": "main > Output::distances > Output::distances > Output::integer",
+      "samples": 4,
+      "share": 0.0118
+    },
+    {
+      "path": "main > Graph::Graph > Graph::read_simd > arc_tokens > operator > _mm_madd_epi16",
+      "samples": 2,
+      "share": 0.0059
+    },
+    {
+      "path": "main > Graph::Graph > Graph::read_simd > arc_tokens > operator > _mm_extract_epi32",
+      "samples": 2,
+      "share": 0.0059
+    },
+    {
+      "path": "main > Graph::Graph > Graph::read_simd > Input::line_end",
+      "samples": 2,
+      "share": 0.0059
+    },
+    {
+      "path": "main > Graph::Graph > Graph::read_simd > arc_tokens > _mm256_loadu_si256",
+      "samples": 2,
+      "share": 0.0059
+    },
+    {
+      "path": "main > FullSCCData decompose_full_scc<Graph> > std::vector<unsigned int, std::allocator<unsigned int> >::operator[]",
+      "samples": 2,
+      "share": 0.0059
+    },
+    {
+      "path": "main > Graph::Graph > Graph::read_simd",
+      "samples": 1,
+      "share": 0.003
+    }
+  ],
+  "seconds": 0.338,
+  "sample_seconds": 0.001
+}

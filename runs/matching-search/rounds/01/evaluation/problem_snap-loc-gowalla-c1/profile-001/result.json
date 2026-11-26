@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.064249,
+  "user_seconds": 0.032852,
+  "sys_seconds": 0.012941,
+  "cpu_seconds": 0.045793,
+  "max_rss_mb": 54.1,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    3
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-loc-gowalla.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1043128,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 38,
+    "seconds": 0.038,
+    "top": [
+      {
+        "function": "run(int, char**)",
+        "share": 0.5526
+      },
+      {
+        "function": "ks_dec",
+        "share": 0.1053
+      },
+      {
+        "function": "ks_init",
+        "share": 0.0789
+      },
+      {
+        "function": "parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]",
+        "share": 0.0526
+      },
+      {
+        "function": "forest_grow",
+        "share": 0.0526
+      }
+    ]
+  }
+}

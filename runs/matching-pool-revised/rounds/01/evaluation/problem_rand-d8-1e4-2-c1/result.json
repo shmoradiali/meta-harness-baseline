@@ -1,0 +1,40 @@
+{
+  "id": "rand-d8-1e4-2-c1",
+  "problem": "rand-d8-1e4-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.004473,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.007407,
+  "cpu_seconds": 0.004473,
+  "max_rss_mb": 7.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 1250 edges",
+    "size": 1250,
+    "n": 2500,
+    "m": 10000
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 2,
+    "seconds": 0.002,
+    "top": [
+      {
+        "function": "G_card_matching_GR::solve(leda::node_array<int>&, int&, double, bool)",
+        "share": 0.5
+      },
+      {
+        "function": "std::vector<leda::list<leda::node>, std::allocator<leda::list<leda::node> > >::operator[](unsigned long)",
+        "share": 0.5
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_rand-d8-1e4-2-c1/solver-001"
+}

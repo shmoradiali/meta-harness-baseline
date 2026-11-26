@@ -1,0 +1,5 @@
+Round 4 is ready: [source](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/main.cpp) and [rationale](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md).
+
+- Added batch-counterexample DAG certificates and deferred tree repair.
+- Clean build; **3,403 checks plus 270 forced late-path checks passed**.
+- Paired local benchmark: **1.15× faster than round 3**, not an official score.

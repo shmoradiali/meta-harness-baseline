@@ -1,0 +1,36 @@
+{
+  "status": "ok",
+  "seconds": 0.014031,
+  "user_seconds": 0.004314,
+  "sys_seconds": 0.006903,
+  "cpu_seconds": 0.011217,
+  "max_rss_mb": 12.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e4-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 745,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 2,
+    "seconds": 0.002,
+    "top": [
+      {
+        "function": "G_card_matching::d(leda::node const&)",
+        "share": 0.5
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.5
+      }
+    ]
+  }
+}

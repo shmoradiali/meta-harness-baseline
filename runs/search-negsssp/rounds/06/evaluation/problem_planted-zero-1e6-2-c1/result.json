@@ -1,0 +1,53 @@
+{
+  "id": "planted-zero-1e6-2-c1",
+  "problem": "planted-zero-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/06/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.750485,
+  "speedup": 1.0912942963550238,
+  "base_seconds": 0.819,
+  "wall_seconds": 0.753264,
+  "cpu_seconds": 0.750485,
+  "max_rss_mb": 36.2,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 250000,
+    "m": 1000000,
+    "reachable": 250000
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 740,
+    "seconds": 0.74,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.5257
+      },
+      {
+        "function": "operator()",
+        "share": 0.1716
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.077
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.0514
+      },
+      {
+        "function": "main",
+        "share": 0.0338
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/06/evaluation/problem_planted-zero-1e6-2-c1/solver-001"
+}

@@ -1,0 +1,1 @@
+solver: 2329 edges, 12 iterations

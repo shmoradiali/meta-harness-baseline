@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.175186,
+  "user_seconds": 0.142032,
+  "sys_seconds": 0.028006,
+  "cpu_seconds": 0.170038,
+  "max_rss_mb": 54.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/rand-pot-1e6-2.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1859991,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 152,
+    "seconds": 0.152,
+    "top": [
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.2105
+      },
+      {
+        "function": "bool bounded_ordered<4u, true, false, false, Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.1118
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.0921
+      },
+      {
+        "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+        "share": 0.0724
+      },
+      {
+        "function": "bounded_topological",
+        "share": 0.0592
+      }
+    ]
+  }
+}

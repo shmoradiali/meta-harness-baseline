@@ -1,0 +1,38 @@
+Where solver's time went (gperftools: 5 samples, 0.005 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   40.00%    0.002 s  leda::cell_pool<24ul, 8ul>::put(void*)   leda_shim.h:67
+   20.00%    0.001 s  void leda::node_partition::split<leda::list<leda::node> >(leda::list<leda::node> const&)   leda_shim.h:266
+   20.00%    0.001 s  G_card_matching_GR::solve(leda::node_array<int>&, int&, double, bool)   GabowRevised.h:605
+   20.00%    0.001 s  G_card_matching_GR::scan_edge(leda::edge const&, leda::node const&)   GabowRevised.h:221
+
+Total time by function (the function and everything it called):
+  100.00%    0.005 s  G_card_matching_GR::solve(leda::node_array<int>&, int&, double, bool)   GabowRevised.h:605
+  100.00%    0.005 s  (anonymous namespace)::work(void*)   main.cpp:91
+  100.00%    0.005 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.005 s  __clone   ??:?
+   80.00%    0.004 s  G_card_matching_GR::phase_1()   GabowRevised.h:87
+   40.00%    0.002 s  leda::cell_pool<24ul, 8ul>::put(void*)   leda_shim.h:67
+   40.00%    0.002 s  leda::pool_allocator<std::_List_node<leda::node> >::deallocate(std::_List_node<leda::node>*, unsigned long)   leda_shim.h:87
+   40.00%    0.002 s  std::allocator_traits<leda::pool_allocator<std::_List_node<leda::node> > >::deallocate(leda::pool_allocator<std::_List_node<leda::node> >&, std::_List_node<leda::node>*, unsigned long)   alloc_traits.h:441
+   40.00%    0.002 s  std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_put_node(std::_List_node<leda::node>*)   stl_list.h:820
+   40.00%    0.002 s  std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_destroy_node(std::_List_node<leda::node>*)   stl_list.h:855
+   40.00%    0.002 s  std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()   list.tcc:76
+   40.00%    0.002 s  std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::~_List_base()   stl_list.h:899
+   40.00%    0.002 s  std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::~list()   stl_list.h:1290
+   40.00%    0.002 s  leda::list<leda::node>::~list()   leda_shim.h:96
+   20.00%    0.001 s  void leda::node_partition::split<leda::list<leda::node> >(leda::list<leda::node> const&)   leda_shim.h:266
+   20.00%    0.001 s  G_card_matching_GR::scan_edge(leda::edge const&, leda::node const&)   GabowRevised.h:221
+   20.00%    0.001 s  G_card_matching_GR::shrink_path(leda::node, leda::node, leda::node, leda::list<leda::node>&)   GabowRevised.h:244
+
+Self time by source line:
+   40.00%    0.002 s  leda_shim.h:67  leda::cell_pool<24ul, 8ul>::put(void*)
+   20.00%    0.001 s  leda_shim.h:266  void leda::node_partition::split<leda::list<leda::node> >(leda::list<leda::node> const&)
+   20.00%    0.001 s  GabowRevised.h:648  G_card_matching_GR::solve(leda::node_array<int>&, int&, double, bool)
+   20.00%    0.001 s  GabowRevised.h:221  G_card_matching_GR::scan_edge(leda::edge const&, leda::node const&)
+
+Call paths (outermost first):
+   40.00%  std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::~list > std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::~_List_base > std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear > std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_destroy_node > std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_put_node > std::allocator_traits<leda::pool_allocator<std::_List_node<leda::node> > >::deallocate > leda::pool_allocator<std::_List_node<leda::node> >::deallocate > leda::cell_pool<24ul, 8ul>::put
+   20.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching_GR::solve > G_card_matching_GR::phase_1 > void leda::node_partition::split<leda::list<leda::node> >
+   20.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching_GR::solve
+   20.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching_GR::solve > G_card_matching_GR::phase_1 > G_card_matching_GR::shrink_path > G_card_matching_GR::scan_edge

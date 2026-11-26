@@ -1,0 +1,52 @@
+{
+  "id": "chains-long-1e5-2-c1",
+  "problem": "chains-long-1e5-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.307357,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.310598,
+  "cpu_seconds": 0.307357,
+  "max_rss_mb": 14.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 17612 edges",
+    "size": 17612,
+    "n": 35224,
+    "m": 100024
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 294,
+    "seconds": 0.294,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.2075
+      },
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.0986
+      },
+      {
+        "function": "G_card_matching::phase_1()",
+        "share": 0.0714
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::get()",
+        "share": 0.068
+      },
+      {
+        "function": "leda::graph::target(leda::edge) const",
+        "share": 0.051
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_chains-long-1e5-2-c1/solver-001"
+}

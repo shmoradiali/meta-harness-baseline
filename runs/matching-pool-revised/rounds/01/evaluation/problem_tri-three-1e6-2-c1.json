@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "tri-three-1e6-2-c1",
+  "started": "2026-11-25T18:16:20+01:00",
+  "ended": "2026-11-25T18:18:19+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 250000 edges",
+        "size": 250000,
+        "n": 500001,
+        "m": 999999
+      },
+      "seconds": 57.071006,
+      "user_seconds": 55.160355,
+      "sys_seconds": 0.11398,
+      "cpu_seconds": 55.274335,
+      "max_rss_mb": 157.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_tri-three-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 60.283004,
+      "user_seconds": 58.553071,
+      "sys_seconds": 0.140976,
+      "cpu_seconds": 58.694047,
+      "max_rss_mb": 167.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_tri-three-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 58673,
+        "seconds": 58.673,
+        "top": [
+          {
+            "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+            "share": 0.1313
+          },
+          {
+            "function": "std::_List_const_iterator<leda::node>::operator++()",
+            "share": 0.1184
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.1118
+          },
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+            "share": 0.0986
+          },
+          {
+            "function": "G_card_matching_GR::phase_1()",
+            "share": 0.0812
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 55.274335,
+      "speedup": null
+    }
+  }
+}

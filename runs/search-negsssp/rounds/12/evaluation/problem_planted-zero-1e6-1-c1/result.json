@@ -1,0 +1,53 @@
+{
+  "id": "planted-zero-1e6-1-c1",
+  "problem": "planted-zero-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/12/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.362894,
+  "speedup": 2.141121098723043,
+  "base_seconds": 0.777,
+  "wall_seconds": 0.36711,
+  "cpu_seconds": 0.362894,
+  "max_rss_mb": 36.0,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 250000,
+    "m": 1000000,
+    "reachable": 250000
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 349,
+    "seconds": 0.349,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.3496
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.1375
+      },
+      {
+        "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+        "share": 0.086
+      },
+      {
+        "function": "bool bounded_ordered<4u, true, false, false, Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.0688
+      },
+      {
+        "function": "main",
+        "share": 0.0573
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/12/evaluation/problem_planted-zero-1e6-1-c1/solver-001"
+}

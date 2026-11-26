@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "bad-bfct-1e6-1-c1",
+  "started": "2026-11-01T00:26:02+01:00",
+  "ended": "2026-11-01T00:26:03+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 799999,
+        "m": 999997,
+        "reachable": 799999
+      },
+      "seconds": 0.074004,
+      "user_seconds": 0.053583,
+      "sys_seconds": 0.018198,
+      "cpu_seconds": 0.071781,
+      "max_rss_mb": 32.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/06/evaluation/problem_bad-bfct-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.099396,
+      "user_seconds": 0.067525,
+      "sys_seconds": 0.027211,
+      "cpu_seconds": 0.094736,
+      "max_rss_mb": 41.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/06/evaluation/problem_bad-bfct-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 78,
+        "seconds": 0.078,
+        "top": [
+          {
+            "function": "Input::integer()",
+            "share": 0.2051
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.1667
+          },
+          {
+            "function": "Input::space()",
+            "share": 0.1154
+          },
+          {
+            "function": "main",
+            "share": 0.1154
+          },
+          {
+            "function": "Output::integer(long)",
+            "share": 0.0897
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.071781,
+      "speedup": 1.3791950516153302
+    }
+  }
+}

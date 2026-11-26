@@ -1,0 +1,74 @@
+Where solver's time went (gperftools: 33 samples, 0.033 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   33.33%    0.011 s  run(int, char**)   solver.cpp:454
+   24.24%    0.008 s  ks_init   core.h:233
+   15.15%    0.005 s  ks_dec   core.h:133
+    9.09%    0.003 s  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]   solver.cpp:413
+    6.06%    0.002 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+    3.03%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    3.03%    0.001 s  _mm256_cmpgt_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:261
+    3.03%    0.001 s  digits8   solver.cpp:467
+    3.03%    0.001 s  write_output   solver.cpp:528
+
+Total time by function (the function and everything it called):
+  100.00%    0.033 s  run(int, char**)   solver.cpp:454
+  100.00%    0.033 s  __libc_init_first   ??:?
+  100.00%    0.033 s  __libc_start_main   ??:?
+  100.00%    0.033 s  _start   ??:?
+   42.42%    0.014 s  ks_init   core.h:233
+   18.18%    0.006 s  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]   solver.cpp:413
+   15.15%    0.005 s  ks_dec   core.h:133
+   12.12%    0.004 s  write_output   solver.cpp:528
+    6.06%    0.002 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+    6.06%    0.002 s  put_u32   solver.cpp:486
+    3.03%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    3.03%    0.001 s  _mm256_cmpgt_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:261
+    3.03%    0.001 s  parse_avx2   solver.cpp:379
+    3.03%    0.001 s  digits8   solver.cpp:467
+
+Self time by source line:
+    6.06%    0.002 s  emmintrin.h:1157  _mm_madd_epi16(long long __vector(2), long long __vector(2))
+    6.06%    0.002 s  core.h:133  ks_dec
+    6.06%    0.002 s  core.h:134  ks_dec
+    6.06%    0.002 s  core.h:228  ks_init
+    3.03%    0.001 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    3.03%    0.001 s  avx2intrin.h:261  _mm256_cmpgt_epi8(long long __vector(4), long long __vector(4))
+    3.03%    0.001 s  solver.cpp:666  run(int, char**)
+    3.03%    0.001 s  solver.cpp:719  run(int, char**)
+    3.03%    0.001 s  solver.cpp:720  run(int, char**)
+    3.03%    0.001 s  core.h:173  run(int, char**)
+    3.03%    0.001 s  core.h:233  ks_init
+    3.03%    0.001 s  core.h:130  run(int, char**)
+    3.03%    0.001 s  core.h:330  ks_init
+    3.03%    0.001 s  core.h:135  ks_dec
+    3.03%    0.001 s  core.h:261  ks_init
+    3.03%    0.001 s  core.h:226  ks_init
+    3.03%    0.001 s  core.h:242  ks_init
+    3.03%    0.001 s  core.h:336  ks_init
+    3.03%    0.001 s  solver.cpp:518  run(int, char**)
+    3.03%    0.001 s  solver.cpp:499  run(int, char**)
+    3.03%    0.001 s  solver.cpp:467  digits8
+    3.03%    0.001 s  solver.cpp:466  run(int, char**)
+    3.03%    0.001 s  solver.cpp:406  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]
+    3.03%    0.001 s  solver.cpp:380  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]
+    3.03%    0.001 s  solver.cpp:418  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]
+    3.03%    0.001 s  solver.cpp:533  write_output
+    3.03%    0.001 s  solver.cpp:661  run(int, char**)
+    3.03%    0.001 s  solver.cpp:673  run(int, char**)
+    3.03%    0.001 s  solver.cpp:721  run(int, char**)
+
+Call paths (outermost first):
+   24.24%  run > ks_init
+   18.18%  run
+   15.15%  run > ks_init > ks_dec
+    9.09%  run > run > parse_avx2
+    6.06%  run > run > parse_avx2 > _mm_madd_epi16
+    6.06%  run > run
+    3.03%  run > run > parse_avx2 > _mm_storel_epi64
+    3.03%  run > run > parse_avx2 > _mm256_cmpgt_epi8
+    3.03%  run > ks_init > run
+    3.03%  run > write_output > run
+    3.03%  run > write_output > put_u32 > digits8
+    3.03%  run > write_output > put_u32 > run
+    3.03%  run > write_output

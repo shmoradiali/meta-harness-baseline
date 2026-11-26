@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "rand-d8-1e4-1-c1",
+  "started": "2026-11-25T18:24:47+01:00",
+  "ended": "2026-11-25T18:24:48+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 1249 edges",
+        "size": 1249,
+        "n": 2500,
+        "m": 10000
+      },
+      "seconds": 0.009439,
+      "user_seconds": 0.005556,
+      "sys_seconds": 0.0,
+      "cpu_seconds": 0.005556,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_rand-d8-1e4-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.027442,
+      "user_seconds": 0.009885,
+      "sys_seconds": 0.013839,
+      "cpu_seconds": 0.023724,
+      "max_rss_mb": 13.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_rand-d8-1e4-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 6,
+        "seconds": 0.006,
+        "top": [
+          {
+            "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+            "share": 0.1667
+          },
+          {
+            "function": "leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+            "share": 0.1667
+          },
+          {
+            "function": "G_card_matching::solve(leda::node_array<int>&, int&, double, bool)",
+            "share": 0.1667
+          },
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+            "share": 0.1667
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.1667
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.005556,
+      "speedup": null
+    }
+  }
+}

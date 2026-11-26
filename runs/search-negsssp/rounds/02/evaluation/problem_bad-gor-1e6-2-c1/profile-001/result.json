@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.39085,
+  "user_seconds": 0.341287,
+  "sys_seconds": 0.044906,
+  "cpu_seconds": 0.386193,
+  "max_rss_mb": 60.6,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/bad-gor-1e6-2.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 5333340,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 369,
+    "seconds": 0.369,
+    "top": [
+      {
+        "function": "main",
+        "share": 0.4553
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.0949
+      },
+      {
+        "function": "std::vector<__int128, std::allocator<__int128> >::operator[](unsigned long)",
+        "share": 0.0949
+      },
+      {
+        "function": "Output::integer(__int128)",
+        "share": 0.065
+      },
+      {
+        "function": "Natural::append_digit(unsigned int)",
+        "share": 0.0623
+      }
+    ]
+  }
+}

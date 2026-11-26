@@ -1,0 +1,25 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "evaluate",
+  "step": "harness",
+  "kind": "copy",
+  "round": 1,
+  "visit": 1,
+  "started": "2026-11-25T18:09:17+01:00",
+  "ended": "2026-11-25T18:09:17+01:00",
+  "outputs": {
+    "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness",
+    "from": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/use_seed",
+    "files": {
+      "blossom_sets.hpp": "fb92278b6cbae147f43a0f14a3ec4f6b5e4870c1403598d9cb8ffb06c5a4dcd1",
+      "build.sh": "87c4dce2b24474e8fb52b99af39005f8ce6e96bd5c6a6727e1b47771627a9cd9",
+      "huge_pages.hpp": "7b11e8c675907f7a4803ea21b93d107366f39e6f999881d827c47a99bece2215",
+      "main.cpp": "56c4413a517fffe1757d994378bf89f388d60e848c54fef0b29157b84ef7299e",
+      "matching.cpp": "d1901a9d6bd7d8bd5bdddc06bc2198443fb1bf57f237b6a28ac5399952dac3a0",
+      "matching.hpp": "8ab0f13715fbdd7f72cc570fbe06e64d53d1abc13ee1af564f29d38f1e81e6e8"
+    }
+  },
+  "warnings": 0,
+  "set": {}
+}

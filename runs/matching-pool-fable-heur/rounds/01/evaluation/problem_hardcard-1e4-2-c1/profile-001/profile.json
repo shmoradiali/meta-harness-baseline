@@ -1,0 +1,272 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 13,
+  "self": [
+    {
+      "function": "__nss_database_lookup",
+      "samples": 11,
+      "share": 0.8462,
+      "seconds": 0.011,
+      "where": "??:?"
+    },
+    {
+      "function": "__default_morecore",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__munmap",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "total": [
+    {
+      "function": "main",
+      "samples": 13,
+      "share": 1.0,
+      "seconds": 0.013,
+      "where": "main.cpp:133"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 13,
+      "share": 1.0,
+      "seconds": 0.013,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 13,
+      "share": 1.0,
+      "seconds": 0.013,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 13,
+      "share": 1.0,
+      "seconds": 0.013,
+      "where": "??:?"
+    },
+    {
+      "function": "__nss_database_lookup",
+      "samples": 11,
+      "share": 0.8462,
+      "seconds": 0.011,
+      "where": "??:?"
+    },
+    {
+      "function": "__gnu_cxx::__enable_if<std::__is_byte<char>::__value&&(std::__are_same<char, char>::__value||std::__memcpyable_integer<char>::__width), void>::__type std::__fill_a1<char, char>(char*, char*, char const&)",
+      "samples": 11,
+      "share": 0.8462,
+      "seconds": 0.011,
+      "where": "stl_algobase.h:949"
+    },
+    {
+      "function": "void std::__fill_a<char*, char>(char*, char*, char const&)",
+      "samples": 11,
+      "share": 0.8462,
+      "seconds": 0.011,
+      "where": "stl_algobase.h:977"
+    },
+    {
+      "function": "char* std::__fill_n_a<char*, unsigned long, char>(char*, unsigned long, char const&, std::random_access_iterator_tag)",
+      "samples": 11,
+      "share": 0.8462,
+      "seconds": 0.011,
+      "where": "stl_algobase.h:1154"
+    },
+    {
+      "function": "char* std::fill_n<char*, unsigned long, char>(char*, unsigned long, char const&)",
+      "samples": 11,
+      "share": 0.8462,
+      "seconds": 0.011,
+      "where": "stl_algobase.h:1184"
+    },
+    {
+      "function": "char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long>(char*, unsigned long)",
+      "samples": 11,
+      "share": 0.8462,
+      "seconds": 0.011,
+      "where": "stl_uninitialized.h:947"
+    },
+    {
+      "function": "char* std::__uninitialized_default_n<char*, unsigned long>(char*, unsigned long)",
+      "samples": 11,
+      "share": 0.8462,
+      "seconds": 0.011,
+      "where": "stl_uninitialized.h:998"
+    },
+    {
+      "function": "char* std::__uninitialized_default_n_a<char*, unsigned long, char>(char*, unsigned long, std::allocator<char>&)",
+      "samples": 11,
+      "share": 0.8462,
+      "seconds": 0.011,
+      "where": "stl_uninitialized.h:1053"
+    },
+    {
+      "function": "std::vector<char, std::allocator<char> >::_M_default_append(unsigned long)",
+      "samples": 11,
+      "share": 0.8462,
+      "seconds": 0.011,
+      "where": "vector.tcc:862"
+    },
+    {
+      "function": "std::vector<char, std::allocator<char> >::resize(unsigned long)",
+      "samples": 11,
+      "share": 0.8462,
+      "seconds": 0.011,
+      "where": "stl_vector.h:1136"
+    },
+    {
+      "function": "readFile",
+      "samples": 11,
+      "share": 0.8462,
+      "seconds": 0.011,
+      "where": "main.cpp:49"
+    },
+    {
+      "function": "__default_morecore",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "malloc",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "operator new(unsigned long)",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001,
+      "where": "new_op.cc:50"
+    },
+    {
+      "function": "std::__new_allocator<int>::allocate(unsigned long, void const*)",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001,
+      "where": "new_allocator.h:162"
+    },
+    {
+      "function": "std::allocator_traits<std::allocator<int> >::allocate(std::allocator<int>&, unsigned long)",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001,
+      "where": "alloc_traits.h:638"
+    },
+    {
+      "function": "std::_Vector_base<int, std::allocator<int> >::_M_allocate(unsigned long)",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001,
+      "where": "stl_vector.h:389"
+    },
+    {
+      "function": "std::vector<int, std::allocator<int> >::reserve(unsigned long)",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001,
+      "where": "vector.tcc:82"
+    },
+    {
+      "function": "__munmap",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_free",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "std::__new_allocator<char>::deallocate(char*, unsigned long)",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001,
+      "where": "new_allocator.h:183"
+    },
+    {
+      "function": "std::allocator_traits<std::allocator<char> >::deallocate(std::allocator<char>&, char*, unsigned long)",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001,
+      "where": "alloc_traits.h:689"
+    },
+    {
+      "function": "std::_Vector_base<char, std::allocator<char> >::_M_deallocate(char*, unsigned long)",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001,
+      "where": "stl_vector.h:398"
+    },
+    {
+      "function": "std::_Vector_base<char, std::allocator<char> >::~_Vector_base()",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001,
+      "where": "stl_vector.h:378"
+    },
+    {
+      "function": "std::vector<char, std::allocator<char> >::~vector()",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001,
+      "where": "stl_vector.h:795"
+    }
+  ],
+  "lines": [
+    {
+      "line": "??:?  __nss_database_lookup",
+      "samples": 11,
+      "share": 0.8462,
+      "seconds": 0.011
+    },
+    {
+      "line": "??:?  __default_morecore",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001
+    },
+    {
+      "line": "??:?  __munmap",
+      "samples": 1,
+      "share": 0.0769,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "char* std::__uninitialized_default_n<char*, unsigned long> > char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long> > char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long> > char* std::fill_n<char*, unsigned long, char> > char* std::__fill_n_a<char*, unsigned long, char> > void std::__fill_a<char*, char> > __gnu_cxx::__enable_if<std::__is_byte<char>::__value&&(std::__are_same<char, char>::__value||std::__memcpyable_integer<char>::__width), void>::__type std::__fill_a1<char, char> > __nss_database_lookup",
+      "samples": 11,
+      "share": 0.8462
+    },
+    {
+      "path": "main > std::vector<int, std::allocator<int> >::reserve > std::_Vector_base<int, std::allocator<int> >::_M_allocate > std::allocator_traits<std::allocator<int> >::allocate > std::__new_allocator<int>::allocate > operator new > malloc > __default_morecore",
+      "samples": 1,
+      "share": 0.0769
+    },
+    {
+      "path": "main > std::vector<char, std::allocator<char> >::~vector > std::_Vector_base<char, std::allocator<char> >::~_Vector_base > std::_Vector_base<char, std::allocator<char> >::_M_deallocate > std::allocator_traits<std::allocator<char> >::deallocate > std::__new_allocator<char>::deallocate > __libc_free > __munmap",
+      "samples": 1,
+      "share": 0.0769
+    }
+  ],
+  "seconds": 0.013,
+  "sample_seconds": 0.001
+}

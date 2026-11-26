@@ -1,0 +1,52 @@
+{
+  "id": "tri-one-1e4-1-c1",
+  "problem": "tri-one-1e4-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.014986,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.017607,
+  "cpu_seconds": 0.014986,
+  "max_rss_mb": 7.4,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 3750 edges",
+    "size": 3750,
+    "n": 7500,
+    "m": 9999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 8,
+    "seconds": 0.008,
+    "top": [
+      {
+        "function": "(anonymous namespace)::number(char const*&, char const*)",
+        "share": 0.125
+      },
+      {
+        "function": "std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_inc_size(unsigned long)",
+        "share": 0.125
+      },
+      {
+        "function": "__write",
+        "share": 0.125
+      },
+      {
+        "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+        "share": 0.125
+      },
+      {
+        "function": "G_card_matching::augmentG(leda::list<leda::edge> const&)",
+        "share": 0.125
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_tri-one-1e4-1-c1/solver-001"
+}

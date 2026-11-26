@@ -1,0 +1,52 @@
+{
+  "id": "snap-roadNet-PA-c1",
+  "problem": "snap-roadNet-PA",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 58.975197,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 60.960183,
+  "cpu_seconds": 58.975197,
+  "max_rss_mb": 255.4,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 528802 edges",
+    "size": 528802,
+    "n": 1088092,
+    "m": 1541898
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 59790,
+    "seconds": 59.79,
+    "top": [
+      {
+        "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+        "share": 0.1561
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.1403
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.1232
+      },
+      {
+        "function": "std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()",
+        "share": 0.0905
+      },
+      {
+        "function": "leda::node_array<leda::list<leda::node> >::operator[](leda::node)",
+        "share": 0.0784
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_snap-roadNet-PA-c1/solver-001"
+}

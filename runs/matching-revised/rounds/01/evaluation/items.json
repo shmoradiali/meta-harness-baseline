@@ -1,0 +1,662 @@
+[
+  {
+    "id": "chains-long-1e6-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/chains-long-1e6-1.md",
+    "sha256": "b6aaf8f75bb1dfdc22583a5e80850b0f784dd753280341915884f047e10411e3",
+    "text": "",
+    "base": "chains-long-1e6-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e6-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/chains-long-1e6-1.md",
+    "sha256": "b6aaf8f75bb1dfdc22583a5e80850b0f784dd753280341915884f047e10411e3",
+    "text": "",
+    "base": "chains-long-1e6-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e6-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/chains-long-1e6-1.md",
+    "sha256": "b6aaf8f75bb1dfdc22583a5e80850b0f784dd753280341915884f047e10411e3",
+    "text": "",
+    "base": "chains-long-1e6-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e6-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/chains-long-1e6-2.md",
+    "sha256": "f71a3169a89b575ab33cfbde22614670d99c9edb50baf27278fed5dcdad382f6",
+    "text": "",
+    "base": "chains-long-1e6-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e6-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/chains-long-1e6-2.md",
+    "sha256": "f71a3169a89b575ab33cfbde22614670d99c9edb50baf27278fed5dcdad382f6",
+    "text": "",
+    "base": "chains-long-1e6-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e6-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/chains-long-1e6-2.md",
+    "sha256": "f71a3169a89b575ab33cfbde22614670d99c9edb50baf27278fed5dcdad382f6",
+    "text": "",
+    "base": "chains-long-1e6-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e6-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/chains-short-1e6-1.md",
+    "sha256": "a54012ef81991033fd8d9346a3987d3090b180cf6241ca9d771258073f0ff605",
+    "text": "",
+    "base": "chains-short-1e6-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e6-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/chains-short-1e6-1.md",
+    "sha256": "a54012ef81991033fd8d9346a3987d3090b180cf6241ca9d771258073f0ff605",
+    "text": "",
+    "base": "chains-short-1e6-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e6-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/chains-short-1e6-1.md",
+    "sha256": "a54012ef81991033fd8d9346a3987d3090b180cf6241ca9d771258073f0ff605",
+    "text": "",
+    "base": "chains-short-1e6-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e6-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/chains-short-1e6-2.md",
+    "sha256": "4e250d502640ada4cc0eb1f96bd887c6ccead52f8112255bf76672f04510bdcf",
+    "text": "",
+    "base": "chains-short-1e6-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e6-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/chains-short-1e6-2.md",
+    "sha256": "4e250d502640ada4cc0eb1f96bd887c6ccead52f8112255bf76672f04510bdcf",
+    "text": "",
+    "base": "chains-short-1e6-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e6-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/chains-short-1e6-2.md",
+    "sha256": "4e250d502640ada4cc0eb1f96bd887c6ccead52f8112255bf76672f04510bdcf",
+    "text": "",
+    "base": "chains-short-1e6-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e6-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/grid-d3-1e6-1.md",
+    "sha256": "ddb14b0d65c1dcd22edaa7b1546280b403956ef58e16a1699f12420a575ef307",
+    "text": "",
+    "base": "grid-d3-1e6-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e6-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/grid-d3-1e6-1.md",
+    "sha256": "ddb14b0d65c1dcd22edaa7b1546280b403956ef58e16a1699f12420a575ef307",
+    "text": "",
+    "base": "grid-d3-1e6-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e6-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/grid-d3-1e6-1.md",
+    "sha256": "ddb14b0d65c1dcd22edaa7b1546280b403956ef58e16a1699f12420a575ef307",
+    "text": "",
+    "base": "grid-d3-1e6-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e6-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/grid-d3-1e6-2.md",
+    "sha256": "079286fdbdac7128153e096406acb2d319335446ebe027f9ef1493120fb9e442",
+    "text": "",
+    "base": "grid-d3-1e6-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e6-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/grid-d3-1e6-2.md",
+    "sha256": "079286fdbdac7128153e096406acb2d319335446ebe027f9ef1493120fb9e442",
+    "text": "",
+    "base": "grid-d3-1e6-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e6-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/grid-d3-1e6-2.md",
+    "sha256": "079286fdbdac7128153e096406acb2d319335446ebe027f9ef1493120fb9e442",
+    "text": "",
+    "base": "grid-d3-1e6-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e6-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/hardcard-1e6-1.md",
+    "sha256": "687f59b6890bb5cefa9c668ebc7322c3689e9b4c50ba85d2fad9108fd379388a",
+    "text": "",
+    "base": "hardcard-1e6-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e6-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/hardcard-1e6-1.md",
+    "sha256": "687f59b6890bb5cefa9c668ebc7322c3689e9b4c50ba85d2fad9108fd379388a",
+    "text": "",
+    "base": "hardcard-1e6-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e6-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/hardcard-1e6-1.md",
+    "sha256": "687f59b6890bb5cefa9c668ebc7322c3689e9b4c50ba85d2fad9108fd379388a",
+    "text": "",
+    "base": "hardcard-1e6-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e6-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/hardcard-1e6-2.md",
+    "sha256": "4bb3559f3ee82442955316e608b33974356f27b5406d32cdf33d8fb38e4f5017",
+    "text": "",
+    "base": "hardcard-1e6-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e6-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/hardcard-1e6-2.md",
+    "sha256": "4bb3559f3ee82442955316e608b33974356f27b5406d32cdf33d8fb38e4f5017",
+    "text": "",
+    "base": "hardcard-1e6-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e6-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/hardcard-1e6-2.md",
+    "sha256": "4bb3559f3ee82442955316e608b33974356f27b5406d32cdf33d8fb38e4f5017",
+    "text": "",
+    "base": "hardcard-1e6-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e6-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/rand-d3-1e6-1.md",
+    "sha256": "19b65cc63c300e3c20a94cdf4ae6ffc3140fb8767ad066366b600d74cb2ee4a7",
+    "text": "",
+    "base": "rand-d3-1e6-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e6-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/rand-d3-1e6-1.md",
+    "sha256": "19b65cc63c300e3c20a94cdf4ae6ffc3140fb8767ad066366b600d74cb2ee4a7",
+    "text": "",
+    "base": "rand-d3-1e6-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e6-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/rand-d3-1e6-1.md",
+    "sha256": "19b65cc63c300e3c20a94cdf4ae6ffc3140fb8767ad066366b600d74cb2ee4a7",
+    "text": "",
+    "base": "rand-d3-1e6-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e6-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/rand-d3-1e6-2.md",
+    "sha256": "064a18edfeb63c2dd8456716eed1e9f007526ef870b027fd8be4c075cae24405",
+    "text": "",
+    "base": "rand-d3-1e6-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e6-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/rand-d3-1e6-2.md",
+    "sha256": "064a18edfeb63c2dd8456716eed1e9f007526ef870b027fd8be4c075cae24405",
+    "text": "",
+    "base": "rand-d3-1e6-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e6-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/rand-d3-1e6-2.md",
+    "sha256": "064a18edfeb63c2dd8456716eed1e9f007526ef870b027fd8be4c075cae24405",
+    "text": "",
+    "base": "rand-d3-1e6-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e6-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/rand-d8-1e6-1.md",
+    "sha256": "3ee6f784e96b663cfe87ec8d307fc04a552c89eba88dbe6c69a5d24c2621638f",
+    "text": "",
+    "base": "rand-d8-1e6-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e6-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/rand-d8-1e6-1.md",
+    "sha256": "3ee6f784e96b663cfe87ec8d307fc04a552c89eba88dbe6c69a5d24c2621638f",
+    "text": "",
+    "base": "rand-d8-1e6-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e6-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/rand-d8-1e6-1.md",
+    "sha256": "3ee6f784e96b663cfe87ec8d307fc04a552c89eba88dbe6c69a5d24c2621638f",
+    "text": "",
+    "base": "rand-d8-1e6-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e6-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/rand-d8-1e6-2.md",
+    "sha256": "54e1ce47502d472c7be7290256b4765f02e69b2371099cd6759699148a81d430",
+    "text": "",
+    "base": "rand-d8-1e6-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e6-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/rand-d8-1e6-2.md",
+    "sha256": "54e1ce47502d472c7be7290256b4765f02e69b2371099cd6759699148a81d430",
+    "text": "",
+    "base": "rand-d8-1e6-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e6-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/rand-d8-1e6-2.md",
+    "sha256": "54e1ce47502d472c7be7290256b4765f02e69b2371099cd6759699148a81d430",
+    "text": "",
+    "base": "rand-d8-1e6-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-amazon0302-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-amazon0302.md",
+    "sha256": "e14c1e110cbc31fc3f210558b820aaf6a795235f5b6fa19d47ad98d8436e546d",
+    "text": "",
+    "base": "snap-amazon0302",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-amazon0302-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-amazon0302.md",
+    "sha256": "e14c1e110cbc31fc3f210558b820aaf6a795235f5b6fa19d47ad98d8436e546d",
+    "text": "",
+    "base": "snap-amazon0302",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-amazon0302-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-amazon0302.md",
+    "sha256": "e14c1e110cbc31fc3f210558b820aaf6a795235f5b6fa19d47ad98d8436e546d",
+    "text": "",
+    "base": "snap-amazon0302",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-com-amazon-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-com-amazon.md",
+    "sha256": "7826205c7f16c7caf7d3458516a3fa95a0ec22a4af95fd668e83128d0ce759cd",
+    "text": "",
+    "base": "snap-com-amazon",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-com-amazon-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-com-amazon.md",
+    "sha256": "7826205c7f16c7caf7d3458516a3fa95a0ec22a4af95fd668e83128d0ce759cd",
+    "text": "",
+    "base": "snap-com-amazon",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-com-amazon-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-com-amazon.md",
+    "sha256": "7826205c7f16c7caf7d3458516a3fa95a0ec22a4af95fd668e83128d0ce759cd",
+    "text": "",
+    "base": "snap-com-amazon",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-com-dblp-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-com-dblp.md",
+    "sha256": "b37fa5ecb5e7391bad93a0b18960d6186f9df9beaa7ddaa2dee7c183f79c5373",
+    "text": "",
+    "base": "snap-com-dblp",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-com-dblp-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-com-dblp.md",
+    "sha256": "b37fa5ecb5e7391bad93a0b18960d6186f9df9beaa7ddaa2dee7c183f79c5373",
+    "text": "",
+    "base": "snap-com-dblp",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-com-dblp-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-com-dblp.md",
+    "sha256": "b37fa5ecb5e7391bad93a0b18960d6186f9df9beaa7ddaa2dee7c183f79c5373",
+    "text": "",
+    "base": "snap-com-dblp",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-loc-gowalla-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-loc-gowalla.md",
+    "sha256": "16555235fda610bc7034f68a69aaad6871cdba2843953758d535a755297d1569",
+    "text": "",
+    "base": "snap-loc-gowalla",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-loc-gowalla-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-loc-gowalla.md",
+    "sha256": "16555235fda610bc7034f68a69aaad6871cdba2843953758d535a755297d1569",
+    "text": "",
+    "base": "snap-loc-gowalla",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-loc-gowalla-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-loc-gowalla.md",
+    "sha256": "16555235fda610bc7034f68a69aaad6871cdba2843953758d535a755297d1569",
+    "text": "",
+    "base": "snap-loc-gowalla",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-roadNet-PA-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-roadNet-PA.md",
+    "sha256": "793a0c8d9171f04b0ac46e7f07510d302610a6733cc217745d641cd6aa4f402b",
+    "text": "",
+    "base": "snap-roadNet-PA",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-roadNet-PA-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-roadNet-PA.md",
+    "sha256": "793a0c8d9171f04b0ac46e7f07510d302610a6733cc217745d641cd6aa4f402b",
+    "text": "",
+    "base": "snap-roadNet-PA",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-roadNet-PA-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-roadNet-PA.md",
+    "sha256": "793a0c8d9171f04b0ac46e7f07510d302610a6733cc217745d641cd6aa4f402b",
+    "text": "",
+    "base": "snap-roadNet-PA",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-web-NotreDame-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-web-NotreDame.md",
+    "sha256": "eab489e839e46dd8554a7214c94fd579ccf06e7c10183493794774b609707ce7",
+    "text": "",
+    "base": "snap-web-NotreDame",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-web-NotreDame-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-web-NotreDame.md",
+    "sha256": "eab489e839e46dd8554a7214c94fd579ccf06e7c10183493794774b609707ce7",
+    "text": "",
+    "base": "snap-web-NotreDame",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "snap-web-NotreDame-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/snap-web-NotreDame.md",
+    "sha256": "eab489e839e46dd8554a7214c94fd579ccf06e7c10183493794774b609707ce7",
+    "text": "",
+    "base": "snap-web-NotreDame",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e6-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/tri-one-1e6-1.md",
+    "sha256": "1faaa4b2010fc707481d2bc1276e696bb08d301ed0e4a0e865f5cce4dce56951",
+    "text": "",
+    "base": "tri-one-1e6-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e6-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/tri-one-1e6-1.md",
+    "sha256": "1faaa4b2010fc707481d2bc1276e696bb08d301ed0e4a0e865f5cce4dce56951",
+    "text": "",
+    "base": "tri-one-1e6-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e6-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/tri-one-1e6-1.md",
+    "sha256": "1faaa4b2010fc707481d2bc1276e696bb08d301ed0e4a0e865f5cce4dce56951",
+    "text": "",
+    "base": "tri-one-1e6-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e6-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/tri-one-1e6-2.md",
+    "sha256": "25a61f4bf80c25bfd8745071168a6094abf812fde34f57304d5257cdff82d9a6",
+    "text": "",
+    "base": "tri-one-1e6-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e6-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/tri-one-1e6-2.md",
+    "sha256": "25a61f4bf80c25bfd8745071168a6094abf812fde34f57304d5257cdff82d9a6",
+    "text": "",
+    "base": "tri-one-1e6-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e6-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/tri-one-1e6-2.md",
+    "sha256": "25a61f4bf80c25bfd8745071168a6094abf812fde34f57304d5257cdff82d9a6",
+    "text": "",
+    "base": "tri-one-1e6-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e6-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/tri-three-1e6-1.md",
+    "sha256": "a6b06e500fecfc006ab07a17a1c958e2bb56dd63c44351aca621c71b1d6343b0",
+    "text": "",
+    "base": "tri-three-1e6-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e6-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/tri-three-1e6-1.md",
+    "sha256": "a6b06e500fecfc006ab07a17a1c958e2bb56dd63c44351aca621c71b1d6343b0",
+    "text": "",
+    "base": "tri-three-1e6-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e6-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/tri-three-1e6-1.md",
+    "sha256": "a6b06e500fecfc006ab07a17a1c958e2bb56dd63c44351aca621c71b1d6343b0",
+    "text": "",
+    "base": "tri-three-1e6-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e6-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/tri-three-1e6-2.md",
+    "sha256": "f2cc5c0f244cb64224220d6ebc1aa0203956811ce74db384af11cfbe97456d72",
+    "text": "",
+    "base": "tri-three-1e6-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e6-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/tri-three-1e6-2.md",
+    "sha256": "f2cc5c0f244cb64224220d6ebc1aa0203956811ce74db384af11cfbe97456d72",
+    "text": "",
+    "base": "tri-three-1e6-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e6-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching/tri-three-1e6-2.md",
+    "sha256": "f2cc5c0f244cb64224220d6ebc1aa0203956811ce74db384af11cfbe97456d72",
+    "text": "",
+    "base": "tri-three-1e6-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness"
+  }
+]

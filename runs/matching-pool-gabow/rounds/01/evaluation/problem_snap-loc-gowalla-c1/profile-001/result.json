@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 9.035315,
+  "user_seconds": 8.394264,
+  "sys_seconds": 0.064994,
+  "cpu_seconds": 8.459258,
+  "max_rss_mb": 88.4,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-loc-gowalla.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1042441,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 8438,
+    "seconds": 8.438,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1273
+      },
+      {
+        "function": "G_card_matching::phase_1()",
+        "share": 0.1108
+      },
+      {
+        "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+        "share": 0.0622
+      },
+      {
+        "function": "G_card_matching::d(leda::node const&)",
+        "share": 0.0519
+      },
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.0497
+      }
+    ]
+  }
+}

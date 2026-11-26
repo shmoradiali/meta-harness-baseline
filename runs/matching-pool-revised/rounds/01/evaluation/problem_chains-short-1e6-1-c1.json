@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-short-1e6-1-c1",
+  "started": "2026-11-25T18:11:41+01:00",
+  "ended": "2026-11-25T18:11:42+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 133940 edges",
+        "size": 133940,
+        "n": 267881,
+        "m": 1000012
+      },
+      "seconds": 0.25912,
+      "user_seconds": 0.186434,
+      "sys_seconds": 0.070163,
+      "cpu_seconds": 0.256597,
+      "max_rss_mb": 119.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_chains-short-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.255535,
+      "user_seconds": 0.179108,
+      "sys_seconds": 0.073044,
+      "cpu_seconds": 0.252152,
+      "max_rss_mb": 127.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_chains-short-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 229,
+        "seconds": 0.229,
+        "top": [
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+            "share": 0.1485
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.0917
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.0655
+          },
+          {
+            "function": "(anonymous namespace)::number(char const*&, char const*)",
+            "share": 0.048
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.048
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.256597,
+      "speedup": null
+    }
+  }
+}

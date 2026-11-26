@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.039409,
+  "user_seconds": 0.025317,
+  "sys_seconds": 0.011139,
+  "cpu_seconds": 0.036456,
+  "max_rss_mb": 20.4,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e5-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 151233,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 28,
+    "seconds": 0.028,
+    "top": [
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.1786
+      },
+      {
+        "function": "G_card_matching_GR::find_aug_path(leda::node, leda::node, leda::list<leda::node>&)",
+        "share": 0.1429
+      },
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.0714
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.0714
+      },
+      {
+        "function": "(anonymous namespace)::number(char const*&, char const*)",
+        "share": 0.0714
+      }
+    ]
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.182925,
+  "user_seconds": 0.138703,
+  "sys_seconds": 0.038916,
+  "cpu_seconds": 0.177619,
+  "max_rss_mb": 46.5,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    3
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/bad-gor-1e6-2.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 5333340,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 162,
+    "seconds": 0.162,
+    "top": [
+      {
+        "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+        "share": 0.3519
+      },
+      {
+        "function": "arc_tokens",
+        "share": 0.0988
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.0926
+      },
+      {
+        "function": "main",
+        "share": 0.0741
+      },
+      {
+        "function": "decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)::{lambda(unsigned int)#1}::operator()(unsigned int) const",
+        "share": 0.0617
+      }
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "id": "grid-d3-1e6-1-c3",
+  "problem": "grid-d3-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 81.600049,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 84.076737,
+  "cpu_seconds": 81.600049,
+  "max_rss_mb": 172.3,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 330720 edges",
+    "size": 330720,
+    "n": 665856,
+    "m": 998433
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_grid-d3-1e6-1-c3/solver-001"
+}

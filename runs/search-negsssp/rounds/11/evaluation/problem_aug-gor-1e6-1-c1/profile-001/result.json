@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.151978,
+  "user_seconds": 0.120412,
+  "sys_seconds": 0.027635,
+  "cpu_seconds": 0.148047,
+  "max_rss_mb": 42.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/aug-gor-1e6-1.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 888892,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 131,
+    "seconds": 0.131,
+    "top": [
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.2443
+      },
+      {
+        "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+        "share": 0.1374
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1069
+      },
+      {
+        "function": "potential_dijkstra(Graph const&, std::vector<long, std::allocator<long> > const&, std::vector<long, std::allocator<long> >&)",
+        "share": 0.0916
+      },
+      {
+        "function": "arc_tokens",
+        "share": 0.084
+      }
+    ]
+  }
+}

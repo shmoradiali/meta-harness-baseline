@@ -1,0 +1,53 @@
+{
+  "id": "bad-bfct-1e6-2-c1",
+  "problem": "bad-bfct-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/04/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.230662,
+  "speedup": 2.0376134777293182,
+  "base_seconds": 0.47,
+  "wall_seconds": 0.233471,
+  "cpu_seconds": 0.230662,
+  "max_rss_mb": 33.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 799999,
+    "m": 999997,
+    "reachable": 799999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 271,
+    "seconds": 0.271,
+    "top": [
+      {
+        "function": "main",
+        "share": 0.5351
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1218
+      },
+      {
+        "function": "std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long)",
+        "share": 0.0923
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.0627
+      },
+      {
+        "function": "Input::space()",
+        "share": 0.0554
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/04/evaluation/problem_bad-bfct-1e6-2-c1/solver-001"
+}

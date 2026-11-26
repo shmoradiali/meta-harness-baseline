@@ -1,0 +1,29 @@
+{
+  "status": "ok",
+  "seconds": 0.158683,
+  "user_seconds": 0.135878,
+  "sys_seconds": 0.019836,
+  "cpu_seconds": 0.155714,
+  "max_rss_mb": 57.6,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    3
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/acyc-neg-1e6-1.sp",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 552360,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 62500,
+    "m": 1000000,
+    "reachable": 62500
+  },
+  "correct": true
+}

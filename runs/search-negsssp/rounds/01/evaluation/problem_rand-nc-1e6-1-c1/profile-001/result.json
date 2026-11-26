@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.274816,
+  "user_seconds": 0.246195,
+  "sys_seconds": 0.019854,
+  "cpu_seconds": 0.266049,
+  "max_rss_mb": 56.2,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/rand-nc-1e6-1.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 33,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 258,
+    "seconds": 0.258,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.562
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1202
+      },
+      {
+        "function": "main",
+        "share": 0.0736
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.0659
+      },
+      {
+        "function": "Input::space()",
+        "share": 0.062
+      }
+    ]
+  }
+}

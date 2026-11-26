@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "tri-three-1e5-2-c2",
+  "started": "2026-11-25T18:08:57+01:00",
+  "ended": "2026-11-25T18:08:58+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 25000 edges",
+        "size": 25000,
+        "n": 50001,
+        "m": 99999
+      },
+      "seconds": 0.215494,
+      "user_seconds": 0.192565,
+      "sys_seconds": 0.020058,
+      "cpu_seconds": 0.212623,
+      "max_rss_mb": 20.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/evaluation/problem_tri-three-1e5-2-c2/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.212623,
+      "speedup": null
+    }
+  }
+}

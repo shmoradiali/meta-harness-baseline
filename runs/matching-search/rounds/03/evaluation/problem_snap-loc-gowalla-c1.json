@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-loc-gowalla-c1",
+  "started": "2026-11-26T18:04:04+01:00",
+  "ended": "2026-11-26T18:04:05+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 81404 edges",
+        "size": 81404,
+        "n": 196591,
+        "m": 950327
+      },
+      "seconds": 0.060457,
+      "user_seconds": 0.045676,
+      "sys_seconds": 0.00695,
+      "cpu_seconds": 0.052626,
+      "max_rss_mb": 36.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/evaluation/problem_snap-loc-gowalla-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.080282,
+      "user_seconds": 0.04829,
+      "sys_seconds": 0.015149,
+      "cpu_seconds": 0.063439,
+      "max_rss_mb": 48.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/evaluation/problem_snap-loc-gowalla-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 50,
+        "seconds": 0.05,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.32
+          },
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.2
+          },
+          {
+            "function": "forest_run(Core&)",
+            "share": 0.12
+          },
+          {
+            "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+            "share": 0.1
+          },
+          {
+            "function": "forest_revive",
+            "share": 0.06
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.052626,
+      "speedup": 11.705240755520085
+    }
+  }
+}

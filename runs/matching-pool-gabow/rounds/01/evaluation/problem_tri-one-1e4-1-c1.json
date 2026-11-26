@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "tri-one-1e4-1-c1",
+  "started": "2026-11-25T18:26:28+01:00",
+  "ended": "2026-11-25T18:26:29+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 3750 edges",
+        "size": 3750,
+        "n": 7500,
+        "m": 9999
+      },
+      "seconds": 0.017607,
+      "user_seconds": 0.01099,
+      "sys_seconds": 0.003996,
+      "cpu_seconds": 0.014986,
+      "max_rss_mb": 7.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_tri-one-1e4-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.028933,
+      "user_seconds": 0.012194,
+      "sys_seconds": 0.012194,
+      "cpu_seconds": 0.024388,
+      "max_rss_mb": 14.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_tri-one-1e4-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 8,
+        "seconds": 0.008,
+        "top": [
+          {
+            "function": "(anonymous namespace)::number(char const*&, char const*)",
+            "share": 0.125
+          },
+          {
+            "function": "std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_inc_size(unsigned long)",
+            "share": 0.125
+          },
+          {
+            "function": "__write",
+            "share": 0.125
+          },
+          {
+            "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+            "share": 0.125
+          },
+          {
+            "function": "G_card_matching::augmentG(leda::list<leda::edge> const&)",
+            "share": 0.125
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.014986,
+      "speedup": null
+    }
+  }
+}

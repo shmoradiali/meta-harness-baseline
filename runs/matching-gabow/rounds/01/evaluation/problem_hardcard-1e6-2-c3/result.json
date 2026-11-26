@@ -1,0 +1,25 @@
+{
+  "id": "hardcard-1e6-2-c3",
+  "problem": "hardcard-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.376815,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.379026,
+  "cpu_seconds": 0.376815,
+  "max_rss_mb": 76.2,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 1062 edges",
+    "size": 1062,
+    "n": 2124,
+    "m": 1002528
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/evaluation/problem_hardcard-1e6-2-c3/solver-001"
+}

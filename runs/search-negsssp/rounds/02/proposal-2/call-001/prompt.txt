@@ -1,0 +1,13 @@
+The reviewer found that the program in src/ does not have the guarantee. Its reasons:
+
+Correctness: main.cpp, Graph::Graph, line 68 narrows n to int; vertex counts and indices elsewhere also use int. The guarantee imposes no signed-32-bit limit on n.
+
+For example, input `p sp 4294967297 0` followed by `n 1 s` describes a valid edgeless graph. The supplied executable parses n as 1 and outputs only `distances\n0\n`, omitting all 4294967296 unreachable nodes.
+
+Fix the narrowing and use sufficiently wide counts and indices throughout graph storage, heaps, and the restricted solver, with compatible arithmetic.
+
+Revise src/ and rationale.md, test the program again, and finish as before. The reviewer will check the new version.
+
+About this session:
+- /tmp/mh-searchnegsssp-b3ca3a17 is your temp folder; it is emptied when the session ends, so keep what matters in your working folder.
+- You can read only your working folder, your temp folder and the folders named above; you can write only your working folder and your temp folder.

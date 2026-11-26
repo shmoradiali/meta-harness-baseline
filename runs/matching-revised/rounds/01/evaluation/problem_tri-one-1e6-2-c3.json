@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "tri-one-1e6-2-c3",
+  "started": "2026-11-25T12:17:28+01:00",
+  "ended": "2026-11-25T12:20:09+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 375000 edges",
+        "size": 375000,
+        "n": 750000,
+        "m": 999999
+      },
+      "seconds": 159.871477,
+      "user_seconds": 153.993267,
+      "sys_seconds": 0.219956,
+      "cpu_seconds": 154.213223,
+      "max_rss_mb": 219.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/evaluation/problem_tri-one-1e6-2-c3/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 154.213223,
+      "speedup": null
+    }
+  }
+}

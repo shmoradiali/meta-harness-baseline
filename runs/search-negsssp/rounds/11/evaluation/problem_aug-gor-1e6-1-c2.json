@@ -1,0 +1,45 @@
+{
+  "status": "done",
+  "id": "aug-gor-1e6-1-c2",
+  "started": "2026-11-01T03:32:47+01:00",
+  "ended": "2026-11-01T03:32:48+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 111111,
+        "m": 999984,
+        "reachable": 111111
+      },
+      "seconds": 0.140824,
+      "user_seconds": 0.122283,
+      "sys_seconds": 0.016037,
+      "cpu_seconds": 0.13832,
+      "max_rss_mb": 34.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/11/evaluation/problem_aug-gor-1e6-1-c2/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.13832,
+      "speedup": 9.817813765182187
+    }
+  }
+}

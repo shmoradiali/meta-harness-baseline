@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "propose",
+  "step": "proposal",
+  "kind": "ask",
+  "round": 2,
+  "visit": 1,
+  "started": "2026-10-31T21:14:28+01:00",
+  "ended": "2026-10-31T21:29:43+01:00",
+  "outputs": {
+    "text": "Round 2 is ready: [build script](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/build.sh) and [six-part rationale](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md).\n\nAdded certified DAG potentials and SCC/diameter fallback improvements. Passed 249 fixtures, 3,000 differential tests, and 108 forced-fallback cases.\n\nThe local hard-RD test finished in 0.072 seconds; round 1 exceeded its 5-second local limit.",
+    "attempts": 1,
+    "failed_attempts": [],
+    "workspace": "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace",
+    "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/proposal",
+    "calls": 1,
+    "session": "01a19370-6b90-7cd0-8479-b2f7d0f31f28",
+    "model": "gpt-6.1-sol",
+    "effort": "max"
+  },
+  "warnings": 0,
+  "set": {
+    "harness_to_evaluate": "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src"
+  }
+}

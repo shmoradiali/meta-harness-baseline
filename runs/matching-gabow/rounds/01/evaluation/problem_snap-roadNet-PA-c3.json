@@ -1,0 +1,38 @@
+{
+  "status": "done",
+  "id": "snap-roadNet-PA-c3",
+  "started": "2026-11-25T12:05:28+01:00",
+  "ended": "2026-11-25T12:10:28+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "limit",
+      "correct": null,
+      "verdict": null,
+      "seconds": 300.019298,
+      "user_seconds": 290.333251,
+      "sys_seconds": 0.390919,
+      "cpu_seconds": 290.72417,
+      "max_rss_mb": 247.0,
+      "exit_code": null,
+      "signal": 9,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": "the program ran past its time limit (300 s)",
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/evaluation/problem_snap-roadNet-PA-c3/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "LIMIT_EXCEEDED",
+      "correct": false,
+      "score": 0,
+      "seconds": 300,
+      "speedup": null
+    }
+  }
+}

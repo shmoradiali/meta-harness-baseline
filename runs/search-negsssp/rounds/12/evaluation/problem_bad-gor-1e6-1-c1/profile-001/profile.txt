@@ -1,0 +1,117 @@
+Where solver's time went (gperftools: 60 samples, 0.060 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   20.00%    0.012 s  arc_tokens   main.cpp:115
+   16.67%    0.010 s  Graph::Graph(char const*)   main.cpp:255
+   11.67%    0.007 s  Output::integer(long)   main.cpp:316
+    8.33%    0.005 s  _mm_cvtsi128_si32(long long __vector(2))   emmintrin.h:230
+    6.67%    0.004 s  _ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_   stl_construct.h:110
+    5.00%    0.003 s  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)   main.cpp:113
+    5.00%    0.003 s  __munmap   ??:?
+    3.33%    0.002 s  _mm_sub_epi8(long long __vector(2), long long __vector(2))   emmintrin.h:1109
+    3.33%    0.002 s  _mm_maddubs_epi16(long long __vector(2), long long __vector(2))   tmmintrin.h:114
+    3.33%    0.002 s  void std::_Construct<long, long const&>(long*, long const&)   stl_construct.h:133
+    3.33%    0.002 s  main   main.cpp:593
+    3.33%    0.002 s  __write   ??:?
+    1.67%    0.001 s  std::vector<Raw, std::allocator<Raw> >::push_back(Raw const&)   stl_vector.h:1408
+    1.67%    0.001 s  _mm_extract_epi32(long long __vector(2), int)   smmintrin.h:450
+    1.67%    0.001 s  _mm256_sub_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:803
+    1.67%    0.001 s  _mm256_loadu_si256(long long __vector(4) const*)   avxintrin.h:873
+    1.67%    0.001 s  __nss_database_lookup   ??:?
+    1.67%    0.001 s  void std::_Construct<unsigned int, unsigned int const&>(unsigned int*, unsigned int const&)   stl_construct.h:133
+
+Total time by function (the function and everything it called):
+  100.00%    0.060 s  main   main.cpp:593
+  100.00%    0.060 s  __libc_init_first   ??:?
+  100.00%    0.060 s  __libc_start_main   ??:?
+  100.00%    0.060 s  _start   ??:?
+   75.00%    0.045 s  Graph::Graph(char const*)   main.cpp:255
+   53.33%    0.032 s  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)   main.cpp:113
+   41.67%    0.025 s  arc_tokens   main.cpp:115
+   16.67%    0.010 s  operator()   main.cpp:109
+   15.00%    0.009 s  Output::integer(long)   main.cpp:316
+   15.00%    0.009 s  Output::distances(Graph const&, std::vector<long, std::allocator<long> > const&)   main.cpp:325
+    8.33%    0.005 s  std::vector<Raw, std::allocator<Raw> >::push_back(Raw const&)   stl_vector.h:1408
+    8.33%    0.005 s  _mm_cvtsi128_si32(long long __vector(2))   emmintrin.h:230
+    6.67%    0.004 s  _ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_   stl_construct.h:110
+    6.67%    0.004 s  void std::allocator_traits<std::allocator<Raw> >::construct<Raw, Raw const&>(std::allocator<Raw>&, Raw*, Raw const&)   alloc_traits.h:716
+    5.00%    0.003 s  __munmap   ??:?
+    3.33%    0.002 s  _mm_sub_epi8(long long __vector(2), long long __vector(2))   emmintrin.h:1109
+    3.33%    0.002 s  _mm_maddubs_epi16(long long __vector(2), long long __vector(2))   tmmintrin.h:114
+    3.33%    0.002 s  void std::_Construct<long, long const&>(long*, long const&)   stl_construct.h:133
+    3.33%    0.002 s  long* std::__do_uninit_fill_n<long*, unsigned long, long>(long*, unsigned long, long const&)   stl_uninitialized.h:492
+    3.33%    0.002 s  long* std::uninitialized_fill_n<long*, unsigned long, long>(long*, unsigned long, long const&)   stl_uninitialized.h:595
+    3.33%    0.002 s  long* std::__uninitialized_fill_n_a<long*, unsigned long, long, long>(long*, unsigned long, long const&, std::allocator<long>&)   stl_uninitialized.h:778
+    3.33%    0.002 s  std::vector<long, std::allocator<long> >::_M_fill_initialize(unsigned long, long const&)   stl_vector.h:1990
+    3.33%    0.002 s  std::vector<long, std::allocator<long> >::vector(unsigned long, long const&, std::allocator<long> const&)   stl_vector.h:592
+    3.33%    0.002 s  std::vector<long, std::allocator<long> >::_M_fill_assign(unsigned long, long const&)   vector.tcc:282
+    3.33%    0.002 s  std::vector<long, std::allocator<long> >::assign(unsigned long, long const&)   stl_vector.h:866
+    3.33%    0.002 s  __libc_free   ??:?
+    3.33%    0.002 s  __write   ??:?
+    3.33%    0.002 s  _IO_file_write   ??:?
+    3.33%    0.002 s  _IO_file_xsputn   ??:?
+    3.33%    0.002 s  _IO_fwrite   ??:?
+    3.33%    0.002 s  Output::flush()   main.cpp:309
+    1.67%    0.001 s  _mm_extract_epi32(long long __vector(2), int)   smmintrin.h:450
+    1.67%    0.001 s  _mm256_sub_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:803
+    1.67%    0.001 s  _mm256_loadu_si256(long long __vector(4) const*)   avxintrin.h:873
+    1.67%    0.001 s  Input::~Input()   main.cpp:53
+    1.67%    0.001 s  __nss_database_lookup   ??:?
+    1.67%    0.001 s  unsigned int* std::uninitialized_copy<__gnu_cxx::__normal_iterator<unsigned int const*, std::vector<unsigned int, std::allocator<unsigned int> > >, unsigned int*>(__gnu_cxx::__normal_iterator<unsigned int const*, std::vector<unsigned int, std::allocator<unsigned int> > >, __gnu_cxx::__normal_iterator<unsigned int const*, std::vector<unsigned int, std::allocator<unsigned int> > >, unsigned int*)   stl_uninitialized.h:294
+    1.67%    0.001 s  unsigned int* std::__uninitialized_copy_a<__gnu_cxx::__normal_iterator<unsigned int const*, std::vector<unsigned int, std::allocator<unsigned int> > >, __gnu_cxx::__normal_iterator<unsigned int const*, std::vector<unsigned int, std::allocator<unsigned int> > >, unsigned int*, unsigned int>(__gnu_cxx::__normal_iterator<unsigned int const*, std::vector<unsigned int, std::allocator<unsigned int> > >, __gnu_cxx::__normal_iterator<unsigned int const*, std::vector<unsigned int, std::allocator<unsigned int> > >, unsigned int*, std::allocator<unsigned int>&)   stl_uninitialized.h:659
+    1.67%    0.001 s  std::vector<unsigned int, std::allocator<unsigned int> >::vector(std::vector<unsigned int, std::allocator<unsigned int> > const&)   stl_vector.h:626
+    1.67%    0.001 s  void std::_Construct<unsigned int, unsigned int const&>(unsigned int*, unsigned int const&)   stl_construct.h:133
+
+Self time by source line:
+    8.33%    0.005 s  emmintrin.h:230  _mm_cvtsi128_si32(long long __vector(2))
+    8.33%    0.005 s  main.cpp:299  Graph::Graph(char const*)
+    8.33%    0.005 s  main.cpp:314  Output::integer(long)
+    6.67%    0.004 s  main.cpp:93  arc_tokens
+    6.67%    0.004 s  stl_construct.h:110  _ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_
+    5.00%    0.003 s  ??:?  __munmap
+    3.33%    0.002 s  emmintrin.h:1109  _mm_sub_epi8(long long __vector(2), long long __vector(2))
+    3.33%    0.002 s  main.cpp:116  arc_tokens
+    3.33%    0.002 s  main.cpp:92  arc_tokens
+    3.33%    0.002 s  tmmintrin.h:114  _mm_maddubs_epi16(long long __vector(2), long long __vector(2))
+    3.33%    0.002 s  main.cpp:296  Graph::Graph(char const*)
+    3.33%    0.002 s  main.cpp:316  Output::integer(long)
+    3.33%    0.002 s  main.cpp:273  Graph::Graph(char const*)
+    3.33%    0.002 s  stl_construct.h:133  void std::_Construct<long, long const&>(long*, long const&)
+    3.33%    0.002 s  main.cpp:602  main
+    3.33%    0.002 s  ??:?  __write
+    1.67%    0.001 s  main.cpp:113  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)
+    1.67%    0.001 s  stl_vector.h:1408  std::vector<Raw, std::allocator<Raw> >::push_back(Raw const&)
+    1.67%    0.001 s  main.cpp:83  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)
+    1.67%    0.001 s  main.cpp:97  arc_tokens
+    1.67%    0.001 s  main.cpp:95  arc_tokens
+    1.67%    0.001 s  smmintrin.h:450  _mm_extract_epi32(long long __vector(2), int)
+    1.67%    0.001 s  main.cpp:115  arc_tokens
+    1.67%    0.001 s  avx2intrin.h:803  _mm256_sub_epi8(long long __vector(4), long long __vector(4))
+    1.67%    0.001 s  avxintrin.h:873  _mm256_loadu_si256(long long __vector(4) const*)
+    1.67%    0.001 s  main.cpp:83  arc_tokens
+    1.67%    0.001 s  main.cpp:216  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)
+    1.67%    0.001 s  main.cpp:275  Graph::Graph(char const*)
+    1.67%    0.001 s  ??:?  __nss_database_lookup
+    1.67%    0.001 s  stl_construct.h:133  void std::_Construct<unsigned int, unsigned int const&>(unsigned int*, unsigned int const&)
+
+Call paths (outermost first):
+   20.00%  main > Graph::Graph > Graph::read_simd > arc_tokens
+   16.67%  main > Graph::Graph
+   11.67%  main > Output::distances > Output::distances > Output::integer
+    8.33%  main > Graph::Graph > Graph::read_simd > arc_tokens > operator > _mm_cvtsi128_si32
+    6.67%  main > Graph::Graph > Graph::read_simd > std::vector<Raw, std::allocator<Raw> >::push_back > void std::allocator_traits<std::allocator<Raw> >::construct<Raw, Raw const&> > _ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_
+    3.33%  main > Graph::Graph > Graph::read_simd > arc_tokens > operator > _mm_sub_epi8
+    3.33%  main > Graph::Graph > Graph::read_simd > arc_tokens > operator > _mm_maddubs_epi16
+    3.33%  std::vector<long, std::allocator<long> >::_M_fill_assign > std::vector<long, std::allocator<long> >::_M_fill_assign > std::vector<long, std::allocator<long> >::vector > std::vector<long, std::allocator<long> >::_M_fill_initialize > long* std::__uninitialized_fill_n_a<long*, unsigned long, long, long> > long* std::uninitialized_fill_n<long*, unsigned long, long> > long* std::__do_uninit_fill_n<long*, unsigned long, long> > void std::_Construct<long, long const&>
+    3.33%  main
+    3.33%  Output::distances > Output::distances > Output::integer > Output::flush > _IO_fwrite > _IO_file_xsputn > _IO_file_write > __write
+    1.67%  main > Graph::Graph > Graph::read_simd > arc_tokens > Graph::read_simd
+    1.67%  main > Graph::Graph > Graph::read_simd > std::vector<Raw, std::allocator<Raw> >::push_back
+    1.67%  main > Graph::Graph > Graph::read_simd > Graph::read_simd
+    1.67%  main > Graph::Graph > Graph::read_simd > arc_tokens > operator > _mm_extract_epi32
+    1.67%  main > Graph::Graph > Graph::read_simd > arc_tokens > _mm256_sub_epi8
+    1.67%  main > Graph::Graph > Graph::read_simd > arc_tokens > _mm256_loadu_si256
+    1.67%  main > Graph::Graph > Graph::read_simd
+    1.67%  main > Graph::Graph > Input::~Input > __munmap
+    1.67%  main > Graph::Graph > std::vector<unsigned int, std::allocator<unsigned int> >::vector > unsigned int* std::__uninitialized_copy_a<__gnu_cxx::__normal_iterator<unsigned int const*, std::vector<unsigned int, std::allocator<unsigned int> > >, __gnu_cxx::__normal_iterator<unsigned int const*, std::vector<unsigned int, std::allocator<unsigned int> > >, unsigned int*, unsigned int> > unsigned int* std::uninitialized_copy<__gnu_cxx::__normal_iterator<unsigned int const*, std::vector<unsigned int, std::allocator<unsigned int> > >, unsigned int*> > __nss_database_lookup
+    1.67%  std::vector<unsigned int, std::allocator<unsigned int> >::_M_fill_assign > std::vector<unsigned int, std::allocator<unsigned int> >::_M_fill_assign > std::vector<unsigned int, std::allocator<unsigned int> >::vector > std::vector<unsigned int, std::allocator<unsigned int> >::_M_fill_initialize > unsigned int* std::__uninitialized_fill_n_a<unsigned int*, unsigned long, unsigned int, unsigned int> > unsigned int* std::uninitialized_fill_n<unsigned int*, unsigned long, unsigned int> > unsigned int* std::__do_uninit_fill_n<unsigned int*, unsigned long, unsigned int> > void std::_Construct<unsigned int, unsigned int const&>

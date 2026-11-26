@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "rand-d8-1e4-1-c2",
+  "started": "2026-11-25T18:24:47+01:00",
+  "ended": "2026-11-25T18:24:48+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 1249 edges",
+        "size": 1249,
+        "n": 2500,
+        "m": 10000
+      },
+      "seconds": 0.0068,
+      "user_seconds": 0.000978,
+      "sys_seconds": 0.003912,
+      "cpu_seconds": 0.00489,
+      "max_rss_mb": 7.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_rand-d8-1e4-1-c2/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.00489,
+      "speedup": null
+    }
+  }
+}

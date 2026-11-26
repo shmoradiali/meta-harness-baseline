@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "tri-three-1e5-2-c1",
+  "started": "2026-11-25T18:16:14+01:00",
+  "ended": "2026-11-25T18:16:16+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 25000 edges",
+        "size": 25000,
+        "n": 50001,
+        "m": 99999
+      },
+      "seconds": 0.441566,
+      "user_seconds": 0.420806,
+      "sys_seconds": 0.017949,
+      "cpu_seconds": 0.438755,
+      "max_rss_mb": 19.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_tri-three-1e5-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.450494,
+      "user_seconds": 0.425553,
+      "sys_seconds": 0.020073,
+      "cpu_seconds": 0.445626,
+      "max_rss_mb": 27.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_tri-three-1e5-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 428,
+        "seconds": 0.428,
+        "top": [
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.1472
+          },
+          {
+            "function": "G_card_matching_GR::phase_1()",
+            "share": 0.1005
+          },
+          {
+            "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+            "share": 0.0841
+          },
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+            "share": 0.0818
+          },
+          {
+            "function": "std::_List_const_iterator<leda::node>::operator++()",
+            "share": 0.0654
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.438755,
+      "speedup": null
+    }
+  }
+}

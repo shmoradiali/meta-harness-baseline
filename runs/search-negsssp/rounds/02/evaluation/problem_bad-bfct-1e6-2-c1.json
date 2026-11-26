@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "bad-bfct-1e6-2-c1",
+  "started": "2026-10-31T22:20:55+01:00",
+  "ended": "2026-10-31T22:20:57+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 799999,
+        "m": 999997,
+        "reachable": 799999
+      },
+      "seconds": 0.532516,
+      "user_seconds": 0.495534,
+      "sys_seconds": 0.034036,
+      "cpu_seconds": 0.52957,
+      "max_rss_mb": 56.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_bad-bfct-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.558924,
+      "user_seconds": 0.504938,
+      "sys_seconds": 0.048897,
+      "cpu_seconds": 0.553835,
+      "max_rss_mb": 64.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_bad-bfct-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 535,
+        "seconds": 0.535,
+        "top": [
+          {
+            "function": "main",
+            "share": 0.5664
+          },
+          {
+            "function": "std::vector<__int128, std::allocator<__int128> >::operator[](unsigned long)",
+            "share": 0.1009
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.086
+          },
+          {
+            "function": "Output::integer(__int128)",
+            "share": 0.0505
+          },
+          {
+            "function": "Natural::append_digit(unsigned int)",
+            "share": 0.0411
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.52957,
+      "speedup": 0.8875125101497441
+    }
+  }
+}

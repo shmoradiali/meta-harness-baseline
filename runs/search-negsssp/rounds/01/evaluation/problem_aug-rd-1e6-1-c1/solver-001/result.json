@@ -1,0 +1,20 @@
+{
+  "status": "limit",
+  "seconds": 300.021796,
+  "user_seconds": 299.484931,
+  "sys_seconds": 0.146981,
+  "cpu_seconds": 299.631912,
+  "max_rss_mb": 225.7,
+  "exit_code": null,
+  "signal": 9,
+  "processes": 1,
+  "cores": [
+    3
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/aug-rd-1e6-1.sp",
+  "profiled": false,
+  "error": "the program ran past its time limit (300 s)",
+  "output_bytes": 0
+}

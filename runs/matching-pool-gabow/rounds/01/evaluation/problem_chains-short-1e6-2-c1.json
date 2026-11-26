@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-short-1e6-2-c1",
+  "started": "2026-11-25T18:20:33+01:00",
+  "ended": "2026-11-25T18:20:35+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 133940 edges",
+        "size": 133940,
+        "n": 267881,
+        "m": 1000012
+      },
+      "seconds": 0.838302,
+      "user_seconds": 0.779382,
+      "sys_seconds": 0.056027,
+      "cpu_seconds": 0.835409,
+      "max_rss_mb": 91.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_chains-short-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.886078,
+      "user_seconds": 0.813372,
+      "sys_seconds": 0.069031,
+      "cpu_seconds": 0.882403,
+      "max_rss_mb": 99.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_chains-short-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 859,
+        "seconds": 0.859,
+        "top": [
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.1094
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.1048
+          },
+          {
+            "function": "G_card_matching::phase_1()",
+            "share": 0.0827
+          },
+          {
+            "function": "leda::graph::target(leda::edge) const",
+            "share": 0.0803
+          },
+          {
+            "function": "G_card_matching::find_aug_path(leda::node, leda::node)",
+            "share": 0.0489
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.835409,
+      "speedup": null
+    }
+  }
+}

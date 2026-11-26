@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.370301,
+  "user_seconds": 0.33449,
+  "sys_seconds": 0.030952,
+  "cpu_seconds": 0.365442,
+  "max_rss_mb": 44.8,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/planted-zero-1e6-1.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1834467,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 349,
+    "seconds": 0.349,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.3496
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.1375
+      },
+      {
+        "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+        "share": 0.086
+      },
+      {
+        "function": "bool bounded_ordered<4u, true, false, false, Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.0688
+      },
+      {
+        "function": "main",
+        "share": 0.0573
+      }
+    ]
+  }
+}

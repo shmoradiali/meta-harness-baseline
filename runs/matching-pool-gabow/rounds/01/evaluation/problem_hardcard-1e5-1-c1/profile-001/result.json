@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.036958,
+  "user_seconds": 0.016184,
+  "sys_seconds": 0.017195,
+  "cpu_seconds": 0.033379,
+  "max_rss_mb": 17.5,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e5-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 2593,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 17,
+    "seconds": 0.017,
+    "top": [
+      {
+        "function": "(anonymous namespace)::number(char const*&, char const*)",
+        "share": 0.1765
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.1176
+      },
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.1176
+      },
+      {
+        "function": "char* std::__do_uninit_copy<std::move_iterator<char*>, std::move_iterator<char*>, char*>(std::move_iterator<char*>, std::move_iterator<char*>, char*)",
+        "share": 0.0588
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::get()",
+        "share": 0.0588
+      }
+    ]
+  }
+}

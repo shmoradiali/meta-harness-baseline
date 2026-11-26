@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.177588,
+  "user_seconds": 0.124359,
+  "sys_seconds": 0.03842,
+  "cpu_seconds": 0.162779,
+  "max_rss_mb": 64.7,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    3
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/bad-bfct-1e6-1.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 6288891,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 152,
+    "seconds": 0.152,
+    "top": [
+      {
+        "function": "Output::integer(__int128)",
+        "share": 0.1908
+      },
+      {
+        "function": "Natural::append_digit(unsigned int)",
+        "share": 0.1382
+      },
+      {
+        "function": "Input::natural()",
+        "share": 0.1184
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1184
+      },
+      {
+        "function": "main",
+        "share": 0.0658
+      }
+    ]
+  }
+}

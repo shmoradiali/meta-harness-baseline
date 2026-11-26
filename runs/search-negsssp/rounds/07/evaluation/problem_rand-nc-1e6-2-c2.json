@@ -1,0 +1,47 @@
+{
+  "status": "done",
+  "id": "rand-nc-1e6-2-c2",
+  "started": "2026-11-01T01:02:02+01:00",
+  "ended": "2026-11-01T01:02:03+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "negative-cycle",
+        "reason": "",
+        "n": 200000,
+        "m": 1000000,
+        "reachable": 200000,
+        "cycle_nodes": 28,
+        "cycle_length": -6954
+      },
+      "seconds": 0.252512,
+      "user_seconds": 0.232873,
+      "sys_seconds": 0.017064,
+      "cpu_seconds": 0.249937,
+      "max_rss_mb": 46.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/evaluation/problem_rand-nc-1e6-2-c2/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.249937,
+      "speedup": 1.280322641305609
+    }
+  }
+}

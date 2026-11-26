@@ -1,0 +1,40 @@
+{
+  "status": "ok",
+  "seconds": 0.026913,
+  "user_seconds": 0.007971,
+  "sys_seconds": 0.007971,
+  "cpu_seconds": 0.015942,
+  "max_rss_mb": 19.7,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e5-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 438909,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 3,
+    "seconds": 0.003,
+    "top": [
+      {
+        "function": "run(int, char**)",
+        "share": 0.3333
+      },
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.3333
+      },
+      {
+        "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+        "share": 0.3333
+      }
+    ]
+  }
+}

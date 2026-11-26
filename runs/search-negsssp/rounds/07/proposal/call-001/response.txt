@@ -1,0 +1,5 @@
+Completed [Round 7 solver](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/main.cpp) and [rationale](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md).
+
+- Added integrated SCC-local solving and SIMD parsing; guaranteed fallback unchanged.
+- Build and all test suites passed, including 3,000 differential cases.
+- Local speedups over Round 6: **1.05× mixed**, **1.23× SCC**, **1.09× larger mixed**. Grid/DAG regressions are documented.

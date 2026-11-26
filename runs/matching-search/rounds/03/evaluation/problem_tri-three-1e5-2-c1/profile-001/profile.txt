@@ -1,0 +1,35 @@
+Where solver's time went (gperftools: 7 samples, 0.007 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   28.57%    0.002 s  run(int, char**)   solver.cpp:451
+   28.57%    0.002 s  ks_init(Core&)   core.h:173
+   14.29%    0.001 s  parse_avx2(char const*, unsigned long, Parsed&)   solver.cpp:403
+   14.29%    0.001 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:508
+   14.29%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+
+Total time by function (the function and everything it called):
+  100.00%    0.007 s  run(int, char**)   solver.cpp:451
+  100.00%    0.007 s  __libc_init_first   ??:?
+  100.00%    0.007 s  __libc_start_main   ??:?
+  100.00%    0.007 s  _start   ??:?
+   28.57%    0.002 s  parse_avx2(char const*, unsigned long, Parsed&)   solver.cpp:403
+   28.57%    0.002 s  ks_init(Core&)   core.h:173
+   28.57%    0.002 s  ks_init   core.h:448
+   14.29%    0.001 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:508
+   14.29%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+
+Self time by source line:
+   14.29%    0.001 s  solver.cpp:403  parse_avx2(char const*, unsigned long, Parsed&)
+   14.29%    0.001 s  solver.cpp:758  run(int, char**)
+   14.29%    0.001 s  solver.cpp:849  run(int, char**)
+   14.29%    0.001 s  solver.cpp:508  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)
+   14.29%    0.001 s  emmintrin.h:1157  _mm_madd_epi16(long long __vector(2), long long __vector(2))
+   14.29%    0.001 s  core.h:173  ks_init(Core&)
+   14.29%    0.001 s  core.h:174  ks_init(Core&)
+
+Call paths (outermost first):
+   28.57%  run
+   28.57%  run > ks_init > ks_init
+   14.29%  run > run > parse_avx2
+   14.29%  run > write_output
+   14.29%  run > run > parse_avx2 > _mm_madd_epi16

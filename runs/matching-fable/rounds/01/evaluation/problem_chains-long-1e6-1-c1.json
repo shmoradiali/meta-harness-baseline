@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-long-1e6-1-c1",
+  "started": "2026-11-25T15:14:46+01:00",
+  "ended": "2026-11-25T15:14:51+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 174676 edges",
+        "size": 174676,
+        "n": 349352,
+        "m": 1000013
+      },
+      "seconds": 0.130066,
+      "user_seconds": 0.075407,
+      "sys_seconds": 0.02545,
+      "cpu_seconds": 0.100857,
+      "max_rss_mb": 67.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-fable/rounds/01/evaluation/problem_chains-long-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.151671,
+      "user_seconds": 0.077876,
+      "sys_seconds": 0.037459,
+      "cpu_seconds": 0.115335,
+      "max_rss_mb": 75.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-fable/rounds/01/evaluation/problem_chains-long-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 97,
+        "seconds": 0.097,
+        "top": [
+          {
+            "function": "main",
+            "share": 0.1856
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.1649
+          },
+          {
+            "function": "parseNumber",
+            "share": 0.1134
+          },
+          {
+            "function": "void std::__new_allocator<int>::construct<int, int>(int*, int&&)",
+            "share": 0.0619
+          },
+          {
+            "function": "_IO_vfprintf",
+            "share": 0.0619
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.100857,
+      "speedup": null
+    }
+  }
+}

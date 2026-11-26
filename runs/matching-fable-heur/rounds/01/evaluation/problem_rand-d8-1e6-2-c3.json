@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "rand-d8-1e6-2-c3",
+  "started": "2026-11-25T15:30:20+01:00",
+  "ended": "2026-11-25T15:30:21+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 124955 edges",
+        "size": 124955,
+        "n": 250000,
+        "m": 1000000
+      },
+      "seconds": 0.298008,
+      "user_seconds": 0.186939,
+      "sys_seconds": 0.028908,
+      "cpu_seconds": 0.215847,
+      "max_rss_mb": 46.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        15
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-fable-heur/rounds/01/evaluation/problem_rand-d8-1e6-2-c3/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.215847,
+      "speedup": null
+    }
+  }
+}

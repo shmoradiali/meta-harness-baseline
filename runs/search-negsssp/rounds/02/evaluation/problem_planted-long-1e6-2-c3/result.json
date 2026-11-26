@@ -1,0 +1,28 @@
+{
+  "id": "planted-long-1e6-2-c3",
+  "problem": "planted-long-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 1.329655,
+  "speedup": 0.5452542200796446,
+  "base_seconds": 0.725,
+  "wall_seconds": 1.332642,
+  "cpu_seconds": 1.329655,
+  "max_rss_mb": 47.4,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "negative-cycle",
+    "reason": "",
+    "n": 250000,
+    "m": 1000000,
+    "reachable": 250000,
+    "cycle_nodes": 976,
+    "cycle_length": -1
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_planted-long-1e6-2-c3/solver-001"
+}

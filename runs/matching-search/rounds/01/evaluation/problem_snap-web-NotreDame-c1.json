@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-web-NotreDame-c1",
+  "started": "2026-11-26T14:31:01+01:00",
+  "ended": "2026-11-26T14:31:02+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 66160 edges",
+        "size": 66160,
+        "n": 325729,
+        "m": 1090108
+      },
+      "seconds": 0.052211,
+      "user_seconds": 0.036812,
+      "sys_seconds": 0.013929,
+      "cpu_seconds": 0.050741,
+      "max_rss_mb": 57.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_snap-web-NotreDame-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.087961,
+      "user_seconds": 0.027921,
+      "sys_seconds": 0.012963,
+      "cpu_seconds": 0.040884,
+      "max_rss_mb": 70.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_snap-web-NotreDame-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 33,
+        "seconds": 0.033,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.5152
+          },
+          {
+            "function": "ks_init",
+            "share": 0.1212
+          },
+          {
+            "function": "parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]",
+            "share": 0.0909
+          },
+          {
+            "function": "__blsr_u64(unsigned long long)",
+            "share": 0.0606
+          },
+          {
+            "function": "ks_dec",
+            "share": 0.0606
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.050741,
+      "speedup": 11.213811316292544
+    }
+  }
+}

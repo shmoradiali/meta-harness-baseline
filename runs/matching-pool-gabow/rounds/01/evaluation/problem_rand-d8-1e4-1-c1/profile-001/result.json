@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.027442,
+  "user_seconds": 0.009885,
+  "sys_seconds": 0.013839,
+  "cpu_seconds": 0.023724,
+  "max_rss_mb": 13.3,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e4-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 11398,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 6,
+    "seconds": 0.006,
+    "top": [
+      {
+        "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+        "share": 0.1667
+      },
+      {
+        "function": "leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+        "share": 0.1667
+      },
+      {
+        "function": "G_card_matching::solve(leda::node_array<int>&, int&, double, bool)",
+        "share": 0.1667
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.1667
+      },
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.1667
+      }
+    ]
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.049108,
+  "user_seconds": 0.031398,
+  "sys_seconds": 0.012154,
+  "cpu_seconds": 0.043552,
+  "max_rss_mb": 72.0,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-web-NotreDame.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 882896,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 35,
+    "seconds": 0.035,
+    "top": [
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.2571
+      },
+      {
+        "function": "run(int, char**)",
+        "share": 0.2
+      },
+      {
+        "function": "ks_rescue",
+        "share": 0.1714
+      },
+      {
+        "function": "parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]",
+        "share": 0.1429
+      },
+      {
+        "function": "forest_run(Core&)",
+        "share": 0.1143
+      }
+    ]
+  }
+}

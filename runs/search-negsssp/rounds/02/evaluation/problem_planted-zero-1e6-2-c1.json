@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "planted-zero-1e6-2-c1",
+  "started": "2026-10-31T22:21:02+01:00",
+  "ended": "2026-10-31T22:21:06+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 250000,
+        "m": 1000000,
+        "reachable": 250000
+      },
+      "seconds": 1.433973,
+      "user_seconds": 1.393969,
+      "sys_seconds": 0.036999,
+      "cpu_seconds": 1.430968,
+      "max_rss_mb": 47.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_planted-zero-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 1.454507,
+      "user_seconds": 1.41387,
+      "sys_seconds": 0.035996,
+      "cpu_seconds": 1.449866,
+      "max_rss_mb": 56.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_planted-zero-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 1430,
+        "seconds": 1.43,
+        "top": [
+          {
+            "function": "bounded_topological",
+            "share": 0.6259
+          },
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+            "share": 0.1503
+          },
+          {
+            "function": "main",
+            "share": 0.0301
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.0287
+          },
+          {
+            "function": "std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long) const",
+            "share": 0.0189
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 1.430968,
+      "speedup": 0.5723398426799201
+    }
+  }
+}

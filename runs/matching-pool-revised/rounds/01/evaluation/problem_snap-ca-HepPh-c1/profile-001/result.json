@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.089116,
+  "user_seconds": 0.062107,
+  "sys_seconds": 0.023039,
+  "cpu_seconds": 0.085146,
+  "max_rss_mb": 18.5,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-ca-HepPh.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 57226,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 68,
+    "seconds": 0.068,
+    "top": [
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.1765
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1176
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.0735
+      },
+      {
+        "function": "(anonymous namespace)::number(char const*&, char const*)",
+        "share": 0.0588
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.0588
+      }
+    ]
+  }
+}

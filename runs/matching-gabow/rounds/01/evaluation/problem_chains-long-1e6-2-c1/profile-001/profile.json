@@ -1,0 +1,915 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 32089,
+  "self": [
+    {
+      "function": "leda::graph::opposite(leda::edge, leda::node) const",
+      "samples": 4646,
+      "share": 0.1448,
+      "seconds": 4.646,
+      "where": "leda_shim.h:188"
+    },
+    {
+      "function": "leda::node_partition::root(int)",
+      "samples": 4411,
+      "share": 0.1375,
+      "seconds": 4.411,
+      "where": "leda_shim.h:274"
+    },
+    {
+      "function": "leda::graph::target(leda::edge) const",
+      "samples": 4014,
+      "share": 0.1251,
+      "seconds": 4.014,
+      "where": "leda_shim.h:185"
+    },
+    {
+      "function": "leda::cell_pool<24ul, 8ul>::get()",
+      "samples": 2244,
+      "share": 0.0699,
+      "seconds": 2.244,
+      "where": "leda_shim.h:58"
+    },
+    {
+      "function": "G_card_matching::phase_1()",
+      "samples": 1975,
+      "share": 0.0615,
+      "seconds": 1.975,
+      "where": "GabowBeautified.h:77"
+    },
+    {
+      "function": "G_card_matching::find_aug_path(leda::node, leda::node)",
+      "samples": 1218,
+      "share": 0.038,
+      "seconds": 1.218,
+      "where": "GabowBeautified.h:234"
+    },
+    {
+      "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+      "samples": 1112,
+      "share": 0.0347,
+      "seconds": 1.112,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "std::__cxx11::_List_base<leda::edge, leda::pool_allocator<leda::edge> >::_M_dec_size(unsigned long)",
+      "samples": 1097,
+      "share": 0.0342,
+      "seconds": 1.097,
+      "where": "stl_list.h:803"
+    },
+    {
+      "function": "G_card_matching::solve(leda::node_array<int>&, int&, double, bool)",
+      "samples": 959,
+      "share": 0.0299,
+      "seconds": 0.959,
+      "where": "GabowBeautified.h:547"
+    },
+    {
+      "function": "std::_List_const_iterator<leda::node>::operator++()",
+      "samples": 795,
+      "share": 0.0248,
+      "seconds": 0.795,
+      "where": "stl_list.h:700"
+    },
+    {
+      "function": "leda::graph::out_end(leda::node) const",
+      "samples": 755,
+      "share": 0.0235,
+      "seconds": 0.755,
+      "where": "leda_shim.h:197"
+    },
+    {
+      "function": "std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+      "samples": 755,
+      "share": 0.0235,
+      "seconds": 0.755,
+      "where": "stl_vector.h:1273"
+    },
+    {
+      "function": "G_card_matching::d(leda::node const&)",
+      "samples": 734,
+      "share": 0.0229,
+      "seconds": 0.734,
+      "where": "GabowBeautified.h:188"
+    },
+    {
+      "function": "G_card_matching::find_apHG(leda::node)",
+      "samples": 641,
+      "share": 0.02,
+      "seconds": 0.641,
+      "where": "GabowBeautified.h:354"
+    },
+    {
+      "function": "std::vector<leda::list<leda::node>, std::allocator<leda::list<leda::node> > >::operator[](unsigned long)",
+      "samples": 619,
+      "share": 0.0193,
+      "seconds": 0.619,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "leda::graph::inout_end(leda::node) const",
+      "samples": 616,
+      "share": 0.0192,
+      "seconds": 0.616,
+      "where": "leda_shim.h:199"
+    },
+    {
+      "function": "leda::graph::out_begin(leda::node) const",
+      "samples": 612,
+      "share": 0.0191,
+      "seconds": 0.612,
+      "where": "leda_shim.h:196"
+    },
+    {
+      "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long) const",
+      "samples": 599,
+      "share": 0.0187,
+      "seconds": 0.599,
+      "where": "stl_vector.h:1273"
+    },
+    {
+      "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+      "samples": 589,
+      "share": 0.0184,
+      "seconds": 0.589,
+      "where": "leda_shim.h:67"
+    },
+    {
+      "function": "std::__detail::_List_node_base::_M_hook(std::__detail::_List_node_base*)",
+      "samples": 461,
+      "share": 0.0144,
+      "seconds": 0.461,
+      "where": "list.cc:135"
+    },
+    {
+      "function": "std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()",
+      "samples": 407,
+      "share": 0.0127,
+      "seconds": 0.407,
+      "where": "list.tcc:76"
+    },
+    {
+      "function": "std::__detail::_List_node_base::_M_unhook()",
+      "samples": 384,
+      "share": 0.012,
+      "seconds": 0.384,
+      "where": "list.cc:144"
+    },
+    {
+      "function": "G_card_matching::scan_edge(leda::edge const&, leda::node const&)",
+      "samples": 355,
+      "share": 0.0111,
+      "seconds": 0.355,
+      "where": "GabowBeautified.h:196"
+    },
+    {
+      "function": "G_card_matching::phase_2()",
+      "samples": 315,
+      "share": 0.0098,
+      "seconds": 0.315,
+      "where": "GabowBeautified.h:309"
+    },
+    {
+      "function": "std::_List_iterator<leda::node>::operator++()",
+      "samples": 288,
+      "share": 0.009,
+      "seconds": 0.288,
+      "where": "stl_list.h:609"
+    },
+    {
+      "function": "std::vector<leda::node, std::allocator<leda::node> >::operator[](unsigned long)",
+      "samples": 189,
+      "share": 0.0059,
+      "seconds": 0.189,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+      "samples": 187,
+      "share": 0.0058,
+      "seconds": 0.187,
+      "where": "stl_construct.h:133"
+    },
+    {
+      "function": "void leda::node_partition::split<leda::list<leda::node> >(leda::list<leda::node> const&)",
+      "samples": 133,
+      "share": 0.0041,
+      "seconds": 0.133,
+      "where": "leda_shim.h:266"
+    },
+    {
+      "function": "std::_List_iterator<leda::node>::operator++(int)",
+      "samples": 121,
+      "share": 0.0038,
+      "seconds": 0.121,
+      "where": "stl_list.h:617"
+    },
+    {
+      "function": "std::__detail::_List_node_header::_M_init()",
+      "samples": 97,
+      "share": 0.003,
+      "seconds": 0.097,
+      "where": "stl_list.h:169"
+    },
+    {
+      "function": "std::vector<LABEL, std::allocator<LABEL> >::operator[](unsigned long)",
+      "samples": 91,
+      "share": 0.0028,
+      "seconds": 0.091,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "leda::node_partition::operator()(leda::node)",
+      "samples": 55,
+      "share": 0.0017,
+      "seconds": 0.055,
+      "where": "leda_shim.h:250"
+    },
+    {
+      "function": "simple_queue::delete_at_Delta(int const&)",
+      "samples": 51,
+      "share": 0.0016,
+      "seconds": 0.051,
+      "where": "GabowBeautified.h:22"
+    },
+    {
+      "function": "std::__cxx11::_List_base<leda::edge, leda::pool_allocator<leda::edge> >::_M_clear()",
+      "samples": 43,
+      "share": 0.0013,
+      "seconds": 0.043,
+      "where": "list.tcc:72"
+    },
+    {
+      "function": "std::vector<leda::edge, std::allocator<leda::edge> >::operator[](unsigned long)",
+      "samples": 37,
+      "share": 0.0012,
+      "seconds": 0.037,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "__nss_database_lookup",
+      "samples": 36,
+      "share": 0.0011,
+      "seconds": 0.036,
+      "where": "??:?"
+    },
+    {
+      "function": "leda::graph::source(leda::edge) const",
+      "samples": 30,
+      "share": 0.0009,
+      "seconds": 0.03,
+      "where": "leda_shim.h:184"
+    },
+    {
+      "function": "[solver]",
+      "samples": 28,
+      "share": 0.0009,
+      "seconds": 0.028,
+      "where": "??:0"
+    },
+    {
+      "function": "(anonymous namespace)::work(void*)",
+      "samples": 28,
+      "share": 0.0009,
+      "seconds": 0.028,
+      "where": "main.cpp:76"
+    },
+    {
+      "function": "std::vector<leda::list<leda::edge>, std::allocator<leda::list<leda::edge> > >::operator[](unsigned long)",
+      "samples": 26,
+      "share": 0.0008,
+      "seconds": 0.026,
+      "where": "stl_vector.h:1254"
+    }
+  ],
+  "total": [
+    {
+      "function": "(anonymous namespace)::work(void*)",
+      "samples": 30626,
+      "share": 0.9544,
+      "seconds": 30.626,
+      "where": "main.cpp:76"
+    },
+    {
+      "function": "pthread_condattr_setpshared",
+      "samples": 30616,
+      "share": 0.9541,
+      "seconds": 30.616,
+      "where": "??:?"
+    },
+    {
+      "function": "__clone",
+      "samples": 30605,
+      "share": 0.9538,
+      "seconds": 30.605,
+      "where": "??:?"
+    },
+    {
+      "function": "G_card_matching::solve(leda::node_array<int>&, int&, double, bool)",
+      "samples": 30449,
+      "share": 0.9489,
+      "seconds": 30.449,
+      "where": "GabowBeautified.h:547"
+    },
+    {
+      "function": "G_card_matching::phase_1()",
+      "samples": 20721,
+      "share": 0.6457,
+      "seconds": 20.721,
+      "where": "GabowBeautified.h:77"
+    },
+    {
+      "function": "G_card_matching::scan_edge(leda::edge const&, leda::node const&)",
+      "samples": 7310,
+      "share": 0.2278,
+      "seconds": 7.31,
+      "where": "GabowBeautified.h:196"
+    },
+    {
+      "function": "leda::node_partition::operator()(leda::node)",
+      "samples": 5518,
+      "share": 0.172,
+      "seconds": 5.518,
+      "where": "leda_shim.h:250"
+    },
+    {
+      "function": "leda::node_partition::root(int)",
+      "samples": 5447,
+      "share": 0.1697,
+      "seconds": 5.447,
+      "where": "leda_shim.h:274"
+    },
+    {
+      "function": "leda::graph::opposite(leda::edge, leda::node) const",
+      "samples": 4908,
+      "share": 0.1529,
+      "seconds": 4.908,
+      "where": "leda_shim.h:188"
+    },
+    {
+      "function": "leda::graph::target(leda::edge) const",
+      "samples": 4048,
+      "share": 0.1261,
+      "seconds": 4.048,
+      "where": "leda_shim.h:185"
+    },
+    {
+      "function": "G_card_matching::phase_2()",
+      "samples": 3927,
+      "share": 0.1224,
+      "seconds": 3.927,
+      "where": "GabowBeautified.h:309"
+    },
+    {
+      "function": "G_card_matching::find_aug_path(leda::node, leda::node)",
+      "samples": 3482,
+      "share": 0.1085,
+      "seconds": 3.482,
+      "where": "GabowBeautified.h:234"
+    },
+    {
+      "function": "G_card_matching::shrink_path(leda::node, leda::node, leda::node, leda::list<leda::node>&)",
+      "samples": 3428,
+      "share": 0.1068,
+      "seconds": 3.428,
+      "where": "GabowBeautified.h:223"
+    },
+    {
+      "function": "leda::cell_pool<24ul, 8ul>::get()",
+      "samples": 2258,
+      "share": 0.0704,
+      "seconds": 2.258,
+      "where": "leda_shim.h:58"
+    },
+    {
+      "function": "void std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::_M_insert<leda::edge const&>(std::_List_iterator<leda::edge>, leda::edge const&)",
+      "samples": 2218,
+      "share": 0.0691,
+      "seconds": 2.218,
+      "where": "stl_list.h:2472"
+    },
+    {
+      "function": "simple_queue::insert(leda::edge, int)",
+      "samples": 2202,
+      "share": 0.0686,
+      "seconds": 2.202,
+      "where": "GabowBeautified.h:16"
+    },
+    {
+      "function": "std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::push_back(leda::edge const&)",
+      "samples": 2188,
+      "share": 0.0682,
+      "seconds": 2.188,
+      "where": "stl_list.h:1804"
+    },
+    {
+      "function": "leda::list<leda::edge>::append(leda::edge const&)",
+      "samples": 2188,
+      "share": 0.0682,
+      "seconds": 2.188,
+      "where": "leda_shim.h:100"
+    },
+    {
+      "function": "std::_List_node<leda::edge>* std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::_M_create_node<leda::edge const&>(leda::edge const&)",
+      "samples": 2136,
+      "share": 0.0666,
+      "seconds": 2.136,
+      "where": "stl_list.h:1105"
+    },
+    {
+      "function": "leda::pool_allocator<std::_List_node<leda::edge> >::allocate(unsigned long)",
+      "samples": 2112,
+      "share": 0.0658,
+      "seconds": 2.112,
+      "where": "leda_shim.h:80"
+    },
+    {
+      "function": "std::allocator_traits<leda::pool_allocator<std::_List_node<leda::edge> > >::allocate(leda::pool_allocator<std::_List_node<leda::edge> >&, unsigned long)",
+      "samples": 2112,
+      "share": 0.0658,
+      "seconds": 2.112,
+      "where": "alloc_traits.h:385"
+    },
+    {
+      "function": "std::__allocated_ptr<leda::pool_allocator<std::_List_node<leda::edge> > > std::__allocate_guarded<leda::pool_allocator<std::_List_node<leda::edge> > >(leda::pool_allocator<std::_List_node<leda::edge> >&)",
+      "samples": 2112,
+      "share": 0.0658,
+      "seconds": 2.112,
+      "where": "allocated_ptr.h:103"
+    },
+    {
+      "function": "std::__allocated_obj<leda::pool_allocator<std::_List_node<leda::edge> > > std::__allocate_guarded_obj<leda::pool_allocator<std::_List_node<leda::edge> > >(leda::pool_allocator<std::_List_node<leda::edge> >&)",
+      "samples": 2112,
+      "share": 0.0658,
+      "seconds": 2.112,
+      "where": "allocated_ptr.h:137"
+    },
+    {
+      "function": "G_card_matching::find_apHG(leda::node)",
+      "samples": 1711,
+      "share": 0.0533,
+      "seconds": 1.711,
+      "where": "GabowBeautified.h:354"
+    },
+    {
+      "function": "simple_queue::delete_at_Delta(int const&)",
+      "samples": 1573,
+      "share": 0.049,
+      "seconds": 1.573,
+      "where": "GabowBeautified.h:22"
+    },
+    {
+      "function": "leda::list<leda::edge>::pop()",
+      "samples": 1501,
+      "share": 0.0468,
+      "seconds": 1.501,
+      "where": "leda_shim.h:105"
+    },
+    {
+      "function": "std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::_M_erase(std::_List_iterator<leda::edge>)",
+      "samples": 1500,
+      "share": 0.0467,
+      "seconds": 1.5,
+      "where": "stl_list.h:2483"
+    },
+    {
+      "function": "std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::pop_front()",
+      "samples": 1500,
+      "share": 0.0467,
+      "seconds": 1.5,
+      "where": "stl_list.h:1789"
+    },
+    {
+      "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+      "samples": 1112,
+      "share": 0.0347,
+      "seconds": 1.112,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "std::__cxx11::_List_base<leda::edge, leda::pool_allocator<leda::edge> >::_M_dec_size(unsigned long)",
+      "samples": 1097,
+      "share": 0.0342,
+      "seconds": 1.097,
+      "where": "stl_list.h:803"
+    },
+    {
+      "function": "G_card_matching::d(leda::node const&)",
+      "samples": 988,
+      "share": 0.0308,
+      "seconds": 0.988,
+      "where": "GabowBeautified.h:188"
+    },
+    {
+      "function": "void leda::node_partition::split<leda::list<leda::node> >(leda::list<leda::node> const&)",
+      "samples": 928,
+      "share": 0.0289,
+      "seconds": 0.928,
+      "where": "leda_shim.h:266"
+    },
+    {
+      "function": "std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::clear()",
+      "samples": 925,
+      "share": 0.0288,
+      "seconds": 0.925,
+      "where": "stl_list.h:2084"
+    },
+    {
+      "function": "leda::list<leda::node>::clear()",
+      "samples": 925,
+      "share": 0.0288,
+      "seconds": 0.925,
+      "where": "leda_shim.h:108"
+    },
+    {
+      "function": "std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()",
+      "samples": 886,
+      "share": 0.0276,
+      "seconds": 0.886,
+      "where": "list.tcc:76"
+    },
+    {
+      "function": "std::_List_const_iterator<leda::node>::operator++()",
+      "samples": 795,
+      "share": 0.0248,
+      "seconds": 0.795,
+      "where": "stl_list.h:700"
+    },
+    {
+      "function": "void std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::_M_insert<leda::node const&>(std::_List_iterator<leda::node>, leda::node const&)",
+      "samples": 758,
+      "share": 0.0236,
+      "seconds": 0.758,
+      "where": "stl_list.h:2472"
+    },
+    {
+      "function": "leda::graph::out_end(leda::node) const",
+      "samples": 755,
+      "share": 0.0235,
+      "seconds": 0.755,
+      "where": "leda_shim.h:197"
+    },
+    {
+      "function": "std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+      "samples": 755,
+      "share": 0.0235,
+      "seconds": 0.755,
+      "where": "stl_vector.h:1273"
+    },
+    {
+      "function": "leda::node_array<leda::list<leda::node> >::operator[](leda::node)",
+      "samples": 623,
+      "share": 0.0194,
+      "seconds": 0.623,
+      "where": "leda_shim.h:218"
+    }
+  ],
+  "lines": [
+    {
+      "line": "leda_shim.h:188  leda::graph::opposite(leda::edge, leda::node) const",
+      "samples": 4607,
+      "share": 0.1436,
+      "seconds": 4.607
+    },
+    {
+      "line": "leda_shim.h:185  leda::graph::target(leda::edge) const",
+      "samples": 4014,
+      "share": 0.1251,
+      "seconds": 4.014
+    },
+    {
+      "line": "leda_shim.h:274  leda::node_partition::root(int)",
+      "samples": 2473,
+      "share": 0.0771,
+      "seconds": 2.473
+    },
+    {
+      "line": "leda_shim.h:62  leda::cell_pool<24ul, 8ul>::get()",
+      "samples": 2122,
+      "share": 0.0661,
+      "seconds": 2.122
+    },
+    {
+      "line": "leda_shim.h:273  leda::node_partition::root(int)",
+      "samples": 1643,
+      "share": 0.0512,
+      "seconds": 1.643
+    },
+    {
+      "line": "stl_vector.h:1254  std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+      "samples": 1109,
+      "share": 0.0346,
+      "seconds": 1.109
+    },
+    {
+      "line": "stl_list.h:803  std::__cxx11::_List_base<leda::edge, leda::pool_allocator<leda::edge> >::_M_dec_size(unsigned long)",
+      "samples": 1097,
+      "share": 0.0342,
+      "seconds": 1.097
+    },
+    {
+      "line": "stl_list.h:700  std::_List_const_iterator<leda::node>::operator++()",
+      "samples": 795,
+      "share": 0.0248,
+      "seconds": 0.795
+    },
+    {
+      "line": "leda_shim.h:197  leda::graph::out_end(leda::node) const",
+      "samples": 755,
+      "share": 0.0235,
+      "seconds": 0.755
+    },
+    {
+      "line": "stl_vector.h:1273  std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+      "samples": 755,
+      "share": 0.0235,
+      "seconds": 0.755
+    },
+    {
+      "line": "GabowBeautified.h:247  G_card_matching::find_aug_path(leda::node, leda::node)",
+      "samples": 677,
+      "share": 0.0211,
+      "seconds": 0.677
+    },
+    {
+      "line": "stl_vector.h:1254  std::vector<leda::list<leda::node>, std::allocator<leda::list<leda::node> > >::operator[](unsigned long)",
+      "samples": 619,
+      "share": 0.0193,
+      "seconds": 0.619
+    },
+    {
+      "line": "leda_shim.h:199  leda::graph::inout_end(leda::node) const",
+      "samples": 616,
+      "share": 0.0192,
+      "seconds": 0.616
+    },
+    {
+      "line": "leda_shim.h:196  leda::graph::out_begin(leda::node) const",
+      "samples": 612,
+      "share": 0.0191,
+      "seconds": 0.612
+    },
+    {
+      "line": "stl_vector.h:1273  std::vector<int, std::allocator<int> >::operator[](unsigned long) const",
+      "samples": 599,
+      "share": 0.0187,
+      "seconds": 0.599
+    },
+    {
+      "line": "GabowBeautified.h:157  G_card_matching::phase_1()",
+      "samples": 598,
+      "share": 0.0186,
+      "seconds": 0.598
+    },
+    {
+      "line": "GabowBeautified.h:573  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)",
+      "samples": 585,
+      "share": 0.0182,
+      "seconds": 0.585
+    },
+    {
+      "line": "leda_shim.h:67  leda::cell_pool<24ul, 8ul>::put(void*)",
+      "samples": 570,
+      "share": 0.0178,
+      "seconds": 0.57
+    },
+    {
+      "line": "GabowBeautified.h:341  G_card_matching::find_apHG(leda::node)",
+      "samples": 456,
+      "share": 0.0142,
+      "seconds": 0.456
+    },
+    {
+      "line": "GabowBeautified.h:188  G_card_matching::d(leda::node const&)",
+      "samples": 443,
+      "share": 0.0138,
+      "seconds": 0.443
+    },
+    {
+      "line": "list.tcc:72  std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()",
+      "samples": 405,
+      "share": 0.0126,
+      "seconds": 0.405
+    },
+    {
+      "line": "GabowBeautified.h:162  G_card_matching::phase_1()",
+      "samples": 380,
+      "share": 0.0118,
+      "seconds": 0.38
+    },
+    {
+      "line": "list.cc:132  std::__detail::_List_node_base::_M_hook(std::__detail::_List_node_base*)",
+      "samples": 371,
+      "share": 0.0116,
+      "seconds": 0.371
+    },
+    {
+      "line": "GabowBeautified.h:196  G_card_matching::scan_edge(leda::edge const&, leda::node const&)",
+      "samples": 320,
+      "share": 0.01,
+      "seconds": 0.32
+    },
+    {
+      "line": "leda_shim.h:275  leda::node_partition::root(int)",
+      "samples": 295,
+      "share": 0.0092,
+      "seconds": 0.295
+    },
+    {
+      "line": "stl_list.h:609  std::_List_iterator<leda::node>::operator++()",
+      "samples": 288,
+      "share": 0.009,
+      "seconds": 0.288
+    },
+    {
+      "line": "GabowBeautified.h:83  G_card_matching::phase_1()",
+      "samples": 226,
+      "share": 0.007,
+      "seconds": 0.226
+    },
+    {
+      "line": "list.cc:142  std::__detail::_List_node_base::_M_unhook()",
+      "samples": 226,
+      "share": 0.007,
+      "seconds": 0.226
+    },
+    {
+      "line": "GabowBeautified.h:236  G_card_matching::find_aug_path(leda::node, leda::node)",
+      "samples": 225,
+      "share": 0.007,
+      "seconds": 0.225
+    },
+    {
+      "line": "GabowBeautified.h:190  G_card_matching::d(leda::node const&)",
+      "samples": 199,
+      "share": 0.0062,
+      "seconds": 0.199
+    },
+    {
+      "line": "stl_vector.h:1254  std::vector<leda::node, std::allocator<leda::node> >::operator[](unsigned long)",
+      "samples": 189,
+      "share": 0.0059,
+      "seconds": 0.189
+    },
+    {
+      "line": "stl_construct.h:133  void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+      "samples": 187,
+      "share": 0.0058,
+      "seconds": 0.187
+    },
+    {
+      "line": "GabowBeautified.h:316  G_card_matching::phase_2()",
+      "samples": 169,
+      "share": 0.0053,
+      "seconds": 0.169
+    },
+    {
+      "line": "GabowBeautified.h:559  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)",
+      "samples": 164,
+      "share": 0.0051,
+      "seconds": 0.164
+    },
+    {
+      "line": "GabowBeautified.h:263  G_card_matching::find_aug_path(leda::node, leda::node)",
+      "samples": 160,
+      "share": 0.005,
+      "seconds": 0.16
+    },
+    {
+      "line": "GabowBeautified.h:161  G_card_matching::phase_1()",
+      "samples": 132,
+      "share": 0.0041,
+      "seconds": 0.132
+    },
+    {
+      "line": "list.cc:145  std::__detail::_List_node_base::_M_unhook()",
+      "samples": 123,
+      "share": 0.0038,
+      "seconds": 0.123
+    },
+    {
+      "line": "leda_shim.h:56  leda::cell_pool<24ul, 8ul>::get()",
+      "samples": 121,
+      "share": 0.0038,
+      "seconds": 0.121
+    },
+    {
+      "line": "GabowBeautified.h:314  G_card_matching::phase_2()",
+      "samples": 121,
+      "share": 0.0038,
+      "seconds": 0.121
+    },
+    {
+      "line": "stl_list.h:617  std::_List_iterator<leda::node>::operator++(int)",
+      "samples": 120,
+      "share": 0.0037,
+      "seconds": 0.12
+    }
+  ],
+  "paths": [
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > leda::graph::target",
+      "samples": 2985,
+      "share": 0.093
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > leda::node_partition::operator > leda::node_partition::root",
+      "samples": 2381,
+      "share": 0.0742
+    },
+    {
+      "path": "std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::push_back > void std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::_M_insert<leda::edge const&> > std::_List_node<leda::edge>* std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::_M_create_node<leda::edge const&> > std::__allocated_obj<leda::pool_allocator<std::_List_node<leda::edge> > > std::__allocate_guarded_obj<leda::pool_allocator<std::_List_node<leda::edge> > > > std::__allocated_ptr<leda::pool_allocator<std::_List_node<leda::edge> > > std::__allocate_guarded<leda::pool_allocator<std::_List_node<leda::edge> > > > std::allocator_traits<leda::pool_allocator<std::_List_node<leda::edge> > >::allocate > leda::pool_allocator<std::_List_node<leda::edge> >::allocate > leda::cell_pool<24ul, 8ul>::get",
+      "samples": 2098,
+      "share": 0.0654
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1",
+      "samples": 1975,
+      "share": 0.0615
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > G_card_matching::scan_edge > leda::graph::opposite",
+      "samples": 1802,
+      "share": 0.0562
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > G_card_matching::shrink_path > G_card_matching::scan_edge > leda::graph::opposite",
+      "samples": 1582,
+      "share": 0.0493
+    },
+    {
+      "path": "G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path",
+      "samples": 1215,
+      "share": 0.0379
+    },
+    {
+      "path": "(anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > simple_queue::delete_at_Delta > leda::list<leda::edge>::pop > std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::pop_front > std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::_M_erase > std::__cxx11::_List_base<leda::edge, leda::pool_allocator<leda::edge> >::_M_dec_size",
+      "samples": 1097,
+      "share": 0.0342
+    },
+    {
+      "path": "G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > leda::graph::opposite",
+      "samples": 1030,
+      "share": 0.0321
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > leda::graph::target",
+      "samples": 1026,
+      "share": 0.032
+    },
+    {
+      "path": "G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > leda::node_partition::operator > leda::node_partition::root",
+      "samples": 961,
+      "share": 0.0299
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve",
+      "samples": 959,
+      "share": 0.0299
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > void leda::node_partition::split<leda::list<leda::node> > > std::_List_const_iterator<leda::node>::operator++",
+      "samples": 766,
+      "share": 0.0239
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > leda::node_partition::operator > leda::node_partition::root > std::vector<int, std::allocator<int> >::operator[]",
+      "samples": 598,
+      "share": 0.0186
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > leda::graph::out_begin",
+      "samples": 568,
+      "share": 0.0177
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > leda::graph::out_end",
+      "samples": 550,
+      "share": 0.0171
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > G_card_matching::d",
+      "samples": 505,
+      "share": 0.0157
+    },
+    {
+      "path": "leda::list<leda::node>::clear > std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::clear > std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear > std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_destroy_node > std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_put_node > std::allocator_traits<leda::pool_allocator<std::_List_node<leda::node> > >::deallocate > leda::pool_allocator<std::_List_node<leda::node> >::deallocate > leda::cell_pool<24ul, 8ul>::put",
+      "samples": 446,
+      "share": 0.0139
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > leda::graph::source > std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[]",
+      "samples": 435,
+      "share": 0.0136
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_2 > leda::node_partition::operator > leda::node_partition::root",
+      "samples": 422,
+      "share": 0.0132
+    }
+  ],
+  "seconds": 32.089,
+  "sample_seconds": 0.001
+}

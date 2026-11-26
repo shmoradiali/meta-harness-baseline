@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 1.454507,
+  "user_seconds": 1.41387,
+  "sys_seconds": 0.035996,
+  "cpu_seconds": 1.449866,
+  "max_rss_mb": 56.2,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/planted-zero-1e6-2.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1871303,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 1430,
+    "seconds": 1.43,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.6259
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+        "share": 0.1503
+      },
+      {
+        "function": "main",
+        "share": 0.0301
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.0287
+      },
+      {
+        "function": "std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long) const",
+        "share": 0.0189
+      }
+    ]
+  }
+}

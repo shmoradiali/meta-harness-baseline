@@ -1,0 +1,28 @@
+{
+  "status": "ok",
+  "seconds": 1.049428,
+  "user_seconds": 0.725463,
+  "sys_seconds": 0.048364,
+  "cpu_seconds": 0.773827,
+  "max_rss_mb": 78.0,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching/snap-web-NotreDame.edge",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 879666,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 66160 edges",
+    "size": 66160,
+    "n": 325729,
+    "m": 1090108
+  },
+  "correct": true
+}

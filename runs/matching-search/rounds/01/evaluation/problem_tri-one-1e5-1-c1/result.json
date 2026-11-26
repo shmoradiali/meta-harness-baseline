@@ -1,0 +1,44 @@
+{
+  "id": "tri-one-1e5-1-c1",
+  "problem": "tri-one-1e5-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.006417,
+  "speedup": 4.986753934860527,
+  "base_seconds": 0.032,
+  "wall_seconds": 0.007925,
+  "cpu_seconds": 0.006417,
+  "max_rss_mb": 7.4,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 37500 edges",
+    "size": 37500,
+    "n": 75000,
+    "m": 99999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 8,
+    "seconds": 0.008,
+    "top": [
+      {
+        "function": "run(int, char**)",
+        "share": 0.5
+      },
+      {
+        "function": "ks_init",
+        "share": 0.25
+      },
+      {
+        "function": "parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]",
+        "share": 0.25
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_tri-one-1e5-1-c1/solver-001"
+}

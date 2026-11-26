@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.111189,
+  "user_seconds": 0.080342,
+  "sys_seconds": 0.026111,
+  "cpu_seconds": 0.106453,
+  "max_rss_mb": 55.1,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/grid-nhard-1e6-1.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1221740,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 90,
+    "seconds": 0.09,
+    "top": [
+      {
+        "function": "bool certified_full_scc<true, Graph>(Graph const&, FullSCCData const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.1778
+      },
+      {
+        "function": "arc_tokens_general",
+        "share": 0.1333
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.1
+      },
+      {
+        "function": "Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)",
+        "share": 0.0889
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.0778
+      }
+    ]
+  }
+}

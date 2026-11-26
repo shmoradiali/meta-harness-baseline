@@ -1,0 +1,91 @@
+{
+  "status": "done",
+  "id": "planted-long-1e6-1-c1",
+  "started": "2026-11-01T01:01:57+01:00",
+  "ended": "2026-11-01T01:01:59+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "negative-cycle",
+        "reason": "",
+        "n": 250000,
+        "m": 1000000,
+        "reachable": 250000,
+        "cycle_nodes": 976,
+        "cycle_length": -1
+      },
+      "seconds": 0.580431,
+      "user_seconds": 0.55272,
+      "sys_seconds": 0.024987,
+      "cpu_seconds": 0.577707,
+      "max_rss_mb": 36.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/evaluation/problem_planted-long-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.601222,
+      "user_seconds": 0.565827,
+      "sys_seconds": 0.03199,
+      "cpu_seconds": 0.597817,
+      "max_rss_mb": 44.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/evaluation/problem_planted-long-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 581,
+        "seconds": 0.581,
+        "top": [
+          {
+            "function": "bounded_topological",
+            "share": 0.475
+          },
+          {
+            "function": "operator()",
+            "share": 0.1188
+          },
+          {
+            "function": "main",
+            "share": 0.1033
+          },
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.0843
+          },
+          {
+            "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+            "share": 0.0602
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.577707,
+      "speedup": 1.142447642143855
+    }
+  }
+}

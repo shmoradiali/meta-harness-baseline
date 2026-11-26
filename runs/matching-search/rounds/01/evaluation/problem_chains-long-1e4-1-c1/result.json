@@ -1,0 +1,30 @@
+{
+  "id": "chains-long-1e4-1-c1",
+  "problem": "chains-long-1e4-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.002853,
+  "speedup": 4.206098843322818,
+  "base_seconds": 0.012,
+  "wall_seconds": 0.005679,
+  "cpu_seconds": 0.002853,
+  "max_rss_mb": 7.5,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 1815 edges",
+    "size": 1815,
+    "n": 3630,
+    "m": 10062
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 1,
+    "seconds": 0.001
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_chains-long-1e4-1-c1/solver-001"
+}

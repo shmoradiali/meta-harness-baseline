@@ -1,0 +1,68 @@
+Where solver's time went (gperftools: 7 samples, 0.007 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   28.57%    0.002 s  __nss_database_lookup   ??:?
+   14.29%    0.001 s  std::__detail::_List_node_base::_M_unhook()   list.cc:144
+   14.29%    0.001 s  leda::cell_pool<24ul, 8ul>::put(void*)   leda_shim.h:67
+   14.29%    0.001 s  std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()   list.tcc:72
+   14.29%    0.001 s  void std::__fill_a1<LABEL*, LABEL>(LABEL*, LABEL*, LABEL const&)   stl_algobase.h:922
+   14.29%    0.001 s  LABEL* std::__do_uninit_fill_n<LABEL*, unsigned long, LABEL>(LABEL*, unsigned long, LABEL const&)   stl_uninitialized.h:491
+
+Total time by function (the function and everything it called):
+  100.00%    0.007 s  (anonymous namespace)::work(void*)   main.cpp:91
+  100.00%    0.007 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.007 s  __clone   ??:?
+   57.14%    0.004 s  G_card_matching_GR::solve(leda::node_array<int>&, int&, double, bool)   GabowRevised.h:605
+   42.86%    0.003 s  G_card_matching_GR::phase_1()   GabowRevised.h:205
+   28.57%    0.002 s  __nss_database_lookup   ??:?
+   14.29%    0.001 s  std::__detail::_List_node_base::_M_unhook()   list.cc:144
+   14.29%    0.001 s  std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::_M_erase(std::_List_iterator<leda::node>)   stl_list.h:2484
+   14.29%    0.001 s  std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::pop_front()   stl_list.h:1789
+   14.29%    0.001 s  leda::list<leda::node>::pop()   leda_shim.h:105
+   14.29%    0.001 s  leda::cell_pool<24ul, 8ul>::put(void*)   leda_shim.h:67
+   14.29%    0.001 s  leda::cell_pool<24ul, 8ul>::get()   leda_shim.h:58
+   14.29%    0.001 s  leda::pool_allocator<std::_List_node<leda::node> >::allocate(unsigned long)   leda_shim.h:80
+   14.29%    0.001 s  std::allocator_traits<leda::pool_allocator<std::_List_node<leda::node> > >::allocate(leda::pool_allocator<std::_List_node<leda::node> >&, unsigned long)   alloc_traits.h:385
+   14.29%    0.001 s  std::__allocated_ptr<leda::pool_allocator<std::_List_node<leda::node> > > std::__allocate_guarded<leda::pool_allocator<std::_List_node<leda::node> > >(leda::pool_allocator<std::_List_node<leda::node> >&)   allocated_ptr.h:103
+   14.29%    0.001 s  std::__allocated_obj<leda::pool_allocator<std::_List_node<leda::node> > > std::__allocate_guarded_obj<leda::pool_allocator<std::_List_node<leda::node> > >(leda::pool_allocator<std::_List_node<leda::node> >&)   allocated_ptr.h:137
+   14.29%    0.001 s  std::_List_node<leda::node>* std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::_M_create_node<leda::node const&>(leda::node const&)   stl_list.h:1105
+   14.29%    0.001 s  void std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::_M_insert<leda::node const&>(std::_List_iterator<leda::node>, leda::node const&)   stl_list.h:2472
+   14.29%    0.001 s  std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::push_back(leda::node const&)   stl_list.h:1804
+   14.29%    0.001 s  leda::list<leda::node>::append(leda::node const&)   leda_shim.h:100
+   14.29%    0.001 s  leda::graph::all_nodes() const   leda_shim.h:193
+   14.29%    0.001 s  std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()   list.tcc:72
+   14.29%    0.001 s  std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::~_List_base()   stl_list.h:899
+   14.29%    0.001 s  std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::~list()   stl_list.h:1290
+   14.29%    0.001 s  leda::list<leda::node>::~list()   leda_shim.h:96
+   14.29%    0.001 s  void std::__fill_a1<LABEL*, LABEL>(LABEL*, LABEL*, LABEL const&)   stl_algobase.h:922
+   14.29%    0.001 s  void std::__fill_a<LABEL*, LABEL>(LABEL*, LABEL*, LABEL const&)   stl_algobase.h:977
+   14.29%    0.001 s  LABEL* std::__fill_n_a<LABEL*, unsigned long, LABEL>(LABEL*, unsigned long, LABEL const&, std::random_access_iterator_tag)   stl_algobase.h:1154
+   14.29%    0.001 s  LABEL* std::fill_n<LABEL*, unsigned long, LABEL>(LABEL*, unsigned long, LABEL const&)   stl_algobase.h:1184
+   14.29%    0.001 s  std::vector<LABEL, std::allocator<LABEL> >::_M_fill_assign(unsigned long, LABEL const&)   vector.tcc:296
+   14.29%    0.001 s  std::vector<LABEL, std::allocator<LABEL> >::assign(unsigned long, LABEL const&)   stl_vector.h:866
+   14.29%    0.001 s  leda::node_array<LABEL>::init(leda::graph const&, LABEL const&)   leda_shim.h:217
+   14.29%    0.001 s  G_card_matching_GR::phase_2()   GabowRevised.h:330
+   14.29%    0.001 s  void std::_Construct<int, int const&>(int*, int const&)   stl_construct.h:133
+   14.29%    0.001 s  int* std::__do_uninit_fill_n<int*, unsigned long, int>(int*, unsigned long, int const&)   stl_uninitialized.h:492
+   14.29%    0.001 s  int* std::uninitialized_fill_n<int*, unsigned long, int>(int*, unsigned long, int const&)   stl_uninitialized.h:595
+   14.29%    0.001 s  int* std::__uninitialized_fill_n_a<int*, unsigned long, int, int>(int*, unsigned long, int const&, std::allocator<int>&)   stl_uninitialized.h:778
+   14.29%    0.001 s  std::vector<int, std::allocator<int> >::_M_fill_initialize(unsigned long, int const&)   stl_vector.h:1990
+   14.29%    0.001 s  std::vector<int, std::allocator<int> >::vector(unsigned long, int const&, std::allocator<int> const&)   stl_vector.h:592
+   14.29%    0.001 s  std::vector<int, std::allocator<int> >::_M_fill_assign(unsigned long, int const&)   vector.tcc:282
+
+Self time by source line:
+   28.57%    0.002 s  ??:?  __nss_database_lookup
+   14.29%    0.001 s  list.cc:144  std::__detail::_List_node_base::_M_unhook()
+   14.29%    0.001 s  leda_shim.h:67  leda::cell_pool<24ul, 8ul>::put(void*)
+   14.29%    0.001 s  list.tcc:72  std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()
+   14.29%    0.001 s  stl_algobase.h:922  void std::__fill_a1<LABEL*, LABEL>(LABEL*, LABEL*, LABEL const&)
+   14.29%    0.001 s  stl_uninitialized.h:491  LABEL* std::__do_uninit_fill_n<LABEL*, unsigned long, LABEL>(LABEL*, unsigned long, LABEL const&)
+
+Call paths (outermost first):
+   14.29%  pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching_GR::solve > G_card_matching_GR::phase_1 > leda::list<leda::node>::pop > std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::pop_front > std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::_M_erase > std::__detail::_List_node_base::_M_unhook
+   14.29%  void std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::_M_insert<leda::node const&> > std::_List_node<leda::node>* std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::_M_create_node<leda::node const&> > std::__allocated_obj<leda::pool_allocator<std::_List_node<leda::node> > > std::__allocate_guarded_obj<leda::pool_allocator<std::_List_node<leda::node> > > > std::__allocated_ptr<leda::pool_allocator<std::_List_node<leda::node> > > std::__allocate_guarded<leda::pool_allocator<std::_List_node<leda::node> > > > std::allocator_traits<leda::pool_allocator<std::_List_node<leda::node> > >::allocate > leda::pool_allocator<std::_List_node<leda::node> >::allocate > leda::cell_pool<24ul, 8ul>::get > leda::cell_pool<24ul, 8ul>::put
+   14.29%  pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching_GR::solve > G_card_matching_GR::phase_1 > leda::list<leda::node>::~list > std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::~list > std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::~_List_base > std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear
+   14.29%  G_card_matching_GR::phase_2 > leda::node_array<LABEL>::init > std::vector<LABEL, std::allocator<LABEL> >::assign > std::vector<LABEL, std::allocator<LABEL> >::_M_fill_assign > LABEL* std::fill_n<LABEL*, unsigned long, LABEL> > LABEL* std::__fill_n_a<LABEL*, unsigned long, LABEL> > void std::__fill_a<LABEL*, LABEL> > void std::__fill_a1<LABEL*, LABEL>
+   14.29%  std::vector<int, std::allocator<int> >::_M_fill_assign > std::vector<int, std::allocator<int> >::vector > std::vector<int, std::allocator<int> >::_M_fill_initialize > int* std::__uninitialized_fill_n_a<int*, unsigned long, int, int> > int* std::uninitialized_fill_n<int*, unsigned long, int> > int* std::__do_uninit_fill_n<int*, unsigned long, int> > void std::_Construct<int, int const&> > __nss_database_lookup
+   14.29%  std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::operator+= > std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::append > std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::append > std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_append > std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_S_copy > std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_S_copy > std::char_traits<char>::copy > __nss_database_lookup
+   14.29%  (anonymous namespace)::work(void*) > G_card_matching_GR::G_card_matching_GR > leda::node_array<LABEL>::node_array > std::vector<LABEL, std::allocator<LABEL> >::vector > std::vector<LABEL, std::allocator<LABEL> >::_M_fill_initialize > LABEL* std::__uninitialized_fill_n_a<LABEL*, unsigned long, LABEL, LABEL> > LABEL* std::uninitialized_fill_n<LABEL*, unsigned long, LABEL> > LABEL* std::__do_uninit_fill_n<LABEL*, unsigned long, LABEL>

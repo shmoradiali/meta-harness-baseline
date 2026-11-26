@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.461976,
+  "user_seconds": 0.243382,
+  "sys_seconds": 0.039061,
+  "cpu_seconds": 0.282443,
+  "max_rss_mb": 118.7,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e6-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 5138911,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 269,
+    "seconds": 0.269,
+    "top": [
+      {
+        "function": "mcm::Matcher::growthSteps()",
+        "share": 0.1078
+      },
+      {
+        "function": "main",
+        "share": 0.0855
+      },
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.0781
+      },
+      {
+        "function": "mcm::Matcher::scanForBridges(int)",
+        "share": 0.0669
+      },
+      {
+        "function": "mcm::Matcher::findAp()",
+        "share": 0.0632
+      }
+    ]
+  }
+}

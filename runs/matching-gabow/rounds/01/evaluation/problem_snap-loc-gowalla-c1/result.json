@@ -1,0 +1,52 @@
+{
+  "id": "snap-loc-gowalla-c1",
+  "problem": "snap-loc-gowalla",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 8.594059,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 9.173874,
+  "cpu_seconds": 8.594059,
+  "max_rss_mb": 79.7,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 81404 edges",
+    "size": 81404,
+    "n": 196591,
+    "m": 950327
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 8746,
+    "seconds": 8.746,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1202
+      },
+      {
+        "function": "G_card_matching::phase_1()",
+        "share": 0.1106
+      },
+      {
+        "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+        "share": 0.0606
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.0489
+      },
+      {
+        "function": "G_card_matching::d(leda::node const&)",
+        "share": 0.0487
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/evaluation/problem_snap-loc-gowalla-c1/solver-001"
+}

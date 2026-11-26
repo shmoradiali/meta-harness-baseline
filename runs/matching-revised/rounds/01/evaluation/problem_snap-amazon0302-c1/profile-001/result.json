@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 2.376984,
+  "user_seconds": 2.313053,
+  "sys_seconds": 0.060001,
+  "cpu_seconds": 2.373054,
+  "max_rss_mb": 86.3,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    3
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching/snap-amazon0302.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1720513,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 2351,
+    "seconds": 2.351,
+    "top": [
+      {
+        "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+        "share": 0.1395
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.1085
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.1034
+      },
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.0885
+      },
+      {
+        "function": "leda::node_array<leda::list<leda::node> >::operator[](leda::node)",
+        "share": 0.0808
+      }
+    ]
+  }
+}

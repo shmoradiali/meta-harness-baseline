@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "grid-nhard-1e6-1-c1",
+  "started": "2026-11-01T01:01:56+01:00",
+  "ended": "2026-11-01T01:01:57+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 125825,
+        "m": 1004864,
+        "reachable": 125825
+      },
+      "seconds": 0.116553,
+      "user_seconds": 0.093843,
+      "sys_seconds": 0.014975,
+      "cpu_seconds": 0.108818,
+      "max_rss_mb": 46.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/evaluation/problem_grid-nhard-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.133816,
+      "user_seconds": 0.103371,
+      "sys_seconds": 0.025842,
+      "cpu_seconds": 0.129213,
+      "max_rss_mb": 55.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/evaluation/problem_grid-nhard-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 112,
+        "seconds": 0.112,
+        "top": [
+          {
+            "function": "Input::space()",
+            "share": 0.2054
+          },
+          {
+            "function": "bool certified_full_scc<true, Graph>(Graph const&, FullSCCData const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.1071
+          },
+          {
+            "function": "Input::integer()",
+            "share": 0.0982
+          },
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.0982
+          },
+          {
+            "function": "_ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_",
+            "share": 0.0446
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.108818,
+      "speedup": 1.9390174419673216
+    }
+  }
+}

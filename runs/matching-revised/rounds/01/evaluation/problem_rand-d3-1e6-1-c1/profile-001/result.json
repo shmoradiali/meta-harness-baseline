@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 20.101377,
+  "user_seconds": 19.374874,
+  "sys_seconds": 0.107982,
+  "cpu_seconds": 19.482856,
+  "max_rss_mb": 163.8,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching/rand-d3-1e6-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 4224461,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 19455,
+    "seconds": 19.455,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1975
+      },
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.1897
+      },
+      {
+        "function": "G_card_matching_GR::find_apHG(leda::node)",
+        "share": 0.0828
+      },
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.0583
+      },
+      {
+        "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+        "share": 0.0383
+      }
+    ]
+  }
+}

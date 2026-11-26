@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.034616,
+  "user_seconds": 0.017417,
+  "sys_seconds": 0.012294,
+  "cpu_seconds": 0.029711,
+  "max_rss_mb": 13.3,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e4-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 17057,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 14,
+    "seconds": 0.014,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.3571
+      },
+      {
+        "function": "leda::node_partition::node_partition(leda::graph const&)",
+        "share": 0.0714
+      },
+      {
+        "function": "leda::array<leda::list<leda::edge> >::operator[](int)",
+        "share": 0.0714
+      },
+      {
+        "function": "__nptl_death_event",
+        "share": 0.0714
+      },
+      {
+        "function": "leda::node_partition::operator()(leda::node)",
+        "share": 0.0714
+      }
+    ]
+  }
+}

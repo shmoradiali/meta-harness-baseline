@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "grid-nhard-1e6-2-c1",
+  "started": "2026-11-01T02:54:24+01:00",
+  "ended": "2026-11-01T02:54:25+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 125825,
+        "m": 1004864,
+        "reachable": 125825
+      },
+      "seconds": 0.103527,
+      "user_seconds": 0.079431,
+      "sys_seconds": 0.021843,
+      "cpu_seconds": 0.101274,
+      "max_rss_mb": 46.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/evaluation/problem_grid-nhard-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.112552,
+      "user_seconds": 0.079614,
+      "sys_seconds": 0.028217,
+      "cpu_seconds": 0.107831,
+      "max_rss_mb": 54.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/evaluation/problem_grid-nhard-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 91,
+        "seconds": 0.091,
+        "top": [
+          {
+            "function": "bool certified_full_scc<true, Graph>(Graph const&, FullSCCData const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.1429
+          },
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.1099
+          },
+          {
+            "function": "arc_tokens_general",
+            "share": 0.0769
+          },
+          {
+            "function": "arc_tokens",
+            "share": 0.0769
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.0769
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.101274,
+      "speedup": 2.2019471927641843
+    }
+  }
+}

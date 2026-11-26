@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "snap-amazon0302-c2",
+  "started": "2026-11-26T16:32:38+01:00",
+  "ended": "2026-11-26T16:32:38+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 130822 edges",
+        "size": 130822,
+        "n": 262111,
+        "m": 899792
+      },
+      "seconds": 0.071369,
+      "user_seconds": 0.06173,
+      "sys_seconds": 0.007965,
+      "cpu_seconds": 0.069695,
+      "max_rss_mb": 50.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/evaluation/problem_snap-amazon0302-c2/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.069695,
+      "speedup": 3.974460147786786
+    }
+  }
+}

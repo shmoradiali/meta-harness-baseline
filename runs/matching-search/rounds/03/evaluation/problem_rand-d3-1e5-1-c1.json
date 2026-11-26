@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "rand-d3-1e5-1-c1",
+  "started": "2026-11-26T18:03:58+01:00",
+  "ended": "2026-11-26T18:03:58+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 30904 edges",
+        "size": 30904,
+        "n": 66667,
+        "m": 100000
+      },
+      "seconds": 0.015975,
+      "user_seconds": 0.003233,
+      "sys_seconds": 0.005389,
+      "cpu_seconds": 0.008622,
+      "max_rss_mb": 7.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/evaluation/problem_rand-d3-1e5-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.038375,
+      "user_seconds": 0.010939,
+      "sys_seconds": 0.018895,
+      "cpu_seconds": 0.029834,
+      "max_rss_mb": 19.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/evaluation/problem_rand-d3-1e5-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 11,
+        "seconds": 0.011,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.3636
+          },
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.2727
+          },
+          {
+            "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+            "share": 0.1818
+          },
+          {
+            "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+            "share": 0.0909
+          },
+          {
+            "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+            "share": 0.0909
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.008622,
+      "speedup": 10.322430990489446
+    }
+  }
+}

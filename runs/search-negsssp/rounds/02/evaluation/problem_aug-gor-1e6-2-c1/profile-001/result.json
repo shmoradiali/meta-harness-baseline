@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.278761,
+  "user_seconds": 0.241898,
+  "sys_seconds": 0.031986,
+  "cpu_seconds": 0.273884,
+  "max_rss_mb": 54.4,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/aug-gor-1e6-2.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 888892,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 256,
+    "seconds": 0.256,
+    "top": [
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+        "share": 0.2305
+      },
+      {
+        "function": "Natural::append_digit(unsigned int)",
+        "share": 0.125
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1211
+      },
+      {
+        "function": "potential_dijkstra",
+        "share": 0.0898
+      },
+      {
+        "function": "main",
+        "share": 0.0742
+      }
+    ]
+  }
+}

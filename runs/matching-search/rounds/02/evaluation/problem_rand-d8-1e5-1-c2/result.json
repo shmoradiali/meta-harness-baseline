@@ -1,0 +1,25 @@
+{
+  "id": "rand-d8-1e5-1-c2",
+  "problem": "rand-d8-1e5-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.011222,
+  "speedup": 1.9604348600962396,
+  "base_seconds": 0.022,
+  "wall_seconds": 0.013308,
+  "cpu_seconds": 0.011222,
+  "max_rss_mb": 7.5,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 12496 edges",
+    "size": 12496,
+    "n": 25000,
+    "m": 100000
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/evaluation/problem_rand-d8-1e5-1-c2/solver-001"
+}

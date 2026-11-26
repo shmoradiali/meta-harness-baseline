@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "hardcard-1e5-1-c1",
+  "started": "2026-11-25T18:12:37+01:00",
+  "ended": "2026-11-25T18:12:37+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 336 edges",
+        "size": 336,
+        "n": 672,
+        "m": 100352
+      },
+      "seconds": 0.027217,
+      "user_seconds": 0.011851,
+      "sys_seconds": 0.012839,
+      "cpu_seconds": 0.02469,
+      "max_rss_mb": 9.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_hardcard-1e5-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.036559,
+      "user_seconds": 0.014601,
+      "sys_seconds": 0.018494,
+      "cpu_seconds": 0.033095,
+      "max_rss_mb": 17.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_hardcard-1e5-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 16,
+        "seconds": 0.016,
+        "top": [
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.1875
+          },
+          {
+            "function": "(anonymous namespace)::number(char const*&, char const*)",
+            "share": 0.125
+          },
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+            "share": 0.125
+          },
+          {
+            "function": "char* std::__do_uninit_copy<std::move_iterator<char*>, std::move_iterator<char*>, char*>(std::move_iterator<char*>, std::move_iterator<char*>, char*)",
+            "share": 0.125
+          },
+          {
+            "function": "G_card_matching_GR::init()",
+            "share": 0.0625
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.02469,
+      "speedup": null
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "status": "ok",
+  "seconds": 0.279089,
+  "user_seconds": 0.242036,
+  "sys_seconds": 0.033865,
+  "cpu_seconds": 0.275901,
+  "max_rss_mb": 46.8,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-amazon0302.edge",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 1720513,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 130822 edges",
+    "size": 130822,
+    "n": 262111,
+    "m": 899792
+  },
+  "correct": true
+}

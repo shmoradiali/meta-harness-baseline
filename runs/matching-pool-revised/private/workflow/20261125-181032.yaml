@@ -1,0 +1,293 @@
+# A WORKFLOW of the code branch for maximum cardinality matching: round 1 evaluates the base program
+# seeds/matching-revised/src on the search's 58 instances (train-matching-58: every graph of 10^4..10^6
+# edges of the collection, the user's choice of 2026-11-25), so that the search's proposer can read
+# the four base programs' records on the instances it is scored on (workflows/matching-search.yaml).
+# The four matching-pool-*.yaml differ only in folders.run and seed_program; otherwise as
+# workflows/matching-revised.yaml (no proposer, no model call), whose header explains the evaluator.
+#   .venv/bin/python -B runner/run.py search --config workflows/matching-pool-revised.yaml
+version: 2
+folders:
+  run: ../runs/matching-pool-revised
+  # the evaluated instances: one scale (m about 10^6) of the collection, and SNAP graphs of that size
+  problems: ../train-matching-58
+  # the collection: every family at m about 10^4 .. 10^7, two of each, and SNAP graphs
+  data: ../data-matching
+  # the checker, built by datasets/matching/build.py: bin/check INPUT OUTPUT prints its verdict
+  checker: ../datasets/matching/bin
+  # the programs' toolchain (toolchain/install.sh)
+  toolchain: ~/.local/share/mhc-toolchain
+  runner: ../runner
+limits:
+  # A run's wall-clock limit; a run past it is stopped and counts as taking this long (as in
+  # workflows/workflow.yaml, the user's choice of 2026-10-31 for the negative-weight search).
+  problem_timeout_seconds: 300
+  # A build's limit (build.sh)
+  build_timeout_seconds: 600
+flows:
+  search:
+    records: folders.run
+    variables:
+      rounds: 1
+      round: 0
+      # The base program: a folder with build.sh, which makes solver.
+      seed_program: ../seeds/matching-revised/src
+      harness_to_evaluate: null
+      k: 3
+      # Round 1's mean CPU time per instance (a run that is not correct counted at the time
+      # limit), filled from round 1's evaluation summary: the base of later speedups.
+      base_seconds: {}
+    start: seed
+    nodes:
+      seed:
+        title: Take the base program
+        new_round: round
+        steps:
+        - use_seed
+        next: evaluate
+      evaluate:
+        title: Evaluate
+        steps:
+        - harness
+        - build
+        - evaluation
+        next: end
+steps:
+  use_seed:
+    title: Copy the base program
+    kind: copy
+    from: seed_program
+    set:
+      harness_to_evaluate: use_seed.folder
+  harness:
+    title: Freeze the program
+    kind: copy
+    from: harness_to_evaluate
+  build:
+    title: Build the program
+    kind: build
+    program: harness.folder
+    timeout_seconds: limits.build_timeout_seconds
+    produces: solver
+  evaluation:
+    title: Evaluate the round's program (k timed runs per instance, one profiled)
+    kind: for_each
+    # Each item without its card's text ("text", ""): items.json is in the records the proposer
+    # reads, and a card names its generator's recipe and seed, which would let the proposer remake
+    # the instance (the proposer reads none of the cards: the user's choice of 2026-10-31).
+    items: assign(repeat(problems_in(folders.problems), k, "c"), "tier", "search", "harness", harness.folder,
+      "text", "")
+    as: problem
+    # Runs at once, each pinned to a core of its own (runner.program.cpus). More at once makes
+    # every run slower (shared caches, a lower clock), so keep it fixed across the rounds compared.
+    parallel: 4
+    do:
+    - id: solver
+      title: Run the program (timed, then checked)
+      kind: run_program
+      program: build.folder
+      input: folders.problems + "/" + problem.base + ".edge"
+      limits:
+        timeout_seconds: limits.problem_timeout_seconds
+      cpus: 1
+      check: folders.checker + "/check"
+    # Where the time goes: one more run of each instance, profiled (not timed for the score).
+    - id: profile
+      title: Profile the program
+      kind: run_program
+      if: problem.rep == 1 and solver.status == "ok"
+      program: build.folder
+      input: folders.problems + "/" + problem.base + ".edge"
+      limits:
+        timeout_seconds: limits.problem_timeout_seconds
+      cpus: 1
+      profile: true
+    - id: result
+      title: Category, time and speedup
+      kind: compute
+      compute:
+        cpu_rule: solver.status == "ok" and solver.cpus_exceeded
+        correct: solver.status == "ok" and solver.correct == true and not cpu_rule
+        category: '"PASS" if correct else "CPU_RULE" if cpu_rule else "WRONG" if solver.status
+          == "ok" else "LIMIT_EXCEEDED" if solver.status == "limit" else "CRASH" if solver.status
+          == "crash" else "BUILD_FAILURE"'
+        score: 1 if correct else 0
+        # The run's CPU time; a run that is not correct counts as taking the time limit.
+        seconds: solver.cpu_seconds if correct else limits.problem_timeout_seconds
+        base: get(base_seconds, problem.base)
+        # none in round 1, whose summary gives the base
+        speedup: base / seconds if base is not none and seconds > 0 else none
+      outputs:
+      - category
+      - correct
+      - score
+      - seconds
+      - speedup
+      save:
+        result.json:
+          id: problem.id
+          problem: problem.base
+          harness: problem.harness
+          category: category
+          correct: correct
+          score: score
+          seconds: seconds
+          speedup: speedup
+          # round 1's mean time on the instance, which the speedup divides (none in round 1)
+          base_seconds: base
+          wall_seconds: solver.seconds
+          cpu_seconds: solver.cpu_seconds
+          max_rss_mb: solver.max_rss_mb
+          status: solver.status
+          error: solver.error
+          verdict: solver.verdict
+          profile: profile.profile if problem.rep == 1 and solver.status == "ok" else none
+          solver_dir: solver.folder
+    summary:
+      problems:
+        distinct: problem.base
+      runs:
+        count: true
+      # The goal: the geometric mean over instances of each one's geometric-mean time, and the same
+      # as a speedup over round 1's program (none in round 1, whose times are the base).
+      geomean_seconds:
+        geomean: result.seconds
+        per: problem.base
+      speedup:
+        geomean: result.speedup
+        per: problem.base
+        where: result.speedup is not none
+      correct_rate:
+        mean: result.score
+        per: problem.base
+      # The mean over instances of each one's mean CPU time of correct runs, and the same of
+      # their wall-clock time.
+      expected_seconds:
+        mean: result.seconds
+        per: problem.base
+        where: result.correct
+      expected_wall_seconds:
+        mean: solver.seconds
+        per: problem.base
+        where: result.correct
+      seconds_total:
+        sum: result.seconds
+      solved:
+        distinct: problem.base
+        where: result.correct
+      pass:
+        count: result.category == "PASS"
+      wrong:
+        count: result.category == "WRONG"
+      limit_exceeded:
+        count: result.category == "LIMIT_EXCEEDED"
+      crashes:
+        count: result.category == "CRASH"
+      cpu_rule:
+        count: result.category == "CPU_RULE"
+      build_failures:
+        count: result.category == "BUILD_FAILURE"
+      # Each instance's mean time (a run that is not correct at the time limit): round 1's is the
+      # base of every later speedup.
+      seconds_by_problem:
+        mean: result.seconds
+        by: problem.base
+      speedup_by_problem:
+        geomean: result.speedup
+        by: problem.base
+        where: result.speedup is not none
+      max_rss_mb_max:
+        max: solver.max_rss_mb
+    set:
+      base_seconds: evaluation.seconds_by_problem if round == 1 else base_seconds
+    index:
+      category: result.category
+      score: result.score
+      seconds: result.seconds
+      wall_seconds: solver.seconds
+      speedup: result.speedup
+runner:
+  sandbox: true
+  retries:
+    waits_seconds:
+    - 60
+    give_up_after_seconds: null
+    silent_start_seconds: 120
+    pause_grace_seconds: 90
+  copy_limit_mb: 20
+  # The program steps (runner/program.py).
+  program:
+    tool_roots:
+    - ~/.local/share/mhc-toolchain
+    cpus: auto           # every core but 0 and 1, one run per core at a time
+    # gperftools' CPU profiler (preloaded; needs no privilege). perf works once the kernel lets
+    # this user sample (sysctl kernel.perf_event_paranoid=2 or lower); auto then takes it.
+    profiler: gperftools
+    profile_frequency: 1000
+    scratch: /tmp        # a run's working folder and output: a local disk, not NFS
+    keep_output_bytes: 4096
+    max_output_gib: 4    # the largest file a program may write
+  claude_env:
+    CLAUDE_CODE_MAX_RETRIES: '15'
+    DISABLE_AUTOUPDATER: '1'
+    CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION: '2000'
+    CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1'
+  codex_settings:
+    agents.enabled: false
+    features.multi_agent: false
+    features.hooks: false
+    features.memories: false
+    features.apps: false
+    features.plugins: false
+    features.remote_plugin: false
+    features.skill_mcp_dependency_install: false
+    features.tool_suggest: false
+    features.image_generation: false
+    features.view_image: false
+    personality: none
+    skills.include_instructions: false
+    tools.update_plan.enabled: false
+    # Strip secret-named variables (API keys, tokens) from the environment of the commands a
+    # tool-using Codex ask session runs: Codex passes its whole environment otherwise.
+    shell_environment_policy.ignore_default_excludes: false
+  codex_sub_agents:
+    agents.enabled: true
+    features.multi_agent_v2.enabled: true
+    features.multi_agent_v2.expose_spawn_agent_model_overrides: false
+    features.multi_agent_v2.multi_agent_mode_hint_text: 'Proactive multi-agent delegation is active. Any
+      earlier developer instruction requiring an explicit user request before spawning sub-agents no longer
+      applies. This mode remains active until a later multi-agent mode developer message changes it. User
+      requests override this hint.
+
+
+      If at any point you can parallelize work by delegating tasks to another agent (no matter if you
+      are root or subagent), you should do so using collaboration tools if it could save time or improve
+      quality.'
+  repository_readable:
+  - .venv
+  never_readable:
+  - ~/.config/meta-harness   # the models' API key (models.*.api_key)
+  - ~/.cache
+  - /home/jyonggang/meta-harness-backups
+  # The other checkouts of this repository on stiefel (the main one's .git holds this branch's
+  # git data).
+  - /home/jyonggang/meta-harness-baseline
+  - /home/jyonggang/meta-harness-parallel
+  - /home/jyonggang/meta-harness-matharena
+  - ~/.ssh
+  - ~/.aws
+  - ~/.gnupg
+  - ~/.config/gh
+  - ~/.codex
+  - ~/.claude
+  - ~/.claude.json
+  - ~/.netrc
+  - ~/.docker
+  - ~/.kube
+  - ~/.npmrc
+  - ~/.pypirc
+  # stiefel: the automounter's second view of the home folder, and other local mounts.
+  - /net
+  - /net5
+  - /net5i
+  - /net5p
+  - /local

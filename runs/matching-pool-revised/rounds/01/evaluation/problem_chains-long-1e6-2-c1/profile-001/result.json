@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 42.002637,
+  "user_seconds": 40.809504,
+  "sys_seconds": 0.151964,
+  "cpu_seconds": 40.961468,
+  "max_rss_mb": 115.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e6-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 2334375,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 40944,
+    "seconds": 40.944,
+    "top": [
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.1226
+      },
+      {
+        "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+        "share": 0.1094
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.1032
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1008
+      },
+      {
+        "function": "leda::graph::target(leda::edge) const",
+        "share": 0.0757
+      }
+    ]
+  }
+}

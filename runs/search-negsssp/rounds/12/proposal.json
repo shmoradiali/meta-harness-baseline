@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "propose",
+  "step": "proposal",
+  "kind": "ask",
+  "round": 12,
+  "visit": 1,
+  "started": "2026-11-01T03:33:01+01:00",
+  "ended": "2026-11-01T04:02:12+01:00",
+  "outputs": {
+    "text": "Completed Round 12 with fused SCC acquisition and bounded-fill elimination rescue.\n\n- 4,530 regression outputs accepted; sanitizers clean.\n- Local mixed controls: **1.048× speedup** over R11.\n- Huge-count checker crash documented; solver cycles independently verified.\n\n[Source](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/main.cpp) · [Rationale](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md) · [Results](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/tests/round12/final-summary.json)",
+    "attempts": 1,
+    "failed_attempts": [],
+    "workspace": "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace",
+    "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/12/proposal",
+    "calls": 1,
+    "session": "01a19370-6b90-7cd0-8479-b2f7d0f31f28",
+    "model": "gpt-6.1-sol",
+    "effort": "max"
+  },
+  "warnings": 0,
+  "set": {
+    "harness_to_evaluate": "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src"
+  }
+}

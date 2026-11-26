@@ -1,0 +1,108 @@
+Where solver's time went (gperftools: 83 samples, 0.083 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   51.81%    0.043 s  run(int, char**)   solver.cpp:454
+   16.87%    0.014 s  ks_init   core.h:200
+    9.64%    0.008 s  ks_alive   core.h:125
+    4.82%    0.004 s  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]   solver.cpp:407
+    3.61%    0.003 s  ks_dec   core.h:133
+    3.61%    0.003 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    1.20%    0.001 s  _mm_sub_epi8(long long __vector(2), long long __vector(2))   emmintrin.h:1109
+    1.20%    0.001 s  _mm_packus_epi32(long long __vector(2), long long __vector(2))   smmintrin.h:561
+    1.20%    0.001 s  _mm256_add_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:107
+    1.20%    0.001 s  forest_run   core.h:587
+    1.20%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+    1.20%    0.001 s  digits8   solver.cpp:468
+    1.20%    0.001 s  forest_shrink(Core&, unsigned int, unsigned int, unsigned int)   core.h:392
+    1.20%    0.001 s  _mm_prefetch(void const*, _mm_hint)   xmmintrin.h:56
+
+Total time by function (the function and everything it called):
+  100.00%    0.083 s  run(int, char**)   solver.cpp:454
+  100.00%    0.083 s  __libc_init_first   ??:?
+  100.00%    0.083 s  __libc_start_main   ??:?
+  100.00%    0.083 s  _start   ??:?
+   42.17%    0.035 s  ks_init   core.h:200
+   21.69%    0.018 s  ks_dec   core.h:133
+   12.05%    0.010 s  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]   solver.cpp:407
+    9.64%    0.008 s  ks_alive   core.h:125
+    6.02%    0.005 s  write_output   solver.cpp:534
+    4.82%    0.004 s  forest_run   core.h:587
+    3.61%    0.003 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    2.41%    0.002 s  parse_avx2   solver.cpp:380
+    2.41%    0.002 s  forest_scan   core.h:530
+    2.41%    0.002 s  put_u32   solver.cpp:486
+    1.20%    0.001 s  _mm_sub_epi8(long long __vector(2), long long __vector(2))   emmintrin.h:1109
+    1.20%    0.001 s  _mm_packus_epi32(long long __vector(2), long long __vector(2))   smmintrin.h:561
+    1.20%    0.001 s  _mm256_add_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:107
+    1.20%    0.001 s  sys3   solver.cpp:38
+    1.20%    0.001 s  load_input   solver.cpp:191
+    1.20%    0.001 s  run   solver.cpp:570
+    1.20%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+    1.20%    0.001 s  forest_augment   core.h:492
+    1.20%    0.001 s  digits8   solver.cpp:468
+    1.20%    0.001 s  forest_shrink(Core&, unsigned int, unsigned int, unsigned int)   core.h:392
+    1.20%    0.001 s  _mm_prefetch(void const*, _mm_hint)   xmmintrin.h:56
+
+Self time by source line:
+    9.64%    0.008 s  solver.cpp:719  run(int, char**)
+    9.64%    0.008 s  core.h:125  ks_alive
+    8.43%    0.007 s  core.h:125  run(int, char**)
+    4.82%    0.004 s  solver.cpp:717  run(int, char**)
+    3.61%    0.003 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    3.61%    0.003 s  solver.cpp:666  run(int, char**)
+    2.41%    0.002 s  core.h:200  ks_init
+    2.41%    0.002 s  solver.cpp:659  run(int, char**)
+    2.41%    0.002 s  core.h:189  ks_init
+    2.41%    0.002 s  core.h:133  run(int, char**)
+    2.41%    0.002 s  core.h:188  run(int, char**)
+    2.41%    0.002 s  core.h:260  ks_init
+    1.20%    0.001 s  emmintrin.h:1109  _mm_sub_epi8(long long __vector(2), long long __vector(2))
+    1.20%    0.001 s  smmintrin.h:561  _mm_packus_epi32(long long __vector(2), long long __vector(2))
+    1.20%    0.001 s  solver.cpp:414  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]
+    1.20%    0.001 s  solver.cpp:388  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]
+    1.20%    0.001 s  solver.cpp:406  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]
+    1.20%    0.001 s  avx2intrin.h:107  _mm256_add_epi8(long long __vector(4), long long __vector(4))
+    1.20%    0.001 s  solver.cpp:28  run(int, char**)
+    1.20%    0.001 s  solver.cpp:667  run(int, char**)
+    1.20%    0.001 s  solver.cpp:660  run(int, char**)
+    1.20%    0.001 s  solver.cpp:721  run(int, char**)
+    1.20%    0.001 s  solver.cpp:720  run(int, char**)
+    1.20%    0.001 s  solver.cpp:661  run(int, char**)
+    1.20%    0.001 s  solver.cpp:716  run(int, char**)
+    1.20%    0.001 s  core.h:133  ks_dec
+    1.20%    0.001 s  core.h:139  run(int, char**)
+    1.20%    0.001 s  core.h:183  ks_init
+    1.20%    0.001 s  core.h:173  ks_init
+    1.20%    0.001 s  core.h:175  ks_init
+    1.20%    0.001 s  core.h:135  ks_dec
+    1.20%    0.001 s  core.h:210  ks_init
+    1.20%    0.001 s  core.h:270  ks_init
+    1.20%    0.001 s  core.h:134  ks_dec
+    1.20%    0.001 s  core.h:228  ks_init
+    1.20%    0.001 s  core.h:226  ks_init
+    1.20%    0.001 s  core.h:337  ks_init
+    1.20%    0.001 s  core.h:587  forest_run
+    1.20%    0.001 s  emmintrin.h:1157  _mm_madd_epi16(long long __vector(2), long long __vector(2))
+    1.20%    0.001 s  core.h:585  run(int, char**)
+
+Call paths (outermost first):
+   27.71%  run
+   16.87%  run > ks_init
+    9.64%  run > ks_init > ks_dec > ks_alive
+    8.43%  run > ks_init > ks_dec > run
+    4.82%  run > run > parse_avx2
+    3.61%  run > ks_init > ks_dec
+    3.61%  run > ks_init > run
+    3.61%  run > run
+    3.61%  run > write_output > run
+    3.61%  run > run > parse_avx2 > _mm_storel_epi64
+    1.20%  run > run > parse_avx2 > _mm_sub_epi8
+    1.20%  run > run > parse_avx2 > _mm_packus_epi32
+    1.20%  run > run > parse_avx2 > _mm256_add_epi8
+    1.20%  run > load_input > sys3 > run
+    1.20%  run > forest_run
+    1.20%  run > run > parse_avx2 > _mm_madd_epi16
+    1.20%  run > forest_run > run
+    1.20%  run > forest_run > forest_scan > forest_augment > run
+    1.20%  run > write_output > put_u32 > digits8
+    1.20%  run > forest_run > forest_scan > forest_shrink

@@ -1,0 +1,53 @@
+{
+  "id": "rand-pot-1e6-1-c1",
+  "problem": "rand-pot-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/08/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.21144,
+  "speedup": 1.1161558834657586,
+  "base_seconds": 0.236,
+  "wall_seconds": 0.213713,
+  "cpu_seconds": 0.21144,
+  "max_rss_mb": 46.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 250000,
+    "m": 1000000,
+    "reachable": 250000
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 207,
+    "seconds": 0.207,
+    "top": [
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.1836
+      },
+      {
+        "function": "bool bounded_ordered<4u, true, false, false, Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.1159
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.1014
+      },
+      {
+        "function": "Input::space()",
+        "share": 0.0821
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.0676
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/08/evaluation/problem_rand-pot-1e6-1-c1/solver-001"
+}

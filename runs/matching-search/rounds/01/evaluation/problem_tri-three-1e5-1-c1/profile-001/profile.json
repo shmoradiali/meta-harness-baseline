@@ -1,0 +1,196 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 8,
+  "self": [
+    {
+      "function": "run(int, char**)",
+      "samples": 5,
+      "share": 0.625,
+      "seconds": 0.005,
+      "where": "solver.cpp:667"
+    },
+    {
+      "function": "ks_init",
+      "samples": 1,
+      "share": 0.125,
+      "seconds": 0.001,
+      "where": "core.h:330"
+    },
+    {
+      "function": "_mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))",
+      "samples": 1,
+      "share": 0.125,
+      "seconds": 0.001,
+      "where": "avx2intrin.h:233"
+    },
+    {
+      "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+      "samples": 1,
+      "share": 0.125,
+      "seconds": 0.001,
+      "where": "emmintrin.h:749"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 8,
+      "share": 1.0,
+      "seconds": 0.008,
+      "where": "solver.cpp:667"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 8,
+      "share": 1.0,
+      "seconds": 0.008,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 8,
+      "share": 1.0,
+      "seconds": 0.008,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 8,
+      "share": 1.0,
+      "seconds": 0.008,
+      "where": "??:?"
+    },
+    {
+      "function": "ks_init",
+      "samples": 2,
+      "share": 0.25,
+      "seconds": 0.002,
+      "where": "core.h:330"
+    },
+    {
+      "function": "parse_avx2",
+      "samples": 2,
+      "share": 0.25,
+      "seconds": 0.002,
+      "where": "solver.cpp:381"
+    },
+    {
+      "function": "write_output",
+      "samples": 1,
+      "share": 0.125,
+      "seconds": 0.001,
+      "where": "solver.cpp:534"
+    },
+    {
+      "function": "ks_dec",
+      "samples": 1,
+      "share": 0.125,
+      "seconds": 0.001,
+      "where": "core.h:130"
+    },
+    {
+      "function": "_mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))",
+      "samples": 1,
+      "share": 0.125,
+      "seconds": 0.001,
+      "where": "avx2intrin.h:233"
+    },
+    {
+      "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+      "samples": 1,
+      "share": 0.125,
+      "seconds": 0.001,
+      "where": "emmintrin.h:749"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:667  run(int, char**)",
+      "samples": 1,
+      "share": 0.125,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:226  run(int, char**)",
+      "samples": 1,
+      "share": 0.125,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:489  run(int, char**)",
+      "samples": 1,
+      "share": 0.125,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:720  run(int, char**)",
+      "samples": 1,
+      "share": 0.125,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:125  run(int, char**)",
+      "samples": 1,
+      "share": 0.125,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:261  ks_init",
+      "samples": 1,
+      "share": 0.125,
+      "seconds": 0.001
+    },
+    {
+      "line": "avx2intrin.h:233  _mm256_cmpeq_epi8(long long __vector(4), long long __vector(4))",
+      "samples": 1,
+      "share": 0.125,
+      "seconds": 0.001
+    },
+    {
+      "line": "emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+      "samples": 1,
+      "share": 0.125,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run",
+      "samples": 2,
+      "share": 0.25
+    },
+    {
+      "path": "run > run",
+      "samples": 1,
+      "share": 0.125
+    },
+    {
+      "path": "run > write_output > run",
+      "samples": 1,
+      "share": 0.125
+    },
+    {
+      "path": "run > ks_init > ks_dec > run",
+      "samples": 1,
+      "share": 0.125
+    },
+    {
+      "path": "run > ks_init",
+      "samples": 1,
+      "share": 0.125
+    },
+    {
+      "path": "run > run > parse_avx2 > _mm256_cmpeq_epi8",
+      "samples": 1,
+      "share": 0.125
+    },
+    {
+      "path": "run > run > parse_avx2 > _mm_storel_epi64",
+      "samples": 1,
+      "share": 0.125
+    }
+  ],
+  "seconds": 0.008,
+  "sample_seconds": 0.001
+}

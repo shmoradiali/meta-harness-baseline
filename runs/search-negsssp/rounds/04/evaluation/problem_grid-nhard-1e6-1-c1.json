@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "grid-nhard-1e6-1-c1",
+  "started": "2026-10-31T23:22:00+01:00",
+  "ended": "2026-10-31T23:22:01+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 125825,
+        "m": 1004864,
+        "reachable": 125825
+      },
+      "seconds": 0.238206,
+      "user_seconds": 0.218771,
+      "sys_seconds": 0.01706,
+      "cpu_seconds": 0.235831,
+      "max_rss_mb": 46.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/04/evaluation/problem_grid-nhard-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.24864,
+      "user_seconds": 0.220127,
+      "sys_seconds": 0.024013,
+      "cpu_seconds": 0.24414,
+      "max_rss_mb": 55.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/04/evaluation/problem_grid-nhard-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 228,
+        "seconds": 0.228,
+        "top": [
+          {
+            "function": "bounded_topological",
+            "share": 0.4912
+          },
+          {
+            "function": "Input::integer()",
+            "share": 0.0921
+          },
+          {
+            "function": "Input::space()",
+            "share": 0.0921
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.057
+          },
+          {
+            "function": "std::vector<Arc, std::allocator<Arc> >::operator[](unsigned long) const",
+            "share": 0.057
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.235831,
+      "speedup": 0.8947084988826743
+    }
+  }
+}

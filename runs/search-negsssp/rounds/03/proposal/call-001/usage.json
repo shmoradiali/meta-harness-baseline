@@ -1,0 +1,58 @@
+[
+  {
+    "input_tokens": 6149185,
+    "cached_input_tokens": 6108672,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 30155,
+    "reasoning_output_tokens": 11894,
+    "restored": {
+      "input_tokens": 20347318,
+      "cached_input_tokens": 19782400,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 99004,
+      "reasoning_output_tokens": 32428
+    }
+  },
+  {
+    "input_tokens": 1985998,
+    "cached_input_tokens": 1942656,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 22602,
+    "reasoning_output_tokens": 7383,
+    "sub_agent": {
+      "thread_id": "01a193d7-440e-7cf0-bed9-9c96d02e9019",
+      "agent_path": "/root/round3_cert",
+      "parent_thread_id": "01a19370-6b90-7cd0-8479-b2f7d0f31f28",
+      "model": "gpt-6.1-sol",
+      "effort": "max"
+    }
+  },
+  {
+    "input_tokens": 3162282,
+    "cached_input_tokens": 3062912,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 19402,
+    "reasoning_output_tokens": 5739,
+    "sub_agent": {
+      "thread_id": "01a193d6-fe03-7783-b0dd-deb397a67def",
+      "agent_path": "/root/round3_profiles",
+      "parent_thread_id": "01a19370-6b90-7cd0-8479-b2f7d0f31f28",
+      "model": "gpt-6.1-sol",
+      "effort": "max"
+    }
+  },
+  {
+    "input_tokens": 2831904,
+    "cached_input_tokens": 2749184,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 26783,
+    "reasoning_output_tokens": 10590,
+    "sub_agent": {
+      "thread_id": "01a193d7-1fe8-7852-a626-afdce16766a4",
+      "agent_path": "/root/round3_radix",
+      "parent_thread_id": "01a19370-6b90-7cd0-8479-b2f7d0f31f28",
+      "model": "gpt-6.1-sol",
+      "effort": "max"
+    }
+  }
+]

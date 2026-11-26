@@ -1,0 +1,43 @@
+Where solver's time went (gperftools: 4 samples, 0.004 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   25.00%    0.001 s  std::vector<leda::node, std::allocator<leda::node> >::operator[](unsigned long)   stl_vector.h:1254
+   25.00%    0.001 s  unsigned int std::__detail::__to_chars_len<unsigned int>(unsigned int, int)   charconv.h:71
+   25.00%    0.001 s  leda::node_partition::union_blocks(leda::node, leda::node)   leda_shim.h:258
+   25.00%    0.001 s  __default_morecore   ??:?
+
+Total time by function (the function and everything it called):
+   75.00%    0.003 s  (anonymous namespace)::work(void*)   main.cpp:91
+   75.00%    0.003 s  pthread_condattr_setpshared   ??:?
+   75.00%    0.003 s  __clone   ??:?
+   25.00%    0.001 s  std::vector<leda::node, std::allocator<leda::node> >::operator[](unsigned long)   stl_vector.h:1254
+   25.00%    0.001 s  leda::node_array<leda::node>::operator[](leda::node)   leda_shim.h:218
+   25.00%    0.001 s  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)   GabowBeautified.h:563
+   25.00%    0.001 s  unsigned int std::__detail::__to_chars_len<unsigned int>(unsigned int, int)   charconv.h:71
+   25.00%    0.001 s  std::__cxx11::to_string(int)   basic_string.h:4592
+   25.00%    0.001 s  leda::node_partition::union_blocks(leda::node, leda::node)   leda_shim.h:258
+   25.00%    0.001 s  G_card_matching::find_aug_path(leda::node, leda::node)   GabowBeautified.h:269
+   25.00%    0.001 s  __default_morecore   ??:?
+   25.00%    0.001 s  malloc   ??:?
+   25.00%    0.001 s  operator new(unsigned long)   new_op.cc:50
+   25.00%    0.001 s  std::__new_allocator<int>::allocate(unsigned long, void const*)   new_allocator.h:162
+   25.00%    0.001 s  std::allocator<int>::allocate(unsigned long)   allocator.h:206
+   25.00%    0.001 s  std::allocator_traits<std::allocator<int> >::allocate(std::allocator<int>&, unsigned long)   alloc_traits.h:638
+   25.00%    0.001 s  std::_Vector_base<int, std::allocator<int> >::_M_allocate(unsigned long)   stl_vector.h:389
+   25.00%    0.001 s  std::_Vector_base<int, std::allocator<int> >::_M_create_storage(unsigned long)   stl_vector.h:407
+   25.00%    0.001 s  std::_Vector_base<int, std::allocator<int> >::_Vector_base(unsigned long, std::allocator<int> const&)   stl_vector.h:341
+   25.00%    0.001 s  std::vector<int, std::allocator<int> >::vector(unsigned long, int const&, std::allocator<int> const&)   stl_vector.h:591
+   25.00%    0.001 s  leda::node_partition::node_partition(leda::graph const&)   leda_shim.h:247
+   25.00%    0.001 s  G_card_matching::G_card_matching(leda::graph const&)   GabowBeautified.h:487
+
+Self time by source line:
+   25.00%    0.001 s  stl_vector.h:1254  std::vector<leda::node, std::allocator<leda::node> >::operator[](unsigned long)
+   25.00%    0.001 s  charconv.h:71  unsigned int std::__detail::__to_chars_len<unsigned int>(unsigned int, int)
+   25.00%    0.001 s  leda_shim.h:258  leda::node_partition::union_blocks(leda::node, leda::node)
+   25.00%    0.001 s  ??:?  __default_morecore
+
+Call paths (outermost first):
+   25.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > leda::node_array<leda::node>::operator[] > std::vector<leda::node, std::allocator<leda::node> >::operator[]
+   25.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > std::__cxx11::to_string > unsigned int std::__detail::__to_chars_len<unsigned int>
+   25.00%  G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > leda::node_partition::union_blocks
+   25.00%  std::_Vector_base<int, std::allocator<int> >::_M_create_storage > std::_Vector_base<int, std::allocator<int> >::_M_allocate > std::allocator_traits<std::allocator<int> >::allocate > std::allocator<int>::allocate > std::__new_allocator<int>::allocate > operator new > malloc > __default_morecore

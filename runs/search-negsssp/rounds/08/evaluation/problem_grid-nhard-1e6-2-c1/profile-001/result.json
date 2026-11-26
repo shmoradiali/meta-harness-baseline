@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.125113,
+  "user_seconds": 0.086522,
+  "sys_seconds": 0.034206,
+  "cpu_seconds": 0.120728,
+  "max_rss_mb": 55.1,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/grid-nhard-1e6-2.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1221644,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 104,
+    "seconds": 0.104,
+    "top": [
+      {
+        "function": "bool certified_full_scc<true, Graph>(Graph const&, FullSCCData const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.1635
+      },
+      {
+        "function": "Input::space()",
+        "share": 0.1538
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.1058
+      },
+      {
+        "function": "_ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_",
+        "share": 0.0769
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.0673
+      }
+    ]
+  }
+}

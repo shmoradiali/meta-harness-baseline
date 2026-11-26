@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "grid-nhard-1e6-2-c1",
+  "started": "2026-10-31T22:20:58+01:00",
+  "ended": "2026-10-31T22:20:59+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 125825,
+        "m": 1004864,
+        "reachable": 125825
+      },
+      "seconds": 0.337537,
+      "user_seconds": 0.305426,
+      "sys_seconds": 0.02904,
+      "cpu_seconds": 0.334466,
+      "max_rss_mb": 57.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_grid-nhard-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.364485,
+      "user_seconds": 0.324324,
+      "sys_seconds": 0.036036,
+      "cpu_seconds": 0.36036,
+      "max_rss_mb": 66.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_grid-nhard-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 341,
+        "seconds": 0.341,
+        "top": [
+          {
+            "function": "bounded_topological",
+            "share": 0.5044
+          },
+          {
+            "function": "Natural::append_digit(unsigned int)",
+            "share": 0.0645
+          },
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+            "share": 0.0616
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.0499
+          },
+          {
+            "function": "Input::space()",
+            "share": 0.044
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.334466,
+      "speedup": 0.6667344363851633
+    }
+  }
+}

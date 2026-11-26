@@ -1,0 +1,28 @@
+{
+  "id": "rand-nc-1e6-2-c3",
+  "problem": "rand-nc-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/12/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.248173,
+  "speedup": 1.2894231040443562,
+  "base_seconds": 0.32,
+  "wall_seconds": 0.250673,
+  "cpu_seconds": 0.248173,
+  "max_rss_mb": 46.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "negative-cycle",
+    "reason": "",
+    "n": 200000,
+    "m": 1000000,
+    "reachable": 200000,
+    "cycle_nodes": 25,
+    "cycle_length": -3267
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/12/evaluation/problem_rand-nc-1e6-2-c3/solver-001"
+}

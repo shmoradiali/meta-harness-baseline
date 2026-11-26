@@ -1,0 +1,31 @@
+{
+  "status": "ok",
+  "seconds": 0.356742,
+  "user_seconds": 0.333591,
+  "sys_seconds": 0.020974,
+  "cpu_seconds": 0.354565,
+  "max_rss_mb": 36.0,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/planted-long-1e6-1.sp",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 6422,
+  "verdict": {
+    "correct": true,
+    "answer": "negative-cycle",
+    "reason": "",
+    "n": 250000,
+    "m": 1000000,
+    "reachable": 250000,
+    "cycle_nodes": 976,
+    "cycle_length": -1
+  },
+  "correct": true
+}

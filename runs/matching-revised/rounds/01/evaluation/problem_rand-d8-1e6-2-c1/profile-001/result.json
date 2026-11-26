@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 1.002509,
+  "user_seconds": 0.943889,
+  "sys_seconds": 0.055051,
+  "cpu_seconds": 0.99894,
+  "max_rss_mb": 86.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching/rand-d8-1e6-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1638326,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 976,
+    "seconds": 0.976,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.3012
+      },
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.1865
+      },
+      {
+        "function": "leda::graph::target(leda::edge) const",
+        "share": 0.0451
+      },
+      {
+        "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+        "share": 0.04
+      },
+      {
+        "function": "G_card_matching_GR::solve(leda::node_array<int>&, int&, double, bool)",
+        "share": 0.0379
+      }
+    ]
+  }
+}

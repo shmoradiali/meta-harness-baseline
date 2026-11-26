@@ -1,0 +1,35 @@
+Where solver's time went (gperftools: 7 samples, 0.007 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   57.14%    0.004 s  run(int, char**)   solver.cpp:720
+   14.29%    0.001 s  _tzcnt_u64(unsigned long long)   bmiintrin.h:192
+   14.29%    0.001 s  _mm_shuffle_epi8(long long __vector(2), long long __vector(2))   tmmintrin.h:138
+   14.29%    0.001 s  ks_init   core.h:271
+
+Total time by function (the function and everything it called):
+  100.00%    0.007 s  run(int, char**)   solver.cpp:720
+  100.00%    0.007 s  __libc_init_first   ??:?
+  100.00%    0.007 s  __libc_start_main   ??:?
+  100.00%    0.007 s  _start   ??:?
+   28.57%    0.002 s  parse_avx2   solver.cpp:403
+   14.29%    0.001 s  _tzcnt_u64(unsigned long long)   bmiintrin.h:192
+   14.29%    0.001 s  _mm_shuffle_epi8(long long __vector(2), long long __vector(2))   tmmintrin.h:138
+   14.29%    0.001 s  write_output   solver.cpp:534
+   14.29%    0.001 s  ks_init   core.h:271
+
+Self time by source line:
+   14.29%    0.001 s  solver.cpp:720  run(int, char**)
+   14.29%    0.001 s  bmiintrin.h:192  _tzcnt_u64(unsigned long long)
+   14.29%    0.001 s  tmmintrin.h:138  _mm_shuffle_epi8(long long __vector(2), long long __vector(2))
+   14.29%    0.001 s  solver.cpp:489  run(int, char**)
+   14.29%    0.001 s  solver.cpp:719  run(int, char**)
+   14.29%    0.001 s  core.h:271  ks_init
+   14.29%    0.001 s  core.h:233  run(int, char**)
+
+Call paths (outermost first):
+   28.57%  run
+   14.29%  run > run > parse_avx2 > _tzcnt_u64
+   14.29%  run > run > parse_avx2 > _mm_shuffle_epi8
+   14.29%  run > write_output > run
+   14.29%  run > ks_init
+   14.29%  run > run

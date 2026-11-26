@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-com-dblp-c1",
+  "started": "2026-11-25T12:15:55+01:00",
+  "ended": "2026-11-25T12:16:19+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 138074 edges",
+        "size": 138074,
+        "n": 317080,
+        "m": 1049866
+      },
+      "seconds": 11.276044,
+      "user_seconds": 11.11423,
+      "sys_seconds": 0.067001,
+      "cpu_seconds": 11.181231,
+      "max_rss_mb": 102.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/evaluation/problem_snap-com-dblp-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 11.993487,
+      "user_seconds": 11.400196,
+      "sys_seconds": 0.081987,
+      "cpu_seconds": 11.482183,
+      "max_rss_mb": 111.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/evaluation/problem_snap-com-dblp-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 11458,
+        "seconds": 11.458,
+        "top": [
+          {
+            "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+            "share": 0.1137
+          },
+          {
+            "function": "std::_List_const_iterator<leda::node>::operator++()",
+            "share": 0.0993
+          },
+          {
+            "function": "G_card_matching_GR::phase_1()",
+            "share": 0.0892
+          },
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+            "share": 0.0803
+          },
+          {
+            "function": "leda::node_array<leda::list<leda::node> >::operator[](leda::node)",
+            "share": 0.0607
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 11.181231,
+      "speedup": null
+    }
+  }
+}

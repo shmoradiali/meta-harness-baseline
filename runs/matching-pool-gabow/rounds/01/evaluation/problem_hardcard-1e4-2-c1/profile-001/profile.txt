@@ -1,0 +1,24 @@
+Where solver's time went (gperftools: 2 samples, 0.002 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   50.00%    0.001 s  G_card_matching::d(leda::node const&)   GabowBeautified.h:188
+   50.00%    0.001 s  leda::node_partition::root(int)   leda_shim.h:275
+
+Total time by function (the function and everything it called):
+  100.00%    0.002 s  G_card_matching::phase_1()   GabowBeautified.h:109
+  100.00%    0.002 s  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)   GabowBeautified.h:616
+  100.00%    0.002 s  (anonymous namespace)::work(void*)   main.cpp:91
+  100.00%    0.002 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.002 s  __clone   ??:?
+   50.00%    0.001 s  G_card_matching::d(leda::node const&)   GabowBeautified.h:188
+   50.00%    0.001 s  G_card_matching::scan_edge(leda::edge const&, leda::node const&)   GabowBeautified.h:197
+   50.00%    0.001 s  leda::node_partition::root(int)   leda_shim.h:275
+   50.00%    0.001 s  leda::node_partition::operator()(leda::node)   leda_shim.h:250
+
+Self time by source line:
+   50.00%    0.001 s  GabowBeautified.h:188  G_card_matching::d(leda::node const&)
+   50.00%    0.001 s  leda_shim.h:275  leda::node_partition::root(int)
+
+Call paths (outermost first):
+   50.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > G_card_matching::scan_edge > G_card_matching::d
+   50.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > leda::node_partition::operator > leda::node_partition::root

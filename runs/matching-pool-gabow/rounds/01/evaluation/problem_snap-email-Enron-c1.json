@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-email-Enron-c1",
+  "started": "2026-11-25T18:25:40+01:00",
+  "ended": "2026-11-25T18:25:42+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 12198 edges",
+        "size": 12198,
+        "n": 36692,
+        "m": 183831
+      },
+      "seconds": 0.360002,
+      "user_seconds": 0.277893,
+      "sys_seconds": 0.012948,
+      "cpu_seconds": 0.290841,
+      "max_rss_mb": 19.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_snap-email-Enron-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.290857,
+      "user_seconds": 0.266452,
+      "sys_seconds": 0.021035,
+      "cpu_seconds": 0.287487,
+      "max_rss_mb": 28.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_snap-email-Enron-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 270,
+        "seconds": 0.27,
+        "top": [
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.1556
+          },
+          {
+            "function": "G_card_matching::phase_1()",
+            "share": 0.1407
+          },
+          {
+            "function": "G_card_matching::d(leda::node const&)",
+            "share": 0.0667
+          },
+          {
+            "function": "G_card_matching::solve(leda::node_array<int>&, int&, double, bool)",
+            "share": 0.0444
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.0333
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.290841,
+      "speedup": null
+    }
+  }
+}

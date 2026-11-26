@@ -1,0 +1,35 @@
+Round 3 is submitted as round 2's program plus three small, measured changes; the large experiment this round was planned around (an exact degree-2 "folding" reduction) worked but did not pay, so it is not in the program.
+
+`src/` (build.sh, core.h, solver.cpp) and `rationale.md` are in the working folder, and a clean build of `src/` gives code identical to the binaries I tested.
+
+## What round 2's records showed
+
+- **Cold clock:** a run starts at about a quarter of full speed and only reaches it after roughly 43 ms. Any run that computes longer than that pays about 20 ms for the start, and the 1e4 and 1e5 instances run entirely on the slow clock.
+- **Launcher floor:** an empty program costs 1.51 ms under the launcher, so about 1.5 ms of each 1e4 instance cannot be changed by the program.
+- **Luck in round 2's score:** about half of its 12 % gain over round 1 came from the six small hardcard instances happening to run on a warm core. If they run cold in round 3, the score rises by about 6 % for reasons unrelated to the program.
+
+## What is in the program
+
+- **Work lists reuse the edge array** instead of getting fresh memory. Resident memory drops by 14–19 MB on the large sparse graphs (e.g. grid 71 → 52.5 MB).
+- **One memory region planned from the `p` line.** Page faults on a 1e5 instance roughly halve.
+- **First-in-first-out order for the degree-2 and degree-3 lists in the greedy.** On grids about 30 % fewer vertices are left unmatched and the search stage is 5–10 % shorter.
+
+Against round 2's build, at full clock on my 48 generated instances (31 alternating runs each): −0.9 % on the minima, −2.6 % on the medians; −5 % on 21 other graphs. Every core of the machine was about 85 % busy during the final measurements, so these figures are noisier than last round's. I expect about 3 % in the evaluation.
+
+The FIFO order loses in two places: the greedy stage on a 3M-edge shuffled triangle chain is about 6 % slower, and one ring of 5-cliques has a slower search (another seed of the same graph was faster).
+
+## What was built and left out
+
+- **Folding (degree-2 rule, exact smaller kernel, lifting):** the kernel shrinks 3–10× on grid-like graphs and searching it is 4–17× cheaper, but fold + rebuild + lift costs as much as it saves. Under the launcher the grids got 9–39 % slower; only a blossom-heavy triangular grid got faster (−22 %). I could not test whether the real road network would repay it.
+- **Faulting all memory in first:** 6 % slower.
+- **Building adjacency during parsing:** only helps shuffled sparse graphs; elsewhere it moves work into the slowest part of the run.
+- **Two greedy prefetch/ordering ideas:** no gain or slightly slower.
+
+I also chose not to provoke the kernel's I/O-wait frequency boost with unneeded reads; it would lower the measured time without making the program faster.
+
+## Tests on the submitted build
+
+- 1,945,000 random graphs against an independent reference, plus 68,500 under sanitizers: no failure.
+- 3,120 small graphs, 32 corner cases and 69 generated graphs up to 4M edges: all correct (the evaluator's checker, or exact output for the five corner cases it cannot judge).
+- 3,000 fuzzed files: the three parsers and a reference reader agree.
+- The folding experiment passed the checker wherever it ran but was not stress-tested; it is kept, with the adjacency-during-parsing prototype and notes, in `tools/experiments/`.

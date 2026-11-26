@@ -1,0 +1,53 @@
+Where solver's time went (gperftools: 16 samples, 0.016 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   81.25%    0.013 s  run(int, char**)   solver.cpp:661
+    6.25%    0.001 s  forest_revive   core.h:560
+    6.25%    0.001 s  __blsr_u64(unsigned long long)   bmiintrin.h:174
+    6.25%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+
+Total time by function (the function and everything it called):
+  100.00%    0.016 s  run(int, char**)   solver.cpp:661
+  100.00%    0.016 s  __libc_init_first   ??:?
+  100.00%    0.016 s  __libc_start_main   ??:?
+  100.00%    0.016 s  _start   ??:?
+   37.50%    0.006 s  forest_run   core.h:605
+   18.75%    0.003 s  ks_init   core.h:330
+   18.75%    0.003 s  forest_augment   core.h:492
+   18.75%    0.003 s  forest_scan   core.h:530
+   12.50%    0.002 s  parse_avx2   solver.cpp:402
+    6.25%    0.001 s  ks_dec   core.h:130
+    6.25%    0.001 s  forest_revive   core.h:560
+    6.25%    0.001 s  __blsr_u64(unsigned long long)   bmiintrin.h:174
+    6.25%    0.001 s  _blsr_u64(unsigned long long)   bmiintrin.h:180
+    6.25%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    6.25%    0.001 s  put_u32   solver.cpp:486
+    6.25%    0.001 s  write_output   solver.cpp:532
+
+Self time by source line:
+   18.75%    0.003 s  core.h:460  run(int, char**)
+    6.25%    0.001 s  solver.cpp:661  run(int, char**)
+    6.25%    0.001 s  core.h:125  run(int, char**)
+    6.25%    0.001 s  core.h:290  run(int, char**)
+    6.25%    0.001 s  core.h:587  run(int, char**)
+    6.25%    0.001 s  core.h:524  run(int, char**)
+    6.25%    0.001 s  core.h:555  run(int, char**)
+    6.25%    0.001 s  core.h:560  forest_revive
+    6.25%    0.001 s  bmiintrin.h:174  __blsr_u64(unsigned long long)
+    6.25%    0.001 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    6.25%    0.001 s  solver.cpp:465  run(int, char**)
+    6.25%    0.001 s  solver.cpp:717  run(int, char**)
+    6.25%    0.001 s  core.h:134  run(int, char**)
+    6.25%    0.001 s  core.h:133  run(int, char**)
+
+Call paths (outermost first):
+   18.75%  run > forest_run > forest_scan > forest_augment > run
+   12.50%  run
+   12.50%  run > run
+   12.50%  run > forest_run > run
+   12.50%  run > ks_init > run
+    6.25%  run > ks_init > ks_dec > run
+    6.25%  run > forest_run > forest_revive
+    6.25%  run > run > parse_avx2 > _blsr_u64 > __blsr_u64
+    6.25%  run > run > parse_avx2 > _mm_storel_epi64
+    6.25%  run > write_output > put_u32 > run

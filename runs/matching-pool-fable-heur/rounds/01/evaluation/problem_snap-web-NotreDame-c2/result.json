@@ -1,0 +1,25 @@
+{
+  "id": "snap-web-NotreDame-c2",
+  "problem": "snap-web-NotreDame",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.636881,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.639608,
+  "cpu_seconds": 0.636881,
+  "max_rss_mb": 77.7,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 66160 edges",
+    "size": 66160,
+    "n": 325729,
+    "m": 1090108
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_snap-web-NotreDame-c2/solver-001"
+}

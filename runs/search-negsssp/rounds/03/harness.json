@@ -1,0 +1,30 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "evaluate",
+  "step": "harness",
+  "kind": "copy",
+  "round": 3,
+  "visit": 1,
+  "started": "2026-10-31T22:50:35+01:00",
+  "ended": "2026-10-31T22:50:35+01:00",
+  "outputs": {
+    "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/03/harness",
+    "from": "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src",
+    "files": {
+      "build.sh": "b8834a77628d99d258c36a76f06591f7c31c8b528a3a17a26607cb031049eb7e",
+      "dag_potential.h": "782a0909ac78de6638fa7057a8134f3231c004aac7a4ea2494c1a791336f58d1",
+      "graph_types.h": "70d4124ef854b16d85c97a9ec0e0528ba973c081f9a1d81aad7d3537d91b8a86",
+      "guaranteed.h": "1845ecaa62006b4236ae06bf04436e7884cde6bc2fa5590ae64ef09696b5778f",
+      "main.cpp": "a2bde1f8ce02be777382b45f93c0252f2962c49fbd2a35f1c8711705479fdec4",
+      "radix_heap.h": "f6b4e272944203017cb81407cc5b041bf25a7e2e4792ac506cf822f4683c9f02",
+      "restricted.h": "d5ff935a34858841a266a24835600043a02902a7eda5d38f8c9f9364151a0937",
+      "scc_correction.h": "f0a51b87f364d24eb5fc9a2089c0575f15f3fa711af2412f653619e27ecd08a5",
+      "solver": "195b020bfe2c6b2e7612fcb026a2954e808b894c769b7059cd3894d2003ce2dd",
+      "tree_repair.h": "bd4232354051a60f5793281a1260c3bb8bb808d08b0ef753a4b965db649f2c45",
+      "weight.h": "3fcba22a4b49c0012a4a00d045bc4c64c8f7815663d8e681d26755269f891e50"
+    }
+  },
+  "warnings": 0,
+  "set": {}
+}

@@ -1,0 +1,31 @@
+{
+  "status": "ok",
+  "seconds": 0.326994,
+  "user_seconds": 0.301163,
+  "sys_seconds": 0.021866,
+  "cpu_seconds": 0.323029,
+  "max_rss_mb": 47.4,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/rand-nc-1e6-2.sp",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 195,
+  "verdict": {
+    "correct": true,
+    "answer": "negative-cycle",
+    "reason": "",
+    "n": 200000,
+    "m": 1000000,
+    "reachable": 200000,
+    "cycle_nodes": 28,
+    "cycle_length": -6954
+  },
+  "correct": true
+}

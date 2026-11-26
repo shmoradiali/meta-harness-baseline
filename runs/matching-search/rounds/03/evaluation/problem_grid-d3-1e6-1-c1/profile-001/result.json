@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.198979,
+  "user_seconds": 0.148355,
+  "sys_seconds": 0.020921,
+  "cpu_seconds": 0.169276,
+  "max_rss_mb": 65.6,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e6-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 4519751,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 157,
+    "seconds": 0.157,
+    "top": [
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.1911
+      },
+      {
+        "function": "forest_run(Core&)",
+        "share": 0.1783
+      },
+      {
+        "function": "forest_revive",
+        "share": 0.1401
+      },
+      {
+        "function": "forest_grow",
+        "share": 0.1083
+      },
+      {
+        "function": "forest_scan",
+        "share": 0.0955
+      }
+    ]
+  }
+}

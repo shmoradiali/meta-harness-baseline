@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.043346,
+  "user_seconds": 0.028042,
+  "sys_seconds": 0.011016,
+  "cpu_seconds": 0.039058,
+  "max_rss_mb": 14.1,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-ca-GrQc.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 22224,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 23,
+    "seconds": 0.023,
+    "top": [
+      {
+        "function": "G_card_matching::phase_1()",
+        "share": 0.1304
+      },
+      {
+        "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+        "share": 0.1304
+      },
+      {
+        "function": "std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+        "share": 0.087
+      },
+      {
+        "function": "leda::graph::target(leda::edge) const",
+        "share": 0.087
+      },
+      {
+        "function": "G_card_matching::find_apHG(leda::node)",
+        "share": 0.087
+      }
+    ]
+  }
+}

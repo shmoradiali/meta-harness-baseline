@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 61.294008,
+  "user_seconds": 59.630265,
+  "sys_seconds": 0.18197,
+  "cpu_seconds": 59.812235,
+  "max_rss_mb": 265.4,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-roadNet-PA.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 7379317,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 59790,
+    "seconds": 59.79,
+    "top": [
+      {
+        "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+        "share": 0.1561
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.1403
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.1232
+      },
+      {
+        "function": "std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()",
+        "share": 0.0905
+      },
+      {
+        "function": "leda::node_array<leda::list<leda::node> >::operator[](leda::node)",
+        "share": 0.0784
+      }
+    ]
+  }
+}

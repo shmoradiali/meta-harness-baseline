@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.530465,
+  "user_seconds": 0.43185,
+  "sys_seconds": 0.09375,
+  "cpu_seconds": 0.5256,
+  "max_rss_mb": 201.6,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching/tri-one-1e6-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 5138911,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 499,
+    "seconds": 0.499,
+    "top": [
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.1583
+      },
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.0882
+      },
+      {
+        "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+        "share": 0.0721
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.0481
+      },
+      {
+        "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long) const",
+        "share": 0.0301
+      }
+    ]
+  }
+}

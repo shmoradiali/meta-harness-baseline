@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "hardcard-1e6-1-c1",
+  "started": "2026-11-26T18:03:57+01:00",
+  "ended": "2026-11-26T18:03:58+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 1062 edges",
+        "size": 1062,
+        "n": 2124,
+        "m": 1002528
+      },
+      "seconds": 0.042833,
+      "user_seconds": 0.02755,
+      "sys_seconds": 0.004443,
+      "cpu_seconds": 0.031993,
+      "max_rss_mb": 25.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/evaluation/problem_hardcard-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.048986,
+      "user_seconds": 0.022782,
+      "sys_seconds": 0.016839,
+      "cpu_seconds": 0.039621,
+      "max_rss_mb": 38.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/evaluation/problem_hardcard-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 23,
+        "seconds": 0.023,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.4348
+          },
+          {
+            "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+            "share": 0.2174
+          },
+          {
+            "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+            "share": 0.1304
+          },
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.1304
+          },
+          {
+            "function": "_tzcnt_u64(unsigned long long)",
+            "share": 0.087
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.031993,
+      "speedup": 1.969180758290876
+    }
+  }
+}

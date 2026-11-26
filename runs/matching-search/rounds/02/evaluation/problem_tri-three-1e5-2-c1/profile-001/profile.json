@@ -1,0 +1,200 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 9,
+  "self": [
+    {
+      "function": "ks_init(Core&)",
+      "samples": 4,
+      "share": 0.4444,
+      "seconds": 0.004,
+      "where": "core.h:383"
+    },
+    {
+      "function": "run(int, char**)",
+      "samples": 2,
+      "share": 0.2222,
+      "seconds": 0.002,
+      "where": "solver.cpp:451"
+    },
+    {
+      "function": "_mm_packus_epi32(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "smmintrin.h:561"
+    },
+    {
+      "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "emmintrin.h:749"
+    },
+    {
+      "function": "populate(void*, unsigned long) [clone .part.0]",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "solver.cpp:143"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 9,
+      "share": 1.0,
+      "seconds": 0.009,
+      "where": "solver.cpp:451"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 9,
+      "share": 1.0,
+      "seconds": 0.009,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 9,
+      "share": 1.0,
+      "seconds": 0.009,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 9,
+      "share": 1.0,
+      "seconds": 0.009,
+      "where": "??:?"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 4,
+      "share": 0.4444,
+      "seconds": 0.004,
+      "where": "core.h:383"
+    },
+    {
+      "function": "parse_avx2",
+      "samples": 2,
+      "share": 0.2222,
+      "seconds": 0.002,
+      "where": "solver.cpp:408"
+    },
+    {
+      "function": "_mm_packus_epi32(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "smmintrin.h:561"
+    },
+    {
+      "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "emmintrin.h:749"
+    },
+    {
+      "function": "populate(void*, unsigned long) [clone .part.0]",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "solver.cpp:143"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "solver.cpp:520"
+    },
+    {
+      "function": "write_output",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001,
+      "where": "solver.cpp:520"
+    }
+  ],
+  "lines": [
+    {
+      "line": "core.h:383  ks_init(Core&)",
+      "samples": 2,
+      "share": 0.2222,
+      "seconds": 0.002
+    },
+    {
+      "line": "smmintrin.h:561  _mm_packus_epi32(long long __vector(2), long long __vector(2))",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001
+    },
+    {
+      "line": "emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:315  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:381  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:143  populate(void*, unsigned long) [clone .part.0]",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:704  run(int, char**)",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:762  run(int, char**)",
+      "samples": 1,
+      "share": 0.1111,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > ks_init",
+      "samples": 4,
+      "share": 0.4444
+    },
+    {
+      "path": "run",
+      "samples": 2,
+      "share": 0.2222
+    },
+    {
+      "path": "run > run > parse_avx2 > _mm_packus_epi32",
+      "samples": 1,
+      "share": 0.1111
+    },
+    {
+      "path": "run > run > parse_avx2 > _mm_storel_epi64",
+      "samples": 1,
+      "share": 0.1111
+    },
+    {
+      "path": "run > write_output > write_output > populate",
+      "samples": 1,
+      "share": 0.1111
+    }
+  ],
+  "seconds": 0.009,
+  "sample_seconds": 0.001
+}

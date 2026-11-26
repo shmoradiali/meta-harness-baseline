@@ -1,0 +1,28 @@
+{
+  "status": "ok",
+  "seconds": 0.461914,
+  "user_seconds": 0.350108,
+  "sys_seconds": 0.039012,
+  "cpu_seconds": 0.38912,
+  "max_rss_mb": 76.2,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching/hardcard-1e6-2.edge",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 9527,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 1062 edges",
+    "size": 1062,
+    "n": 2124,
+    "m": 1002528
+  },
+  "correct": true
+}

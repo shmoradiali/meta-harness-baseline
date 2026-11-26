@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "rand-d3-1e6-1-c1",
+  "started": "2026-11-26T16:32:35+01:00",
+  "ended": "2026-11-26T16:32:36+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 309172 edges",
+        "size": 309172,
+        "n": 666667,
+        "m": 1000000
+      },
+      "seconds": 0.077616,
+      "user_seconds": 0.061866,
+      "sys_seconds": 0.013969,
+      "cpu_seconds": 0.075835,
+      "max_rss_mb": 75.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/evaluation/problem_rand-d3-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.097865,
+      "user_seconds": 0.063081,
+      "sys_seconds": 0.029037,
+      "cpu_seconds": 0.092118,
+      "max_rss_mb": 87.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/evaluation/problem_rand-d3-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 73,
+        "seconds": 0.073,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.411
+          },
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.2329
+          },
+          {
+            "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+            "share": 0.0685
+          },
+          {
+            "function": "parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]",
+            "share": 0.0411
+          },
+          {
+            "function": "forest_run(Core&)",
+            "share": 0.0411
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.075835,
+      "speedup": 38.71563262345882
+    }
+  }
+}

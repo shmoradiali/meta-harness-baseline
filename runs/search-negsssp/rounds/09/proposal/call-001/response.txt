@@ -1,0 +1,6 @@
+Implemented Round 9 with chain contraction, certified DAG streaming and broader SIMD parsing. Guaranteed fallback retained.
+
+- 4,385 checker accepts, including paired controls; sanitizer/oracle tests passed.
+- Local speedups over R8: **1.036× mixed**, **1.837× chain-heavy**.
+
+[Source](src/main.cpp) · [Rationale](rationale.md) · [Test records](tests/round9/README.md)

@@ -1,0 +1,52 @@
+{
+  "id": "hardcard-1e6-2-c1",
+  "problem": "hardcard-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.174386,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.176893,
+  "cpu_seconds": 0.174386,
+  "max_rss_mb": 40.2,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 1062 edges",
+    "size": 1062,
+    "n": 2124,
+    "m": 1002528
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 150,
+    "seconds": 0.15,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.16
+      },
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.1533
+      },
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.12
+      },
+      {
+        "function": "(anonymous namespace)::number(char const*&, char const*)",
+        "share": 0.0667
+      },
+      {
+        "function": "leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+        "share": 0.06
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_hardcard-1e6-2-c1/solver-001"
+}

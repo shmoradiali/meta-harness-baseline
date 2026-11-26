@@ -1,0 +1,40 @@
+{
+  "id": "hardcard-1e5-2-c1",
+  "problem": "hardcard-1e5-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.008246,
+  "speedup": 3.031772980839195,
+  "base_seconds": 0.025,
+  "wall_seconds": 0.010385,
+  "cpu_seconds": 0.008246,
+  "max_rss_mb": 7.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 336 edges",
+    "size": 336,
+    "n": 672,
+    "m": 100352
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 5,
+    "seconds": 0.005,
+    "top": [
+      {
+        "function": "run(int, char**)",
+        "share": 0.6
+      },
+      {
+        "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+        "share": 0.4
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_hardcard-1e5-2-c1/solver-001"
+}

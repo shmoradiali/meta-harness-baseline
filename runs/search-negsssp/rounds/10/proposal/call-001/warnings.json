@@ -1,0 +1,8 @@
+{
+  "retries": [
+    {
+      "type": "error",
+      "message": "Reconnecting... 1/5 (stream disconnected before completion: idle timeout waiting for SSE)"
+    }
+  ]
+}

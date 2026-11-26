@@ -1,0 +1,52 @@
+{
+  "id": "tri-one-1e4-1-c1",
+  "problem": "tri-one-1e4-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.013853,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.016377,
+  "cpu_seconds": 0.013853,
+  "max_rss_mb": 7.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 3750 edges",
+    "size": 3750,
+    "n": 7500,
+    "m": 9999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 7,
+    "seconds": 0.007,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.2857
+      },
+      {
+        "function": "std::__detail::_List_node_base::_M_unhook()",
+        "share": 0.1429
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.1429
+      },
+      {
+        "function": "std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()",
+        "share": 0.1429
+      },
+      {
+        "function": "void std::__fill_a1<LABEL*, LABEL>(LABEL*, LABEL*, LABEL const&)",
+        "share": 0.1429
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_tri-one-1e4-1-c1/solver-001"
+}

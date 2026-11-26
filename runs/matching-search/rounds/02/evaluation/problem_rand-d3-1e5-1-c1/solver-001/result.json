@@ -1,0 +1,28 @@
+{
+  "status": "ok",
+  "seconds": 0.017919,
+  "user_seconds": 0.009923,
+  "sys_seconds": 0.005954,
+  "cpu_seconds": 0.015877,
+  "max_rss_mb": 8.8,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e5-1.edge",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 360431,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 30904 edges",
+    "size": 30904,
+    "n": 66667,
+    "m": 100000
+  },
+  "correct": true
+}

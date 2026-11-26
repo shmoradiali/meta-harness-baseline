@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "rand-pot-1e6-1-c1",
+  "started": "2026-11-01T01:02:02+01:00",
+  "ended": "2026-11-01T01:02:04+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 250000,
+        "m": 1000000,
+        "reachable": 250000
+      },
+      "seconds": 0.237745,
+      "user_seconds": 0.213078,
+      "sys_seconds": 0.021905,
+      "cpu_seconds": 0.234983,
+      "max_rss_mb": 46.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/evaluation/problem_rand-pot-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.238579,
+      "user_seconds": 0.202696,
+      "sys_seconds": 0.030801,
+      "cpu_seconds": 0.233497,
+      "max_rss_mb": 54.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/evaluation/problem_rand-pot-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 217,
+        "seconds": 0.217,
+        "top": [
+          {
+            "function": "bounded_topological",
+            "share": 0.235
+          },
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.1843
+          },
+          {
+            "function": "Input::integer()",
+            "share": 0.106
+          },
+          {
+            "function": "Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)",
+            "share": 0.0691
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.0645
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.234983,
+      "speedup": 1.0043279726618521
+    }
+  }
+}

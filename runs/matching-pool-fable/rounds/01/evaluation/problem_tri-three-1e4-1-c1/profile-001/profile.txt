@@ -1,0 +1,51 @@
+Where solver's time went (gperftools: 16 samples, 0.016 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   81.25%    0.013 s  __nss_database_lookup   ??:?
+    6.25%    0.001 s  __munmap   ??:?
+    6.25%    0.001 s  mcm::Matcher::scheduleGrowth(int)   matching.cpp:181
+    6.25%    0.001 s  __write   ??:?
+
+Total time by function (the function and everything it called):
+  100.00%    0.016 s  main   main.cpp:281
+  100.00%    0.016 s  __libc_init_first   ??:?
+  100.00%    0.016 s  __libc_start_main   ??:?
+  100.00%    0.016 s  _start   ??:?
+   81.25%    0.013 s  __nss_database_lookup   ??:?
+   81.25%    0.013 s  __gnu_cxx::__enable_if<std::__is_byte<char>::__value&&(std::__are_same<char, char>::__value||std::__memcpyable_integer<char>::__width), void>::__type std::__fill_a1<char, char>(char*, char*, char const&)   stl_algobase.h:949
+   81.25%    0.013 s  void std::__fill_a<char*, char>(char*, char*, char const&)   stl_algobase.h:977
+   81.25%    0.013 s  char* std::__fill_n_a<char*, unsigned long, char>(char*, unsigned long, char const&, std::random_access_iterator_tag)   stl_algobase.h:1154
+   81.25%    0.013 s  char* std::fill_n<char*, unsigned long, char>(char*, unsigned long, char const&)   stl_algobase.h:1184
+   81.25%    0.013 s  char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long>(char*, unsigned long)   stl_uninitialized.h:947
+   81.25%    0.013 s  char* std::__uninitialized_default_n<char*, unsigned long>(char*, unsigned long)   stl_uninitialized.h:998
+   81.25%    0.013 s  char* std::__uninitialized_default_n_a<char*, unsigned long, char>(char*, unsigned long, std::allocator<char>&)   stl_uninitialized.h:1053
+   81.25%    0.013 s  std::vector<char, std::allocator<char> >::_M_default_append(unsigned long)   vector.tcc:862
+   81.25%    0.013 s  std::vector<char, std::allocator<char> >::resize(unsigned long)   stl_vector.h:1136
+   81.25%    0.013 s  readFile   main.cpp:45
+    6.25%    0.001 s  __munmap   ??:?
+    6.25%    0.001 s  __libc_free   ??:?
+    6.25%    0.001 s  std::__new_allocator<char>::deallocate(char*, unsigned long)   new_allocator.h:183
+    6.25%    0.001 s  std::allocator_traits<std::allocator<char> >::deallocate(std::allocator<char>&, char*, unsigned long)   alloc_traits.h:689
+    6.25%    0.001 s  std::_Vector_base<char, std::allocator<char> >::_M_deallocate(char*, unsigned long)   stl_vector.h:398
+    6.25%    0.001 s  std::_Vector_base<char, std::allocator<char> >::~_Vector_base()   stl_vector.h:378
+    6.25%    0.001 s  std::vector<char, std::allocator<char> >::~vector()   stl_vector.h:795
+    6.25%    0.001 s  mcm::Matcher::scheduleGrowth(int)   matching.cpp:181
+    6.25%    0.001 s  mcm::Matcher::part1()   matching.cpp:244
+    6.25%    0.001 s  mcm::Matcher::run(long long)   matching.cpp:140
+    6.25%    0.001 s  __write   ??:?
+    6.25%    0.001 s  _IO_file_write   ??:?
+    6.25%    0.001 s  _IO_file_xsputn   ??:?
+    6.25%    0.001 s  _IO_fwrite   ??:?
+    6.25%    0.001 s  (anonymous namespace)::writeAll(_IO_FILE*, char const*, unsigned long)   main.cpp:65
+
+Self time by source line:
+   81.25%    0.013 s  ??:?  __nss_database_lookup
+    6.25%    0.001 s  ??:?  __munmap
+    6.25%    0.001 s  matching.cpp:181  mcm::Matcher::scheduleGrowth(int)
+    6.25%    0.001 s  ??:?  __write
+
+Call paths (outermost first):
+   81.25%  char* std::__uninitialized_default_n<char*, unsigned long> > char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long> > char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long> > char* std::fill_n<char*, unsigned long, char> > char* std::__fill_n_a<char*, unsigned long, char> > void std::__fill_a<char*, char> > __gnu_cxx::__enable_if<std::__is_byte<char>::__value&&(std::__are_same<char, char>::__value||std::__memcpyable_integer<char>::__width), void>::__type std::__fill_a1<char, char> > __nss_database_lookup
+    6.25%  main > std::vector<char, std::allocator<char> >::~vector > std::_Vector_base<char, std::allocator<char> >::~_Vector_base > std::_Vector_base<char, std::allocator<char> >::_M_deallocate > std::allocator_traits<std::allocator<char> >::deallocate > std::__new_allocator<char>::deallocate > __libc_free > __munmap
+    6.25%  main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::scheduleGrowth
+    6.25%  main > (anonymous namespace)::writeAll(_IO_FILE*, char const*, unsigned long) > _IO_fwrite > _IO_file_xsputn > _IO_file_write > __write

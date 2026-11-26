@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 65.676389,
+  "user_seconds": 62.487636,
+  "sys_seconds": 0.144973,
+  "cpu_seconds": 62.632609,
+  "max_rss_mb": 167.7,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching/tri-three-1e6-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 3388911,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 62614,
+    "seconds": 62.614,
+    "top": [
+      {
+        "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+        "share": 0.1319
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.122
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1134
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.1009
+      },
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.0815
+      }
+    ]
+  }
+}

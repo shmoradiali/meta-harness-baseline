@@ -1,0 +1,48 @@
+{
+  "id": "tri-three-1e4-1-c1",
+  "problem": "tri-three-1e4-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.010808,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.013947,
+  "cpu_seconds": 0.010808,
+  "max_rss_mb": 7.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 2500 edges",
+    "size": 2500,
+    "n": 5001,
+    "m": 9999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 4,
+    "seconds": 0.004,
+    "top": [
+      {
+        "function": "(anonymous namespace)::work(void*)",
+        "share": 0.25
+      },
+      {
+        "function": "__default_morecore",
+        "share": 0.25
+      },
+      {
+        "function": "__mmap",
+        "share": 0.25
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.25
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_tri-three-1e4-1-c1/solver-001"
+}

@@ -1,0 +1,22 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "evaluate",
+  "step": "harness",
+  "kind": "copy",
+  "round": 3,
+  "visit": 1,
+  "started": "2026-11-26T18:03:37+01:00",
+  "ended": "2026-11-26T18:03:37+01:00",
+  "outputs": {
+    "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/harness",
+    "from": "/home/jyonggang/meta-harness-code/runs/matching-search/workspace/src",
+    "files": {
+      "build.sh": "45336b7786efbe7991cbda7a28b350e7b0e14316b282a051c3bb1027921fc915",
+      "core.h": "77adf7144232f362e974691019fb5d66f17608a39a56f23bcd5e9bb01ffa7200",
+      "solver.cpp": "9db5863014d73e33939251d5075905d7c5e4798115d8d651e4fb31af7b4df66c"
+    }
+  },
+  "warnings": 0,
+  "set": {}
+}

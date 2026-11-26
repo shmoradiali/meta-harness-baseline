@@ -1,0 +1,52 @@
+{
+  "id": "snap-loc-gowalla-c1",
+  "problem": "snap-loc-gowalla",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.052626,
+  "speedup": 11.705240755520085,
+  "base_seconds": 0.616,
+  "wall_seconds": 0.060457,
+  "cpu_seconds": 0.052626,
+  "max_rss_mb": 36.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 81404 edges",
+    "size": 81404,
+    "n": 196591,
+    "m": 950327
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 50,
+    "seconds": 0.05,
+    "top": [
+      {
+        "function": "run(int, char**)",
+        "share": 0.32
+      },
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.2
+      },
+      {
+        "function": "forest_run(Core&)",
+        "share": 0.12
+      },
+      {
+        "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+        "share": 0.1
+      },
+      {
+        "function": "forest_revive",
+        "share": 0.06
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/evaluation/problem_snap-loc-gowalla-c1/solver-001"
+}

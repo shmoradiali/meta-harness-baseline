@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "planted-zero-1e6-2-c1",
+  "started": "2026-11-01T03:32:54+01:00",
+  "ended": "2026-11-01T03:32:55+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 250000,
+        "m": 1000000,
+        "reachable": 250000
+      },
+      "seconds": 0.345885,
+      "user_seconds": 0.319159,
+      "sys_seconds": 0.024012,
+      "cpu_seconds": 0.343171,
+      "max_rss_mb": 36.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/11/evaluation/problem_planted-zero-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.358956,
+      "user_seconds": 0.320786,
+      "sys_seconds": 0.033081,
+      "cpu_seconds": 0.353867,
+      "max_rss_mb": 44.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/11/evaluation/problem_planted-zero-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 337,
+        "seconds": 0.337,
+        "top": [
+          {
+            "function": "bounded_topological",
+            "share": 0.2789
+          },
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.1513
+          },
+          {
+            "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+            "share": 0.1128
+          },
+          {
+            "function": "bool bounded_ordered<4u, true, false, false, Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.0742
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.0534
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.343171,
+      "speedup": 2.3865652983498022
+    }
+  }
+}

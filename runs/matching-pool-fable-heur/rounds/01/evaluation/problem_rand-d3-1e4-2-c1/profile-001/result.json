@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.038756,
+  "user_seconds": 0.016385,
+  "sys_seconds": 0.017409,
+  "cpu_seconds": 0.033794,
+  "max_rss_mb": 27.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    3
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e4-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 29905,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 18,
+    "seconds": 0.018,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.6111
+      },
+      {
+        "function": "mcm::Matcher::growthSteps()",
+        "share": 0.1667
+      },
+      {
+        "function": "main",
+        "share": 0.0556
+      },
+      {
+        "function": "mcm::Matcher::findAp()",
+        "share": 0.0556
+      },
+      {
+        "function": "mcm::Matcher::Matcher(int, unsigned int const*, int const*)",
+        "share": 0.0556
+      }
+    ]
+  }
+}

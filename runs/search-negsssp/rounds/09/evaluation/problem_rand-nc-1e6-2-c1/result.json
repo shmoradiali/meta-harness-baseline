@@ -1,0 +1,55 @@
+{
+  "id": "rand-nc-1e6-2-c1",
+  "problem": "rand-nc-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/09/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.243235,
+  "speedup": 1.3156001397825148,
+  "base_seconds": 0.32,
+  "wall_seconds": 0.245735,
+  "cpu_seconds": 0.243235,
+  "max_rss_mb": 46.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "negative-cycle",
+    "reason": "",
+    "n": 200000,
+    "m": 1000000,
+    "reachable": 200000,
+    "cycle_nodes": 25,
+    "cycle_length": -3267
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 225,
+    "seconds": 0.225,
+    "top": [
+      {
+        "function": "bool bounded_ordered<4u, true, false, false, Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.2178
+      },
+      {
+        "function": "main",
+        "share": 0.1822
+      },
+      {
+        "function": "bounded_topological",
+        "share": 0.1644
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.0933
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.0578
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/09/evaluation/problem_rand-nc-1e6-2-c1/solver-001"
+}

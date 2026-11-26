@@ -1,0 +1,53 @@
+{
+  "id": "bad-gor-1e6-2-c1",
+  "problem": "bad-gor-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/04/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.184545,
+  "speedup": 1.4847327210165544,
+  "base_seconds": 0.274,
+  "wall_seconds": 0.187105,
+  "cpu_seconds": 0.184545,
+  "max_rss_mb": 32.8,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 666667,
+    "m": 999998,
+    "reachable": 666667
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 180,
+    "seconds": 0.18,
+    "top": [
+      {
+        "function": "main",
+        "share": 0.4
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1333
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.1167
+      },
+      {
+        "function": "Input::space()",
+        "share": 0.0722
+      },
+      {
+        "function": "std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long)",
+        "share": 0.0722
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/04/evaluation/problem_bad-gor-1e6-2-c1/solver-001"
+}

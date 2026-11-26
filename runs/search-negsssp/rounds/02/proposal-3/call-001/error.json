@@ -1,0 +1,6 @@
+{
+  "type": "Interruption",
+  "error": "stopped: you paused the run (Ctrl+C, Pause, SIGTERM or a closed terminal)",
+  "kind": "stopped",
+  "detail": "you paused the run (Ctrl+C, Pause, SIGTERM or a closed terminal)"
+}

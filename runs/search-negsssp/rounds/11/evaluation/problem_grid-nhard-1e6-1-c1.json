@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "grid-nhard-1e6-1-c1",
+  "started": "2026-11-01T03:32:51+01:00",
+  "ended": "2026-11-01T03:32:52+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 125825,
+        "m": 1004864,
+        "reachable": 125825
+      },
+      "seconds": 0.088685,
+      "user_seconds": 0.068438,
+      "sys_seconds": 0.018116,
+      "cpu_seconds": 0.086554,
+      "max_rss_mb": 46.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/11/evaluation/problem_grid-nhard-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.111189,
+      "user_seconds": 0.080342,
+      "sys_seconds": 0.026111,
+      "cpu_seconds": 0.106453,
+      "max_rss_mb": 55.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/11/evaluation/problem_grid-nhard-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 90,
+        "seconds": 0.09,
+        "top": [
+          {
+            "function": "bool certified_full_scc<true, Graph>(Graph const&, FullSCCData const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.1778
+          },
+          {
+            "function": "arc_tokens_general",
+            "share": 0.1333
+          },
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.1
+          },
+          {
+            "function": "Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)",
+            "share": 0.0889
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.0778
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.086554,
+      "speedup": 2.437784504471197
+    }
+  }
+}

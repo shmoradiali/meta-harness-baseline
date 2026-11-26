@@ -1,0 +1,29 @@
+Where solver's time went (gperftools: 4 samples, 0.004 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   75.00%    0.003 s  leda::node_partition::root(int)   leda_shim.h:274
+   25.00%    0.001 s  G_card_matching::d(leda::node const&)   GabowBeautified.h:188
+
+Total time by function (the function and everything it called):
+  100.00%    0.004 s  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)   GabowBeautified.h:595
+  100.00%    0.004 s  (anonymous namespace)::work(void*)   main.cpp:91
+  100.00%    0.004 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.004 s  __clone   ??:?
+   75.00%    0.003 s  leda::node_partition::root(int)   leda_shim.h:274
+   75.00%    0.003 s  leda::node_partition::operator()(leda::node)   leda_shim.h:250
+   75.00%    0.003 s  G_card_matching::scan_edge(leda::edge const&, leda::node const&)   GabowBeautified.h:197
+   75.00%    0.003 s  G_card_matching::phase_1()   GabowBeautified.h:134
+   50.00%    0.002 s  G_card_matching::d(leda::node const&)   GabowBeautified.h:188
+   50.00%    0.002 s  G_card_matching::shrink_path(leda::node, leda::node, leda::node, leda::list<leda::node>&)   GabowBeautified.h:223
+   25.00%    0.001 s  G_card_matching::find_aug_path(leda::node, leda::node)   GabowBeautified.h:261
+
+Self time by source line:
+   50.00%    0.002 s  leda_shim.h:274  leda::node_partition::root(int)
+   25.00%    0.001 s  GabowBeautified.h:188  G_card_matching::d(leda::node const&)
+   25.00%    0.001 s  leda_shim.h:275  leda::node_partition::root(int)
+
+Call paths (outermost first):
+   25.00%  G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > leda::node_partition::operator > leda::node_partition::root
+   25.00%  (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > G_card_matching::shrink_path > G_card_matching::scan_edge > G_card_matching::d > leda::node_partition::operator > leda::node_partition::root
+   25.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > G_card_matching::shrink_path > G_card_matching::scan_edge > G_card_matching::d
+   25.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > G_card_matching::scan_edge > leda::node_partition::operator > leda::node_partition::root

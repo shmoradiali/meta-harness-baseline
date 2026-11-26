@@ -1,0 +1,5 @@
+Implemented arbitrary-precision external counts, labels, comparisons, cycle output, and distance-gap counters. Native indices remain only for range-checked stored vertices.
+
+Updated [source](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/natural.h) and [rationale.md](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md).
+
+Clean build. The reviewer’s exact example now returns `negative-cycle` followed by `1`. Tests passed, including 3,249 ordinary checker cases, forced-fallback regressions, and a 78,914-digit label.

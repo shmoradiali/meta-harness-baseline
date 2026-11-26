@@ -1,0 +1,91 @@
+{
+  "status": "done",
+  "id": "planted-long-1e6-1-c1",
+  "started": "2026-10-31T22:20:59+01:00",
+  "ended": "2026-10-31T22:21:02+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "negative-cycle",
+        "reason": "",
+        "n": 250000,
+        "m": 1000000,
+        "reachable": 250000,
+        "cycle_nodes": 976,
+        "cycle_length": -1
+      },
+      "seconds": 1.199336,
+      "user_seconds": 1.167395,
+      "sys_seconds": 0.028984,
+      "cpu_seconds": 1.196379,
+      "max_rss_mb": 47.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_planted-long-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 1.230023,
+      "user_seconds": 1.18547,
+      "sys_seconds": 0.041016,
+      "cpu_seconds": 1.226486,
+      "max_rss_mb": 56.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_planted-long-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 1211,
+        "seconds": 1.211,
+        "top": [
+          {
+            "function": "bounded_topological",
+            "share": 0.6243
+          },
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+            "share": 0.1577
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.0347
+          },
+          {
+            "function": "main",
+            "share": 0.033
+          },
+          {
+            "function": "Input::natural()",
+            "share": 0.0198
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 1.196379,
+      "speedup": 0.551664648075568
+    }
+  }
+}

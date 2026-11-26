@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.253532,
+  "user_seconds": 0.215067,
+  "sys_seconds": 0.03201,
+  "cpu_seconds": 0.247077,
+  "max_rss_mb": 56.8,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/rand-pot-1e6-1.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1750124,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 229,
+    "seconds": 0.229,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.3974
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1441
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.131
+      },
+      {
+        "function": "main",
+        "share": 0.1266
+      },
+      {
+        "function": "Input::space()",
+        "share": 0.0524
+      }
+    ]
+  }
+}

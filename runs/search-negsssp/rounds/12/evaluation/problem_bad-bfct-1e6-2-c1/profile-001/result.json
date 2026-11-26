@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.257302,
+  "user_seconds": 0.219289,
+  "sys_seconds": 0.03104,
+  "cpu_seconds": 0.250329,
+  "max_rss_mb": 54.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    3
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/bad-bfct-1e6-2.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 6288891,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 242,
+    "seconds": 0.242,
+    "top": [
+      {
+        "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+        "share": 0.4669
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1074
+      },
+      {
+        "function": "main",
+        "share": 0.0826
+      },
+      {
+        "function": "decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)::{lambda(unsigned int)#1}::operator()(unsigned int) const",
+        "share": 0.0744
+      },
+      {
+        "function": "std::vector<long, std::allocator<long> >::operator[](unsigned long)",
+        "share": 0.0331
+      }
+    ]
+  }
+}

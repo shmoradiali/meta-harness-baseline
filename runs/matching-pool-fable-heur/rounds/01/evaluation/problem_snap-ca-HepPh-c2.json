@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "snap-ca-HepPh-c2",
+  "started": "2026-11-25T18:09:58+01:00",
+  "ended": "2026-11-25T18:09:58+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 5649 edges",
+        "size": 5649,
+        "n": 12008,
+        "m": 118489
+      },
+      "seconds": 0.030573,
+      "user_seconds": 0.014338,
+      "sys_seconds": 0.014338,
+      "cpu_seconds": 0.028676,
+      "max_rss_mb": 20.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_snap-ca-HepPh-c2/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.028676,
+      "speedup": null
+    }
+  }
+}

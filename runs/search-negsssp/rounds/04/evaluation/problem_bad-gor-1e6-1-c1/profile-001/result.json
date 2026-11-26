@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.099167,
+  "user_seconds": 0.064827,
+  "sys_seconds": 0.016206,
+  "cpu_seconds": 0.081033,
+  "max_rss_mb": 42.0,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/bad-gor-1e6-1.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 5333340,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 73,
+    "seconds": 0.073,
+    "top": [
+      {
+        "function": "Input::integer()",
+        "share": 0.1781
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1781
+      },
+      {
+        "function": "Input::space()",
+        "share": 0.1507
+      },
+      {
+        "function": "main",
+        "share": 0.0959
+      },
+      {
+        "function": "Output::integer(long)",
+        "share": 0.0822
+      }
+    ]
+  }
+}

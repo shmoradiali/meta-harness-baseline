@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.114691,
+  "user_seconds": 0.077756,
+  "sys_seconds": 0.032897,
+  "cpu_seconds": 0.110653,
+  "max_rss_mb": 72.6,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e6-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1764073,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 100,
+    "seconds": 0.1,
+    "top": [
+      {
+        "function": "main",
+        "share": 0.17
+      },
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.1
+      },
+      {
+        "function": "parseNumber",
+        "share": 0.06
+      },
+      {
+        "function": "mcm::Matcher::scanForBridges(int)",
+        "share": 0.06
+      },
+      {
+        "function": "void std::__new_allocator<int>::construct<int, int>(int*, int&&)",
+        "share": 0.04
+      }
+    ]
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "chains-short-1e6-2-c2",
+  "started": "2026-11-25T18:20:34+01:00",
+  "ended": "2026-11-25T18:20:35+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 133940 edges",
+        "size": 133940,
+        "n": 267881,
+        "m": 1000012
+      },
+      "seconds": 0.902729,
+      "user_seconds": 0.846188,
+      "sys_seconds": 0.054012,
+      "cpu_seconds": 0.9002,
+      "max_rss_mb": 91.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_chains-short-1e6-2-c2/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.9002,
+      "speedup": null
+    }
+  }
+}

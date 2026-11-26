@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.167114,
+  "user_seconds": 0.109494,
+  "sys_seconds": 0.012709,
+  "cpu_seconds": 0.122203,
+  "max_rss_mb": 51.0,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-amazon0302.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1720517,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 116,
+    "seconds": 0.116,
+    "top": [
+      {
+        "function": "forest_run(Core&)",
+        "share": 0.2155
+      },
+      {
+        "function": "forest_revive",
+        "share": 0.1466
+      },
+      {
+        "function": "run(int, char**)",
+        "share": 0.1293
+      },
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.1207
+      },
+      {
+        "function": "forest_scan",
+        "share": 0.1034
+      }
+    ]
+  }
+}

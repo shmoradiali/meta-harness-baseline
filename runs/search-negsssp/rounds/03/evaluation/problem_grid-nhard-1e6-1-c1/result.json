@@ -1,0 +1,53 @@
+{
+  "id": "grid-nhard-1e6-1-c1",
+  "problem": "grid-nhard-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/03/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.288933,
+  "speedup": 0.7302731082984636,
+  "base_seconds": 0.211,
+  "wall_seconds": 0.291856,
+  "cpu_seconds": 0.288933,
+  "max_rss_mb": 46.3,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 125825,
+    "m": 1004864,
+    "reachable": 125825
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 275,
+    "seconds": 0.275,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.4618
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.1055
+      },
+      {
+        "function": "Input::space()",
+        "share": 0.0691
+      },
+      {
+        "function": "bool bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.0618
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.0545
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/03/evaluation/problem_grid-nhard-1e6-1-c1/solver-001"
+}

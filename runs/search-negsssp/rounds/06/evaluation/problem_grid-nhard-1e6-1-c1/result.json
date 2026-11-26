@@ -1,0 +1,53 @@
+{
+  "id": "grid-nhard-1e6-1-c1",
+  "problem": "grid-nhard-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/06/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.181186,
+  "speedup": 1.1645491373505679,
+  "base_seconds": 0.211,
+  "wall_seconds": 0.185972,
+  "cpu_seconds": 0.181186,
+  "max_rss_mb": 46.3,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 125825,
+    "m": 1004864,
+    "reachable": 125825
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 189,
+    "seconds": 0.189,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.3598
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.1217
+      },
+      {
+        "function": "main",
+        "share": 0.0952
+      },
+      {
+        "function": "Input::space()",
+        "share": 0.0794
+      },
+      {
+        "function": "operator()",
+        "share": 0.0635
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/06/evaluation/problem_grid-nhard-1e6-1-c1/solver-001"
+}

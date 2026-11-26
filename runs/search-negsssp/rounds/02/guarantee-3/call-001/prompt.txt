@@ -1,0 +1,31 @@
+You are reviewing a program against a guarantee. The guarantee states the problem the program must solve and a bound on its running time.
+
+The guarantee:
+
+The problem. The input is a directed graph with nodes 1 to n and m arcs, where n and m are each at most 2^31 − 1, with integer lengths (32-bit signed integers; several arcs may join the same two nodes, and an arc may lead from a node to itself) and a source node s. When no cycle of negative length can be reached from s, the program gives the shortest-path distance from s to every node, or that s does not reach the node; distances can need 64 bits. When such a cycle can be reached from s, the program gives one: its nodes in order, each once, every step an arc of the graph, and its length negative. Every answer must be correct, on every input.
+
+The running time. On every input, the program's expected running time is O((m + n) · polylog(n) · log W), where W ≥ 2 bounds the negative arc lengths (every arc length is at least −W): near-linear time, with any fixed power of log n. Algorithms with such bounds include those of Bernstein, Nanongkai and Wulff-Nilsen (FOCS 2022), of Bringmann, Cassis and Fischer (FOCS 2023), and of Li, Mowry and Rao (SODA 2026). The program may use randomness, but only its running time may depend on it (the bound is on its expected time), never whether its answer is correct.
+
+The program is in /home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src: read every file there; build.sh says how it is built.
+
+Decide whether the program, as written, meets both parts of the guarantee on every input, not only on typical ones: that it solves the problem as stated, and that its running time stays within the bound. Check the code itself.
+
+You may also build and run the program, and variants of it that you write in your working folder (for example one that always runs the part of the program that the bound rests on), to test what you read. /home/jyonggang/.local/share/mhc-toolchain/bin has the compilers, /home/jyonggang/meta-harness-code/train/README.md gives the input and output formats, and `/home/jyonggang/meta-harness-code/datasets/negsssp/bin/check INPUT OUTPUT` checks an output; beside it are the graph generators spgrid, sprand and spacyc.
+
+Do not judge the speed in practice or the style: other checks measure those.
+
+An earlier version of this program was rejected for these reasons; check whether they are resolved, and check everything else afresh:
+
+Correctness — main.cpp, Input::natural (lines 36–42) and Graph/Raw (lines 59–70): the signed-32-bit narrowing is removed, but counts and labels now have an undeclared uint64_t limit. The guarantee imposes no upper bound on n.
+
+For example, this valid input has the immediate answer “negative cycle: 1”:
+
+p sp 18446744073709551616 1
+n 1 s
+a 1 1 -1
+
+Instead, natural() throws “DIMACS count exceeds uint64”, and the program exits without an answer. This counterexample requires neither enormous graph storage nor enormous output.
+
+Fix external counts and labels using arbitrary-precision integers, with compatible parsing, comparisons, and output counting. Native-width indices can remain for coordinate-compressed stored vertices where their range is established.
+
+Reply with <verdict>accept</verdict> if the program meets the guarantee, or <verdict>reject</verdict> if it does not, or if the code does not let you confirm it. With reject, add <reasons>...</reasons>: each part of the program that breaks or fails to establish the guarantee, which of the two parts it concerns, where it is in the code (file and function, or line), and what would fix it. The author receives what is inside <reasons> as you write it, and nothing else of your reply.

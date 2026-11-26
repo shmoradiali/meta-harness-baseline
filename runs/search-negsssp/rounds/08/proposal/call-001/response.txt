@@ -1,0 +1,5 @@
+Completed [Round 8 solver](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/main.cpp) and [rationale](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md).
+
+- Added path-based SCC decomposition, direct component correction and ordered-to-warm-GR solving; guaranteed fallback unchanged.
+- All tests passed, including 3,000 differential cases and 652 sanitizer runs.
+- Local gains over Round 7: **1.085× mixed**, **1.254× SCC**; fresh mixed suite neutral.

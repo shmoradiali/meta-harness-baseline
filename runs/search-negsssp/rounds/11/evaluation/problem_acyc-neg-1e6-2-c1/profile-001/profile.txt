@@ -1,0 +1,97 @@
+Where solver's time went (gperftools: 57 samples, 0.057 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   28.07%    0.016 s  Graph::Graph(char const*)   main.cpp:254
+   10.53%    0.006 s  _ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_   stl_construct.h:110
+   10.53%    0.006 s  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)   main.cpp:219
+    8.77%    0.005 s  arc_tokens_general   main.cpp:176
+    7.02%    0.004 s  arc_tokens   main.cpp:92
+    7.02%    0.004 s  operator()   main.cpp:167
+    5.26%    0.003 s  _mm_sub_epi8(long long __vector(2), long long __vector(2))   emmintrin.h:1109
+    3.51%    0.002 s  _mm_maddubs_epi16(long long __vector(2), long long __vector(2))   tmmintrin.h:114
+    3.51%    0.002 s  __munmap   ??:?
+    3.51%    0.002 s  main   main.cpp:592
+    3.51%    0.002 s  _mm256_loadu_si256(long long __vector(4) const*)   avxintrin.h:873
+    1.75%    0.001 s  std::vector<Raw, std::allocator<Raw> >::push_back(Raw const&)   stl_vector.h:1413
+    1.75%    0.001 s  Input::line_end()   main.cpp:64
+    1.75%    0.001 s  _mm256_movemask_epi8(long long __vector(4))   avx2intrin.h:435
+    1.75%    0.001 s  _mm256_min_epu8(long long __vector(4), long long __vector(4))   avx2intrin.h:414
+    1.75%    0.001 s  Output::integer(long)   main.cpp:316
+
+Total time by function (the function and everything it called):
+  100.00%    0.057 s  main   main.cpp:592
+  100.00%    0.057 s  __libc_init_first   ??:?
+  100.00%    0.057 s  __libc_start_main   ??:?
+  100.00%    0.057 s  _start   ??:?
+   92.98%    0.053 s  Graph::Graph(char const*)   main.cpp:254
+   63.16%    0.036 s  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)   main.cpp:219
+   31.58%    0.018 s  arc_tokens_general   main.cpp:176
+   15.79%    0.009 s  operator()   main.cpp:167
+   12.28%    0.007 s  arc_tokens   main.cpp:92
+   12.28%    0.007 s  std::vector<Raw, std::allocator<Raw> >::push_back(Raw const&)   stl_vector.h:1413
+   10.53%    0.006 s  _ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_   stl_construct.h:110
+   10.53%    0.006 s  void std::allocator_traits<std::allocator<Raw> >::construct<Raw, Raw const&>(std::allocator<Raw>&, Raw*, Raw const&)   alloc_traits.h:716
+    5.26%    0.003 s  _mm_sub_epi8(long long __vector(2), long long __vector(2))   emmintrin.h:1109
+    3.51%    0.002 s  _mm_maddubs_epi16(long long __vector(2), long long __vector(2))   tmmintrin.h:114
+    3.51%    0.002 s  __munmap   ??:?
+    3.51%    0.002 s  _mm256_loadu_si256(long long __vector(4) const*)   avxintrin.h:873
+    1.75%    0.001 s  Input::line_end()   main.cpp:64
+    1.75%    0.001 s  _mm256_movemask_epi8(long long __vector(4))   avx2intrin.h:435
+    1.75%    0.001 s  _mm256_min_epu8(long long __vector(4), long long __vector(4))   avx2intrin.h:414
+    1.75%    0.001 s  __libc_free   ??:?
+    1.75%    0.001 s  Input::~Input()   main.cpp:52
+    1.75%    0.001 s  Output::integer(long)   main.cpp:316
+    1.75%    0.001 s  Output::distances(Graph const&, std::vector<long, std::allocator<long> > const&)   main.cpp:324
+
+Self time by source line:
+   19.30%    0.011 s  main.cpp:298  Graph::Graph(char const*)
+   10.53%    0.006 s  stl_construct.h:110  _ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_
+    5.26%    0.003 s  main.cpp:176  arc_tokens_general
+    5.26%    0.003 s  emmintrin.h:1109  _mm_sub_epi8(long long __vector(2), long long __vector(2))
+    3.51%    0.002 s  main.cpp:92  arc_tokens
+    3.51%    0.002 s  main.cpp:171  operator()
+    3.51%    0.002 s  tmmintrin.h:114  _mm_maddubs_epi16(long long __vector(2), long long __vector(2))
+    3.51%    0.002 s  main.cpp:172  operator()
+    3.51%    0.002 s  ??:?  __munmap
+    3.51%    0.002 s  main.cpp:295  Graph::Graph(char const*)
+    3.51%    0.002 s  avxintrin.h:873  _mm256_loadu_si256(long long __vector(4) const*)
+    3.51%    0.002 s  main.cpp:172  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)
+    1.75%    0.001 s  stl_vector.h:1413  std::vector<Raw, std::allocator<Raw> >::push_back(Raw const&)
+    1.75%    0.001 s  main.cpp:221  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)
+    1.75%    0.001 s  main.cpp:91  arc_tokens
+    1.75%    0.001 s  main.cpp:64  Input::line_end()
+    1.75%    0.001 s  main.cpp:147  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)
+    1.75%    0.001 s  main.cpp:175  arc_tokens_general
+    1.75%    0.001 s  main.cpp:90  arc_tokens
+    1.75%    0.001 s  avx2intrin.h:435  _mm256_movemask_epi8(long long __vector(4))
+    1.75%    0.001 s  avx2intrin.h:414  _mm256_min_epu8(long long __vector(4), long long __vector(4))
+    1.75%    0.001 s  main.cpp:168  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)
+    1.75%    0.001 s  main.cpp:151  arc_tokens_general
+    1.75%    0.001 s  main.cpp:82  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)
+    1.75%    0.001 s  main.cpp:277  Graph::Graph(char const*)
+    1.75%    0.001 s  main.cpp:272  Graph::Graph(char const*)
+    1.75%    0.001 s  main.cpp:274  Graph::Graph(char const*)
+    1.75%    0.001 s  main.cpp:602  main
+    1.75%    0.001 s  main.cpp:603  main
+    1.75%    0.001 s  main.cpp:316  Output::integer(long)
+
+Call paths (outermost first):
+   28.07%  main > Graph::Graph
+   10.53%  main > Graph::Graph > Graph::read_simd > std::vector<Raw, std::allocator<Raw> >::push_back > void std::allocator_traits<std::allocator<Raw> >::construct<Raw, Raw const&> > _ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_
+    8.77%  main > Graph::Graph > Graph::read_simd > arc_tokens_general
+    7.02%  main > Graph::Graph > Graph::read_simd > arc_tokens
+    7.02%  main > Graph::Graph > Graph::read_simd > arc_tokens_general > operator
+    5.26%  main > Graph::Graph > Graph::read_simd > arc_tokens_general > operator > _mm_sub_epi8
+    5.26%  main > Graph::Graph > Graph::read_simd > arc_tokens_general > Graph::read_simd
+    3.51%  main > Graph::Graph > Graph::read_simd > Graph::read_simd
+    3.51%  main > Graph::Graph > Graph::read_simd > arc_tokens_general > operator > _mm_maddubs_epi16
+    3.51%  main
+    3.51%  main > Graph::Graph > Graph::read_simd > arc_tokens > _mm256_loadu_si256
+    1.75%  main > Graph::Graph > Graph::read_simd > std::vector<Raw, std::allocator<Raw> >::push_back
+    1.75%  main > Graph::Graph > Graph::read_simd
+    1.75%  main > Graph::Graph > Graph::read_simd > Input::line_end
+    1.75%  main > Graph::Graph > Graph::read_simd > arc_tokens_general > _mm256_movemask_epi8
+    1.75%  main > Graph::Graph > Graph::read_simd > arc_tokens > _mm256_min_epu8
+    1.75%  main > __libc_free > __munmap
+    1.75%  main > Graph::Graph > Input::~Input > __munmap
+    1.75%  main > Output::distances > Output::distances > Output::integer

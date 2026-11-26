@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "aug-rd-1e6-1-c1",
+  "started": "2026-10-31T22:20:53+01:00",
+  "ended": "2026-10-31T22:20:55+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 111110,
+        "m": 999978,
+        "reachable": 111110
+      },
+      "seconds": 0.275301,
+      "user_seconds": 0.248873,
+      "sys_seconds": 0.023891,
+      "cpu_seconds": 0.272764,
+      "max_rss_mb": 45.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_aug-rd-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.287697,
+      "user_seconds": 0.253597,
+      "sys_seconds": 0.03095,
+      "cpu_seconds": 0.284547,
+      "max_rss_mb": 54.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_aug-rd-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 268,
+        "seconds": 0.268,
+        "top": [
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+            "share": 0.2127
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.1119
+          },
+          {
+            "function": "potential_dijkstra",
+            "share": 0.1119
+          },
+          {
+            "function": "MinHeap<__int128>::less(unsigned long, unsigned long) const",
+            "share": 0.097
+          },
+          {
+            "function": "Input::length()",
+            "share": 0.0634
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.272764,
+      "speedup": 1099.8518866126028
+    }
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "rand-d8-1e5-2-c1",
+  "started": "2026-11-25T18:13:23+01:00",
+  "ended": "2026-11-25T18:13:24+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 12494 edges",
+        "size": 12494,
+        "n": 25000,
+        "m": 100000
+      },
+      "seconds": 0.058688,
+      "user_seconds": 0.043823,
+      "sys_seconds": 0.005095,
+      "cpu_seconds": 0.048918,
+      "max_rss_mb": 12.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_rand-d8-1e5-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.076807,
+      "user_seconds": 0.047106,
+      "sys_seconds": 0.010022,
+      "cpu_seconds": 0.057128,
+      "max_rss_mb": 21.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_rand-d8-1e5-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 48,
+        "seconds": 0.048,
+        "top": [
+          {
+            "function": "G_card_matching_GR::find_aug_path(leda::node, leda::node, leda::list<leda::node>&)",
+            "share": 0.1458
+          },
+          {
+            "function": "G_card_matching_GR::phase_1()",
+            "share": 0.1042
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.1042
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.0833
+          },
+          {
+            "function": "leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+            "share": 0.0417
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.048918,
+      "speedup": null
+    }
+  }
+}

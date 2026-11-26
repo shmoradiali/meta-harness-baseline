@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-p2p-Gnutella08-c1",
+  "started": "2026-11-25T18:10:05+01:00",
+  "ended": "2026-11-25T18:10:05+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 2054 edges",
+        "size": 2054,
+        "n": 6301,
+        "m": 20777
+      },
+      "seconds": 0.029276,
+      "user_seconds": 0.00686,
+      "sys_seconds": 0.0196,
+      "cpu_seconds": 0.02646,
+      "max_rss_mb": 19.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_snap-p2p-Gnutella08-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.037185,
+      "user_seconds": 0.012969,
+      "sys_seconds": 0.020951,
+      "cpu_seconds": 0.03392,
+      "max_rss_mb": 28.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_snap-p2p-Gnutella08-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 17,
+        "seconds": 0.017,
+        "top": [
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.7059
+          },
+          {
+            "function": "mcm::Matcher::part3()",
+            "share": 0.0588
+          },
+          {
+            "function": "int& std::vector<int, std::allocator<int> >::emplace_back<int>(int&&)",
+            "share": 0.0588
+          },
+          {
+            "function": "__munmap",
+            "share": 0.0588
+          },
+          {
+            "function": "__write",
+            "share": 0.0588
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.02646,
+      "speedup": null
+    }
+  }
+}

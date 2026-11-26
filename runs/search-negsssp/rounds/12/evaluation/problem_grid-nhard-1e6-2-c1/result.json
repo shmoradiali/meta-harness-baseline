@@ -1,0 +1,53 @@
+{
+  "id": "grid-nhard-1e6-2-c1",
+  "problem": "grid-nhard-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/12/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.08092,
+  "speedup": 2.755808205635195,
+  "base_seconds": 0.223,
+  "wall_seconds": 0.085538,
+  "cpu_seconds": 0.08092,
+  "max_rss_mb": 46.3,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 125825,
+    "m": 1004864,
+    "reachable": 125825
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 92,
+    "seconds": 0.092,
+    "top": [
+      {
+        "function": "bool certified_full_scc<true, Graph>(Graph const&, FullSCCData const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.1087
+      },
+      {
+        "function": "arc_tokens_general",
+        "share": 0.0978
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.0978
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.0978
+      },
+      {
+        "function": "Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)",
+        "share": 0.0761
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/12/evaluation/problem_grid-nhard-1e6-2-c1/solver-001"
+}

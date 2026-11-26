@@ -1,0 +1,45 @@
+{
+  "status": "done",
+  "id": "planted-zero-1e6-2-c2",
+  "started": "2026-11-01T01:02:00+01:00",
+  "ended": "2026-11-01T01:02:02+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 250000,
+        "m": 1000000,
+        "reachable": 250000
+      },
+      "seconds": 0.735666,
+      "user_seconds": 0.711998,
+      "sys_seconds": 0.020999,
+      "cpu_seconds": 0.732997,
+      "max_rss_mb": 36.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/evaluation/problem_planted-zero-1e6-2-c2/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.732997,
+      "speedup": 1.117330630275431
+    }
+  }
+}

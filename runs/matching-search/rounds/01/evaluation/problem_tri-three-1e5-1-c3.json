@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "tri-three-1e5-1-c3",
+  "started": "2026-11-26T14:31:04+01:00",
+  "ended": "2026-11-26T14:31:05+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 25000 edges",
+        "size": 25000,
+        "n": 50001,
+        "m": 99999
+      },
+      "seconds": 0.013699,
+      "user_seconds": 0.006069,
+      "sys_seconds": 0.006069,
+      "cpu_seconds": 0.012138,
+      "max_rss_mb": 7.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_tri-three-1e5-1-c3/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.012138,
+      "speedup": 2.636348657109903
+    }
+  }
+}

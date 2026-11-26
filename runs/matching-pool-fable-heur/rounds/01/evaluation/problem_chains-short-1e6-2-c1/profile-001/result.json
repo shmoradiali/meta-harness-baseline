@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.255832,
+  "user_seconds": 0.211417,
+  "sys_seconds": 0.039077,
+  "cpu_seconds": 0.250494,
+  "max_rss_mb": 59.3,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e6-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1764071,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 230,
+    "seconds": 0.23,
+    "top": [
+      {
+        "function": "main",
+        "share": 0.1957
+      },
+      {
+        "function": "mcm::Matcher::singleSearch(int)",
+        "share": 0.1826
+      },
+      {
+        "function": "mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const",
+        "share": 0.1217
+      },
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.1087
+      },
+      {
+        "function": "parseNumber",
+        "share": 0.0565
+      }
+    ]
+  }
+}

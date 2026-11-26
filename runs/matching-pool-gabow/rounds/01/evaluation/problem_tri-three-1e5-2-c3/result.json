@@ -1,0 +1,25 @@
+{
+  "id": "tri-three-1e5-2-c3",
+  "problem": "tri-three-1e5-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.449429,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.451908,
+  "cpu_seconds": 0.449429,
+  "max_rss_mb": 19.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 25000 edges",
+    "size": 25000,
+    "n": 50001,
+    "m": 99999
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_tri-three-1e5-2-c3/solver-001"
+}

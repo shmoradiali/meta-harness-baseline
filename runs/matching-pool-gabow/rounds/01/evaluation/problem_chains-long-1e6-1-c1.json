@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-long-1e6-1-c1",
+  "started": "2026-11-25T18:19:39+01:00",
+  "ended": "2026-11-25T18:20:27+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 174676 edges",
+        "size": 174676,
+        "n": 349352,
+        "m": 1000013
+      },
+      "seconds": 22.326571,
+      "user_seconds": 21.656133,
+      "sys_seconds": 0.093996,
+      "cpu_seconds": 21.750129,
+      "max_rss_mb": 127.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_chains-long-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 24.519267,
+      "user_seconds": 23.369954,
+      "sys_seconds": 0.085985,
+      "cpu_seconds": 23.455939,
+      "max_rss_mb": 137.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_chains-long-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 23431,
+        "seconds": 23.431,
+        "top": [
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::get()",
+            "share": 0.2317
+          },
+          {
+            "function": "std::__cxx11::_List_base<leda::edge, leda::pool_allocator<leda::edge> >::_M_dec_size(unsigned long)",
+            "share": 0.1729
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.0944
+          },
+          {
+            "function": "leda::graph::target(leda::edge) const",
+            "share": 0.0388
+          },
+          {
+            "function": "G_card_matching::phase_1()",
+            "share": 0.0382
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 21.750129,
+      "speedup": null
+    }
+  }
+}

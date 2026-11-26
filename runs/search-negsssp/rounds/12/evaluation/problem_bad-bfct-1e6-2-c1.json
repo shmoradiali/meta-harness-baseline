@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "bad-bfct-1e6-2-c1",
+  "started": "2026-11-01T04:17:52+01:00",
+  "ended": "2026-11-01T04:17:53+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 799999,
+        "m": 999997,
+        "reachable": 799999
+      },
+      "seconds": 0.238136,
+      "user_seconds": 0.201808,
+      "sys_seconds": 0.033967,
+      "cpu_seconds": 0.235775,
+      "max_rss_mb": 46.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/12/evaluation/problem_bad-bfct-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.257302,
+      "user_seconds": 0.219289,
+      "sys_seconds": 0.03104,
+      "cpu_seconds": 0.250329,
+      "max_rss_mb": 54.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/12/evaluation/problem_bad-bfct-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 242,
+        "seconds": 0.242,
+        "top": [
+          {
+            "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+            "share": 0.4669
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.1074
+          },
+          {
+            "function": "main",
+            "share": 0.0826
+          },
+          {
+            "function": "decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)::{lambda(unsigned int)#1}::operator()(unsigned int) const",
+            "share": 0.0744
+          },
+          {
+            "function": "std::vector<long, std::allocator<long> >::operator[](unsigned long)",
+            "share": 0.0331
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.235775,
+      "speedup": 1.9934259357438233
+    }
+  }
+}

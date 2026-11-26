@@ -1,0 +1,53 @@
+{
+  "id": "bad-gor-1e6-1-c1",
+  "problem": "bad-gor-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/04/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.076862,
+  "speedup": 1.1969503786006088,
+  "base_seconds": 0.092,
+  "wall_seconds": 0.093167,
+  "cpu_seconds": 0.076862,
+  "max_rss_mb": 33.4,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 666667,
+    "m": 999998,
+    "reachable": 666667
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 73,
+    "seconds": 0.073,
+    "top": [
+      {
+        "function": "Input::integer()",
+        "share": 0.1781
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1781
+      },
+      {
+        "function": "Input::space()",
+        "share": 0.1507
+      },
+      {
+        "function": "main",
+        "share": 0.0959
+      },
+      {
+        "function": "Output::integer(long)",
+        "share": 0.0822
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/04/evaluation/problem_bad-gor-1e6-1-c1/solver-001"
+}

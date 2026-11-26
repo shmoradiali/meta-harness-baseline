@@ -1,0 +1,7 @@
+Completed Round 12 with fused SCC acquisition and bounded-fill elimination rescue.
+
+- 4,530 regression outputs accepted; sanitizers clean.
+- Local mixed controls: **1.048× speedup** over R11.
+- Huge-count checker crash documented; solver cycles independently verified.
+
+[Source](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/main.cpp) · [Rationale](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md) · [Results](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/tests/round12/final-summary.json)

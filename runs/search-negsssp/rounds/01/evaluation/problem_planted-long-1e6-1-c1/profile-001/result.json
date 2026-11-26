@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.684793,
+  "user_seconds": 0.646493,
+  "sys_seconds": 0.032024,
+  "cpu_seconds": 0.678517,
+  "max_rss_mb": 46.7,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/planted-long-1e6-1.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 6422,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 661,
+    "seconds": 0.661,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.7383
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.056
+      },
+      {
+        "function": "main",
+        "share": 0.0469
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.0439
+      },
+      {
+        "function": "std::vector<long, std::allocator<long> >::operator[](unsigned long)",
+        "share": 0.0242
+      }
+    ]
+  }
+}

@@ -1,0 +1,824 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 161,
+  "self": [
+    {
+      "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 43,
+      "share": 0.2671,
+      "seconds": 0.043,
+      "where": "dag_potential.h:40"
+    },
+    {
+      "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+      "samples": 18,
+      "share": 0.1118,
+      "seconds": 0.018,
+      "where": "full_scc.h:37"
+    },
+    {
+      "function": "Graph::Graph(char const*)",
+      "samples": 13,
+      "share": 0.0807,
+      "seconds": 0.013,
+      "where": "main.cpp:167"
+    },
+    {
+      "function": "potential_dijkstra(Graph const&, std::vector<long, std::allocator<long> > const&, std::vector<long, std::allocator<long> >&)",
+      "samples": 13,
+      "share": 0.0807,
+      "seconds": 0.013,
+      "where": "main.cpp:322"
+    },
+    {
+      "function": "arc_tokens",
+      "samples": 12,
+      "share": 0.0745,
+      "seconds": 0.012,
+      "where": "main.cpp:85"
+    },
+    {
+      "function": "std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::push_back(negsssp_radix::LazyHeap64<unsigned int>::Entry const&)",
+      "samples": 9,
+      "share": 0.0559,
+      "seconds": 0.009,
+      "where": "stl_vector.h:1413"
+    },
+    {
+      "function": "_mm256_sub_epi8(long long __vector(4), long long __vector(4))",
+      "samples": 6,
+      "share": 0.0373,
+      "seconds": 0.006,
+      "where": "avx2intrin.h:803"
+    },
+    {
+      "function": "_ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004,
+      "where": "stl_construct.h:110"
+    },
+    {
+      "function": "int std::__countl_zero<unsigned long>(unsigned long)",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004,
+      "where": "bit:211"
+    },
+    {
+      "function": "negsssp_radix::LazyHeap64<unsigned int>::push(unsigned long, unsigned int)",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004,
+      "where": "radix_heap.h:137"
+    },
+    {
+      "function": "__nss_database_lookup",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004,
+      "where": "??:?"
+    },
+    {
+      "function": "_mm_cvtsi128_si32(long long __vector(2))",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003,
+      "where": "emmintrin.h:230"
+    },
+    {
+      "function": "std::vector<Arc, std::allocator<Arc> >::operator[](unsigned long) const",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003,
+      "where": "stl_vector.h:1273"
+    },
+    {
+      "function": "unsigned long const& std::min<unsigned long>(unsigned long const&, unsigned long const&)",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003,
+      "where": "stl_algobase.h:237"
+    },
+    {
+      "function": "__munmap",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "main.cpp:132"
+    },
+    {
+      "function": "_mm_sub_epi8(long long __vector(2), long long __vector(2))",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "emmintrin.h:1109"
+    },
+    {
+      "function": "void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "stl_algobase.h:923"
+    },
+    {
+      "function": "std::vector<long, std::allocator<long> >::operator[](unsigned long)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "_ZSt12construct_atIN13negsssp_radix10LazyHeap64IjE5EntryEJS3_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S4_pispcl7declvalIT0_EEEEEPS4_S7_DpOS6_",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "stl_construct.h:110"
+    },
+    {
+      "function": "negsssp_radix::LazyHeap64<unsigned int>::refill()",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "radix_heap.h:119"
+    },
+    {
+      "function": "Output::integer(long)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "main.cpp:201"
+    },
+    {
+      "function": "std::vector<Raw, std::allocator<Raw> >::push_back(Raw const&)",
+      "samples": 1,
+      "share": 0.0062,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1411"
+    },
+    {
+      "function": "decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)::{lambda(unsigned int)#1}::operator()(unsigned int) const",
+      "samples": 1,
+      "share": 0.0062,
+      "seconds": 0.001,
+      "where": "full_scc.h:30"
+    },
+    {
+      "function": "std::vector<unsigned int, std::allocator<unsigned int> >::push_back(unsigned int const&)",
+      "samples": 1,
+      "share": 0.0062,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1413"
+    },
+    {
+      "function": "negsssp_radix::LazyHeap64<unsigned int>::Entry& std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::emplace_back<negsssp_radix::LazyHeap64<unsigned int>::Entry>(negsssp_radix::LazyHeap64<unsigned int>::Entry&&)",
+      "samples": 1,
+      "share": 0.0062,
+      "seconds": 0.001,
+      "where": "vector.tcc:123"
+    },
+    {
+      "function": "negsssp_radix::bucket_of(unsigned long, unsigned long)",
+      "samples": 1,
+      "share": 0.0062,
+      "seconds": 0.001,
+      "where": "radix_heap.h:23"
+    }
+  ],
+  "total": [
+    {
+      "function": "main",
+      "samples": 161,
+      "share": 1.0,
+      "seconds": 0.161,
+      "where": "main.cpp:478"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 161,
+      "share": 1.0,
+      "seconds": 0.161,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 161,
+      "share": 1.0,
+      "seconds": 0.161,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 161,
+      "share": 1.0,
+      "seconds": 0.161,
+      "where": "??:?"
+    },
+    {
+      "function": "Graph::Graph(char const*)",
+      "samples": 47,
+      "share": 0.2919,
+      "seconds": 0.047,
+      "where": "main.cpp:167"
+    },
+    {
+      "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 45,
+      "share": 0.2795,
+      "seconds": 0.045,
+      "where": "dag_potential.h:40"
+    },
+    {
+      "function": "potential_dijkstra(Graph const&, std::vector<long, std::allocator<long> > const&, std::vector<long, std::allocator<long> >&)",
+      "samples": 42,
+      "share": 0.2609,
+      "seconds": 0.042,
+      "where": "main.cpp:322"
+    },
+    {
+      "function": "Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)",
+      "samples": 30,
+      "share": 0.1863,
+      "seconds": 0.03,
+      "where": "main.cpp:132"
+    },
+    {
+      "function": "arc_tokens",
+      "samples": 24,
+      "share": 0.1491,
+      "seconds": 0.024,
+      "where": "main.cpp:85"
+    },
+    {
+      "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+      "samples": 23,
+      "share": 0.1429,
+      "seconds": 0.023,
+      "where": "full_scc.h:37"
+    },
+    {
+      "function": "negsssp_radix::LazyHeap64<unsigned int>::refill()",
+      "samples": 19,
+      "share": 0.118,
+      "seconds": 0.019,
+      "where": "radix_heap.h:119"
+    },
+    {
+      "function": "negsssp_radix::LazyHeap64<unsigned int>::pop()",
+      "samples": 19,
+      "share": 0.118,
+      "seconds": 0.019,
+      "where": "radix_heap.h:142"
+    },
+    {
+      "function": "std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::push_back(negsssp_radix::LazyHeap64<unsigned int>::Entry const&)",
+      "samples": 10,
+      "share": 0.0621,
+      "seconds": 0.01,
+      "where": "stl_vector.h:1413"
+    },
+    {
+      "function": "negsssp_radix::LazyHeap64<unsigned int>::push(unsigned long, unsigned int)",
+      "samples": 9,
+      "share": 0.0559,
+      "seconds": 0.009,
+      "where": "radix_heap.h:137"
+    },
+    {
+      "function": "_mm256_sub_epi8(long long __vector(4), long long __vector(4))",
+      "samples": 6,
+      "share": 0.0373,
+      "seconds": 0.006,
+      "where": "avx2intrin.h:803"
+    },
+    {
+      "function": "operator()",
+      "samples": 5,
+      "share": 0.0311,
+      "seconds": 0.005,
+      "where": "main.cpp:105"
+    },
+    {
+      "function": "std::vector<Raw, std::allocator<Raw> >::push_back(Raw const&)",
+      "samples": 5,
+      "share": 0.0311,
+      "seconds": 0.005,
+      "where": "stl_vector.h:1411"
+    },
+    {
+      "function": "negsssp_radix::bucket_of(unsigned long, unsigned long)",
+      "samples": 5,
+      "share": 0.0311,
+      "seconds": 0.005,
+      "where": "radix_heap.h:23"
+    },
+    {
+      "function": "_ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004,
+      "where": "stl_construct.h:110"
+    },
+    {
+      "function": "void std::allocator_traits<std::allocator<Raw> >::construct<Raw, Raw const&>(std::allocator<Raw>&, Raw*, Raw const&)",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004,
+      "where": "alloc_traits.h:716"
+    },
+    {
+      "function": "negsssp_radix::LazyHeap64<unsigned int>::Entry& std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::emplace_back<negsssp_radix::LazyHeap64<unsigned int>::Entry>(negsssp_radix::LazyHeap64<unsigned int>::Entry&&)",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004,
+      "where": "vector.tcc:123"
+    },
+    {
+      "function": "std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::push_back(negsssp_radix::LazyHeap64<unsigned int>::Entry&&)",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004,
+      "where": "stl_vector.h:1424"
+    },
+    {
+      "function": "int std::__countl_zero<unsigned long>(unsigned long)",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004,
+      "where": "bit:211"
+    },
+    {
+      "function": "int std::__bit_width<unsigned long>(unsigned long)",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004,
+      "where": "bit:390"
+    },
+    {
+      "function": "_ZSt9bit_widthITkSt18__unsigned_integermEiT_",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004,
+      "where": "bit:477"
+    },
+    {
+      "function": "__nss_database_lookup",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004,
+      "where": "??:?"
+    },
+    {
+      "function": "_mm_cvtsi128_si32(long long __vector(2))",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003,
+      "where": "emmintrin.h:230"
+    },
+    {
+      "function": "std::vector<Arc, std::allocator<Arc> >::operator[](unsigned long) const",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003,
+      "where": "stl_vector.h:1273"
+    },
+    {
+      "function": "unsigned long const& std::min<unsigned long>(unsigned long const&, unsigned long const&)",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003,
+      "where": "stl_algobase.h:237"
+    },
+    {
+      "function": "__munmap",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "_mm_sub_epi8(long long __vector(2), long long __vector(2))",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "emmintrin.h:1109"
+    },
+    {
+      "function": "void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "stl_algobase.h:923"
+    },
+    {
+      "function": "void std::__fill_a<Arc*, Arc>(Arc*, Arc*, Arc const&)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "stl_algobase.h:977"
+    },
+    {
+      "function": "Arc* std::__fill_n_a<Arc*, unsigned long, Arc>(Arc*, unsigned long, Arc const&, std::random_access_iterator_tag)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "stl_algobase.h:1154"
+    },
+    {
+      "function": "Arc* std::fill_n<Arc*, unsigned long, Arc>(Arc*, unsigned long, Arc const&)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "stl_algobase.h:1184"
+    },
+    {
+      "function": "Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long>(Arc*, unsigned long)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "stl_uninitialized.h:947"
+    },
+    {
+      "function": "Arc* std::__uninitialized_default_n<Arc*, unsigned long>(Arc*, unsigned long)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "stl_uninitialized.h:998"
+    },
+    {
+      "function": "Arc* std::__uninitialized_default_n_a<Arc*, unsigned long, Arc>(Arc*, unsigned long, std::allocator<Arc>&)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "stl_uninitialized.h:1053"
+    },
+    {
+      "function": "std::vector<Arc, std::allocator<Arc> >::_M_default_append(unsigned long)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "vector.tcc:862"
+    },
+    {
+      "function": "std::vector<Arc, std::allocator<Arc> >::resize(unsigned long)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002,
+      "where": "stl_vector.h:1136"
+    }
+  ],
+  "lines": [
+    {
+      "line": "full_scc.h:42  FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+      "samples": 12,
+      "share": 0.0745,
+      "seconds": 0.012
+    },
+    {
+      "line": "dag_potential.h:85  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 12,
+      "share": 0.0745,
+      "seconds": 0.012
+    },
+    {
+      "line": "dag_potential.h:49  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 11,
+      "share": 0.0683,
+      "seconds": 0.011
+    },
+    {
+      "line": "main.cpp:184  Graph::Graph(char const*)",
+      "samples": 10,
+      "share": 0.0621,
+      "seconds": 0.01
+    },
+    {
+      "line": "dag_potential.h:42  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 9,
+      "share": 0.0559,
+      "seconds": 0.009
+    },
+    {
+      "line": "main.cpp:318  potential_dijkstra(Graph const&, std::vector<long, std::allocator<long> > const&, std::vector<long, std::allocator<long> >&)",
+      "samples": 7,
+      "share": 0.0435,
+      "seconds": 0.007
+    },
+    {
+      "line": "stl_vector.h:1413  std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::push_back(negsssp_radix::LazyHeap64<unsigned int>::Entry const&)",
+      "samples": 7,
+      "share": 0.0435,
+      "seconds": 0.007
+    },
+    {
+      "line": "avx2intrin.h:803  _mm256_sub_epi8(long long __vector(4), long long __vector(4))",
+      "samples": 6,
+      "share": 0.0373,
+      "seconds": 0.006
+    },
+    {
+      "line": "main.cpp:85  arc_tokens",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004
+    },
+    {
+      "line": "stl_construct.h:110  _ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004
+    },
+    {
+      "line": "dag_potential.h:40  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004
+    },
+    {
+      "line": "bit:211  int std::__countl_zero<unsigned long>(unsigned long)",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004
+    },
+    {
+      "line": "??:?  __nss_database_lookup",
+      "samples": 4,
+      "share": 0.0248,
+      "seconds": 0.004
+    },
+    {
+      "line": "emmintrin.h:230  _mm_cvtsi128_si32(long long __vector(2))",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003
+    },
+    {
+      "line": "main.cpp:82  arc_tokens",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003
+    },
+    {
+      "line": "stl_vector.h:1273  std::vector<Arc, std::allocator<Arc> >::operator[](unsigned long) const",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003
+    },
+    {
+      "line": "full_scc.h:43  FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003
+    },
+    {
+      "line": "main.cpp:181  Graph::Graph(char const*)",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003
+    },
+    {
+      "line": "dag_potential.h:53  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003
+    },
+    {
+      "line": "main.cpp:316  potential_dijkstra(Graph const&, std::vector<long, std::allocator<long> > const&, std::vector<long, std::allocator<long> >&)",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003
+    },
+    {
+      "line": "radix_heap.h:136  negsssp_radix::LazyHeap64<unsigned int>::push(unsigned long, unsigned int)",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003
+    },
+    {
+      "line": "stl_algobase.h:237  unsigned long const& std::min<unsigned long>(unsigned long const&, unsigned long const&)",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003
+    },
+    {
+      "line": "??:?  __munmap",
+      "samples": 3,
+      "share": 0.0186,
+      "seconds": 0.003
+    },
+    {
+      "line": "emmintrin.h:1109  _mm_sub_epi8(long long __vector(2), long long __vector(2))",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002
+    },
+    {
+      "line": "stl_algobase.h:923  void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002
+    },
+    {
+      "line": "full_scc.h:35  FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002
+    },
+    {
+      "line": "stl_vector.h:1254  std::vector<long, std::allocator<long> >::operator[](unsigned long)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002
+    },
+    {
+      "line": "dag_potential.h:47  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002
+    },
+    {
+      "line": "stl_construct.h:110  _ZSt12construct_atIN13negsssp_radix10LazyHeap64IjE5EntryEJS3_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S4_pispcl7declvalIT0_EEEEEPS4_S7_DpOS6_",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002
+    },
+    {
+      "line": "main.cpp:313  potential_dijkstra(Graph const&, std::vector<long, std::allocator<long> > const&, std::vector<long, std::allocator<long> >&)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002
+    },
+    {
+      "line": "stl_vector.h:1408  std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::push_back(negsssp_radix::LazyHeap64<unsigned int>::Entry const&)",
+      "samples": 2,
+      "share": 0.0124,
+      "seconds": 0.002
+    },
+    {
+      "line": "main.cpp:87  arc_tokens",
+      "samples": 1,
+      "share": 0.0062,
+      "seconds": 0.001
+    },
+    {
+      "line": "main.cpp:73  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)",
+      "samples": 1,
+      "share": 0.0062,
+      "seconds": 0.001
+    },
+    {
+      "line": "main.cpp:88  arc_tokens",
+      "samples": 1,
+      "share": 0.0062,
+      "seconds": 0.001
+    },
+    {
+      "line": "main.cpp:108  arc_tokens",
+      "samples": 1,
+      "share": 0.0062,
+      "seconds": 0.001
+    },
+    {
+      "line": "stl_vector.h:1408  std::vector<Raw, std::allocator<Raw> >::push_back(Raw const&)",
+      "samples": 1,
+      "share": 0.0062,
+      "seconds": 0.001
+    },
+    {
+      "line": "main.cpp:105  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)",
+      "samples": 1,
+      "share": 0.0062,
+      "seconds": 0.001
+    },
+    {
+      "line": "full_scc.h:30  decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)::{lambda(unsigned int)#1}::operator()(unsigned int) const",
+      "samples": 1,
+      "share": 0.0062,
+      "seconds": 0.001
+    },
+    {
+      "line": "stl_vector.h:1413  std::vector<unsigned int, std::allocator<unsigned int> >::push_back(unsigned int const&)",
+      "samples": 1,
+      "share": 0.0062,
+      "seconds": 0.001
+    },
+    {
+      "line": "full_scc.h:38  FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+      "samples": 1,
+      "share": 0.0062,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "main > bool certified_dag_potential<Graph>",
+      "samples": 43,
+      "share": 0.2671
+    },
+    {
+      "path": "main > FullSCCData decompose_full_scc<Graph>",
+      "samples": 18,
+      "share": 0.1118
+    },
+    {
+      "path": "main > Graph::Graph",
+      "samples": 13,
+      "share": 0.0807
+    },
+    {
+      "path": "main > potential_dijkstra",
+      "samples": 13,
+      "share": 0.0807
+    },
+    {
+      "path": "main > Graph::Graph > Graph::read_simd > arc_tokens",
+      "samples": 12,
+      "share": 0.0745
+    },
+    {
+      "path": "main > potential_dijkstra > negsssp_radix::LazyHeap64<unsigned int>::pop > negsssp_radix::LazyHeap64<unsigned int>::refill > std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::push_back",
+      "samples": 9,
+      "share": 0.0559
+    },
+    {
+      "path": "main > Graph::Graph > Graph::read_simd > arc_tokens > _mm256_sub_epi8",
+      "samples": 6,
+      "share": 0.0373
+    },
+    {
+      "path": "main > Graph::Graph > Graph::read_simd > std::vector<Raw, std::allocator<Raw> >::push_back > void std::allocator_traits<std::allocator<Raw> >::construct<Raw, Raw const&> > _ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_",
+      "samples": 4,
+      "share": 0.0248
+    },
+    {
+      "path": "main > potential_dijkstra > negsssp_radix::LazyHeap64<unsigned int>::push",
+      "samples": 4,
+      "share": 0.0248
+    },
+    {
+      "path": "main > Graph::Graph > Graph::read_simd > arc_tokens > operator > _mm_cvtsi128_si32",
+      "samples": 3,
+      "share": 0.0186
+    },
+    {
+      "path": "main > potential_dijkstra > negsssp_radix::LazyHeap64<unsigned int>::pop > negsssp_radix::LazyHeap64<unsigned int>::refill > unsigned long const& std::min<unsigned long>",
+      "samples": 3,
+      "share": 0.0186
+    },
+    {
+      "path": "main > potential_dijkstra > negsssp_radix::LazyHeap64<unsigned int>::pop > negsssp_radix::LazyHeap64<unsigned int>::refill > negsssp_radix::bucket_of > _ZSt9bit_widthITkSt18__unsigned_integermEiT_ > int std::__bit_width<unsigned long> > int std::__countl_zero<unsigned long>",
+      "samples": 3,
+      "share": 0.0186
+    },
+    {
+      "path": "main > Graph::Graph > Graph::read_simd > arc_tokens > operator > _mm_sub_epi8",
+      "samples": 2,
+      "share": 0.0124
+    },
+    {
+      "path": "Arc* std::__uninitialized_default_n_a<Arc*, unsigned long, Arc> > Arc* std::__uninitialized_default_n<Arc*, unsigned long> > Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long> > Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long> > Arc* std::fill_n<Arc*, unsigned long, Arc> > Arc* std::__fill_n_a<Arc*, unsigned long, Arc> > void std::__fill_a<Arc*, Arc> > void std::__fill_a1<Arc*, Arc>",
+      "samples": 2,
+      "share": 0.0124
+    },
+    {
+      "path": "main > FullSCCData decompose_full_scc<Graph> > std::vector<Arc, std::allocator<Arc> >::operator[]",
+      "samples": 2,
+      "share": 0.0124
+    },
+    {
+      "path": "main > bool certified_dag_potential<Graph> > std::vector<long, std::allocator<long> >::operator[]",
+      "samples": 2,
+      "share": 0.0124
+    },
+    {
+      "path": "main > potential_dijkstra > negsssp_radix::LazyHeap64<unsigned int>::push > std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::push_back > negsssp_radix::LazyHeap64<unsigned int>::Entry& std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::emplace_back<negsssp_radix::LazyHeap64<unsigned int>::Entry> > void std::allocator_traits<std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::construct<negsssp_radix::LazyHeap64<unsigned int>::Entry, negsssp_radix::LazyHeap64<unsigned int>::Entry> > _ZSt12construct_atIN13negsssp_radix10LazyHeap64IjE5EntryEJS3_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S4_pispcl7declvalIT0_EEEEEPS4_S7_DpOS6_",
+      "samples": 2,
+      "share": 0.0124
+    },
+    {
+      "path": "main > potential_dijkstra > negsssp_radix::LazyHeap64<unsigned int>::pop > negsssp_radix::LazyHeap64<unsigned int>::refill",
+      "samples": 2,
+      "share": 0.0124
+    },
+    {
+      "path": "main > Output::distances > Output::distances > Output::integer",
+      "samples": 2,
+      "share": 0.0124
+    },
+    {
+      "path": "main > Graph::Graph > Graph::read_simd > Graph::read_simd",
+      "samples": 1,
+      "share": 0.0062
+    }
+  ],
+  "seconds": 0.161,
+  "sample_seconds": 0.001
+}

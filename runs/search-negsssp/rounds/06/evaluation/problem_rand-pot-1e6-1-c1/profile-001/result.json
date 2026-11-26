@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.231433,
+  "user_seconds": 0.199669,
+  "sys_seconds": 0.026955,
+  "cpu_seconds": 0.226624,
+  "max_rss_mb": 54.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/rand-pot-1e6-1.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1750124,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 208,
+    "seconds": 0.208,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.25
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.1538
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.1202
+      },
+      {
+        "function": "Input::space()",
+        "share": 0.1106
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.101
+      }
+    ]
+  }
+}

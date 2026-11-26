@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.105276,
+  "user_seconds": 0.074878,
+  "sys_seconds": 0.022261,
+  "cpu_seconds": 0.097139,
+  "max_rss_mb": 55.1,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/grid-nhard-1e6-1.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1221740,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 84,
+    "seconds": 0.084,
+    "top": [
+      {
+        "function": "bool certified_full_scc<true, Graph>(Graph const&, FullSCCData const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.1786
+      },
+      {
+        "function": "Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)",
+        "share": 0.0952
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.0952
+      },
+      {
+        "function": "_ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_",
+        "share": 0.0833
+      },
+      {
+        "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+        "share": 0.0833
+      }
+    ]
+  }
+}

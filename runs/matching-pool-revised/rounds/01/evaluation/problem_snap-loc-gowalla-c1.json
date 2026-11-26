@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-loc-gowalla-c1",
+  "started": "2026-11-25T18:14:00+01:00",
+  "ended": "2026-11-25T18:14:08+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 81404 edges",
+        "size": 81404,
+        "n": 196591,
+        "m": 950327
+      },
+      "seconds": 3.967709,
+      "user_seconds": 3.911719,
+      "sys_seconds": 0.053009,
+      "cpu_seconds": 3.964728,
+      "max_rss_mb": 69.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_snap-loc-gowalla-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 4.142958,
+      "user_seconds": 4.085166,
+      "sys_seconds": 0.053988,
+      "cpu_seconds": 4.139154,
+      "max_rss_mb": 77.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_snap-loc-gowalla-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 4117,
+        "seconds": 4.117,
+        "top": [
+          {
+            "function": "G_card_matching_GR::phase_1()",
+            "share": 0.1151
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.0899
+          },
+          {
+            "function": "G_card_matching_GR::find_apHG(leda::node)",
+            "share": 0.0794
+          },
+          {
+            "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+            "share": 0.0695
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.0619
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 3.964728,
+      "speedup": null
+    }
+  }
+}

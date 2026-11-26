@@ -1,0 +1,52 @@
+{
+  "id": "snap-ca-HepPh-c1",
+  "problem": "snap-ca-HepPh",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.081351,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.084315,
+  "cpu_seconds": 0.081351,
+  "max_rss_mb": 10.2,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 5649 edges",
+    "size": 5649,
+    "n": 12008,
+    "m": 118489
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 68,
+    "seconds": 0.068,
+    "top": [
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.1765
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1176
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.0735
+      },
+      {
+        "function": "(anonymous namespace)::number(char const*&, char const*)",
+        "share": 0.0588
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.0588
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_snap-ca-HepPh-c1/solver-001"
+}

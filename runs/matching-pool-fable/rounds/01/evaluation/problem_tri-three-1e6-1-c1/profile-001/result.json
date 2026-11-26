@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.17114,
+  "user_seconds": 0.112943,
+  "sys_seconds": 0.053499,
+  "cpu_seconds": 0.166442,
+  "max_rss_mb": 92.0,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e6-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 3388911,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 144,
+    "seconds": 0.144,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.1389
+      },
+      {
+        "function": "main",
+        "share": 0.1319
+      },
+      {
+        "function": "mcm::Matcher::scanForBridges(int)",
+        "share": 0.0764
+      },
+      {
+        "function": "parseNumber",
+        "share": 0.0625
+      },
+      {
+        "function": "void std::__new_allocator<int>::construct<int, int>(int*, int&&)",
+        "share": 0.0486
+      }
+    ]
+  }
+}

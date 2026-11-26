@@ -1,0 +1,25 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "evaluate",
+  "step": "harness",
+  "kind": "copy",
+  "round": 1,
+  "visit": 1,
+  "started": "2026-10-31T21:03:08+01:00",
+  "ended": "2026-10-31T21:03:09+01:00",
+  "outputs": {
+    "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/01/harness",
+    "from": "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src",
+    "files": {
+      "build.sh": "b8834a77628d99d258c36a76f06591f7c31c8b528a3a17a26607cb031049eb7e",
+      "guaranteed.h": "a4a9d15e65afff59e4e5e37fe8d236479c958b2100bcce74a654bd51c0429c95",
+      "main.cpp": "e3d7d5d962406ab6a8f281e0dc57ee50389e8a833722e0aef52217d919f9aa92",
+      "restricted.h": "f39f73aa917387434b4cbe9e4d798ec90867573decdb840f0a5289cd2569f0f6",
+      "solver": "9f74c2b01163b201af11f1cdc9fceff2e2ac4896ecf1512c29933f28fc33ef94",
+      "weight.h": "95bbaf13e047b0e3e879481ceee13ffc3be11da2f827b902fb705a4d857e902f"
+    }
+  },
+  "warnings": 0,
+  "set": {}
+}

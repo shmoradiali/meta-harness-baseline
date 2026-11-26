@@ -1,0 +1,25 @@
+{
+  "id": "snap-web-NotreDame-c3",
+  "problem": "snap-web-NotreDame",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.05855,
+  "speedup": 9.718189581554226,
+  "base_seconds": 0.569,
+  "wall_seconds": 0.07328,
+  "cpu_seconds": 0.05855,
+  "max_rss_mb": 48.0,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 66160 edges",
+    "size": 66160,
+    "n": 325729,
+    "m": 1090108
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/evaluation/problem_snap-web-NotreDame-c3/solver-001"
+}

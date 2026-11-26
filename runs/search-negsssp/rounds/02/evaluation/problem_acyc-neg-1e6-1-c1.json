@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "acyc-neg-1e6-1-c1",
+  "started": "2026-10-31T22:20:51+01:00",
+  "ended": "2026-10-31T22:20:52+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 62500,
+        "m": 1000000,
+        "reachable": 62500
+      },
+      "seconds": 0.150718,
+      "user_seconds": 0.122139,
+      "sys_seconds": 0.025028,
+      "cpu_seconds": 0.147167,
+      "max_rss_mb": 57.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_acyc-neg-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.165992,
+      "user_seconds": 0.128114,
+      "sys_seconds": 0.033029,
+      "cpu_seconds": 0.161143,
+      "max_rss_mb": 66.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_acyc-neg-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 144,
+        "seconds": 0.144,
+        "top": [
+          {
+            "function": "Natural::append_digit(unsigned int)",
+            "share": 0.2014
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.1736
+          },
+          {
+            "function": "Input::space()",
+            "share": 0.125
+          },
+          {
+            "function": "main",
+            "share": 0.1181
+          },
+          {
+            "function": "_ZSt12construct_atI9StoredRawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_",
+            "share": 0.0903
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.147167,
+      "speedup": 0.6183451453111092
+    }
+  }
+}

@@ -1,0 +1,58 @@
+[
+  {
+    "input_tokens": 9698664,
+    "cached_input_tokens": 9298816,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 45083,
+    "reasoning_output_tokens": 12224,
+    "restored": {
+      "input_tokens": 68456729,
+      "cached_input_tokens": 66909056,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 303950,
+      "reasoning_output_tokens": 99949
+    }
+  },
+  {
+    "input_tokens": 5001523,
+    "cached_input_tokens": 4911104,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 32845,
+    "reasoning_output_tokens": 11129,
+    "sub_agent": {
+      "thread_id": "01a19489-9d35-7890-8db5-84ec5465b55f",
+      "agent_path": "/root/r9_pull",
+      "parent_thread_id": "01a19370-6b90-7cd0-8479-b2f7d0f31f28",
+      "model": "gpt-6.1-sol",
+      "effort": "max"
+    }
+  },
+  {
+    "input_tokens": 3811665,
+    "cached_input_tokens": 3770496,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 29286,
+    "reasoning_output_tokens": 9763,
+    "sub_agent": {
+      "thread_id": "01a19489-7a0a-7e02-a63d-46cb04b7614f",
+      "agent_path": "/root/r9_parser",
+      "parent_thread_id": "01a19370-6b90-7cd0-8479-b2f7d0f31f28",
+      "model": "gpt-6.1-sol",
+      "effort": "max"
+    }
+  },
+  {
+    "input_tokens": 8166840,
+    "cached_input_tokens": 8045952,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 44447,
+    "reasoning_output_tokens": 14710,
+    "sub_agent": {
+      "thread_id": "01a19487-a4b8-77e0-8720-73f8a17798b3",
+      "agent_path": "/root/r9_profiles",
+      "parent_thread_id": "01a19370-6b90-7cd0-8479-b2f7d0f31f28",
+      "model": "gpt-6.1-sol",
+      "effort": "max"
+    }
+  }
+]

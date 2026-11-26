@@ -1,0 +1,25 @@
+{
+  "id": "rand-d3-1e6-2-c2",
+  "problem": "rand-d3-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 2.940992,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 2.944008,
+  "cpu_seconds": 2.940992,
+  "max_rss_mb": 98.0,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 309106 edges",
+    "size": 309106,
+    "n": 666667,
+    "m": 1000000
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/evaluation/problem_rand-d3-1e6-2-c2/solver-001"
+}

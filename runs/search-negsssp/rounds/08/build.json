@@ -1,0 +1,20 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "evaluate",
+  "step": "build",
+  "kind": "build",
+  "round": 8,
+  "visit": 1,
+  "started": "2026-11-01T01:33:54+01:00",
+  "ended": "2026-11-01T01:34:07+01:00",
+  "outputs": {
+    "status": "ok",
+    "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/08/build/build-001/program",
+    "seconds": 12.656,
+    "error": null,
+    "log": ""
+  },
+  "warnings": 0,
+  "set": {}
+}

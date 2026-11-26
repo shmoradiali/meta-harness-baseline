@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-com-dblp-c1",
+  "started": "2026-11-25T18:13:33+01:00",
+  "ended": "2026-11-25T18:13:58+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 138074 edges",
+        "size": 138074,
+        "n": 317080,
+        "m": 1049866
+      },
+      "seconds": 12.070504,
+      "user_seconds": 11.421348,
+      "sys_seconds": 0.08298,
+      "cpu_seconds": 11.504328,
+      "max_rss_mb": 102.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_snap-com-dblp-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 11.857715,
+      "user_seconds": 11.634696,
+      "sys_seconds": 0.085005,
+      "cpu_seconds": 11.719701,
+      "max_rss_mb": 111.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_snap-com-dblp-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 11695,
+        "seconds": 11.695,
+        "top": [
+          {
+            "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+            "share": 0.1152
+          },
+          {
+            "function": "std::_List_const_iterator<leda::node>::operator++()",
+            "share": 0.1022
+          },
+          {
+            "function": "G_card_matching_GR::phase_1()",
+            "share": 0.085
+          },
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+            "share": 0.0817
+          },
+          {
+            "function": "std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()",
+            "share": 0.0613
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 11.504328,
+      "speedup": null
+    }
+  }
+}

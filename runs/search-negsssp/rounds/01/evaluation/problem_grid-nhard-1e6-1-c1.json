@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "grid-nhard-1e6-1-c1",
+  "started": "2026-10-31T21:08:27+01:00",
+  "ended": "2026-10-31T21:08:27+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 125825,
+        "m": 1004864,
+        "reachable": 125825
+      },
+      "seconds": 0.201675,
+      "user_seconds": 0.183876,
+      "sys_seconds": 0.013914,
+      "cpu_seconds": 0.19779,
+      "max_rss_mb": 47.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/01/evaluation/problem_grid-nhard-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.22986,
+      "user_seconds": 0.199641,
+      "sys_seconds": 0.024077,
+      "cpu_seconds": 0.223718,
+      "max_rss_mb": 55.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/01/evaluation/problem_grid-nhard-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 206,
+        "seconds": 0.206,
+        "top": [
+          {
+            "function": "bounded_topological",
+            "share": 0.5728
+          },
+          {
+            "function": "Input::integer()",
+            "share": 0.1068
+          },
+          {
+            "function": "Input::space()",
+            "share": 0.0971
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.0388
+          },
+          {
+            "function": "std::vector<long, std::allocator<long> >::operator[](unsigned long)",
+            "share": 0.034
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.19779,
+      "speedup": null
+    }
+  }
+}

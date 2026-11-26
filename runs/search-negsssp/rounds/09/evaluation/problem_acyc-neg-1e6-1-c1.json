@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "acyc-neg-1e6-1-c1",
+  "started": "2026-11-01T02:15:58+01:00",
+  "ended": "2026-11-01T02:15:59+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 62500,
+        "m": 1000000,
+        "reachable": 62500
+      },
+      "seconds": 0.069964,
+      "user_seconds": 0.053413,
+      "sys_seconds": 0.011869,
+      "cpu_seconds": 0.065282,
+      "max_rss_mb": 46.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/09/evaluation/problem_acyc-neg-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.080955,
+      "user_seconds": 0.05957,
+      "sys_seconds": 0.017871,
+      "cpu_seconds": 0.077441,
+      "max_rss_mb": 54.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/09/evaluation/problem_acyc-neg-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 61,
+        "seconds": 0.061,
+        "top": [
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.2459
+          },
+          {
+            "function": "arc_tokens",
+            "share": 0.1475
+          },
+          {
+            "function": "arc_tokens_general",
+            "share": 0.1311
+          },
+          {
+            "function": "Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)",
+            "share": 0.1148
+          },
+          {
+            "function": "operator()",
+            "share": 0.082
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.065282,
+      "speedup": 1.3939523911644862
+    }
+  }
+}

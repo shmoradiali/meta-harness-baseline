@@ -1,0 +1,36 @@
+Where solver's time went (gperftools: 9 samples, 0.009 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   33.33%    0.003 s  ks_init(Core&)   core.h:395
+   33.33%    0.003 s  forest_run(Core&)   core.h:709
+   22.22%    0.002 s  run(int, char**)   solver.cpp:778
+   11.11%    0.001 s  forest_path(Core&, unsigned int, unsigned int)   core.h:527
+
+Total time by function (the function and everything it called):
+  100.00%    0.009 s  run(int, char**)   solver.cpp:778
+  100.00%    0.009 s  __libc_init_first   ??:?
+  100.00%    0.009 s  __libc_start_main   ??:?
+  100.00%    0.009 s  _start   ??:?
+   44.44%    0.004 s  forest_run(Core&)   core.h:709
+   33.33%    0.003 s  ks_init(Core&)   core.h:395
+   22.22%    0.002 s  forest_run   core.h:721
+   11.11%    0.001 s  forest_path(Core&, unsigned int, unsigned int)   core.h:527
+   11.11%    0.001 s  forest_scan   core.h:642
+
+Self time by source line:
+   22.22%    0.002 s  core.h:672  forest_run(Core&)
+   11.11%    0.001 s  core.h:395  ks_init(Core&)
+   11.11%    0.001 s  solver.cpp:699  run(int, char**)
+   11.11%    0.001 s  solver.cpp:763  run(int, char**)
+   11.11%    0.001 s  core.h:709  forest_run(Core&)
+   11.11%    0.001 s  core.h:188  ks_init(Core&)
+   11.11%    0.001 s  core.h:374  ks_init(Core&)
+   11.11%    0.001 s  core.h:527  forest_path(Core&, unsigned int, unsigned int)
+
+Call paths (outermost first):
+   22.22%  run > ks_init
+   22.22%  run
+   22.22%  run > forest_run > forest_run
+   11.11%  run > forest_run
+   11.11%  run > ks_init > ks_init
+   11.11%  run > forest_run > forest_scan > forest_run > forest_path

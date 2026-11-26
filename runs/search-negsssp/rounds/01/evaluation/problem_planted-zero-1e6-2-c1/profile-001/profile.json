@@ -1,0 +1,789 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 809,
+  "self": [
+    {
+      "function": "bounded_topological",
+      "samples": 617,
+      "share": 0.7627,
+      "seconds": 0.617,
+      "where": "main.cpp:234"
+    },
+    {
+      "function": "Graph::Graph(char const*)",
+      "samples": 41,
+      "share": 0.0507,
+      "seconds": 0.041,
+      "where": "main.cpp:75"
+    },
+    {
+      "function": "main",
+      "samples": 30,
+      "share": 0.0371,
+      "seconds": 0.03,
+      "where": "main.cpp:310"
+    },
+    {
+      "function": "Input::integer()",
+      "samples": 27,
+      "share": 0.0334,
+      "seconds": 0.027,
+      "where": "main.cpp:42"
+    },
+    {
+      "function": "std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long) const",
+      "samples": 22,
+      "share": 0.0272,
+      "seconds": 0.022,
+      "where": "stl_vector.h:1273"
+    },
+    {
+      "function": "std::vector<unsigned char, std::allocator<unsigned char> >::operator[](unsigned long)",
+      "samples": 16,
+      "share": 0.0198,
+      "seconds": 0.016,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "std::vector<long, std::allocator<long> >::operator[](unsigned long)",
+      "samples": 15,
+      "share": 0.0185,
+      "seconds": 0.015,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "std::vector<int, std::allocator<int> >::push_back(int const&)",
+      "samples": 10,
+      "share": 0.0124,
+      "seconds": 0.01,
+      "where": "stl_vector.h:1408"
+    },
+    {
+      "function": "Input::space()",
+      "samples": 7,
+      "share": 0.0087,
+      "seconds": 0.007,
+      "where": "main.cpp:37"
+    },
+    {
+      "function": "std::vector<Arc, std::allocator<Arc> >::operator[](unsigned long) const",
+      "samples": 4,
+      "share": 0.0049,
+      "seconds": 0.004,
+      "where": "stl_vector.h:1273"
+    },
+    {
+      "function": "Output::integer(long)",
+      "samples": 4,
+      "share": 0.0049,
+      "seconds": 0.004,
+      "where": "main.cpp:103"
+    },
+    {
+      "function": "__munmap",
+      "samples": 3,
+      "share": 0.0037,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)",
+      "samples": 3,
+      "share": 0.0037,
+      "seconds": 0.003,
+      "where": "stl_algobase.h:923"
+    },
+    {
+      "function": "_ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_",
+      "samples": 2,
+      "share": 0.0025,
+      "seconds": 0.002,
+      "where": "stl_construct.h:110"
+    },
+    {
+      "function": "void std::__fill_a1<unsigned long*, unsigned long>(unsigned long*, unsigned long*, unsigned long const&)",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "stl_algobase.h:923"
+    },
+    {
+      "function": "void std::__fill_a1<int*, int>(int*, int*, int const&)",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "stl_algobase.h:923"
+    },
+    {
+      "function": "std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long)",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "std::vector<int, std::allocator<int> >::pop_back()",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1450"
+    },
+    {
+      "function": "_ZSt12construct_atIiJRKiEQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S2_pispcl7declvalIT0_EEEEEPS2_S5_DpOS4_",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "stl_construct.h:110"
+    },
+    {
+      "function": "__nss_database_lookup",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__write",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "brk",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "total": [
+    {
+      "function": "main",
+      "samples": 809,
+      "share": 1.0,
+      "seconds": 0.809,
+      "where": "main.cpp:310"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 809,
+      "share": 1.0,
+      "seconds": 0.809,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 809,
+      "share": 1.0,
+      "seconds": 0.809,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 809,
+      "share": 1.0,
+      "seconds": 0.809,
+      "where": "??:?"
+    },
+    {
+      "function": "bounded_topological",
+      "samples": 688,
+      "share": 0.8504,
+      "seconds": 0.688,
+      "where": "main.cpp:234"
+    },
+    {
+      "function": "Graph::Graph(char const*)",
+      "samples": 83,
+      "share": 0.1026,
+      "seconds": 0.083,
+      "where": "main.cpp:75"
+    },
+    {
+      "function": "Input::integer()",
+      "samples": 34,
+      "share": 0.042,
+      "seconds": 0.034,
+      "where": "main.cpp:42"
+    },
+    {
+      "function": "std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long) const",
+      "samples": 22,
+      "share": 0.0272,
+      "seconds": 0.022,
+      "where": "stl_vector.h:1273"
+    },
+    {
+      "function": "std::vector<unsigned char, std::allocator<unsigned char> >::operator[](unsigned long)",
+      "samples": 16,
+      "share": 0.0198,
+      "seconds": 0.016,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "std::vector<long, std::allocator<long> >::operator[](unsigned long)",
+      "samples": 15,
+      "share": 0.0185,
+      "seconds": 0.015,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "std::vector<int, std::allocator<int> >::push_back(int const&)",
+      "samples": 11,
+      "share": 0.0136,
+      "seconds": 0.011,
+      "where": "stl_vector.h:1408"
+    },
+    {
+      "function": "Input::space()",
+      "samples": 7,
+      "share": 0.0087,
+      "seconds": 0.007,
+      "where": "main.cpp:37"
+    },
+    {
+      "function": "Output::integer(long)",
+      "samples": 5,
+      "share": 0.0062,
+      "seconds": 0.005,
+      "where": "main.cpp:103"
+    },
+    {
+      "function": "Output::distances(std::vector<long, std::allocator<long> > const&)",
+      "samples": 5,
+      "share": 0.0062,
+      "seconds": 0.005,
+      "where": "main.cpp:106"
+    },
+    {
+      "function": "std::vector<Arc, std::allocator<Arc> >::operator[](unsigned long) const",
+      "samples": 4,
+      "share": 0.0049,
+      "seconds": 0.004,
+      "where": "stl_vector.h:1273"
+    },
+    {
+      "function": "__munmap",
+      "samples": 3,
+      "share": 0.0037,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)",
+      "samples": 3,
+      "share": 0.0037,
+      "seconds": 0.003,
+      "where": "stl_algobase.h:923"
+    },
+    {
+      "function": "void std::__fill_a<Arc*, Arc>(Arc*, Arc*, Arc const&)",
+      "samples": 3,
+      "share": 0.0037,
+      "seconds": 0.003,
+      "where": "stl_algobase.h:977"
+    },
+    {
+      "function": "Arc* std::__fill_n_a<Arc*, unsigned long, Arc>(Arc*, unsigned long, Arc const&, std::random_access_iterator_tag)",
+      "samples": 3,
+      "share": 0.0037,
+      "seconds": 0.003,
+      "where": "stl_algobase.h:1154"
+    },
+    {
+      "function": "Arc* std::fill_n<Arc*, unsigned long, Arc>(Arc*, unsigned long, Arc const&)",
+      "samples": 3,
+      "share": 0.0037,
+      "seconds": 0.003,
+      "where": "stl_algobase.h:1184"
+    },
+    {
+      "function": "Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long>(Arc*, unsigned long)",
+      "samples": 3,
+      "share": 0.0037,
+      "seconds": 0.003,
+      "where": "stl_uninitialized.h:947"
+    },
+    {
+      "function": "Arc* std::__uninitialized_default_n<Arc*, unsigned long>(Arc*, unsigned long)",
+      "samples": 3,
+      "share": 0.0037,
+      "seconds": 0.003,
+      "where": "stl_uninitialized.h:998"
+    },
+    {
+      "function": "Arc* std::__uninitialized_default_n_a<Arc*, unsigned long, Arc>(Arc*, unsigned long, std::allocator<Arc>&)",
+      "samples": 3,
+      "share": 0.0037,
+      "seconds": 0.003,
+      "where": "stl_uninitialized.h:1053"
+    },
+    {
+      "function": "std::vector<Arc, std::allocator<Arc> >::_M_default_append(unsigned long)",
+      "samples": 3,
+      "share": 0.0037,
+      "seconds": 0.003,
+      "where": "vector.tcc:862"
+    },
+    {
+      "function": "std::vector<Arc, std::allocator<Arc> >::resize(unsigned long)",
+      "samples": 3,
+      "share": 0.0037,
+      "seconds": 0.003,
+      "where": "stl_vector.h:1136"
+    },
+    {
+      "function": "_ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_",
+      "samples": 2,
+      "share": 0.0025,
+      "seconds": 0.002,
+      "where": "stl_construct.h:110"
+    },
+    {
+      "function": "void std::allocator_traits<std::allocator<Raw> >::construct<Raw, Raw>(std::allocator<Raw>&, Raw*, Raw&&)",
+      "samples": 2,
+      "share": 0.0025,
+      "seconds": 0.002,
+      "where": "alloc_traits.h:716"
+    },
+    {
+      "function": "Raw& std::vector<Raw, std::allocator<Raw> >::emplace_back<Raw>(Raw&&)",
+      "samples": 2,
+      "share": 0.0025,
+      "seconds": 0.002,
+      "where": "vector.tcc:121"
+    },
+    {
+      "function": "std::vector<Raw, std::allocator<Raw> >::push_back(Raw&&)",
+      "samples": 2,
+      "share": 0.0025,
+      "seconds": 0.002,
+      "where": "stl_vector.h:1424"
+    },
+    {
+      "function": "__libc_free",
+      "samples": 2,
+      "share": 0.0025,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "void std::__fill_a1<unsigned long*, unsigned long>(unsigned long*, unsigned long*, unsigned long const&)",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "stl_algobase.h:923"
+    },
+    {
+      "function": "void std::__fill_a<unsigned long*, unsigned long>(unsigned long*, unsigned long*, unsigned long const&)",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "stl_algobase.h:977"
+    },
+    {
+      "function": "unsigned long* std::__fill_n_a<unsigned long*, unsigned long, unsigned long>(unsigned long*, unsigned long, unsigned long const&, std::random_access_iterator_tag)",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "stl_algobase.h:1154"
+    },
+    {
+      "function": "unsigned long* std::fill_n<unsigned long*, unsigned long, unsigned long>(unsigned long*, unsigned long, unsigned long const&)",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "stl_algobase.h:1184"
+    },
+    {
+      "function": "unsigned long* std::__uninitialized_default_n_1<true>::__uninit_default_n<unsigned long*, unsigned long>(unsigned long*, unsigned long)",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "stl_uninitialized.h:947"
+    },
+    {
+      "function": "unsigned long* std::__uninitialized_default_n<unsigned long*, unsigned long>(unsigned long*, unsigned long)",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "stl_uninitialized.h:998"
+    },
+    {
+      "function": "unsigned long* std::__uninitialized_default_n_a<unsigned long*, unsigned long, unsigned long>(unsigned long*, unsigned long, std::allocator<unsigned long>&)",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "stl_uninitialized.h:1053"
+    },
+    {
+      "function": "std::vector<unsigned long, std::allocator<unsigned long> >::_M_default_initialize(unsigned long)",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "stl_vector.h:2001"
+    },
+    {
+      "function": "std::vector<unsigned long, std::allocator<unsigned long> >::vector(unsigned long, std::allocator<unsigned long> const&)",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "stl_vector.h:578"
+    },
+    {
+      "function": "void std::__fill_a1<int*, int>(int*, int*, int const&)",
+      "samples": 1,
+      "share": 0.0012,
+      "seconds": 0.001,
+      "where": "stl_algobase.h:923"
+    }
+  ],
+  "lines": [
+    {
+      "line": "main.cpp:264  bounded_topological",
+      "samples": 159,
+      "share": 0.1965,
+      "seconds": 0.159
+    },
+    {
+      "line": "main.cpp:290  bounded_topological",
+      "samples": 109,
+      "share": 0.1347,
+      "seconds": 0.109
+    },
+    {
+      "line": "main.cpp:288  bounded_topological",
+      "samples": 81,
+      "share": 0.1001,
+      "seconds": 0.081
+    },
+    {
+      "line": "main.cpp:263  bounded_topological",
+      "samples": 75,
+      "share": 0.0927,
+      "seconds": 0.075
+    },
+    {
+      "line": "main.cpp:325  main",
+      "samples": 24,
+      "share": 0.0297,
+      "seconds": 0.024
+    },
+    {
+      "line": "main.cpp:77  Graph::Graph(char const*)",
+      "samples": 23,
+      "share": 0.0284,
+      "seconds": 0.023
+    },
+    {
+      "line": "stl_vector.h:1273  std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long) const",
+      "samples": 22,
+      "share": 0.0272,
+      "seconds": 0.022
+    },
+    {
+      "line": "main.cpp:42  Input::integer()",
+      "samples": 21,
+      "share": 0.026,
+      "seconds": 0.021
+    },
+    {
+      "line": "main.cpp:266  bounded_topological",
+      "samples": 18,
+      "share": 0.0222,
+      "seconds": 0.018
+    },
+    {
+      "line": "main.cpp:286  bounded_topological",
+      "samples": 18,
+      "share": 0.0222,
+      "seconds": 0.018
+    },
+    {
+      "line": "main.cpp:250  bounded_topological",
+      "samples": 18,
+      "share": 0.0222,
+      "seconds": 0.018
+    },
+    {
+      "line": "stl_vector.h:1254  std::vector<unsigned char, std::allocator<unsigned char> >::operator[](unsigned long)",
+      "samples": 16,
+      "share": 0.0198,
+      "seconds": 0.016
+    },
+    {
+      "line": "main.cpp:289  bounded_topological",
+      "samples": 16,
+      "share": 0.0198,
+      "seconds": 0.016
+    },
+    {
+      "line": "stl_vector.h:1254  std::vector<long, std::allocator<long> >::operator[](unsigned long)",
+      "samples": 15,
+      "share": 0.0185,
+      "seconds": 0.015
+    },
+    {
+      "line": "main.cpp:85  Graph::Graph(char const*)",
+      "samples": 14,
+      "share": 0.0173,
+      "seconds": 0.014
+    },
+    {
+      "line": "main.cpp:302  bounded_topological",
+      "samples": 14,
+      "share": 0.0173,
+      "seconds": 0.014
+    },
+    {
+      "line": "main.cpp:287  bounded_topological",
+      "samples": 13,
+      "share": 0.0161,
+      "seconds": 0.013
+    },
+    {
+      "line": "main.cpp:267  bounded_topological",
+      "samples": 12,
+      "share": 0.0148,
+      "seconds": 0.012
+    },
+    {
+      "line": "main.cpp:258  bounded_topological",
+      "samples": 11,
+      "share": 0.0136,
+      "seconds": 0.011
+    },
+    {
+      "line": "main.cpp:255  bounded_topological",
+      "samples": 10,
+      "share": 0.0124,
+      "seconds": 0.01
+    },
+    {
+      "line": "main.cpp:247  bounded_topological",
+      "samples": 10,
+      "share": 0.0124,
+      "seconds": 0.01
+    },
+    {
+      "line": "stl_vector.h:1408  std::vector<int, std::allocator<int> >::push_back(int const&)",
+      "samples": 8,
+      "share": 0.0099,
+      "seconds": 0.008
+    },
+    {
+      "line": "main.cpp:284  bounded_topological",
+      "samples": 8,
+      "share": 0.0099,
+      "seconds": 0.008
+    },
+    {
+      "line": "main.cpp:282  bounded_topological",
+      "samples": 8,
+      "share": 0.0099,
+      "seconds": 0.008
+    },
+    {
+      "line": "main.cpp:265  bounded_topological",
+      "samples": 8,
+      "share": 0.0099,
+      "seconds": 0.008
+    },
+    {
+      "line": "main.cpp:37  Input::space()",
+      "samples": 7,
+      "share": 0.0087,
+      "seconds": 0.007
+    },
+    {
+      "line": "main.cpp:292  bounded_topological",
+      "samples": 7,
+      "share": 0.0087,
+      "seconds": 0.007
+    },
+    {
+      "line": "main.cpp:257  bounded_topological",
+      "samples": 6,
+      "share": 0.0074,
+      "seconds": 0.006
+    },
+    {
+      "line": "main.cpp:259  bounded_topological",
+      "samples": 5,
+      "share": 0.0062,
+      "seconds": 0.005
+    },
+    {
+      "line": "stl_vector.h:1273  std::vector<Arc, std::allocator<Arc> >::operator[](unsigned long) const",
+      "samples": 4,
+      "share": 0.0049,
+      "seconds": 0.004
+    },
+    {
+      "line": "main.cpp:43  Input::integer()",
+      "samples": 3,
+      "share": 0.0037,
+      "seconds": 0.003
+    },
+    {
+      "line": "main.cpp:256  bounded_topological",
+      "samples": 3,
+      "share": 0.0037,
+      "seconds": 0.003
+    },
+    {
+      "line": "??:?  __munmap",
+      "samples": 3,
+      "share": 0.0037,
+      "seconds": 0.003
+    },
+    {
+      "line": "stl_algobase.h:923  void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)",
+      "samples": 3,
+      "share": 0.0037,
+      "seconds": 0.003
+    },
+    {
+      "line": "main.cpp:74  Graph::Graph(char const*)",
+      "samples": 2,
+      "share": 0.0025,
+      "seconds": 0.002
+    },
+    {
+      "line": "main.cpp:75  Graph::Graph(char const*)",
+      "samples": 2,
+      "share": 0.0025,
+      "seconds": 0.002
+    },
+    {
+      "line": "stl_construct.h:110  _ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_",
+      "samples": 2,
+      "share": 0.0025,
+      "seconds": 0.002
+    },
+    {
+      "line": "main.cpp:322  main",
+      "samples": 2,
+      "share": 0.0025,
+      "seconds": 0.002
+    },
+    {
+      "line": "main.cpp:245  main",
+      "samples": 2,
+      "share": 0.0025,
+      "seconds": 0.002
+    },
+    {
+      "line": "main.cpp:261  bounded_topological",
+      "samples": 2,
+      "share": 0.0025,
+      "seconds": 0.002
+    }
+  ],
+  "paths": [
+    {
+      "path": "main > bounded_topological",
+      "samples": 617,
+      "share": 0.7627
+    },
+    {
+      "path": "main > Graph::Graph",
+      "samples": 41,
+      "share": 0.0507
+    },
+    {
+      "path": "main",
+      "samples": 28,
+      "share": 0.0346
+    },
+    {
+      "path": "main > Graph::Graph > Input::integer",
+      "samples": 27,
+      "share": 0.0334
+    },
+    {
+      "path": "main > bounded_topological > std::vector<unsigned long, std::allocator<unsigned long> >::operator[]",
+      "samples": 23,
+      "share": 0.0284
+    },
+    {
+      "path": "main > bounded_topological > std::vector<unsigned char, std::allocator<unsigned char> >::operator[]",
+      "samples": 16,
+      "share": 0.0198
+    },
+    {
+      "path": "main > bounded_topological > std::vector<long, std::allocator<long> >::operator[]",
+      "samples": 15,
+      "share": 0.0185
+    },
+    {
+      "path": "main > bounded_topological > std::vector<int, std::allocator<int> >::push_back",
+      "samples": 9,
+      "share": 0.0111
+    },
+    {
+      "path": "main > Graph::Graph > Input::integer > Input::space",
+      "samples": 7,
+      "share": 0.0087
+    },
+    {
+      "path": "main > bounded_topological > std::vector<Arc, std::allocator<Arc> >::operator[]",
+      "samples": 4,
+      "share": 0.0049
+    },
+    {
+      "path": "main > Output::distances > Output::integer",
+      "samples": 4,
+      "share": 0.0049
+    },
+    {
+      "path": "Arc* std::__uninitialized_default_n_a<Arc*, unsigned long, Arc> > Arc* std::__uninitialized_default_n<Arc*, unsigned long> > Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long> > Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long> > Arc* std::fill_n<Arc*, unsigned long, Arc> > Arc* std::__fill_n_a<Arc*, unsigned long, Arc> > void std::__fill_a<Arc*, Arc> > void std::__fill_a1<Arc*, Arc>",
+      "samples": 3,
+      "share": 0.0037
+    },
+    {
+      "path": "main > Graph::Graph > std::vector<Raw, std::allocator<Raw> >::push_back > Raw& std::vector<Raw, std::allocator<Raw> >::emplace_back<Raw> > void std::allocator_traits<std::allocator<Raw> >::construct<Raw, Raw> > _ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_",
+      "samples": 2,
+      "share": 0.0025
+    },
+    {
+      "path": "main > main",
+      "samples": 2,
+      "share": 0.0025
+    },
+    {
+      "path": "main > std::vector<int, std::allocator<int> >::push_back",
+      "samples": 1,
+      "share": 0.0012
+    },
+    {
+      "path": "unsigned long* std::__uninitialized_default_n_a<unsigned long*, unsigned long, unsigned long> > unsigned long* std::__uninitialized_default_n<unsigned long*, unsigned long> > unsigned long* std::__uninitialized_default_n_1<true>::__uninit_default_n<unsigned long*, unsigned long> > unsigned long* std::__uninitialized_default_n_1<true>::__uninit_default_n<unsigned long*, unsigned long> > unsigned long* std::fill_n<unsigned long*, unsigned long, unsigned long> > unsigned long* std::__fill_n_a<unsigned long*, unsigned long, unsigned long> > void std::__fill_a<unsigned long*, unsigned long> > void std::__fill_a1<unsigned long*, unsigned long>",
+      "samples": 1,
+      "share": 0.0012
+    },
+    {
+      "path": "int* std::__uninitialized_default_n_a<int*, unsigned long, int> > int* std::__uninitialized_default_n<int*, unsigned long> > int* std::__uninitialized_default_n_1<true>::__uninit_default_n<int*, unsigned long> > int* std::__uninitialized_default_n_1<true>::__uninit_default_n<int*, unsigned long> > int* std::fill_n<int*, unsigned long, int> > int* std::__fill_n_a<int*, unsigned long, int> > void std::__fill_a<int*, int> > void std::__fill_a1<int*, int>",
+      "samples": 1,
+      "share": 0.0012
+    },
+    {
+      "path": "main > bounded_topological > std::vector<int, std::allocator<int> >::pop_back",
+      "samples": 1,
+      "share": 0.0012
+    },
+    {
+      "path": "main > bounded_topological > std::vector<int, std::allocator<int> >::push_back > void std::allocator_traits<std::allocator<int> >::construct<int, int const&> > _ZSt12construct_atIiJRKiEQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S2_pispcl7declvalIT0_EEEEEPS2_S5_DpOS4_",
+      "samples": 1,
+      "share": 0.0012
+    },
+    {
+      "path": "main > Graph::Graph > Input::~Input > __munmap",
+      "samples": 1,
+      "share": 0.0012
+    }
+  ],
+  "seconds": 0.809,
+  "sample_seconds": 0.001
+}

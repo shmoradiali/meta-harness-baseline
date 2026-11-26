@@ -1,0 +1,53 @@
+{
+  "id": "grid-nhard-1e6-1-c1",
+  "problem": "grid-nhard-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.105873,
+  "speedup": 1.9929538220320573,
+  "base_seconds": 0.211,
+  "wall_seconds": 0.108413,
+  "cpu_seconds": 0.105873,
+  "max_rss_mb": 46.3,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 125825,
+    "m": 1004864,
+    "reachable": 125825
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 80,
+    "seconds": 0.08,
+    "top": [
+      {
+        "function": "bool certified_full_scc<true, Graph>(Graph const&, FullSCCData const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.2
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.125
+      },
+      {
+        "function": "_ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_",
+        "share": 0.0875
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.0875
+      },
+      {
+        "function": "arc_tokens",
+        "share": 0.075
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/evaluation/problem_grid-nhard-1e6-1-c1/solver-001"
+}

@@ -1,0 +1,8 @@
+{
+  "correct": true,
+  "answer": "distances",
+  "reason": "",
+  "n": 250000,
+  "m": 1000000,
+  "reachable": 250000
+}

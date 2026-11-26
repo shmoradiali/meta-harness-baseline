@@ -1,0 +1,29 @@
+Where solver's time went (gperftools: 6 samples, 0.006 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   83.33%    0.005 s  run(int, char**)   solver.cpp:660
+   16.67%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+
+Total time by function (the function and everything it called):
+  100.00%    0.006 s  run(int, char**)   solver.cpp:660
+  100.00%    0.006 s  __libc_init_first   ??:?
+  100.00%    0.006 s  __libc_start_main   ??:?
+  100.00%    0.006 s  _start   ??:?
+   16.67%    0.001 s  ks_dec   core.h:130
+   16.67%    0.001 s  ks_init   core.h:200
+   16.67%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+   16.67%    0.001 s  parse_avx2   solver.cpp:413
+
+Self time by source line:
+   16.67%    0.001 s  solver.cpp:660  run(int, char**)
+   16.67%    0.001 s  solver.cpp:518  run(int, char**)
+   16.67%    0.001 s  solver.cpp:720  run(int, char**)
+   16.67%    0.001 s  core.h:125  run(int, char**)
+   16.67%    0.001 s  core.h:330  run(int, char**)
+   16.67%    0.001 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+
+Call paths (outermost first):
+   33.33%  run
+   33.33%  run > run
+   16.67%  run > ks_init > ks_dec > run
+   16.67%  run > run > parse_avx2 > _mm_storel_epi64

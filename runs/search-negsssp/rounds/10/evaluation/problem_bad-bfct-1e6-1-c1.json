@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "bad-bfct-1e6-1-c1",
+  "started": "2026-11-01T02:54:21+01:00",
+  "ended": "2026-11-01T02:54:22+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 799999,
+        "m": 999997,
+        "reachable": 799999
+      },
+      "seconds": 0.100556,
+      "user_seconds": 0.066295,
+      "sys_seconds": 0.031138,
+      "cpu_seconds": 0.097433,
+      "max_rss_mb": 46.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/evaluation/problem_bad-bfct-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.088877,
+      "user_seconds": 0.054594,
+      "sys_seconds": 0.026286,
+      "cpu_seconds": 0.08088,
+      "max_rss_mb": 54.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/evaluation/problem_bad-bfct-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 73,
+        "seconds": 0.073,
+        "top": [
+          {
+            "function": "Output::integer(long)",
+            "share": 0.1233
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.0959
+          },
+          {
+            "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+            "share": 0.0959
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.0959
+          },
+          {
+            "function": "arc_tokens",
+            "share": 0.0822
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.097433,
+      "speedup": 1.0160828466741247
+    }
+  }
+}

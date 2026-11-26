@@ -1,0 +1,40 @@
+{
+  "status": "ok",
+  "seconds": 0.016371,
+  "user_seconds": 0.005362,
+  "sys_seconds": 0.006256,
+  "cpu_seconds": 0.011618,
+  "max_rss_mb": 15.8,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-ca-HepPh.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 57296,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 3,
+    "seconds": 0.003,
+    "top": [
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.3333
+      },
+      {
+        "function": "forest_run(Core&)",
+        "share": 0.3333
+      },
+      {
+        "function": "run(int, char**)",
+        "share": 0.3333
+      }
+    ]
+  }
+}

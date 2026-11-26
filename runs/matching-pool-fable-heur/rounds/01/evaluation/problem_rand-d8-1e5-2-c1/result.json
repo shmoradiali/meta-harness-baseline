@@ -1,0 +1,52 @@
+{
+  "id": "rand-d8-1e5-2-c1",
+  "problem": "rand-d8-1e5-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.030467,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.032462,
+  "cpu_seconds": 0.030467,
+  "max_rss_mb": 20.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 12494 edges",
+    "size": 12494,
+    "n": 25000,
+    "m": 100000
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 33,
+    "seconds": 0.033,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.3333
+      },
+      {
+        "function": "mcm::Matcher::singleSearch(int)",
+        "share": 0.1515
+      },
+      {
+        "function": "mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const",
+        "share": 0.1212
+      },
+      {
+        "function": "main",
+        "share": 0.0909
+      },
+      {
+        "function": "parseNumber",
+        "share": 0.0606
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_rand-d8-1e5-2-c1/solver-001"
+}

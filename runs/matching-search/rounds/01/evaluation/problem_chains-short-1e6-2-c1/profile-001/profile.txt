@@ -1,0 +1,83 @@
+Where solver's time went (gperftools: 49 samples, 0.049 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   55.10%    0.027 s  run(int, char**)   solver.cpp:454
+   14.29%    0.007 s  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]   solver.cpp:406
+    8.16%    0.004 s  ks_init   core.h:200
+    6.12%    0.003 s  ks_alive   core.h:125
+    6.12%    0.003 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    4.08%    0.002 s  __blsr_u64(unsigned long long)   bmiintrin.h:174
+    2.04%    0.001 s  _tzcnt_u64(unsigned long long)   bmiintrin.h:192
+    2.04%    0.001 s  ks_dec   core.h:134
+    2.04%    0.001 s  __register_atfork   ??:?
+
+Total time by function (the function and everything it called):
+  100.00%    0.049 s  __libc_init_first   ??:?
+  100.00%    0.049 s  __libc_start_main   ??:?
+  100.00%    0.049 s  _start   ??:?
+   97.96%    0.048 s  run(int, char**)   solver.cpp:454
+   26.53%    0.013 s  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]   solver.cpp:406
+   26.53%    0.013 s  ks_init   core.h:200
+   14.29%    0.007 s  ks_dec   core.h:134
+    6.12%    0.003 s  ks_alive   core.h:125
+    6.12%    0.003 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    4.08%    0.002 s  write_output   solver.cpp:528
+    4.08%    0.002 s  __blsr_u64(unsigned long long)   bmiintrin.h:174
+    4.08%    0.002 s  _blsr_u64(unsigned long long)   bmiintrin.h:180
+    2.04%    0.001 s  _tzcnt_u64(unsigned long long)   bmiintrin.h:192
+    2.04%    0.001 s  sys3   solver.cpp:38
+    2.04%    0.001 s  load_input   solver.cpp:191
+    2.04%    0.001 s  run   solver.cpp:570
+    2.04%    0.001 s  __register_atfork   ??:?
+    2.04%    0.001 s  __cxa_finalize   ??:?
+    2.04%    0.001 s  __do_global_dtors_aux   crtstuff.c:?
+    2.04%    0.001 s  [ld-linux-x86-64.so.2]   ??:0
+    2.04%    0.001 s  __nptl_change_stack_perm   ??:?
+    2.04%    0.001 s  erand48_r   ??:?
+    2.04%    0.001 s  exit   ??:?
+
+Self time by source line:
+    8.16%    0.004 s  solver.cpp:718  run(int, char**)
+    6.12%    0.003 s  solver.cpp:406  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]
+    6.12%    0.003 s  solver.cpp:719  run(int, char**)
+    6.12%    0.003 s  core.h:125  run(int, char**)
+    6.12%    0.003 s  solver.cpp:666  run(int, char**)
+    6.12%    0.003 s  core.h:125  ks_alive
+    6.12%    0.003 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    4.08%    0.002 s  solver.cpp:717  run(int, char**)
+    4.08%    0.002 s  solver.cpp:660  run(int, char**)
+    4.08%    0.002 s  core.h:133  run(int, char**)
+    4.08%    0.002 s  core.h:271  ks_init
+    4.08%    0.002 s  solver.cpp:499  run(int, char**)
+    4.08%    0.002 s  bmiintrin.h:174  __blsr_u64(unsigned long long)
+    2.04%    0.001 s  solver.cpp:382  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]
+    2.04%    0.001 s  bmiintrin.h:192  _tzcnt_u64(unsigned long long)
+    2.04%    0.001 s  solver.cpp:394  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]
+    2.04%    0.001 s  solver.cpp:28  run(int, char**)
+    2.04%    0.001 s  solver.cpp:720  run(int, char**)
+    2.04%    0.001 s  solver.cpp:715  run(int, char**)
+    2.04%    0.001 s  solver.cpp:716  run(int, char**)
+    2.04%    0.001 s  core.h:134  ks_dec
+    2.04%    0.001 s  core.h:175  run(int, char**)
+    2.04%    0.001 s  core.h:233  ks_init
+    2.04%    0.001 s  core.h:329  ks_init
+    2.04%    0.001 s  core.h:583  run(int, char**)
+    2.04%    0.001 s  solver.cpp:414  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]
+    2.04%    0.001 s  solver.cpp:384  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]
+    2.04%    0.001 s  ??:?  __register_atfork
+
+Call paths (outermost first):
+   34.69%  run
+   14.29%  run > run > parse_avx2
+    8.16%  run > ks_init
+    6.12%  run > ks_init > ks_dec > run
+    6.12%  run > ks_init > ks_dec > ks_alive
+    6.12%  run > run > parse_avx2 > _mm_storel_epi64
+    4.08%  run > ks_init > run
+    4.08%  run > run
+    4.08%  run > write_output > run
+    4.08%  run > run > parse_avx2 > _blsr_u64 > __blsr_u64
+    2.04%  run > run > parse_avx2 > _tzcnt_u64
+    2.04%  run > load_input > sys3 > run
+    2.04%  run > ks_init > ks_dec
+    2.04%  exit > erand48_r > __nptl_change_stack_perm > [ld-linux-x86-64.so.2] > __do_global_dtors_aux > __cxa_finalize > __register_atfork

@@ -1,0 +1,26 @@
+{
+  "id": "rand-pot-1e6-2-c3",
+  "problem": "rand-pot-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/04/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.26385,
+  "speedup": 0.803486829638052,
+  "base_seconds": 0.212,
+  "wall_seconds": 0.266384,
+  "cpu_seconds": 0.26385,
+  "max_rss_mb": 46.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 250000,
+    "m": 1000000,
+    "reachable": 250000
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/04/evaluation/problem_rand-pot-1e6-2-c3/solver-001"
+}

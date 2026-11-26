@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "rand-d8-1e6-1-c1",
+  "started": "2026-11-26T18:04:01+01:00",
+  "ended": "2026-11-26T18:04:02+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 124958 edges",
+        "size": 124958,
+        "n": 250000,
+        "m": 1000000
+      },
+      "seconds": 0.07376,
+      "user_seconds": 0.050381,
+      "sys_seconds": 0.00889,
+      "cpu_seconds": 0.059271,
+      "max_rss_mb": 40.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/evaluation/problem_rand-d8-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.079795,
+      "user_seconds": 0.049654,
+      "sys_seconds": 0.018498,
+      "cpu_seconds": 0.068152,
+      "max_rss_mb": 52.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/evaluation/problem_rand-d8-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 53,
+        "seconds": 0.053,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.434
+          },
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.2642
+          },
+          {
+            "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+            "share": 0.1132
+          },
+          {
+            "function": "ks_alive",
+            "share": 0.0377
+          },
+          {
+            "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+            "share": 0.0377
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.059271,
+      "speedup": 6.546203033523984
+    }
+  }
+}

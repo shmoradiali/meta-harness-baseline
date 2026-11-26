@@ -1,0 +1,1742 @@
+[
+  {
+    "id": "chains-long-1e4-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e4-1.md",
+    "sha256": "e8eba9314ba98452c918b34f0be10c027f4bdcbd52e74fb7c9c2234b68507326",
+    "text": "",
+    "base": "chains-long-1e4-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e4-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e4-1.md",
+    "sha256": "e8eba9314ba98452c918b34f0be10c027f4bdcbd52e74fb7c9c2234b68507326",
+    "text": "",
+    "base": "chains-long-1e4-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e4-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e4-1.md",
+    "sha256": "e8eba9314ba98452c918b34f0be10c027f4bdcbd52e74fb7c9c2234b68507326",
+    "text": "",
+    "base": "chains-long-1e4-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e4-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e4-2.md",
+    "sha256": "f739f09f691f3b6de544f79e39b7a0385e6ee48b9dcf62a037f913ea343bc999",
+    "text": "",
+    "base": "chains-long-1e4-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e4-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e4-2.md",
+    "sha256": "f739f09f691f3b6de544f79e39b7a0385e6ee48b9dcf62a037f913ea343bc999",
+    "text": "",
+    "base": "chains-long-1e4-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e4-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e4-2.md",
+    "sha256": "f739f09f691f3b6de544f79e39b7a0385e6ee48b9dcf62a037f913ea343bc999",
+    "text": "",
+    "base": "chains-long-1e4-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e5-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e5-1.md",
+    "sha256": "4a8f6c01b8e7621aa6e19bf80599d3e27b64f1a60906ae490bdb87ebddcfbed9",
+    "text": "",
+    "base": "chains-long-1e5-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e5-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e5-1.md",
+    "sha256": "4a8f6c01b8e7621aa6e19bf80599d3e27b64f1a60906ae490bdb87ebddcfbed9",
+    "text": "",
+    "base": "chains-long-1e5-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e5-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e5-1.md",
+    "sha256": "4a8f6c01b8e7621aa6e19bf80599d3e27b64f1a60906ae490bdb87ebddcfbed9",
+    "text": "",
+    "base": "chains-long-1e5-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e5-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e5-2.md",
+    "sha256": "e83dab3c2cf8a7141a019894c13e5ead7606091a6df4b73d522ea02e0323abfb",
+    "text": "",
+    "base": "chains-long-1e5-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e5-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e5-2.md",
+    "sha256": "e83dab3c2cf8a7141a019894c13e5ead7606091a6df4b73d522ea02e0323abfb",
+    "text": "",
+    "base": "chains-long-1e5-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e5-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e5-2.md",
+    "sha256": "e83dab3c2cf8a7141a019894c13e5ead7606091a6df4b73d522ea02e0323abfb",
+    "text": "",
+    "base": "chains-long-1e5-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e6-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e6-1.md",
+    "sha256": "91f4e90a63d64237caa1d0001a728aee9d6b7df89bd51099791aabc524e76c02",
+    "text": "",
+    "base": "chains-long-1e6-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e6-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e6-1.md",
+    "sha256": "91f4e90a63d64237caa1d0001a728aee9d6b7df89bd51099791aabc524e76c02",
+    "text": "",
+    "base": "chains-long-1e6-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e6-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e6-1.md",
+    "sha256": "91f4e90a63d64237caa1d0001a728aee9d6b7df89bd51099791aabc524e76c02",
+    "text": "",
+    "base": "chains-long-1e6-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e6-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e6-2.md",
+    "sha256": "88434eba10c225d7053d4ab0ed4185802307bd6f648941db141d403ac5074837",
+    "text": "",
+    "base": "chains-long-1e6-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e6-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e6-2.md",
+    "sha256": "88434eba10c225d7053d4ab0ed4185802307bd6f648941db141d403ac5074837",
+    "text": "",
+    "base": "chains-long-1e6-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-long-1e6-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e6-2.md",
+    "sha256": "88434eba10c225d7053d4ab0ed4185802307bd6f648941db141d403ac5074837",
+    "text": "",
+    "base": "chains-long-1e6-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e4-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e4-1.md",
+    "sha256": "324a5ea903881177078ce2fd17ed860c923d9f1d8054ae69fcd0ee8198a8c16e",
+    "text": "",
+    "base": "chains-short-1e4-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e4-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e4-1.md",
+    "sha256": "324a5ea903881177078ce2fd17ed860c923d9f1d8054ae69fcd0ee8198a8c16e",
+    "text": "",
+    "base": "chains-short-1e4-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e4-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e4-1.md",
+    "sha256": "324a5ea903881177078ce2fd17ed860c923d9f1d8054ae69fcd0ee8198a8c16e",
+    "text": "",
+    "base": "chains-short-1e4-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e4-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e4-2.md",
+    "sha256": "0552567c30b61c8cea752f15b5b86e1d3d1ca1d11d63527f76538c0da38a7f50",
+    "text": "",
+    "base": "chains-short-1e4-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e4-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e4-2.md",
+    "sha256": "0552567c30b61c8cea752f15b5b86e1d3d1ca1d11d63527f76538c0da38a7f50",
+    "text": "",
+    "base": "chains-short-1e4-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e4-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e4-2.md",
+    "sha256": "0552567c30b61c8cea752f15b5b86e1d3d1ca1d11d63527f76538c0da38a7f50",
+    "text": "",
+    "base": "chains-short-1e4-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e5-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e5-1.md",
+    "sha256": "d300a5adf25d11468298c814ae35951f16fa899c9c0922d3c081abb10bfb18dc",
+    "text": "",
+    "base": "chains-short-1e5-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e5-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e5-1.md",
+    "sha256": "d300a5adf25d11468298c814ae35951f16fa899c9c0922d3c081abb10bfb18dc",
+    "text": "",
+    "base": "chains-short-1e5-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e5-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e5-1.md",
+    "sha256": "d300a5adf25d11468298c814ae35951f16fa899c9c0922d3c081abb10bfb18dc",
+    "text": "",
+    "base": "chains-short-1e5-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e5-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e5-2.md",
+    "sha256": "27bcdd2f5fbacaf6d7f5f65a06bdf867b90368d4f4b6e60d19f8b4f6bc6cbc81",
+    "text": "",
+    "base": "chains-short-1e5-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e5-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e5-2.md",
+    "sha256": "27bcdd2f5fbacaf6d7f5f65a06bdf867b90368d4f4b6e60d19f8b4f6bc6cbc81",
+    "text": "",
+    "base": "chains-short-1e5-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e5-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e5-2.md",
+    "sha256": "27bcdd2f5fbacaf6d7f5f65a06bdf867b90368d4f4b6e60d19f8b4f6bc6cbc81",
+    "text": "",
+    "base": "chains-short-1e5-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e6-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e6-1.md",
+    "sha256": "66d0bc5dc6d4bd2f77f53200ee7560c9830f64e1c46908f2900ee22adb2b5ebd",
+    "text": "",
+    "base": "chains-short-1e6-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e6-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e6-1.md",
+    "sha256": "66d0bc5dc6d4bd2f77f53200ee7560c9830f64e1c46908f2900ee22adb2b5ebd",
+    "text": "",
+    "base": "chains-short-1e6-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e6-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e6-1.md",
+    "sha256": "66d0bc5dc6d4bd2f77f53200ee7560c9830f64e1c46908f2900ee22adb2b5ebd",
+    "text": "",
+    "base": "chains-short-1e6-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e6-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e6-2.md",
+    "sha256": "ddeff176d149961768d4387da7fffd769dbe062d4f2e08ece0c0287d8a1068a4",
+    "text": "",
+    "base": "chains-short-1e6-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e6-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e6-2.md",
+    "sha256": "ddeff176d149961768d4387da7fffd769dbe062d4f2e08ece0c0287d8a1068a4",
+    "text": "",
+    "base": "chains-short-1e6-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "chains-short-1e6-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e6-2.md",
+    "sha256": "ddeff176d149961768d4387da7fffd769dbe062d4f2e08ece0c0287d8a1068a4",
+    "text": "",
+    "base": "chains-short-1e6-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e4-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e4-1.md",
+    "sha256": "90fcbd19e42492623dae332c52eabf38c72f0bb4c96391d7f80343961439ce05",
+    "text": "",
+    "base": "grid-d3-1e4-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e4-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e4-1.md",
+    "sha256": "90fcbd19e42492623dae332c52eabf38c72f0bb4c96391d7f80343961439ce05",
+    "text": "",
+    "base": "grid-d3-1e4-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e4-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e4-1.md",
+    "sha256": "90fcbd19e42492623dae332c52eabf38c72f0bb4c96391d7f80343961439ce05",
+    "text": "",
+    "base": "grid-d3-1e4-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e4-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e4-2.md",
+    "sha256": "011f9dc59ada5ce25163493aeeb77b4d00fed5497ad317098dd3dc3d37052453",
+    "text": "",
+    "base": "grid-d3-1e4-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e4-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e4-2.md",
+    "sha256": "011f9dc59ada5ce25163493aeeb77b4d00fed5497ad317098dd3dc3d37052453",
+    "text": "",
+    "base": "grid-d3-1e4-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e4-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e4-2.md",
+    "sha256": "011f9dc59ada5ce25163493aeeb77b4d00fed5497ad317098dd3dc3d37052453",
+    "text": "",
+    "base": "grid-d3-1e4-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e5-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e5-1.md",
+    "sha256": "bfbc83beee12ee610e6b26e1a218e2472aab4c3bf0e6e8f6299f2bee30483eb5",
+    "text": "",
+    "base": "grid-d3-1e5-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e5-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e5-1.md",
+    "sha256": "bfbc83beee12ee610e6b26e1a218e2472aab4c3bf0e6e8f6299f2bee30483eb5",
+    "text": "",
+    "base": "grid-d3-1e5-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e5-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e5-1.md",
+    "sha256": "bfbc83beee12ee610e6b26e1a218e2472aab4c3bf0e6e8f6299f2bee30483eb5",
+    "text": "",
+    "base": "grid-d3-1e5-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e5-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e5-2.md",
+    "sha256": "0cd97c5d18769988a82b8ec573dffc5e44b3ebfa003603e919072aecb1b41e65",
+    "text": "",
+    "base": "grid-d3-1e5-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e5-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e5-2.md",
+    "sha256": "0cd97c5d18769988a82b8ec573dffc5e44b3ebfa003603e919072aecb1b41e65",
+    "text": "",
+    "base": "grid-d3-1e5-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e5-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e5-2.md",
+    "sha256": "0cd97c5d18769988a82b8ec573dffc5e44b3ebfa003603e919072aecb1b41e65",
+    "text": "",
+    "base": "grid-d3-1e5-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e6-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e6-1.md",
+    "sha256": "5ce1a10dc286f6db05092e30b20fb1063b40ab00daf0dbb8478e3d1687839830",
+    "text": "",
+    "base": "grid-d3-1e6-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e6-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e6-1.md",
+    "sha256": "5ce1a10dc286f6db05092e30b20fb1063b40ab00daf0dbb8478e3d1687839830",
+    "text": "",
+    "base": "grid-d3-1e6-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e6-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e6-1.md",
+    "sha256": "5ce1a10dc286f6db05092e30b20fb1063b40ab00daf0dbb8478e3d1687839830",
+    "text": "",
+    "base": "grid-d3-1e6-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e6-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e6-2.md",
+    "sha256": "28cbc8d62521131440ca945a85b24a12d19f2170a106e4aa706a11d3cfc15efd",
+    "text": "",
+    "base": "grid-d3-1e6-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e6-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e6-2.md",
+    "sha256": "28cbc8d62521131440ca945a85b24a12d19f2170a106e4aa706a11d3cfc15efd",
+    "text": "",
+    "base": "grid-d3-1e6-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "grid-d3-1e6-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e6-2.md",
+    "sha256": "28cbc8d62521131440ca945a85b24a12d19f2170a106e4aa706a11d3cfc15efd",
+    "text": "",
+    "base": "grid-d3-1e6-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e4-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e4-1.md",
+    "sha256": "a5639079373f0bf53af829a75c44fb6eea143aca3c423e45c62fddaf2657c59a",
+    "text": "",
+    "base": "hardcard-1e4-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e4-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e4-1.md",
+    "sha256": "a5639079373f0bf53af829a75c44fb6eea143aca3c423e45c62fddaf2657c59a",
+    "text": "",
+    "base": "hardcard-1e4-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e4-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e4-1.md",
+    "sha256": "a5639079373f0bf53af829a75c44fb6eea143aca3c423e45c62fddaf2657c59a",
+    "text": "",
+    "base": "hardcard-1e4-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e4-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e4-2.md",
+    "sha256": "7dbb2054b6dd49a34308aeff0defa4ac6338b7a0e88ed1dfec0eaecea12009a9",
+    "text": "",
+    "base": "hardcard-1e4-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e4-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e4-2.md",
+    "sha256": "7dbb2054b6dd49a34308aeff0defa4ac6338b7a0e88ed1dfec0eaecea12009a9",
+    "text": "",
+    "base": "hardcard-1e4-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e4-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e4-2.md",
+    "sha256": "7dbb2054b6dd49a34308aeff0defa4ac6338b7a0e88ed1dfec0eaecea12009a9",
+    "text": "",
+    "base": "hardcard-1e4-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e5-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e5-1.md",
+    "sha256": "169564770b00523c58c10a4ce62f8149e5e8fb3d08f2668a26629f66441ee0d4",
+    "text": "",
+    "base": "hardcard-1e5-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e5-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e5-1.md",
+    "sha256": "169564770b00523c58c10a4ce62f8149e5e8fb3d08f2668a26629f66441ee0d4",
+    "text": "",
+    "base": "hardcard-1e5-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e5-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e5-1.md",
+    "sha256": "169564770b00523c58c10a4ce62f8149e5e8fb3d08f2668a26629f66441ee0d4",
+    "text": "",
+    "base": "hardcard-1e5-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e5-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e5-2.md",
+    "sha256": "0970b7827b305dff3a18405abd452e696b301a7b358f862b895a249182875849",
+    "text": "",
+    "base": "hardcard-1e5-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e5-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e5-2.md",
+    "sha256": "0970b7827b305dff3a18405abd452e696b301a7b358f862b895a249182875849",
+    "text": "",
+    "base": "hardcard-1e5-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e5-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e5-2.md",
+    "sha256": "0970b7827b305dff3a18405abd452e696b301a7b358f862b895a249182875849",
+    "text": "",
+    "base": "hardcard-1e5-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e6-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e6-1.md",
+    "sha256": "31db4f1ae7be69e94affe3e5ef28bc92b8b9666922c2453f2ba40764bd1680fc",
+    "text": "",
+    "base": "hardcard-1e6-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e6-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e6-1.md",
+    "sha256": "31db4f1ae7be69e94affe3e5ef28bc92b8b9666922c2453f2ba40764bd1680fc",
+    "text": "",
+    "base": "hardcard-1e6-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e6-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e6-1.md",
+    "sha256": "31db4f1ae7be69e94affe3e5ef28bc92b8b9666922c2453f2ba40764bd1680fc",
+    "text": "",
+    "base": "hardcard-1e6-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e6-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e6-2.md",
+    "sha256": "d16ddc2cd74aee1f2cc71ff0961ec51771fd922099868ac0940470bbbfb03dc3",
+    "text": "",
+    "base": "hardcard-1e6-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e6-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e6-2.md",
+    "sha256": "d16ddc2cd74aee1f2cc71ff0961ec51771fd922099868ac0940470bbbfb03dc3",
+    "text": "",
+    "base": "hardcard-1e6-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "hardcard-1e6-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/hardcard-1e6-2.md",
+    "sha256": "d16ddc2cd74aee1f2cc71ff0961ec51771fd922099868ac0940470bbbfb03dc3",
+    "text": "",
+    "base": "hardcard-1e6-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e4-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e4-1.md",
+    "sha256": "fe0f271a358acc804981435ea5b3bbf992bb063247d5cbcb1a69b9d37da75a9b",
+    "text": "",
+    "base": "rand-d3-1e4-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e4-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e4-1.md",
+    "sha256": "fe0f271a358acc804981435ea5b3bbf992bb063247d5cbcb1a69b9d37da75a9b",
+    "text": "",
+    "base": "rand-d3-1e4-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e4-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e4-1.md",
+    "sha256": "fe0f271a358acc804981435ea5b3bbf992bb063247d5cbcb1a69b9d37da75a9b",
+    "text": "",
+    "base": "rand-d3-1e4-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e4-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e4-2.md",
+    "sha256": "12ba4b0b1ad6b8208e0db4b2bc8719309beaedf810c1790360bcd4b84506269c",
+    "text": "",
+    "base": "rand-d3-1e4-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e4-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e4-2.md",
+    "sha256": "12ba4b0b1ad6b8208e0db4b2bc8719309beaedf810c1790360bcd4b84506269c",
+    "text": "",
+    "base": "rand-d3-1e4-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e4-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e4-2.md",
+    "sha256": "12ba4b0b1ad6b8208e0db4b2bc8719309beaedf810c1790360bcd4b84506269c",
+    "text": "",
+    "base": "rand-d3-1e4-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e5-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e5-1.md",
+    "sha256": "0b0b87d06fce9aabcd0adb79093e52bc9e51e27f12b846e9c4bcda6cb192dd7a",
+    "text": "",
+    "base": "rand-d3-1e5-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e5-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e5-1.md",
+    "sha256": "0b0b87d06fce9aabcd0adb79093e52bc9e51e27f12b846e9c4bcda6cb192dd7a",
+    "text": "",
+    "base": "rand-d3-1e5-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e5-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e5-1.md",
+    "sha256": "0b0b87d06fce9aabcd0adb79093e52bc9e51e27f12b846e9c4bcda6cb192dd7a",
+    "text": "",
+    "base": "rand-d3-1e5-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e5-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e5-2.md",
+    "sha256": "46f0a310480ced154e96898b9901354008040e82d00d78522334ca458bc799da",
+    "text": "",
+    "base": "rand-d3-1e5-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e5-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e5-2.md",
+    "sha256": "46f0a310480ced154e96898b9901354008040e82d00d78522334ca458bc799da",
+    "text": "",
+    "base": "rand-d3-1e5-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e5-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e5-2.md",
+    "sha256": "46f0a310480ced154e96898b9901354008040e82d00d78522334ca458bc799da",
+    "text": "",
+    "base": "rand-d3-1e5-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e6-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e6-1.md",
+    "sha256": "566dee0b42c1f9d427c8686cf2162791454a4cb035e90675a92963a4c6953dba",
+    "text": "",
+    "base": "rand-d3-1e6-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e6-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e6-1.md",
+    "sha256": "566dee0b42c1f9d427c8686cf2162791454a4cb035e90675a92963a4c6953dba",
+    "text": "",
+    "base": "rand-d3-1e6-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e6-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e6-1.md",
+    "sha256": "566dee0b42c1f9d427c8686cf2162791454a4cb035e90675a92963a4c6953dba",
+    "text": "",
+    "base": "rand-d3-1e6-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e6-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e6-2.md",
+    "sha256": "6670b8b108e59c1123c80abe17ac07141a424e31c67badc8b5d197ee6d561038",
+    "text": "",
+    "base": "rand-d3-1e6-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e6-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e6-2.md",
+    "sha256": "6670b8b108e59c1123c80abe17ac07141a424e31c67badc8b5d197ee6d561038",
+    "text": "",
+    "base": "rand-d3-1e6-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d3-1e6-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e6-2.md",
+    "sha256": "6670b8b108e59c1123c80abe17ac07141a424e31c67badc8b5d197ee6d561038",
+    "text": "",
+    "base": "rand-d3-1e6-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e4-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e4-1.md",
+    "sha256": "75e4fb661c595ff5702333ecdd093664bde3221000dfc3c387d00a50b45fb1b2",
+    "text": "",
+    "base": "rand-d8-1e4-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e4-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e4-1.md",
+    "sha256": "75e4fb661c595ff5702333ecdd093664bde3221000dfc3c387d00a50b45fb1b2",
+    "text": "",
+    "base": "rand-d8-1e4-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e4-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e4-1.md",
+    "sha256": "75e4fb661c595ff5702333ecdd093664bde3221000dfc3c387d00a50b45fb1b2",
+    "text": "",
+    "base": "rand-d8-1e4-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e4-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e4-2.md",
+    "sha256": "9959f0c135ee0e00d5aae4f7247e1e8beb23e6507628eac99e4f145de9279427",
+    "text": "",
+    "base": "rand-d8-1e4-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e4-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e4-2.md",
+    "sha256": "9959f0c135ee0e00d5aae4f7247e1e8beb23e6507628eac99e4f145de9279427",
+    "text": "",
+    "base": "rand-d8-1e4-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e4-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e4-2.md",
+    "sha256": "9959f0c135ee0e00d5aae4f7247e1e8beb23e6507628eac99e4f145de9279427",
+    "text": "",
+    "base": "rand-d8-1e4-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e5-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e5-1.md",
+    "sha256": "29725ee853e17398c51968675b95011b3b04daba21be66f76c2c3f879b399c44",
+    "text": "",
+    "base": "rand-d8-1e5-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e5-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e5-1.md",
+    "sha256": "29725ee853e17398c51968675b95011b3b04daba21be66f76c2c3f879b399c44",
+    "text": "",
+    "base": "rand-d8-1e5-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e5-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e5-1.md",
+    "sha256": "29725ee853e17398c51968675b95011b3b04daba21be66f76c2c3f879b399c44",
+    "text": "",
+    "base": "rand-d8-1e5-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e5-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e5-2.md",
+    "sha256": "9acb513cb42ab0b2fcf627065db58f14d5323a1b6e8e6556fe9962db78346859",
+    "text": "",
+    "base": "rand-d8-1e5-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e5-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e5-2.md",
+    "sha256": "9acb513cb42ab0b2fcf627065db58f14d5323a1b6e8e6556fe9962db78346859",
+    "text": "",
+    "base": "rand-d8-1e5-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e5-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e5-2.md",
+    "sha256": "9acb513cb42ab0b2fcf627065db58f14d5323a1b6e8e6556fe9962db78346859",
+    "text": "",
+    "base": "rand-d8-1e5-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e6-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e6-1.md",
+    "sha256": "7ae283ead8627177c72abc8bdba5c98e363155633a60a0bd7a2960e589d7c169",
+    "text": "",
+    "base": "rand-d8-1e6-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e6-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e6-1.md",
+    "sha256": "7ae283ead8627177c72abc8bdba5c98e363155633a60a0bd7a2960e589d7c169",
+    "text": "",
+    "base": "rand-d8-1e6-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e6-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e6-1.md",
+    "sha256": "7ae283ead8627177c72abc8bdba5c98e363155633a60a0bd7a2960e589d7c169",
+    "text": "",
+    "base": "rand-d8-1e6-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e6-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e6-2.md",
+    "sha256": "cf0603e095ade8a3882c8dd60eefe24ff39cd558b442f8c91c289582c7cd5e89",
+    "text": "",
+    "base": "rand-d8-1e6-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e6-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e6-2.md",
+    "sha256": "cf0603e095ade8a3882c8dd60eefe24ff39cd558b442f8c91c289582c7cd5e89",
+    "text": "",
+    "base": "rand-d8-1e6-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "rand-d8-1e6-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e6-2.md",
+    "sha256": "cf0603e095ade8a3882c8dd60eefe24ff39cd558b442f8c91c289582c7cd5e89",
+    "text": "",
+    "base": "rand-d8-1e6-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-amazon0302-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-amazon0302.md",
+    "sha256": "0a301aa56f4fa6e401078a500547b422f305d5c27dfe385e5236bd730304ed5d",
+    "text": "",
+    "base": "snap-amazon0302",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-amazon0302-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-amazon0302.md",
+    "sha256": "0a301aa56f4fa6e401078a500547b422f305d5c27dfe385e5236bd730304ed5d",
+    "text": "",
+    "base": "snap-amazon0302",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-amazon0302-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-amazon0302.md",
+    "sha256": "0a301aa56f4fa6e401078a500547b422f305d5c27dfe385e5236bd730304ed5d",
+    "text": "",
+    "base": "snap-amazon0302",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-ca-GrQc-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-ca-GrQc.md",
+    "sha256": "745e80f330b8a574afb0ee63fc05d64d816b3e8b6df6688fe447bdc471ffcc22",
+    "text": "",
+    "base": "snap-ca-GrQc",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-ca-GrQc-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-ca-GrQc.md",
+    "sha256": "745e80f330b8a574afb0ee63fc05d64d816b3e8b6df6688fe447bdc471ffcc22",
+    "text": "",
+    "base": "snap-ca-GrQc",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-ca-GrQc-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-ca-GrQc.md",
+    "sha256": "745e80f330b8a574afb0ee63fc05d64d816b3e8b6df6688fe447bdc471ffcc22",
+    "text": "",
+    "base": "snap-ca-GrQc",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-ca-HepPh-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-ca-HepPh.md",
+    "sha256": "15c8ae02530f2ce986110469b83f04bb37ac0eba7e09bb9933b9f9b45b0d0467",
+    "text": "",
+    "base": "snap-ca-HepPh",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-ca-HepPh-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-ca-HepPh.md",
+    "sha256": "15c8ae02530f2ce986110469b83f04bb37ac0eba7e09bb9933b9f9b45b0d0467",
+    "text": "",
+    "base": "snap-ca-HepPh",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-ca-HepPh-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-ca-HepPh.md",
+    "sha256": "15c8ae02530f2ce986110469b83f04bb37ac0eba7e09bb9933b9f9b45b0d0467",
+    "text": "",
+    "base": "snap-ca-HepPh",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-com-amazon-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-com-amazon.md",
+    "sha256": "713563b58b936bd35c047177710a0f453b7c0776276c2e3c2272db49c3a07c28",
+    "text": "",
+    "base": "snap-com-amazon",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-com-amazon-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-com-amazon.md",
+    "sha256": "713563b58b936bd35c047177710a0f453b7c0776276c2e3c2272db49c3a07c28",
+    "text": "",
+    "base": "snap-com-amazon",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-com-amazon-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-com-amazon.md",
+    "sha256": "713563b58b936bd35c047177710a0f453b7c0776276c2e3c2272db49c3a07c28",
+    "text": "",
+    "base": "snap-com-amazon",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-com-dblp-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-com-dblp.md",
+    "sha256": "197a93071ae8973e2366ee45a910c624df750ea602f18a9375a3405651b48416",
+    "text": "",
+    "base": "snap-com-dblp",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-com-dblp-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-com-dblp.md",
+    "sha256": "197a93071ae8973e2366ee45a910c624df750ea602f18a9375a3405651b48416",
+    "text": "",
+    "base": "snap-com-dblp",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-com-dblp-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-com-dblp.md",
+    "sha256": "197a93071ae8973e2366ee45a910c624df750ea602f18a9375a3405651b48416",
+    "text": "",
+    "base": "snap-com-dblp",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-email-Enron-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-email-Enron.md",
+    "sha256": "e159c57ea033a7c128ba44cf94d8fb1b8fbc6f035e590bab10408b6472d99fbb",
+    "text": "",
+    "base": "snap-email-Enron",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-email-Enron-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-email-Enron.md",
+    "sha256": "e159c57ea033a7c128ba44cf94d8fb1b8fbc6f035e590bab10408b6472d99fbb",
+    "text": "",
+    "base": "snap-email-Enron",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-email-Enron-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-email-Enron.md",
+    "sha256": "e159c57ea033a7c128ba44cf94d8fb1b8fbc6f035e590bab10408b6472d99fbb",
+    "text": "",
+    "base": "snap-email-Enron",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-loc-gowalla-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-loc-gowalla.md",
+    "sha256": "e98f17f9fe61bbea1efdcb65a26c01951ec2c19f30f69207435c8ea635257974",
+    "text": "",
+    "base": "snap-loc-gowalla",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-loc-gowalla-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-loc-gowalla.md",
+    "sha256": "e98f17f9fe61bbea1efdcb65a26c01951ec2c19f30f69207435c8ea635257974",
+    "text": "",
+    "base": "snap-loc-gowalla",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-loc-gowalla-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-loc-gowalla.md",
+    "sha256": "e98f17f9fe61bbea1efdcb65a26c01951ec2c19f30f69207435c8ea635257974",
+    "text": "",
+    "base": "snap-loc-gowalla",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-p2p-Gnutella08-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-p2p-Gnutella08.md",
+    "sha256": "1384e87bb559e4994678fbc36cd7b939b5885c2423f3f911c29779607ad86640",
+    "text": "",
+    "base": "snap-p2p-Gnutella08",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-p2p-Gnutella08-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-p2p-Gnutella08.md",
+    "sha256": "1384e87bb559e4994678fbc36cd7b939b5885c2423f3f911c29779607ad86640",
+    "text": "",
+    "base": "snap-p2p-Gnutella08",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-p2p-Gnutella08-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-p2p-Gnutella08.md",
+    "sha256": "1384e87bb559e4994678fbc36cd7b939b5885c2423f3f911c29779607ad86640",
+    "text": "",
+    "base": "snap-p2p-Gnutella08",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-roadNet-PA-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-roadNet-PA.md",
+    "sha256": "90e8fc108e70a116b46adb02715f382ec5a4016ab43bf6572bc3cd885401c65f",
+    "text": "",
+    "base": "snap-roadNet-PA",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-roadNet-PA-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-roadNet-PA.md",
+    "sha256": "90e8fc108e70a116b46adb02715f382ec5a4016ab43bf6572bc3cd885401c65f",
+    "text": "",
+    "base": "snap-roadNet-PA",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-roadNet-PA-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-roadNet-PA.md",
+    "sha256": "90e8fc108e70a116b46adb02715f382ec5a4016ab43bf6572bc3cd885401c65f",
+    "text": "",
+    "base": "snap-roadNet-PA",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-web-NotreDame-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-web-NotreDame.md",
+    "sha256": "5d8573717766c1aea49b8585b56c601d0e29b971e370862d4c77a5045d474b8a",
+    "text": "",
+    "base": "snap-web-NotreDame",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-web-NotreDame-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-web-NotreDame.md",
+    "sha256": "5d8573717766c1aea49b8585b56c601d0e29b971e370862d4c77a5045d474b8a",
+    "text": "",
+    "base": "snap-web-NotreDame",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "snap-web-NotreDame-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/snap-web-NotreDame.md",
+    "sha256": "5d8573717766c1aea49b8585b56c601d0e29b971e370862d4c77a5045d474b8a",
+    "text": "",
+    "base": "snap-web-NotreDame",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e4-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e4-1.md",
+    "sha256": "718fd7f4d52fab554ca9cab97e708659a14a5d1eece713207126fbf1da581fdb",
+    "text": "",
+    "base": "tri-one-1e4-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e4-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e4-1.md",
+    "sha256": "718fd7f4d52fab554ca9cab97e708659a14a5d1eece713207126fbf1da581fdb",
+    "text": "",
+    "base": "tri-one-1e4-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e4-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e4-1.md",
+    "sha256": "718fd7f4d52fab554ca9cab97e708659a14a5d1eece713207126fbf1da581fdb",
+    "text": "",
+    "base": "tri-one-1e4-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e4-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e4-2.md",
+    "sha256": "6e9ab722cc83e91d46c0f27c083de4a89a255efc1b825a63a5a99b30e0d0949e",
+    "text": "",
+    "base": "tri-one-1e4-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e4-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e4-2.md",
+    "sha256": "6e9ab722cc83e91d46c0f27c083de4a89a255efc1b825a63a5a99b30e0d0949e",
+    "text": "",
+    "base": "tri-one-1e4-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e4-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e4-2.md",
+    "sha256": "6e9ab722cc83e91d46c0f27c083de4a89a255efc1b825a63a5a99b30e0d0949e",
+    "text": "",
+    "base": "tri-one-1e4-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e5-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e5-1.md",
+    "sha256": "f91e6a1f1318827687e3d3b85eecd22dac56d2e9d70012bb07e7f58658dbfcc7",
+    "text": "",
+    "base": "tri-one-1e5-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e5-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e5-1.md",
+    "sha256": "f91e6a1f1318827687e3d3b85eecd22dac56d2e9d70012bb07e7f58658dbfcc7",
+    "text": "",
+    "base": "tri-one-1e5-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e5-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e5-1.md",
+    "sha256": "f91e6a1f1318827687e3d3b85eecd22dac56d2e9d70012bb07e7f58658dbfcc7",
+    "text": "",
+    "base": "tri-one-1e5-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e5-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e5-2.md",
+    "sha256": "7b2530204d5f201026e90f423a570abc3235297e27fd0e937dec13388055e07b",
+    "text": "",
+    "base": "tri-one-1e5-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e5-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e5-2.md",
+    "sha256": "7b2530204d5f201026e90f423a570abc3235297e27fd0e937dec13388055e07b",
+    "text": "",
+    "base": "tri-one-1e5-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e5-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e5-2.md",
+    "sha256": "7b2530204d5f201026e90f423a570abc3235297e27fd0e937dec13388055e07b",
+    "text": "",
+    "base": "tri-one-1e5-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e6-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e6-1.md",
+    "sha256": "5a49b25110d54ec5b8724796bfb2c6b359258136749f7c5ec0a92fe92ae510e7",
+    "text": "",
+    "base": "tri-one-1e6-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e6-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e6-1.md",
+    "sha256": "5a49b25110d54ec5b8724796bfb2c6b359258136749f7c5ec0a92fe92ae510e7",
+    "text": "",
+    "base": "tri-one-1e6-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e6-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e6-1.md",
+    "sha256": "5a49b25110d54ec5b8724796bfb2c6b359258136749f7c5ec0a92fe92ae510e7",
+    "text": "",
+    "base": "tri-one-1e6-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e6-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e6-2.md",
+    "sha256": "09129d456eeb221d12251471346d3ea2eba98215886f1f085c0263d1571e4172",
+    "text": "",
+    "base": "tri-one-1e6-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e6-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e6-2.md",
+    "sha256": "09129d456eeb221d12251471346d3ea2eba98215886f1f085c0263d1571e4172",
+    "text": "",
+    "base": "tri-one-1e6-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-one-1e6-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e6-2.md",
+    "sha256": "09129d456eeb221d12251471346d3ea2eba98215886f1f085c0263d1571e4172",
+    "text": "",
+    "base": "tri-one-1e6-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e4-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e4-1.md",
+    "sha256": "4e653fa8c700db33c13c1b5bc5546790ab04eb8c32573a346d94a6619fe6d74c",
+    "text": "",
+    "base": "tri-three-1e4-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e4-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e4-1.md",
+    "sha256": "4e653fa8c700db33c13c1b5bc5546790ab04eb8c32573a346d94a6619fe6d74c",
+    "text": "",
+    "base": "tri-three-1e4-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e4-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e4-1.md",
+    "sha256": "4e653fa8c700db33c13c1b5bc5546790ab04eb8c32573a346d94a6619fe6d74c",
+    "text": "",
+    "base": "tri-three-1e4-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e4-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e4-2.md",
+    "sha256": "1c951076644e848d0d37178c3e5dd71e857a140fa93f12139b11fb4c17fc756f",
+    "text": "",
+    "base": "tri-three-1e4-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e4-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e4-2.md",
+    "sha256": "1c951076644e848d0d37178c3e5dd71e857a140fa93f12139b11fb4c17fc756f",
+    "text": "",
+    "base": "tri-three-1e4-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e4-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e4-2.md",
+    "sha256": "1c951076644e848d0d37178c3e5dd71e857a140fa93f12139b11fb4c17fc756f",
+    "text": "",
+    "base": "tri-three-1e4-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e5-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e5-1.md",
+    "sha256": "ea1a0568693b2c82e36338db7b37b6ef4f81ba45c310c698cf925881daa04eee",
+    "text": "",
+    "base": "tri-three-1e5-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e5-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e5-1.md",
+    "sha256": "ea1a0568693b2c82e36338db7b37b6ef4f81ba45c310c698cf925881daa04eee",
+    "text": "",
+    "base": "tri-three-1e5-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e5-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e5-1.md",
+    "sha256": "ea1a0568693b2c82e36338db7b37b6ef4f81ba45c310c698cf925881daa04eee",
+    "text": "",
+    "base": "tri-three-1e5-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e5-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e5-2.md",
+    "sha256": "28ac2ea9b125b590b92e01805bade61ee67af08e730dd117ea9769794a859f3a",
+    "text": "",
+    "base": "tri-three-1e5-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e5-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e5-2.md",
+    "sha256": "28ac2ea9b125b590b92e01805bade61ee67af08e730dd117ea9769794a859f3a",
+    "text": "",
+    "base": "tri-three-1e5-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e5-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e5-2.md",
+    "sha256": "28ac2ea9b125b590b92e01805bade61ee67af08e730dd117ea9769794a859f3a",
+    "text": "",
+    "base": "tri-three-1e5-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e6-1-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e6-1.md",
+    "sha256": "047a6b49e836d96022df268196ee5f2c6fcdd8c585993e6ba7ef01dad109fd85",
+    "text": "",
+    "base": "tri-three-1e6-1",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e6-1-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e6-1.md",
+    "sha256": "047a6b49e836d96022df268196ee5f2c6fcdd8c585993e6ba7ef01dad109fd85",
+    "text": "",
+    "base": "tri-three-1e6-1",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e6-1-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e6-1.md",
+    "sha256": "047a6b49e836d96022df268196ee5f2c6fcdd8c585993e6ba7ef01dad109fd85",
+    "text": "",
+    "base": "tri-three-1e6-1",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e6-2-c1",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e6-2.md",
+    "sha256": "a72c680405e8bd332367afceb9499da1762c8fba95e00d225875287a0e9eaf33",
+    "text": "",
+    "base": "tri-three-1e6-2",
+    "rep": 1,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e6-2-c2",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e6-2.md",
+    "sha256": "a72c680405e8bd332367afceb9499da1762c8fba95e00d225875287a0e9eaf33",
+    "text": "",
+    "base": "tri-three-1e6-2",
+    "rep": 2,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  },
+  {
+    "id": "tri-three-1e6-2-c3",
+    "file": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e6-2.md",
+    "sha256": "a72c680405e8bd332367afceb9499da1762c8fba95e00d225875287a0e9eaf33",
+    "text": "",
+    "base": "tri-three-1e6-2",
+    "rep": 3,
+    "tier": "search",
+    "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness"
+  }
+]

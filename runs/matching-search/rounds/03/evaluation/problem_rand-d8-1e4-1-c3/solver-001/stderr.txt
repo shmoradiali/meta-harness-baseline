@@ -1,0 +1,1 @@
+n 2500 m 10000 rule1 3 kernel 2493 k2 18 k3 68 k4 2407 greedy 1249 stranded 2 rescued 1 looks 76 roots 1 aug 0 blossoms 0 scans 0 killed 0 grafts 0 rounds 0 plan 1 | kticks: map 147 parse 713 count 135 fill 386 greedy 721 forest 29 write 605 total 2739

@@ -1,0 +1,32 @@
+{
+  "status": "ok",
+  "seconds": 0.023994,
+  "user_seconds": 0.004129,
+  "sys_seconds": 0.01342,
+  "cpu_seconds": 0.017549,
+  "max_rss_mb": 12.2,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    3
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e4-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 17057,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 1,
+    "seconds": 0.001,
+    "top": [
+      {
+        "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+        "share": 1.0
+      }
+    ]
+  }
+}

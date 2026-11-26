@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "tri-three-1e6-2-c2",
+  "started": "2026-11-25T12:11:04+01:00",
+  "ended": "2026-11-25T12:12:05+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 250000 edges",
+        "size": 250000,
+        "n": 500001,
+        "m": 999999
+      },
+      "seconds": 59.918182,
+      "user_seconds": 57.998513,
+      "sys_seconds": 0.161951,
+      "cpu_seconds": 58.160464,
+      "max_rss_mb": 179.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/evaluation/problem_tri-three-1e6-2-c2/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 58.160464,
+      "speedup": null
+    }
+  }
+}

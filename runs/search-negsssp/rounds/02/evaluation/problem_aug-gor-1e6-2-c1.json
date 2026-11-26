@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "aug-gor-1e6-2-c1",
+  "started": "2026-10-31T22:20:52+01:00",
+  "ended": "2026-10-31T22:20:54+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 111111,
+        "m": 999984,
+        "reachable": 111111
+      },
+      "seconds": 0.275208,
+      "user_seconds": 0.248679,
+      "sys_seconds": 0.02297,
+      "cpu_seconds": 0.271649,
+      "max_rss_mb": 45.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_aug-gor-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.278761,
+      "user_seconds": 0.241898,
+      "sys_seconds": 0.031986,
+      "cpu_seconds": 0.273884,
+      "max_rss_mb": 54.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_aug-gor-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 256,
+        "seconds": 0.256,
+        "top": [
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+            "share": 0.2305
+          },
+          {
+            "function": "Natural::append_digit(unsigned int)",
+            "share": 0.125
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.1211
+          },
+          {
+            "function": "potential_dijkstra",
+            "share": 0.0898
+          },
+          {
+            "function": "main",
+            "share": 0.0742
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.271649,
+      "speedup": 5.102172288504652
+    }
+  }
+}

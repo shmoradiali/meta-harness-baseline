@@ -1,0 +1,52 @@
+{
+  "id": "tri-three-1e5-2-c1",
+  "problem": "tri-three-1e5-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.438755,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.441566,
+  "cpu_seconds": 0.438755,
+  "max_rss_mb": 19.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 25000 edges",
+    "size": 25000,
+    "n": 50001,
+    "m": 99999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 428,
+    "seconds": 0.428,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1472
+      },
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.1005
+      },
+      {
+        "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+        "share": 0.0841
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.0818
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.0654
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_tri-three-1e5-2-c1/solver-001"
+}

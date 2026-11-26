@@ -1,0 +1,52 @@
+{
+  "id": "tri-one-1e6-2-c1",
+  "problem": "tri-one-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 6.407165,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 6.410663,
+  "cpu_seconds": 6.407165,
+  "max_rss_mb": 111.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 375000 edges",
+    "size": 375000,
+    "n": 750000,
+    "m": 999999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 6450,
+    "seconds": 6.45,
+    "top": [
+      {
+        "function": "mcm::Matcher::scanForBridges(int)",
+        "share": 0.2153
+      },
+      {
+        "function": "mcm::Matcher::growthSteps()",
+        "share": 0.1671
+      },
+      {
+        "function": "mcm::Matcher::findAp()",
+        "share": 0.1563
+      },
+      {
+        "function": "mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find(int) const",
+        "share": 0.126
+      },
+      {
+        "function": "mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const",
+        "share": 0.0918
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_tri-one-1e6-2-c1/solver-001"
+}

@@ -1,0 +1,68 @@
+Where solver's time went (gperftools: 27 samples, 0.027 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   51.85%    0.014 s  run(int, char**)   solver.cpp:454
+   14.81%    0.004 s  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]   solver.cpp:412
+   11.11%    0.003 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+    3.70%    0.001 s  _mm_packus_epi32(long long __vector(2), long long __vector(2))   smmintrin.h:561
+    3.70%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    3.70%    0.001 s  ks_init   core.h:330
+    3.70%    0.001 s  _mm_sub_epi8(long long __vector(2), long long __vector(2))   emmintrin.h:1109
+    3.70%    0.001 s  _mm_shuffle_epi8(long long __vector(2), long long __vector(2))   tmmintrin.h:138
+    3.70%    0.001 s  _tzcnt_u64(unsigned long long)   bmiintrin.h:192
+
+Total time by function (the function and everything it called):
+  100.00%    0.027 s  run(int, char**)   solver.cpp:454
+  100.00%    0.027 s  __libc_init_first   ??:?
+  100.00%    0.027 s  __libc_start_main   ??:?
+  100.00%    0.027 s  _start   ??:?
+   44.44%    0.012 s  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]   solver.cpp:412
+   14.81%    0.004 s  ks_init   core.h:330
+   11.11%    0.003 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+    7.41%    0.002 s  ks_dec   core.h:130
+    3.70%    0.001 s  _mm_packus_epi32(long long __vector(2), long long __vector(2))   smmintrin.h:561
+    3.70%    0.001 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    3.70%    0.001 s  sys3   solver.cpp:38
+    3.70%    0.001 s  load_input   solver.cpp:191
+    3.70%    0.001 s  run   solver.cpp:570
+    3.70%    0.001 s  _mm_sub_epi8(long long __vector(2), long long __vector(2))   emmintrin.h:1109
+    3.70%    0.001 s  _mm_shuffle_epi8(long long __vector(2), long long __vector(2))   tmmintrin.h:138
+    3.70%    0.001 s  _tzcnt_u64(unsigned long long)   bmiintrin.h:192
+
+Self time by source line:
+   11.11%    0.003 s  emmintrin.h:1157  _mm_madd_epi16(long long __vector(2), long long __vector(2))
+    7.41%    0.002 s  solver.cpp:721  run(int, char**)
+    7.41%    0.002 s  solver.cpp:718  run(int, char**)
+    7.41%    0.002 s  core.h:125  run(int, char**)
+    7.41%    0.002 s  solver.cpp:666  run(int, char**)
+    3.70%    0.001 s  solver.cpp:408  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]
+    3.70%    0.001 s  solver.cpp:375  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]
+    3.70%    0.001 s  smmintrin.h:561  _mm_packus_epi32(long long __vector(2), long long __vector(2))
+    3.70%    0.001 s  solver.cpp:395  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]
+    3.70%    0.001 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    3.70%    0.001 s  solver.cpp:28  run(int, char**)
+    3.70%    0.001 s  solver.cpp:719  run(int, char**)
+    3.70%    0.001 s  solver.cpp:714  run(int, char**)
+    3.70%    0.001 s  solver.cpp:661  run(int, char**)
+    3.70%    0.001 s  core.h:316  run(int, char**)
+    3.70%    0.001 s  core.h:330  ks_init
+    3.70%    0.001 s  core.h:129  run(int, char**)
+    3.70%    0.001 s  solver.cpp:406  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]
+    3.70%    0.001 s  emmintrin.h:1109  _mm_sub_epi8(long long __vector(2), long long __vector(2))
+    3.70%    0.001 s  tmmintrin.h:138  _mm_shuffle_epi8(long long __vector(2), long long __vector(2))
+    3.70%    0.001 s  bmiintrin.h:192  _tzcnt_u64(unsigned long long)
+
+Call paths (outermost first):
+   33.33%  run
+   14.81%  run > run > parse_avx2
+   11.11%  run > run > parse_avx2 > _mm_madd_epi16
+    7.41%  run > ks_init > ks_dec > run
+    3.70%  run > run > parse_avx2 > _mm_packus_epi32
+    3.70%  run > run > parse_avx2 > _mm_storel_epi64
+    3.70%  run > load_input > sys3 > run
+    3.70%  run > run
+    3.70%  run > ks_init
+    3.70%  run > ks_init > run
+    3.70%  run > run > parse_avx2 > _mm_sub_epi8
+    3.70%  run > run > parse_avx2 > _mm_shuffle_epi8
+    3.70%  run > run > parse_avx2 > _tzcnt_u64

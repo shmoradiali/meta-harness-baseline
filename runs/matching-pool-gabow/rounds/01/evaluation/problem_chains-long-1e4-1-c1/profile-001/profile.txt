@@ -1,0 +1,68 @@
+Where solver's time went (gperftools: 14 samples, 0.014 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   35.71%    0.005 s  leda::node_partition::root(int)   leda_shim.h:275
+    7.14%    0.001 s  leda::node_partition::node_partition(leda::graph const&)   leda_shim.h:248
+    7.14%    0.001 s  leda::array<leda::list<leda::edge> >::operator[](int)   leda_shim.h:147
+    7.14%    0.001 s  __nptl_death_event   ??:?
+    7.14%    0.001 s  leda::node_partition::operator()(leda::node)   leda_shim.h:250
+    7.14%    0.001 s  leda::graph::current()   leda_shim.h:200
+    7.14%    0.001 s  G_card_matching::find_aug_path(leda::node, leda::node)   GabowBeautified.h:260
+    7.14%    0.001 s  G_card_matching::find_apHG(leda::node)   GabowBeautified.h:340
+    7.14%    0.001 s  (anonymous namespace)::number(char const*&, char const*)   main.cpp:54
+    7.14%    0.001 s  leda::graph::out_end(leda::node) const   leda_shim.h:197
+
+Total time by function (the function and everything it called):
+   92.86%    0.013 s  (anonymous namespace)::work(void*)   main.cpp:90
+   92.86%    0.013 s  pthread_condattr_setpshared   ??:?
+   92.86%    0.013 s  __clone   ??:?
+   78.57%    0.011 s  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)   GabowBeautified.h:616
+   42.86%    0.006 s  G_card_matching::phase_1()   GabowBeautified.h:93
+   42.86%    0.006 s  leda::node_partition::operator()(leda::node)   leda_shim.h:250
+   35.71%    0.005 s  leda::node_partition::root(int)   leda_shim.h:275
+   21.43%    0.003 s  G_card_matching::find_aug_path(leda::node, leda::node)   GabowBeautified.h:260
+    7.14%    0.001 s  leda::node_partition::node_partition(leda::graph const&)   leda_shim.h:248
+    7.14%    0.001 s  G_card_matching::G_card_matching(leda::graph const&)   GabowBeautified.h:487
+    7.14%    0.001 s  leda::array<leda::list<leda::edge> >::operator[](int)   leda_shim.h:147
+    7.14%    0.001 s  simple_queue::delete_at_Delta(int const&)   GabowBeautified.h:21
+    7.14%    0.001 s  __nptl_death_event   ??:?
+    7.14%    0.001 s  pthread_join   ??:?
+    7.14%    0.001 s  main   main.cpp:139
+    7.14%    0.001 s  __libc_init_first   ??:?
+    7.14%    0.001 s  __libc_start_main   ??:?
+    7.14%    0.001 s  _start   ??:?
+    7.14%    0.001 s  leda::graph::current()   leda_shim.h:200
+    7.14%    0.001 s  G_card_matching::d(leda::node const&)   GabowBeautified.h:189
+    7.14%    0.001 s  G_card_matching::scan_edge(leda::edge const&, leda::node const&)   GabowBeautified.h:197
+    7.14%    0.001 s  G_card_matching::shrink_path(leda::node, leda::node, leda::node, leda::list<leda::node>&)   GabowBeautified.h:223
+    7.14%    0.001 s  G_card_matching::find_apHG(leda::node)   GabowBeautified.h:340
+    7.14%    0.001 s  G_card_matching::phase_2()   GabowBeautified.h:319
+    7.14%    0.001 s  (anonymous namespace)::number(char const*&, char const*)   main.cpp:54
+    7.14%    0.001 s  leda::graph::out_end(leda::node) const   leda_shim.h:197
+
+Self time by source line:
+   21.43%    0.003 s  leda_shim.h:275  leda::node_partition::root(int)
+   14.29%    0.002 s  leda_shim.h:274  leda::node_partition::root(int)
+    7.14%    0.001 s  leda_shim.h:248  leda::node_partition::node_partition(leda::graph const&)
+    7.14%    0.001 s  leda_shim.h:147  leda::array<leda::list<leda::edge> >::operator[](int)
+    7.14%    0.001 s  ??:?  __nptl_death_event
+    7.14%    0.001 s  leda_shim.h:250  leda::node_partition::operator()(leda::node)
+    7.14%    0.001 s  leda_shim.h:200  leda::graph::current()
+    7.14%    0.001 s  GabowBeautified.h:263  G_card_matching::find_aug_path(leda::node, leda::node)
+    7.14%    0.001 s  GabowBeautified.h:340  G_card_matching::find_apHG(leda::node)
+    7.14%    0.001 s  main.cpp:54  (anonymous namespace)::number(char const*&, char const*)
+    7.14%    0.001 s  leda_shim.h:197  leda::graph::out_end(leda::node) const
+
+Call paths (outermost first):
+   21.43%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > leda::node_partition::operator > leda::node_partition::root
+    7.14%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::G_card_matching > leda::node_partition::node_partition
+    7.14%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > simple_queue::delete_at_Delta > leda::array<leda::list<leda::edge> >::operator[]
+    7.14%  main > pthread_join > __nptl_death_event
+    7.14%  G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > leda::node_partition::operator
+    7.14%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > leda::graph::current
+    7.14%  G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > leda::node_partition::operator > leda::node_partition::root
+    7.14%  G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path
+    7.14%  (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > G_card_matching::shrink_path > G_card_matching::scan_edge > G_card_matching::d > leda::node_partition::operator > leda::node_partition::root
+    7.14%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_2 > G_card_matching::find_apHG > G_card_matching::find_apHG > G_card_matching::find_apHG
+    7.14%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > (anonymous namespace)::number(char const*&, char const*)
+    7.14%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > leda::graph::out_end

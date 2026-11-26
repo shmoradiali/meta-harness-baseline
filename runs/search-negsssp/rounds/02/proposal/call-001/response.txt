@@ -1,0 +1,5 @@
+Round 2 is ready: [build script](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/build.sh) and [six-part rationale](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md).
+
+Added certified DAG potentials and SCC/diameter fallback improvements. Passed 249 fixtures, 3,000 differential tests, and 108 forced-fallback cases.
+
+The local hard-RD test finished in 0.072 seconds; round 1 exceeded its 5-second local limit.

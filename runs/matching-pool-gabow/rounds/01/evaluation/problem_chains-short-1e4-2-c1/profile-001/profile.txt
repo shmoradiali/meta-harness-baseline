@@ -1,0 +1,30 @@
+Where solver's time went (gperftools: 3 samples, 0.003 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   33.33%    0.001 s  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)   GabowBeautified.h:559
+   33.33%    0.001 s  leda::node_partition::root(int)   leda_shim.h:273
+   33.33%    0.001 s  timer_settime   ??:?
+
+Total time by function (the function and everything it called):
+  100.00%    0.003 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.003 s  __clone   ??:?
+   66.67%    0.002 s  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)   GabowBeautified.h:559
+   66.67%    0.002 s  (anonymous namespace)::work(void*)   main.cpp:91
+   33.33%    0.001 s  leda::node_partition::root(int)   leda_shim.h:273
+   33.33%    0.001 s  leda::node_partition::operator()(leda::node)   leda_shim.h:250
+   33.33%    0.001 s  G_card_matching::scan_edge(leda::edge const&, leda::node const&)   GabowBeautified.h:196
+   33.33%    0.001 s  G_card_matching::shrink_path(leda::node, leda::node, leda::node, leda::list<leda::node>&)   GabowBeautified.h:223
+   33.33%    0.001 s  G_card_matching::phase_1()   GabowBeautified.h:133
+   33.33%    0.001 s  timer_settime   ??:?
+   33.33%    0.001 s  __default_morecore   ??:?
+   33.33%    0.001 s  __libc_free   ??:?
+
+Self time by source line:
+   33.33%    0.001 s  GabowBeautified.h:559  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)
+   33.33%    0.001 s  leda_shim.h:273  leda::node_partition::root(int)
+   33.33%    0.001 s  ??:?  timer_settime
+
+Call paths (outermost first):
+   33.33%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve
+   33.33%  pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > G_card_matching::shrink_path > G_card_matching::scan_edge > leda::node_partition::operator > leda::node_partition::root
+   33.33%  __clone > pthread_condattr_setpshared > __libc_free > __default_morecore > __default_morecore > timer_settime

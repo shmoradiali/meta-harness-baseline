@@ -1,0 +1,1 @@
+n 500001 m 999999 rule1 0 kernel 500001 k2 0 k3 6 k4 499995 greedy 250000 stranded 1 rescued 0 looks 19 roots 1 aug 0 blossoms 0 scans 0 killed 0 grafts 0 rounds 0 | kticks: map 6462 parse 38482 count 26744 fill 39209 greedy 68699 forest 2419 write 10266 total 192284

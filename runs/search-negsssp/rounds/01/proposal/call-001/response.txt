@@ -1,0 +1,6 @@
+Implemented and built the solver with bounded fast paths and a Las Vegas near-linear fallback.
+
+- [Source and build script](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/build.sh)
+- [Six-part rationale and guarantee proof](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md)
+
+Passed 116 checker fixtures, 4,000 differential tests across fast-path variants, and 102 forced-fallback checker cases. Ready for evaluation.

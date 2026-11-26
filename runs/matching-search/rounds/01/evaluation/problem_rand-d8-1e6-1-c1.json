@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "rand-d8-1e6-1-c1",
+  "started": "2026-11-26T14:30:58+01:00",
+  "ended": "2026-11-26T14:30:59+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 124958 edges",
+        "size": 124958,
+        "n": 250000,
+        "m": 1000000
+      },
+      "seconds": 0.064443,
+      "user_seconds": 0.050411,
+      "sys_seconds": 0.012098,
+      "cpu_seconds": 0.062509,
+      "max_rss_mb": 48.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_rand-d8-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.061356,
+      "user_seconds": 0.039843,
+      "sys_seconds": 0.013281,
+      "cpu_seconds": 0.053124,
+      "max_rss_mb": 60.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_rand-d8-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 45,
+        "seconds": 0.045,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.6222
+          },
+          {
+            "function": "ks_init",
+            "share": 0.1556
+          },
+          {
+            "function": "parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]",
+            "share": 0.0889
+          },
+          {
+            "function": "ks_alive",
+            "share": 0.0444
+          },
+          {
+            "function": "_mm_sub_epi8(long long __vector(2), long long __vector(2))",
+            "share": 0.0222
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.062509,
+      "speedup": 6.207106176710554
+    }
+  }
+}

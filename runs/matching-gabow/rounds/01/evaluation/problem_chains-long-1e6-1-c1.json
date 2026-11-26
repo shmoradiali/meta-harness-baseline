@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-long-1e6-1-c1",
+  "started": "2026-11-25T11:59:02+01:00",
+  "ended": "2026-11-25T11:59:53+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 174676 edges",
+        "size": 174676,
+        "n": 349352,
+        "m": 1000013
+      },
+      "seconds": 23.697996,
+      "user_seconds": 23.011067,
+      "sys_seconds": 0.094975,
+      "cpu_seconds": 23.106042,
+      "max_rss_mb": 127.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/evaluation/problem_chains-long-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 25.963749,
+      "user_seconds": 24.677103,
+      "sys_seconds": 0.09796,
+      "cpu_seconds": 24.775063,
+      "max_rss_mb": 137.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/evaluation/problem_chains-long-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 24757,
+        "seconds": 24.757,
+        "top": [
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::get()",
+            "share": 0.2308
+          },
+          {
+            "function": "std::__cxx11::_List_base<leda::edge, leda::pool_allocator<leda::edge> >::_M_dec_size(unsigned long)",
+            "share": 0.1755
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.0913
+          },
+          {
+            "function": "leda::graph::target(leda::edge) const",
+            "share": 0.0382
+          },
+          {
+            "function": "G_card_matching::phase_1()",
+            "share": 0.0378
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 23.106042,
+      "speedup": null
+    }
+  }
+}

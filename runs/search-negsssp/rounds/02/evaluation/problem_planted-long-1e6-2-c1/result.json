@@ -1,0 +1,55 @@
+{
+  "id": "planted-long-1e6-2-c1",
+  "problem": "planted-long-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 1.333694,
+  "speedup": 0.5436029554005641,
+  "base_seconds": 0.725,
+  "wall_seconds": 1.336724,
+  "cpu_seconds": 1.333694,
+  "max_rss_mb": 47.4,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "negative-cycle",
+    "reason": "",
+    "n": 250000,
+    "m": 1000000,
+    "reachable": 250000,
+    "cycle_nodes": 976,
+    "cycle_length": -1
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 1318,
+    "seconds": 1.318,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.6237
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+        "share": 0.1646
+      },
+      {
+        "function": "main",
+        "share": 0.0311
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.0288
+      },
+      {
+        "function": "Natural::append_digit(unsigned int)",
+        "share": 0.0228
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_planted-long-1e6-2-c1/solver-001"
+}

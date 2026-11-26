@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-long-1e6-1-c1",
+  "started": "2026-11-25T18:07:58+01:00",
+  "ended": "2026-11-25T18:07:59+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 174676 edges",
+        "size": 174676,
+        "n": 349352,
+        "m": 1000013
+      },
+      "seconds": 0.104408,
+      "user_seconds": 0.07659,
+      "sys_seconds": 0.025861,
+      "cpu_seconds": 0.102451,
+      "max_rss_mb": 67.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/evaluation/problem_chains-long-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.103809,
+      "user_seconds": 0.070363,
+      "sys_seconds": 0.029731,
+      "cpu_seconds": 0.100094,
+      "max_rss_mb": 74.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/evaluation/problem_chains-long-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 89,
+        "seconds": 0.089,
+        "top": [
+          {
+            "function": "main",
+            "share": 0.1685
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.1685
+          },
+          {
+            "function": "parseNumber",
+            "share": 0.0787
+          },
+          {
+            "function": "_IO_vfprintf",
+            "share": 0.0674
+          },
+          {
+            "function": "void std::__new_allocator<int>::construct<int, int>(int*, int&&)",
+            "share": 0.0562
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.102451,
+      "speedup": null
+    }
+  }
+}

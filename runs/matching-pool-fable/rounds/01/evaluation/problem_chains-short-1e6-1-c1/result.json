@@ -1,0 +1,52 @@
+{
+  "id": "chains-short-1e6-1-c1",
+  "problem": "chains-short-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.10807,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.110201,
+  "cpu_seconds": 0.10807,
+  "max_rss_mb": 63.7,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 133940 edges",
+    "size": 133940,
+    "n": 267881,
+    "m": 1000012
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 100,
+    "seconds": 0.1,
+    "top": [
+      {
+        "function": "main",
+        "share": 0.17
+      },
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.1
+      },
+      {
+        "function": "parseNumber",
+        "share": 0.06
+      },
+      {
+        "function": "mcm::Matcher::scanForBridges(int)",
+        "share": 0.06
+      },
+      {
+        "function": "void std::__new_allocator<int>::construct<int, int>(int*, int&&)",
+        "share": 0.04
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/evaluation/problem_chains-short-1e6-1-c1/solver-001"
+}

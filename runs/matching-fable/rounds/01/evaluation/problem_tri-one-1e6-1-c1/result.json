@@ -1,0 +1,52 @@
+{
+  "id": "tri-one-1e6-1-c1",
+  "problem": "tri-one-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-fable/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.293274,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.383375,
+  "cpu_seconds": 0.293274,
+  "max_rss_mb": 107.8,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 375000 edges",
+    "size": 375000,
+    "n": 750000,
+    "m": 999999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 293,
+    "seconds": 0.293,
+    "top": [
+      {
+        "function": "mcm::Matcher::growthSteps()",
+        "share": 0.0956
+      },
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.0819
+      },
+      {
+        "function": "main",
+        "share": 0.0717
+      },
+      {
+        "function": "mcm::Matcher::scanForBridges(int)",
+        "share": 0.0683
+      },
+      {
+        "function": "mcm::Matcher::findAp()",
+        "share": 0.0683
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-fable/rounds/01/evaluation/problem_tri-one-1e6-1-c1/solver-001"
+}

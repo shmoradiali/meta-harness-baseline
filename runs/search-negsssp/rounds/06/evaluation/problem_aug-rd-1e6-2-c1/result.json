@@ -1,0 +1,53 @@
+{
+  "id": "aug-rd-1e6-2-c1",
+  "problem": "aug-rd-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/06/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.173566,
+  "speedup": 1728.4491202193979,
+  "base_seconds": 300.0,
+  "wall_seconds": 0.176705,
+  "cpu_seconds": 0.173566,
+  "max_rss_mb": 34.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 111110,
+    "m": 999978,
+    "reachable": 111110
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 157,
+    "seconds": 0.157,
+    "top": [
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.2675
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1401
+      },
+      {
+        "function": "potential_dijkstra(Graph const&, std::vector<long, std::allocator<long> > const&, std::vector<long, std::allocator<long> >&)",
+        "share": 0.1146
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.0892
+      },
+      {
+        "function": "main",
+        "share": 0.0573
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/06/evaluation/problem_aug-rd-1e6-2-c1/solver-001"
+}

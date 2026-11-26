@@ -1,0 +1,29 @@
+Where solver's time went (gperftools: 2 samples, 0.002 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   50.00%    0.001 s  void std::__fill_a1<LABEL*, LABEL>(LABEL*, LABEL*, LABEL const&)   stl_algobase.h:922
+   50.00%    0.001 s  leda::graph::opposite(leda::edge, leda::node) const   leda_shim.h:188
+
+Total time by function (the function and everything it called):
+   50.00%    0.001 s  void std::__fill_a1<LABEL*, LABEL>(LABEL*, LABEL*, LABEL const&)   stl_algobase.h:922
+   50.00%    0.001 s  void std::__fill_a<LABEL*, LABEL>(LABEL*, LABEL*, LABEL const&)   stl_algobase.h:977
+   50.00%    0.001 s  LABEL* std::__fill_n_a<LABEL*, unsigned long, LABEL>(LABEL*, unsigned long, LABEL const&, std::random_access_iterator_tag)   stl_algobase.h:1154
+   50.00%    0.001 s  LABEL* std::fill_n<LABEL*, unsigned long, LABEL>(LABEL*, unsigned long, LABEL const&)   stl_algobase.h:1184
+   50.00%    0.001 s  std::vector<LABEL, std::allocator<LABEL> >::_M_fill_assign(unsigned long, LABEL const&)   vector.tcc:296
+   50.00%    0.001 s  std::vector<LABEL, std::allocator<LABEL> >::assign(unsigned long, LABEL const&)   stl_vector.h:866
+   50.00%    0.001 s  leda::node_array<LABEL>::init(leda::graph const&, LABEL const&)   leda_shim.h:217
+   50.00%    0.001 s  G_card_matching_GR::phase_2()   GabowRevised.h:330
+   50.00%    0.001 s  G_card_matching_GR::solve(leda::node_array<int>&, int&, double, bool)   GabowRevised.h:606
+   50.00%    0.001 s  (anonymous namespace)::work(void*)   main.cpp:91
+   50.00%    0.001 s  pthread_condattr_setpshared   ??:?
+   50.00%    0.001 s  __clone   ??:?
+   50.00%    0.001 s  leda::graph::opposite(leda::edge, leda::node) const   leda_shim.h:188
+   50.00%    0.001 s  G_card_matching_GR::find_aug_path(leda::node, leda::node, leda::list<leda::node>&)   GabowRevised.h:266
+
+Self time by source line:
+   50.00%    0.001 s  stl_algobase.h:922  void std::__fill_a1<LABEL*, LABEL>(LABEL*, LABEL*, LABEL const&)
+   50.00%    0.001 s  leda_shim.h:188  leda::graph::opposite(leda::edge, leda::node) const
+
+Call paths (outermost first):
+   50.00%  G_card_matching_GR::phase_2 > leda::node_array<LABEL>::init > std::vector<LABEL, std::allocator<LABEL> >::assign > std::vector<LABEL, std::allocator<LABEL> >::_M_fill_assign > LABEL* std::fill_n<LABEL*, unsigned long, LABEL> > LABEL* std::__fill_n_a<LABEL*, unsigned long, LABEL> > void std::__fill_a<LABEL*, LABEL> > void std::__fill_a1<LABEL*, LABEL>
+   50.00%  G_card_matching_GR::find_aug_path > G_card_matching_GR::find_aug_path > G_card_matching_GR::find_aug_path > G_card_matching_GR::find_aug_path > G_card_matching_GR::find_aug_path > G_card_matching_GR::find_aug_path > G_card_matching_GR::find_aug_path > leda::graph::opposite

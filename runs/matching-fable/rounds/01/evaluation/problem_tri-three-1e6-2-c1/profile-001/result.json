@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 12.057384,
+  "user_seconds": 9.159343,
+  "sys_seconds": 0.112792,
+  "cpu_seconds": 9.272135,
+  "max_rss_mb": 102.5,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching/tri-three-1e6-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 3388911,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 9593,
+    "seconds": 9.593,
+    "top": [
+      {
+        "function": "mcm::Matcher::scanForBridges(int)",
+        "share": 0.2603
+      },
+      {
+        "function": "mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find(int) const",
+        "share": 0.1799
+      },
+      {
+        "function": "mcm::Matcher::growthSteps()",
+        "share": 0.1236
+      },
+      {
+        "function": "mcm::Matcher::findAp()",
+        "share": 0.1162
+      },
+      {
+        "function": "mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::link(int, int) const",
+        "share": 0.0398
+      }
+    ]
+  }
+}

@@ -1,0 +1,890 @@
+{
+  "flow": "search",
+  "records": "/home/jyonggang/meta-harness-code/runs/matching-gabow",
+  "rounds_folder": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds",
+  "written": "2026-11-25T12:13:03+01:00",
+  "state": {
+    "state": "finished",
+    "at": "2026-11-25T12:13:03+01:00",
+    "flow": "search",
+    "round": 1,
+    "variables": {
+      "rounds": 1,
+      "round": 1,
+      "seed_program": "../seeds/matching-gabow/src",
+      "harness_to_evaluate": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/use_seed",
+      "k": 3,
+      "base_seconds": {
+        "chains-long-1e6-1": 23.109,
+        "chains-long-1e6-2": 31.629,
+        "chains-short-1e6-1": 0.314,
+        "chains-short-1e6-2": 0.89,
+        "grid-d3-1e6-1": 81.379,
+        "grid-d3-1e6-2": 73.378,
+        "hardcard-1e6-1": 0.125,
+        "hardcard-1e6-2": 0.382,
+        "rand-d3-1e6-1": 40.05,
+        "rand-d3-1e6-2": 39.887,
+        "rand-d8-1e6-1": 2.101,
+        "rand-d8-1e6-2": 1.373,
+        "snap-amazon0302": 2.365,
+        "snap-com-amazon": 34.423,
+        "snap-com-dblp": 20.002,
+        "snap-loc-gowalla": 8.549,
+        "snap-roadNet-PA": 300.0,
+        "snap-web-NotreDame": 5.311,
+        "tri-one-1e6-1": 1.165,
+        "tri-one-1e6-2": 144.624,
+        "tri-three-1e6-1": 0.216,
+        "tri-three-1e6-2": 57.172
+      }
+    },
+    "next": null
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "steps": {
+        "use_seed": "01/use_seed",
+        "harness": "01/harness",
+        "build": "01/build",
+        "evaluation": "01/evaluation"
+      },
+      "summary": {
+        "evaluation": {
+          "problems": 22,
+          "runs": 66,
+          "geomean_seconds": 7.3759,
+          "speedup": null,
+          "correct_rate": 0.955,
+          "expected_seconds": 27.069,
+          "expected_wall_seconds": 28.043,
+          "seconds_total": 2605.335,
+          "solved": 21,
+          "pass": 63,
+          "wrong": 0,
+          "limit_exceeded": 3,
+          "crashes": 0,
+          "cpu_rule": 0,
+          "build_failures": 0,
+          "seconds_by_problem": {
+            "chains-long-1e6-1": 23.109,
+            "chains-long-1e6-2": 31.629,
+            "chains-short-1e6-1": 0.314,
+            "chains-short-1e6-2": 0.89,
+            "grid-d3-1e6-1": 81.379,
+            "grid-d3-1e6-2": 73.378,
+            "hardcard-1e6-1": 0.125,
+            "hardcard-1e6-2": 0.382,
+            "rand-d3-1e6-1": 40.05,
+            "rand-d3-1e6-2": 39.887,
+            "rand-d8-1e6-1": 2.101,
+            "rand-d8-1e6-2": 1.373,
+            "snap-amazon0302": 2.365,
+            "snap-com-amazon": 34.423,
+            "snap-com-dblp": 20.002,
+            "snap-loc-gowalla": 8.549,
+            "snap-roadNet-PA": 300.0,
+            "snap-web-NotreDame": 5.311,
+            "tri-one-1e6-1": 1.165,
+            "tri-one-1e6-2": 144.624,
+            "tri-three-1e6-1": 0.216,
+            "tri-three-1e6-2": 57.172
+          },
+          "speedup_by_problem": {},
+          "max_rss_mb_max": 247.2
+        }
+      },
+      "set": {
+        "harness_to_evaluate": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/use_seed",
+        "base_seconds": {
+          "chains-long-1e6-1": 23.109,
+          "chains-long-1e6-2": 31.629,
+          "chains-short-1e6-1": 0.314,
+          "chains-short-1e6-2": 0.89,
+          "grid-d3-1e6-1": 81.379,
+          "grid-d3-1e6-2": 73.378,
+          "hardcard-1e6-1": 0.125,
+          "hardcard-1e6-2": 0.382,
+          "rand-d3-1e6-1": 40.05,
+          "rand-d3-1e6-2": 39.887,
+          "rand-d8-1e6-1": 2.101,
+          "rand-d8-1e6-2": 1.373,
+          "snap-amazon0302": 2.365,
+          "snap-com-amazon": 34.423,
+          "snap-com-dblp": 20.002,
+          "snap-loc-gowalla": 8.549,
+          "snap-roadNet-PA": 300.0,
+          "snap-web-NotreDame": 5.311,
+          "tri-one-1e6-1": 1.165,
+          "tri-one-1e6-2": 144.624,
+          "tri-three-1e6-1": 0.216,
+          "tri-three-1e6-2": 57.172
+        }
+      }
+    }
+  ],
+  "tables": {
+    "evaluation": {
+      "columns": [
+        "category",
+        "score",
+        "seconds",
+        "wall_seconds",
+        "speedup"
+      ],
+      "as": "problem",
+      "items": {
+        "chains-long-1e6-1-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_chains-long-1e6-1-c1",
+            "sha256": "b6aaf8f75bb1dfdc22583a5e80850b0f784dd753280341915884f047e10411e3",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 23.106042,
+            "wall_seconds": 23.697996,
+            "speedup": null
+          }
+        },
+        "chains-long-1e6-1-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_chains-long-1e6-1-c2",
+            "sha256": "b6aaf8f75bb1dfdc22583a5e80850b0f784dd753280341915884f047e10411e3",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 23.049702,
+            "wall_seconds": 23.646736,
+            "speedup": null
+          }
+        },
+        "chains-long-1e6-1-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_chains-long-1e6-1-c3",
+            "sha256": "b6aaf8f75bb1dfdc22583a5e80850b0f784dd753280341915884f047e10411e3",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 23.171553,
+            "wall_seconds": 23.767315,
+            "speedup": null
+          }
+        },
+        "chains-long-1e6-2-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_chains-long-1e6-2-c1",
+            "sha256": "f71a3169a89b575ab33cfbde22614670d99c9edb50baf27278fed5dcdad382f6",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 31.259784,
+            "wall_seconds": 32.423405,
+            "speedup": null
+          }
+        },
+        "chains-long-1e6-2-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_chains-long-1e6-2-c2",
+            "sha256": "f71a3169a89b575ab33cfbde22614670d99c9edb50baf27278fed5dcdad382f6",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 31.782393,
+            "wall_seconds": 33.001195,
+            "speedup": null
+          }
+        },
+        "chains-long-1e6-2-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_chains-long-1e6-2-c3",
+            "sha256": "f71a3169a89b575ab33cfbde22614670d99c9edb50baf27278fed5dcdad382f6",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 31.844304,
+            "wall_seconds": 33.026893,
+            "speedup": null
+          }
+        },
+        "chains-short-1e6-1-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_chains-short-1e6-1-c1",
+            "sha256": "a54012ef81991033fd8d9346a3987d3090b180cf6241ca9d771258073f0ff605",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 0.315773,
+            "wall_seconds": 0.318679,
+            "speedup": null
+          }
+        },
+        "chains-short-1e6-1-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_chains-short-1e6-1-c2",
+            "sha256": "a54012ef81991033fd8d9346a3987d3090b180cf6241ca9d771258073f0ff605",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 0.312129,
+            "wall_seconds": 0.314762,
+            "speedup": null
+          }
+        },
+        "chains-short-1e6-1-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_chains-short-1e6-1-c3",
+            "sha256": "a54012ef81991033fd8d9346a3987d3090b180cf6241ca9d771258073f0ff605",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 0.315482,
+            "wall_seconds": 0.317773,
+            "speedup": null
+          }
+        },
+        "chains-short-1e6-2-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_chains-short-1e6-2-c1",
+            "sha256": "4e250d502640ada4cc0eb1f96bd887c6ccead52f8112255bf76672f04510bdcf",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 0.902522,
+            "wall_seconds": 0.905257,
+            "speedup": null
+          }
+        },
+        "chains-short-1e6-2-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_chains-short-1e6-2-c2",
+            "sha256": "4e250d502640ada4cc0eb1f96bd887c6ccead52f8112255bf76672f04510bdcf",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 0.911749,
+            "wall_seconds": 0.914998,
+            "speedup": null
+          }
+        },
+        "chains-short-1e6-2-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_chains-short-1e6-2-c3",
+            "sha256": "4e250d502640ada4cc0eb1f96bd887c6ccead52f8112255bf76672f04510bdcf",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 0.855716,
+            "wall_seconds": 0.858376,
+            "speedup": null
+          }
+        },
+        "grid-d3-1e6-1-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_grid-d3-1e6-1-c1",
+            "sha256": "ddb14b0d65c1dcd22edaa7b1546280b403956ef58e16a1699f12420a575ef307",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 81.809151,
+            "wall_seconds": 84.536197,
+            "speedup": null
+          }
+        },
+        "grid-d3-1e6-1-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_grid-d3-1e6-1-c2",
+            "sha256": "ddb14b0d65c1dcd22edaa7b1546280b403956ef58e16a1699f12420a575ef307",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 81.265508,
+            "wall_seconds": 83.996232,
+            "speedup": null
+          }
+        },
+        "grid-d3-1e6-1-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_grid-d3-1e6-1-c3",
+            "sha256": "ddb14b0d65c1dcd22edaa7b1546280b403956ef58e16a1699f12420a575ef307",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 81.061615,
+            "wall_seconds": 83.793297,
+            "speedup": null
+          }
+        },
+        "grid-d3-1e6-2-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_grid-d3-1e6-2-c1",
+            "sha256": "079286fdbdac7128153e096406acb2d319335446ebe027f9ef1493120fb9e442",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 72.199611,
+            "wall_seconds": 74.419495,
+            "speedup": null
+          }
+        },
+        "grid-d3-1e6-2-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_grid-d3-1e6-2-c2",
+            "sha256": "079286fdbdac7128153e096406acb2d319335446ebe027f9ef1493120fb9e442",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 74.032866,
+            "wall_seconds": 76.769117,
+            "speedup": null
+          }
+        },
+        "grid-d3-1e6-2-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_grid-d3-1e6-2-c3",
+            "sha256": "079286fdbdac7128153e096406acb2d319335446ebe027f9ef1493120fb9e442",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 73.902678,
+            "wall_seconds": 76.870094,
+            "speedup": null
+          }
+        },
+        "hardcard-1e6-1-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_hardcard-1e6-1-c1",
+            "sha256": "687f59b6890bb5cefa9c668ebc7322c3689e9b4c50ba85d2fad9108fd379388a",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 0.126768,
+            "wall_seconds": 0.16919,
+            "speedup": null
+          }
+        },
+        "hardcard-1e6-1-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_hardcard-1e6-1-c2",
+            "sha256": "687f59b6890bb5cefa9c668ebc7322c3689e9b4c50ba85d2fad9108fd379388a",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 0.122744,
+            "wall_seconds": 0.155823,
+            "speedup": null
+          }
+        },
+        "hardcard-1e6-1-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_hardcard-1e6-1-c3",
+            "sha256": "687f59b6890bb5cefa9c668ebc7322c3689e9b4c50ba85d2fad9108fd379388a",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 0.125731,
+            "wall_seconds": 0.170267,
+            "speedup": null
+          }
+        },
+        "hardcard-1e6-2-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_hardcard-1e6-2-c1",
+            "sha256": "4bb3559f3ee82442955316e608b33974356f27b5406d32cdf33d8fb38e4f5017",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 0.379171,
+            "wall_seconds": 0.484723,
+            "speedup": null
+          }
+        },
+        "hardcard-1e6-2-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_hardcard-1e6-2-c2",
+            "sha256": "4bb3559f3ee82442955316e608b33974356f27b5406d32cdf33d8fb38e4f5017",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 0.38912,
+            "wall_seconds": 0.461914,
+            "speedup": null
+          }
+        },
+        "hardcard-1e6-2-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_hardcard-1e6-2-c3",
+            "sha256": "4bb3559f3ee82442955316e608b33974356f27b5406d32cdf33d8fb38e4f5017",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 0.376815,
+            "wall_seconds": 0.379026,
+            "speedup": null
+          }
+        },
+        "rand-d3-1e6-1-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_rand-d3-1e6-1-c1",
+            "sha256": "19b65cc63c300e3c20a94cdf4ae6ffc3140fb8767ad066366b600d74cb2ee4a7",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 39.88808,
+            "wall_seconds": 41.023682,
+            "speedup": null
+          }
+        },
+        "rand-d3-1e6-1-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_rand-d3-1e6-1-c2",
+            "sha256": "19b65cc63c300e3c20a94cdf4ae6ffc3140fb8767ad066366b600d74cb2ee4a7",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 40.156817,
+            "wall_seconds": 41.295361,
+            "speedup": null
+          }
+        },
+        "rand-d3-1e6-1-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_rand-d3-1e6-1-c3",
+            "sha256": "19b65cc63c300e3c20a94cdf4ae6ffc3140fb8767ad066366b600d74cb2ee4a7",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 40.105675,
+            "wall_seconds": 41.24109,
+            "speedup": null
+          }
+        },
+        "rand-d3-1e6-2-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_rand-d3-1e6-2-c1",
+            "sha256": "064a18edfeb63c2dd8456716eed1e9f007526ef870b027fd8be4c075cae24405",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 38.866479,
+            "wall_seconds": 40.915958,
+            "speedup": null
+          }
+        },
+        "rand-d3-1e6-2-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_rand-d3-1e6-2-c2",
+            "sha256": "064a18edfeb63c2dd8456716eed1e9f007526ef870b027fd8be4c075cae24405",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 40.449033,
+            "wall_seconds": 42.229951,
+            "speedup": null
+          }
+        },
+        "rand-d3-1e6-2-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_rand-d3-1e6-2-c3",
+            "sha256": "064a18edfeb63c2dd8456716eed1e9f007526ef870b027fd8be4c075cae24405",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 40.346909,
+            "wall_seconds": 42.096423,
+            "speedup": null
+          }
+        },
+        "rand-d8-1e6-1-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_rand-d8-1e6-1-c1",
+            "sha256": "3ee6f784e96b663cfe87ec8d307fc04a552c89eba88dbe6c69a5d24c2621638f",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 2.109903,
+            "wall_seconds": 2.286749,
+            "speedup": null
+          }
+        },
+        "rand-d8-1e6-1-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_rand-d8-1e6-1-c2",
+            "sha256": "3ee6f784e96b663cfe87ec8d307fc04a552c89eba88dbe6c69a5d24c2621638f",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 2.119189,
+            "wall_seconds": 2.333344,
+            "speedup": null
+          }
+        },
+        "rand-d8-1e6-1-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_rand-d8-1e6-1-c3",
+            "sha256": "3ee6f784e96b663cfe87ec8d307fc04a552c89eba88dbe6c69a5d24c2621638f",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 2.074586,
+            "wall_seconds": 2.69058,
+            "speedup": null
+          }
+        },
+        "rand-d8-1e6-2-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_rand-d8-1e6-2-c1",
+            "sha256": "54e1ce47502d472c7be7290256b4765f02e69b2371099cd6759699148a81d430",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 1.322464,
+            "wall_seconds": 1.624812,
+            "speedup": null
+          }
+        },
+        "rand-d8-1e6-2-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_rand-d8-1e6-2-c2",
+            "sha256": "54e1ce47502d472c7be7290256b4765f02e69b2371099cd6759699148a81d430",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 1.392268,
+            "wall_seconds": 1.41726,
+            "speedup": null
+          }
+        },
+        "rand-d8-1e6-2-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_rand-d8-1e6-2-c3",
+            "sha256": "54e1ce47502d472c7be7290256b4765f02e69b2371099cd6759699148a81d430",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 1.402775,
+            "wall_seconds": 1.405515,
+            "speedup": null
+          }
+        },
+        "snap-amazon0302-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-amazon0302-c1",
+            "sha256": "e14c1e110cbc31fc3f210558b820aaf6a795235f5b6fa19d47ad98d8436e546d",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 2.384681,
+            "wall_seconds": 2.418466,
+            "speedup": null
+          }
+        },
+        "snap-amazon0302-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-amazon0302-c2",
+            "sha256": "e14c1e110cbc31fc3f210558b820aaf6a795235f5b6fa19d47ad98d8436e546d",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 2.370013,
+            "wall_seconds": 2.42227,
+            "speedup": null
+          }
+        },
+        "snap-amazon0302-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-amazon0302-c3",
+            "sha256": "e14c1e110cbc31fc3f210558b820aaf6a795235f5b6fa19d47ad98d8436e546d",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 2.340647,
+            "wall_seconds": 2.363813,
+            "speedup": null
+          }
+        },
+        "snap-com-amazon-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-com-amazon-c1",
+            "sha256": "7826205c7f16c7caf7d3458516a3fa95a0ec22a4af95fd668e83128d0ce759cd",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 34.372346,
+            "wall_seconds": 36.290567,
+            "speedup": null
+          }
+        },
+        "snap-com-amazon-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-com-amazon-c2",
+            "sha256": "7826205c7f16c7caf7d3458516a3fa95a0ec22a4af95fd668e83128d0ce759cd",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 34.352484,
+            "wall_seconds": 36.148216,
+            "speedup": null
+          }
+        },
+        "snap-com-amazon-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-com-amazon-c3",
+            "sha256": "7826205c7f16c7caf7d3458516a3fa95a0ec22a4af95fd668e83128d0ce759cd",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 34.545317,
+            "wall_seconds": 36.263923,
+            "speedup": null
+          }
+        },
+        "snap-com-dblp-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-com-dblp-c1",
+            "sha256": "b37fa5ecb5e7391bad93a0b18960d6186f9df9beaa7ddaa2dee7c183f79c5373",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 20.251317,
+            "wall_seconds": 21.159534,
+            "speedup": null
+          }
+        },
+        "snap-com-dblp-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-com-dblp-c2",
+            "sha256": "b37fa5ecb5e7391bad93a0b18960d6186f9df9beaa7ddaa2dee7c183f79c5373",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 19.835842,
+            "wall_seconds": 20.419482,
+            "speedup": null
+          }
+        },
+        "snap-com-dblp-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-com-dblp-c3",
+            "sha256": "b37fa5ecb5e7391bad93a0b18960d6186f9df9beaa7ddaa2dee7c183f79c5373",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 19.918683,
+            "wall_seconds": 20.506042,
+            "speedup": null
+          }
+        },
+        "snap-loc-gowalla-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-loc-gowalla-c1",
+            "sha256": "16555235fda610bc7034f68a69aaad6871cdba2843953758d535a755297d1569",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 8.594059,
+            "wall_seconds": 9.173874,
+            "speedup": null
+          }
+        },
+        "snap-loc-gowalla-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-loc-gowalla-c2",
+            "sha256": "16555235fda610bc7034f68a69aaad6871cdba2843953758d535a755297d1569",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 8.497173,
+            "wall_seconds": 9.071827,
+            "speedup": null
+          }
+        },
+        "snap-loc-gowalla-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-loc-gowalla-c3",
+            "sha256": "16555235fda610bc7034f68a69aaad6871cdba2843953758d535a755297d1569",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 8.556303,
+            "wall_seconds": 9.143215,
+            "speedup": null
+          }
+        },
+        "snap-roadNet-PA-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-roadNet-PA-c1",
+            "sha256": "793a0c8d9171f04b0ac46e7f07510d302610a6733cc217745d641cd6aa4f402b",
+            "category": "LIMIT_EXCEEDED",
+            "score": 0,
+            "seconds": 300,
+            "wall_seconds": 300.02465,
+            "speedup": null
+          }
+        },
+        "snap-roadNet-PA-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-roadNet-PA-c2",
+            "sha256": "793a0c8d9171f04b0ac46e7f07510d302610a6733cc217745d641cd6aa4f402b",
+            "category": "LIMIT_EXCEEDED",
+            "score": 0,
+            "seconds": 300,
+            "wall_seconds": 300.019557,
+            "speedup": null
+          }
+        },
+        "snap-roadNet-PA-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-roadNet-PA-c3",
+            "sha256": "793a0c8d9171f04b0ac46e7f07510d302610a6733cc217745d641cd6aa4f402b",
+            "category": "LIMIT_EXCEEDED",
+            "score": 0,
+            "seconds": 300,
+            "wall_seconds": 300.019298,
+            "speedup": null
+          }
+        },
+        "snap-web-NotreDame-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-web-NotreDame-c1",
+            "sha256": "eab489e839e46dd8554a7214c94fd579ccf06e7c10183493794774b609707ce7",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 5.203737,
+            "wall_seconds": 5.206687,
+            "speedup": null
+          }
+        },
+        "snap-web-NotreDame-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-web-NotreDame-c2",
+            "sha256": "eab489e839e46dd8554a7214c94fd579ccf06e7c10183493794774b609707ce7",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 5.228499,
+            "wall_seconds": 5.480241,
+            "speedup": null
+          }
+        },
+        "snap-web-NotreDame-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_snap-web-NotreDame-c3",
+            "sha256": "eab489e839e46dd8554a7214c94fd579ccf06e7c10183493794774b609707ce7",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 5.500921,
+            "wall_seconds": 5.50386,
+            "speedup": null
+          }
+        },
+        "tri-one-1e6-1-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_tri-one-1e6-1-c1",
+            "sha256": "1faaa4b2010fc707481d2bc1276e696bb08d301ed0e4a0e865f5cce4dce56951",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 1.172834,
+            "wall_seconds": 1.175388,
+            "speedup": null
+          }
+        },
+        "tri-one-1e6-1-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_tri-one-1e6-1-c2",
+            "sha256": "1faaa4b2010fc707481d2bc1276e696bb08d301ed0e4a0e865f5cce4dce56951",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 1.148855,
+            "wall_seconds": 1.151586,
+            "speedup": null
+          }
+        },
+        "tri-one-1e6-1-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_tri-one-1e6-1-c3",
+            "sha256": "1faaa4b2010fc707481d2bc1276e696bb08d301ed0e4a0e865f5cce4dce56951",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 1.174705,
+            "wall_seconds": 1.453128,
+            "speedup": null
+          }
+        },
+        "tri-one-1e6-2-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_tri-one-1e6-2-c1",
+            "sha256": "25a61f4bf80c25bfd8745071168a6094abf812fde34f57304d5257cdff82d9a6",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 144.169249,
+            "wall_seconds": 148.798748,
+            "speedup": null
+          }
+        },
+        "tri-one-1e6-2-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_tri-one-1e6-2-c2",
+            "sha256": "25a61f4bf80c25bfd8745071168a6094abf812fde34f57304d5257cdff82d9a6",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 144.764247,
+            "wall_seconds": 149.383335,
+            "speedup": null
+          }
+        },
+        "tri-one-1e6-2-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_tri-one-1e6-2-c3",
+            "sha256": "25a61f4bf80c25bfd8745071168a6094abf812fde34f57304d5257cdff82d9a6",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 144.938141,
+            "wall_seconds": 149.543932,
+            "speedup": null
+          }
+        },
+        "tri-three-1e6-1-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_tri-three-1e6-1-c1",
+            "sha256": "a6b06e500fecfc006ab07a17a1c958e2bb56dd63c44351aca621c71b1d6343b0",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 0.22161,
+            "wall_seconds": 0.224311,
+            "speedup": null
+          }
+        },
+        "tri-three-1e6-1-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_tri-three-1e6-1-c2",
+            "sha256": "a6b06e500fecfc006ab07a17a1c958e2bb56dd63c44351aca621c71b1d6343b0",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 0.211624,
+            "wall_seconds": 0.214156,
+            "speedup": null
+          }
+        },
+        "tri-three-1e6-1-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_tri-three-1e6-1-c3",
+            "sha256": "a6b06e500fecfc006ab07a17a1c958e2bb56dd63c44351aca621c71b1d6343b0",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 0.213753,
+            "wall_seconds": 0.216415,
+            "speedup": null
+          }
+        },
+        "tri-three-1e6-2-c1": {
+          "1": {
+            "folder": "01/evaluation/problem_tri-three-1e6-2-c1",
+            "sha256": "f2cc5c0f244cb64224220d6ebc1aa0203956811ce74db384af11cfbe97456d72",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 58.114218,
+            "wall_seconds": 60.042044,
+            "speedup": null
+          }
+        },
+        "tri-three-1e6-2-c2": {
+          "1": {
+            "folder": "01/evaluation/problem_tri-three-1e6-2-c2",
+            "sha256": "f2cc5c0f244cb64224220d6ebc1aa0203956811ce74db384af11cfbe97456d72",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 58.160464,
+            "wall_seconds": 59.918182,
+            "speedup": null
+          }
+        },
+        "tri-three-1e6-2-c3": {
+          "1": {
+            "folder": "01/evaluation/problem_tri-three-1e6-2-c3",
+            "sha256": "f2cc5c0f244cb64224220d6ebc1aa0203956811ce74db384af11cfbe97456d72",
+            "category": "PASS",
+            "score": 1,
+            "seconds": 55.240229,
+            "wall_seconds": 57.051396,
+            "speedup": null
+          }
+        }
+      }
+    }
+  },
+  "other": {
+    "use_seed": {
+      "1": {
+        "folder": "01/use_seed",
+        "from": "/home/jyonggang/meta-harness-code/seeds/matching-gabow/src"
+      }
+    },
+    "harness": {
+      "1": {
+        "folder": "01/harness",
+        "from": "01/use_seed"
+      }
+    },
+    "build": {
+      "1": {
+        "status": "ok",
+        "folder": "01/build/build-001/program",
+        "seconds": 4.367,
+        "log": ""
+      }
+    }
+  },
+  "warnings": 1
+}

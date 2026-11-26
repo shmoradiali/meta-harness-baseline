@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.24035,
+  "user_seconds": 0.199756,
+  "sys_seconds": 0.035133,
+  "cpu_seconds": 0.234889,
+  "max_rss_mb": 105.4,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e6-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 5138911,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 222,
+    "seconds": 0.222,
+    "top": [
+      {
+        "function": "mcm::Matcher::growthSteps()",
+        "share": 0.1351
+      },
+      {
+        "function": "main",
+        "share": 0.1126
+      },
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.0631
+      },
+      {
+        "function": "mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const",
+        "share": 0.0586
+      },
+      {
+        "function": "mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find(int) const",
+        "share": 0.0495
+      }
+    ]
+  }
+}

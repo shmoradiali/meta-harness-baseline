@@ -1,0 +1,52 @@
+{
+  "id": "snap-p2p-Gnutella08-c1",
+  "problem": "snap-p2p-Gnutella08",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.024012,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.026954,
+  "cpu_seconds": 0.024012,
+  "max_rss_mb": 7.4,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 2054 edges",
+    "size": 2054,
+    "n": 6301,
+    "m": 20777
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 13,
+    "seconds": 0.013,
+    "top": [
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.1538
+      },
+      {
+        "function": "leda::graph::inout_end(leda::node) const",
+        "share": 0.0769
+      },
+      {
+        "function": "G_card_matching_GR::phase_2()",
+        "share": 0.0769
+      },
+      {
+        "function": "std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::empty() const",
+        "share": 0.0769
+      },
+      {
+        "function": "(anonymous namespace)::number(char const*&, char const*)",
+        "share": 0.0769
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_snap-p2p-Gnutella08-c1/solver-001"
+}

@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.134351,
+  "user_seconds": 0.08503,
+  "sys_seconds": 0.046016,
+  "cpu_seconds": 0.131046,
+  "max_rss_mb": 60.5,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    3
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching/hardcard-1e6-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 9527,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 109,
+    "seconds": 0.109,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.1376
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.1101
+      },
+      {
+        "function": "(anonymous namespace)::number(char const*&, char const*)",
+        "share": 0.1009
+      },
+      {
+        "function": "char* std::__do_uninit_copy<std::move_iterator<char*>, std::move_iterator<char*>, char*>(std::move_iterator<char*>, std::move_iterator<char*>, char*)",
+        "share": 0.0917
+      },
+      {
+        "function": "leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+        "share": 0.0734
+      }
+    ]
+  }
+}

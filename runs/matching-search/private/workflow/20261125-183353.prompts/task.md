@@ -1,0 +1,1 @@
+Build a fast program for maximum cardinality matching in general graphs, which need not be bipartite: it finds a matching with as many edges as possible. It runs on one CPU core. The goal is the shortest running time on graphs of several kinds and sizes: random graphs, grids, chains of triangles, graphs built to be hard for particular algorithms, and real-world graphs.

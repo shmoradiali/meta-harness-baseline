@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "acyc-neg-1e6-2-c1",
+  "started": "2026-10-31T22:50:47+01:00",
+  "ended": "2026-10-31T22:50:48+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 62500,
+        "m": 1000000,
+        "reachable": 62500
+      },
+      "seconds": 0.100207,
+      "user_seconds": 0.07446,
+      "sys_seconds": 0.020574,
+      "cpu_seconds": 0.095034,
+      "max_rss_mb": 46.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/03/evaluation/problem_acyc-neg-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.112877,
+      "user_seconds": 0.085196,
+      "sys_seconds": 0.022785,
+      "cpu_seconds": 0.107981,
+      "max_rss_mb": 54.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/03/evaluation/problem_acyc-neg-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 90,
+        "seconds": 0.09,
+        "top": [
+          {
+            "function": "Input::space()",
+            "share": 0.2556
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.2444
+          },
+          {
+            "function": "Input::integer()",
+            "share": 0.2222
+          },
+          {
+            "function": "main",
+            "share": 0.1
+          },
+          {
+            "function": "_ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_",
+            "share": 0.0667
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.095034,
+      "speedup": 0.9154618347117873
+    }
+  }
+}

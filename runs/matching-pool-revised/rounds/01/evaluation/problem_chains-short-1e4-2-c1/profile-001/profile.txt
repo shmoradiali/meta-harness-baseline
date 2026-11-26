@@ -1,0 +1,27 @@
+Where solver's time went (gperftools: 2 samples, 0.002 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   50.00%    0.001 s  G_card_matching_GR::solve(leda::node_array<int>&, int&, double, bool)   GabowRevised.h:554
+   50.00%    0.001 s  void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)   stl_construct.h:133
+
+Total time by function (the function and everything it called):
+  100.00%    0.002 s  G_card_matching_GR::solve(leda::node_array<int>&, int&, double, bool)   GabowRevised.h:554
+  100.00%    0.002 s  (anonymous namespace)::work(void*)   main.cpp:91
+  100.00%    0.002 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.002 s  __clone   ??:?
+   50.00%    0.001 s  void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)   stl_construct.h:133
+   50.00%    0.001 s  void std::allocator_traits<leda::pool_allocator<std::_List_node<leda::node> > >::construct<leda::node, leda::node const&>(leda::pool_allocator<std::_List_node<leda::node> >&, leda::node*, leda::node const&)   alloc_traits.h:467
+   50.00%    0.001 s  std::_List_node<leda::node>* std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::_M_create_node<leda::node const&>(leda::node const&)   stl_list.h:1106
+   50.00%    0.001 s  void std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::_M_insert<leda::node const&>(std::_List_iterator<leda::node>, leda::node const&)   stl_list.h:2472
+   50.00%    0.001 s  std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::push_back(leda::node const&)   stl_list.h:1804
+   50.00%    0.001 s  leda::list<leda::node>::append(leda::node const&)   leda_shim.h:100
+   50.00%    0.001 s  leda::graph::all_nodes() const   leda_shim.h:193
+   50.00%    0.001 s  G_card_matching_GR::phase_1()   GabowRevised.h:86
+
+Self time by source line:
+   50.00%    0.001 s  GabowRevised.h:554  G_card_matching_GR::solve(leda::node_array<int>&, int&, double, bool)
+   50.00%    0.001 s  stl_construct.h:133  void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)
+
+Call paths (outermost first):
+   50.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching_GR::solve
+   50.00%  G_card_matching_GR::phase_1 > leda::graph::all_nodes > leda::list<leda::node>::append > std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::push_back > void std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::_M_insert<leda::node const&> > std::_List_node<leda::node>* std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::_M_create_node<leda::node const&> > void std::allocator_traits<leda::pool_allocator<std::_List_node<leda::node> > >::construct<leda::node, leda::node const&> > void std::_Construct<leda::node, leda::node const&>

@@ -1,0 +1,29 @@
+{
+  "status": "ok",
+  "seconds": 0.777094,
+  "user_seconds": 0.751167,
+  "sys_seconds": 0.022004,
+  "cpu_seconds": 0.773171,
+  "max_rss_mb": 37.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/planted-zero-1e6-1.sp",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 1834467,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 250000,
+    "m": 1000000,
+    "reachable": 250000
+  },
+  "correct": true
+}

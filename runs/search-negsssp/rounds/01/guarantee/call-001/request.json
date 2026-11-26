@@ -1,0 +1,128 @@
+{
+  "model": {
+    "backend": "codex",
+    "command": [
+      "codex"
+    ],
+    "model": "gpt-6.1-sol",
+    "effort": "max",
+    "sub_agents": false,
+    "agent_threads": 1,
+    "reasoning_summary": "auto",
+    "timeout_seconds": 0,
+    "web_search": "disabled",
+    "api_key": "<private>",
+    "api_url": "https://pebblefield.uk",
+    "api_header": "X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-code/negsssp checker",
+    "price_input": 2.0,
+    "price_cached_input": 0.1,
+    "price_cache_write": 2.5,
+    "price_output": 10.0
+  },
+  "kind": "ask",
+  "step": "rounds/01/guarantee",
+  "model_name": "checker",
+  "backend": "codex",
+  "cli_path": "/home/jyonggang/.local/share/codex/0.160.0/bin/codex",
+  "fast": false,
+  "sub_agents": false,
+  "sub_agent_settings": null,
+  "access": {
+    "sandbox": "permission_profile",
+    "profile": "mh_checker",
+    "filesystem": {
+      ":minimal": "read",
+      "/usr/local": "read",
+      "/usr": "read",
+      "/home/jyonggang/.local/bin": "read",
+      "/home/jyonggang/.local/share/codex/0.160.0": "read",
+      "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src": "read",
+      "/tmp/mh-searchnegsssp-b3cac4f9": "write",
+      ":workspace_roots": {
+        ".": "write"
+      },
+      ":slash_tmp": "deny"
+    },
+    "network": false,
+    "requested": {
+      "read": [
+        "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src"
+      ],
+      "write": [],
+      "network": false,
+      "temp": "/tmp/mh-searchnegsssp-b3cac4f9"
+    }
+  },
+  "output_schema": null,
+  "environment": {
+    "TMPDIR": "/tmp/mh-searchnegsssp-b3cac4f9",
+    "TMPPREFIX": "/tmp/mh-searchnegsssp-b3cac4f9/zsh"
+  },
+  "session": {
+    "id": null,
+    "resume": false,
+    "kept": true,
+    "resumed_from": null,
+    "replaces": null,
+    "restored": null
+  },
+  "resumed_from": null,
+  "requested_overrides": {
+    "approval_policy": "never",
+    "history.persistence": "none",
+    "check_for_update_on_startup": false,
+    "features.shell_tool": true,
+    "agents.enabled": false,
+    "features.multi_agent": false,
+    "features.hooks": false,
+    "features.memories": false,
+    "features.apps": false,
+    "features.plugins": false,
+    "features.remote_plugin": false,
+    "features.skill_mcp_dependency_install": false,
+    "features.tool_suggest": false,
+    "features.image_generation": false,
+    "features.view_image": false,
+    "personality": "none",
+    "skills.include_instructions": false,
+    "tools.update_plan.enabled": false,
+    "web_search": "disabled",
+    "model_reasoning_effort": "max",
+    "model_reasoning_summary": "auto",
+    "hide_agent_reasoning": false,
+    "model_provider": "mh_api",
+    "model_providers.mh_api": {
+      "name": "API key",
+      "base_url": "https://pebblefield.uk/v1",
+      "env_key": "MH_CODEX_API_KEY",
+      "wire_api": "responses",
+      "supports_standalone_web_search": true,
+      "http_headers": {
+        "X-CLIProxy-Source": "stiefel.inf.ethz.ch meta-harness-code/negsssp checker"
+      }
+    },
+    "model_catalog_json": "/home/jyonggang/meta-harness-code/runs/search-negsssp/private/codex-models.json",
+    "shell_environment_policy.ignore_default_excludes": false
+  },
+  "note": "Requested settings; managed policy can further restrict permissions.",
+  "template": "texts.checker_prompt",
+  "template_sha256": "df4c2f52d3a4bc6710793fa3f887c6811d0ff46a10759dcd53801e5866cc0b2b",
+  "values": {
+    "guarantee": {
+      "text": "The problem. The input is a directed graph with nodes 1 to n, m arcs with integer lengths (32-bit signed integers; several arcs may join the same two nodes, and an arc may lead from a node to itself) and a source node s. When no cycle of negative length can be reached from s, the program gives the shortest-path distance from s to every node, or that s does not reach the node; distances can need 64 bits. When such a cycle can be reached from s, the program gives one: its nodes in order, each once, every step an arc of the graph, and its length negative. Every answer must be correct, on every input.\n\nThe running time. On every input, the program's expected running time is O((m + n) · polylog(n) · log W), where W ≥ 2 bounds the negative arc lengths (every arc length is at least −W): near-linear time, with any fixed power of log n. Algorithms with such bounds include those of Bernstein, Nanongkai and Wulff-Nilsen (FOCS 2022), of Bringmann, Cassis and Fischer (FOCS 2023), and of Li, Mowry and Rao (SODA 2026). The program may use randomness, but only its running time may depend on it (the bound is on its expected time), never whether its answer is correct.",
+      "characters": 1168,
+      "sha256": "b412e6dac02c1d6dc43339d8b591b8a33362db63df7fe7b5e7524a0ed2534c7a"
+    },
+    "src": {
+      "text": "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src",
+      "characters": 67,
+      "sha256": "c2f77b7977605de8b82c8e03dddae28476301884b87b26e8aaa9d2db802ed62f"
+    },
+    "previous": {
+      "text": "",
+      "characters": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "hidden_record": "private/rounds/01/guarantee/call-001/request.json"
+}

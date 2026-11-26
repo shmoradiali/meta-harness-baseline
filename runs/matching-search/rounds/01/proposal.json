@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "propose",
+  "step": "proposal",
+  "kind": "ask",
+  "round": 1,
+  "visit": 1,
+  "started": "2026-11-26T12:49:58+01:00",
+  "ended": "2026-11-26T14:30:44+01:00",
+  "outputs": {
+    "text": "The background task that was just stopped is the first attempt at the end-to-end test, and it does not need restarting.\n\nIt hung in my test-graph generator, not in the solver: `gen rand8` was asked for 21 distinct edges on 5 nodes, which is more than the complete graph has, so it looped forever before writing anything. I capped the edge count in `tools/gen.cpp` and reran the same test in the foreground: 3,120 small graphs of 26 kinds, 0 failures. That rerun is the figure in `rationale.md`.\n\nRound 1 is unchanged and complete: `src/` (`build.sh`, `core.h`, `solver.cpp`) and `rationale.md` are in the working folder.",
+    "attempts": 1,
+    "failed_attempts": [],
+    "workspace": "/home/jyonggang/meta-harness-code/runs/matching-search/workspace",
+    "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/proposal",
+    "calls": 2,
+    "session": "7d846dd3-527d-4cf9-8944-6cdbfd3f9839",
+    "model": "claude-fable-5-2",
+    "effort": "max"
+  },
+  "warnings": 0,
+  "set": {
+    "harness_to_evaluate": "/home/jyonggang/meta-harness-code/runs/matching-search/workspace/src"
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "snap-email-Enron-c3",
+  "started": "2026-11-26T14:31:01+01:00",
+  "ended": "2026-11-26T14:31:01+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 12198 edges",
+        "size": 12198,
+        "n": 36692,
+        "m": 183831
+      },
+      "seconds": 0.019515,
+      "user_seconds": 0.015755,
+      "sys_seconds": 0.0021,
+      "cpu_seconds": 0.017855,
+      "max_rss_mb": 8.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_snap-email-Enron-c3/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.017855,
+      "speedup": 3.4164099691963035
+    }
+  }
+}

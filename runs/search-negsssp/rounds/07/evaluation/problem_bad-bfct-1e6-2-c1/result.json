@@ -1,0 +1,53 @@
+{
+  "id": "bad-bfct-1e6-2-c1",
+  "problem": "bad-bfct-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.22929,
+  "speedup": 2.0498059226307297,
+  "base_seconds": 0.47,
+  "wall_seconds": 0.232666,
+  "cpu_seconds": 0.22929,
+  "max_rss_mb": 50.0,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 799999,
+    "m": 999997,
+    "reachable": 799999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 222,
+    "seconds": 0.222,
+    "top": [
+      {
+        "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+        "share": 0.482
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.0991
+      },
+      {
+        "function": "main",
+        "share": 0.0811
+      },
+      {
+        "function": "arc_tokens",
+        "share": 0.0721
+      },
+      {
+        "function": "decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)::{lambda(unsigned int)#1}::operator()(unsigned int) const",
+        "share": 0.0586
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/evaluation/problem_bad-bfct-1e6-2-c1/solver-001"
+}

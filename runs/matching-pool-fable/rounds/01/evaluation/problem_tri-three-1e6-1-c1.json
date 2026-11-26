@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "tri-three-1e6-1-c1",
+  "started": "2026-11-25T18:08:58+01:00",
+  "ended": "2026-11-25T18:08:59+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 250000 edges",
+        "size": 250000,
+        "n": 500001,
+        "m": 999999
+      },
+      "seconds": 0.162035,
+      "user_seconds": 0.120515,
+      "sys_seconds": 0.038843,
+      "cpu_seconds": 0.159358,
+      "max_rss_mb": 83.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/evaluation/problem_tri-three-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.17114,
+      "user_seconds": 0.112943,
+      "sys_seconds": 0.053499,
+      "cpu_seconds": 0.166442,
+      "max_rss_mb": 92.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/evaluation/problem_tri-three-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 144,
+        "seconds": 0.144,
+        "top": [
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.1389
+          },
+          {
+            "function": "main",
+            "share": 0.1319
+          },
+          {
+            "function": "mcm::Matcher::scanForBridges(int)",
+            "share": 0.0764
+          },
+          {
+            "function": "parseNumber",
+            "share": 0.0625
+          },
+          {
+            "function": "void std::__new_allocator<int>::construct<int, int>(int*, int&&)",
+            "share": 0.0486
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.159358,
+      "speedup": null
+    }
+  }
+}

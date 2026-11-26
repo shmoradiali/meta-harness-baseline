@@ -1,0 +1,153 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 3,
+  "self": [
+    {
+      "function": "G_card_matching::solve(leda::node_array<int>&, int&, double, bool)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:559"
+    },
+    {
+      "function": "leda::node_partition::root(int)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "leda_shim.h:273"
+    },
+    {
+      "function": "timer_settime",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "total": [
+    {
+      "function": "pthread_condattr_setpshared",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "__clone",
+      "samples": 3,
+      "share": 1.0,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "G_card_matching::solve(leda::node_array<int>&, int&, double, bool)",
+      "samples": 2,
+      "share": 0.6667,
+      "seconds": 0.002,
+      "where": "GabowBeautified.h:559"
+    },
+    {
+      "function": "(anonymous namespace)::work(void*)",
+      "samples": 2,
+      "share": 0.6667,
+      "seconds": 0.002,
+      "where": "main.cpp:91"
+    },
+    {
+      "function": "leda::node_partition::root(int)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "leda_shim.h:273"
+    },
+    {
+      "function": "leda::node_partition::operator()(leda::node)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "leda_shim.h:250"
+    },
+    {
+      "function": "G_card_matching::scan_edge(leda::edge const&, leda::node const&)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:196"
+    },
+    {
+      "function": "G_card_matching::shrink_path(leda::node, leda::node, leda::node, leda::list<leda::node>&)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:223"
+    },
+    {
+      "function": "G_card_matching::phase_1()",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:133"
+    },
+    {
+      "function": "timer_settime",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__default_morecore",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_free",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "lines": [
+    {
+      "line": "GabowBeautified.h:559  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001
+    },
+    {
+      "line": "leda_shim.h:273  leda::node_partition::root(int)",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001
+    },
+    {
+      "line": "??:?  timer_settime",
+      "samples": 1,
+      "share": 0.3333,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve",
+      "samples": 1,
+      "share": 0.3333
+    },
+    {
+      "path": "pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > G_card_matching::shrink_path > G_card_matching::scan_edge > leda::node_partition::operator > leda::node_partition::root",
+      "samples": 1,
+      "share": 0.3333
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > __libc_free > __default_morecore > __default_morecore > timer_settime",
+      "samples": 1,
+      "share": 0.3333
+    }
+  ],
+  "seconds": 0.003,
+  "sample_seconds": 0.001
+}

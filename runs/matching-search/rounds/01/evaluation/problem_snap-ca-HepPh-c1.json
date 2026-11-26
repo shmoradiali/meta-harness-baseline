@@ -1,0 +1,76 @@
+{
+  "status": "done",
+  "id": "snap-ca-HepPh-c1",
+  "started": "2026-11-26T14:31:00+01:00",
+  "ended": "2026-11-26T14:31:00+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 5649 edges",
+        "size": 5649,
+        "n": 12008,
+        "m": 118489
+      },
+      "seconds": 0.019327,
+      "user_seconds": 0.011591,
+      "sys_seconds": 0.005795,
+      "cpu_seconds": 0.017386,
+      "max_rss_mb": 7.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_snap-ca-HepPh-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.021637,
+      "user_seconds": 0.008767,
+      "sys_seconds": 0.007793,
+      "cpu_seconds": 0.01656,
+      "max_rss_mb": 15.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_snap-ca-HepPh-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 7,
+        "seconds": 0.007,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.8571
+          },
+          {
+            "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+            "share": 0.1429
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.017386,
+      "speedup": 1.610491199815944
+    }
+  }
+}

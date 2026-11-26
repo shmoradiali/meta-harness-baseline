@@ -1,0 +1,6 @@
+Revised [src/](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/main.cpp) and [rationale.md](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md).
+
+- Counts and indices are 64-bit throughout, with compatible widened arithmetic.
+- Sparse huge-ID graphs preserve full distance output.
+- Clean rebuild; 3,357 checker runs and 11 huge-count/ID regressions passed.
+- The reviewer’s exact example now emits all **4,294,967,297 distance values**, verified through a 17.18 GB stream.

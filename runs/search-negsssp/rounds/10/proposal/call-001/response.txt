@@ -1,0 +1,6 @@
+Round 10 is ready: fanout-forest contraction and iterative Tarjan SCCs, with the guaranteed fallback retained.
+
+- **5,228 checker accepts**, including controls; sanitizer and SCC oracles passed.
+- Local results: **1.63× faster on branching controls**, mixed essentially flat, chains ~5% slower.
+
+[Source](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/main.cpp) · [Rationale](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md) · [Tests](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/tests/round10/README.md)

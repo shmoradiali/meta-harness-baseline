@@ -1,0 +1,29 @@
+{
+  "status": "ok",
+  "seconds": 0.085538,
+  "user_seconds": 0.066934,
+  "sys_seconds": 0.013986,
+  "cpu_seconds": 0.08092,
+  "max_rss_mb": 46.3,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/grid-nhard-1e6-2.sp",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 1221644,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 125825,
+    "m": 1004864,
+    "reachable": 125825
+  },
+  "correct": true
+}

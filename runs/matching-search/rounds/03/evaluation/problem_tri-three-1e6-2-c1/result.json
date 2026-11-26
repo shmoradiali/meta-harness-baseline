@@ -1,0 +1,52 @@
+{
+  "id": "tri-three-1e6-2-c1",
+  "problem": "tri-three-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.122626,
+  "speedup": 35.21276075220589,
+  "base_seconds": 4.318,
+  "wall_seconds": 0.160034,
+  "cpu_seconds": 0.122626,
+  "max_rss_mb": 43.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 250000 edges",
+    "size": 250000,
+    "n": 500001,
+    "m": 999999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 118,
+    "seconds": 0.118,
+    "top": [
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.3559
+      },
+      {
+        "function": "run(int, char**)",
+        "share": 0.2966
+      },
+      {
+        "function": "ks_alive",
+        "share": 0.1441
+      },
+      {
+        "function": "ks_first_alive",
+        "share": 0.0508
+      },
+      {
+        "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+        "share": 0.0424
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/evaluation/problem_tri-three-1e6-2-c1/solver-001"
+}

@@ -1,0 +1,25 @@
+{
+  "id": "snap-p2p-Gnutella08-c3",
+  "problem": "snap-p2p-Gnutella08",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.028072,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.030399,
+  "cpu_seconds": 0.028072,
+  "max_rss_mb": 19.5,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 2054 edges",
+    "size": 2054,
+    "n": 6301,
+    "m": 20777
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/evaluation/problem_snap-p2p-Gnutella08-c3/solver-001"
+}

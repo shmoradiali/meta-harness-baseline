@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.217078,
+  "user_seconds": 0.180831,
+  "sys_seconds": 0.032788,
+  "cpu_seconds": 0.213619,
+  "max_rss_mb": 55.5,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    3
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e6-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1638326,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 195,
+    "seconds": 0.195,
+    "top": [
+      {
+        "function": "main",
+        "share": 0.2923
+      },
+      {
+        "function": "mcm::Matcher::scanForBridges(int)",
+        "share": 0.1744
+      },
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.0769
+      },
+      {
+        "function": "mcm::Matcher::findAp()",
+        "share": 0.0718
+      },
+      {
+        "function": "parseNumber",
+        "share": 0.0667
+      }
+    ]
+  }
+}

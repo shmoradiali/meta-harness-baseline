@@ -1,0 +1,132 @@
+Where solver's time went (gperftools: 61 samples, 0.061 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   14.75%    0.009 s  leda::node_partition::root(int)   leda_shim.h:274
+   13.11%    0.008 s  G_card_matching::find_aug_path(leda::node, leda::node)   GabowBeautified.h:230
+    8.20%    0.005 s  leda::graph::opposite(leda::edge, leda::node) const   leda_shim.h:187
+    6.56%    0.004 s  (anonymous namespace)::number(char const*&, char const*)   main.cpp:54
+    4.92%    0.003 s  std::_List_const_iterator<leda::node>::operator++()   stl_list.h:700
+    4.92%    0.003 s  leda::cell_pool<24ul, 8ul>::put(void*)   leda_shim.h:67
+    4.92%    0.003 s  G_card_matching::phase_1()   GabowBeautified.h:80
+    3.28%    0.002 s  void leda::node_partition::split<leda::list<leda::node> >(leda::list<leda::node> const&)   leda_shim.h:265
+    3.28%    0.002 s  void std::_Construct<char, char>(char*, char&&)   stl_construct.h:133
+    3.28%    0.002 s  __nss_database_lookup   ??:?
+    3.28%    0.002 s  char* std::__do_uninit_copy<std::move_iterator<char*>, std::move_iterator<char*>, char*>(std::move_iterator<char*>, std::move_iterator<char*>, char*)   stl_uninitialized.h:165
+    3.28%    0.002 s  leda::graph::target(leda::edge) const   leda_shim.h:185
+    3.28%    0.002 s  G_card_matching::find_apHG(leda::node)   GabowBeautified.h:342
+    1.64%    0.001 s  leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)   leda_shim.h:178
+    1.64%    0.001 s  void std::_Construct<leda::list<leda::node>>(leda::list<leda::node>*)   stl_construct.h:133
+    1.64%    0.001 s  G_card_matching::init()   GabowBeautified.h:522
+    1.64%    0.001 s  std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const   stl_vector.h:1273
+    1.64%    0.001 s  leda::graph::inout_end(leda::node) const   leda_shim.h:199
+    1.64%    0.001 s  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)   GabowBeautified.h:547
+    1.64%    0.001 s  std::__detail::_List_node_header::_M_base()   stl_list.h:175
+    1.64%    0.001 s  G_card_matching::d(leda::node const&)   GabowBeautified.h:188
+    1.64%    0.001 s  void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)   stl_construct.h:133
+    1.64%    0.001 s  std::__cxx11::_List_base<leda::edge, leda::pool_allocator<leda::edge> >::_M_clear()   list.tcc:72
+    1.64%    0.001 s  std::__detail::_List_node_base::_M_hook(std::__detail::_List_node_base*)   list.cc:134
+    1.64%    0.001 s  __munmap   ??:?
+    1.64%    0.001 s  std::vector<int, std::allocator<int> >::operator[](unsigned long) const   stl_vector.h:1273
+    1.64%    0.001 s  std::vector<int, std::allocator<int> >::operator[](unsigned long)   stl_vector.h:1254
+
+Total time by function (the function and everything it called):
+   75.41%    0.046 s  (anonymous namespace)::work(void*)   main.cpp:76
+   75.41%    0.046 s  pthread_condattr_setpshared   ??:?
+   75.41%    0.046 s  __clone   ??:?
+   50.82%    0.031 s  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)   GabowBeautified.h:547
+   31.15%    0.019 s  G_card_matching::phase_1()   GabowBeautified.h:80
+   24.59%    0.015 s  G_card_matching::find_aug_path(leda::node, leda::node)   GabowBeautified.h:230
+   16.39%    0.010 s  leda::node_partition::root(int)   leda_shim.h:274
+   16.39%    0.010 s  leda::node_partition::operator()(leda::node)   leda_shim.h:250
+    9.84%    0.006 s  G_card_matching::scan_edge(leda::edge const&, leda::node const&)   GabowBeautified.h:199
+    9.84%    0.006 s  leda::graph::opposite(leda::edge, leda::node) const   leda_shim.h:187
+    8.20%    0.005 s  void leda::node_partition::split<leda::list<leda::node> >(leda::list<leda::node> const&)   leda_shim.h:265
+    6.56%    0.004 s  (anonymous namespace)::number(char const*&, char const*)   main.cpp:54
+    6.56%    0.004 s  G_card_matching::phase_2()   GabowBeautified.h:334
+    6.56%    0.004 s  char* std::__do_uninit_copy<std::move_iterator<char*>, std::move_iterator<char*>, char*>(std::move_iterator<char*>, std::move_iterator<char*>, char*)   stl_uninitialized.h:165
+    6.56%    0.004 s  char* std::uninitialized_copy<std::move_iterator<char*>, char*>(std::move_iterator<char*>, std::move_iterator<char*>, char*)   stl_uninitialized.h:324
+    6.56%    0.004 s  char* std::__uninitialized_copy_a<std::move_iterator<char*>, std::move_iterator<char*>, char*, char>(std::move_iterator<char*>, std::move_iterator<char*>, char*, std::allocator<char>&)   stl_uninitialized.h:659
+    6.56%    0.004 s  char* std::__uninitialized_move_if_noexcept_a<char*, char*, std::allocator<char> >(char*, char*, char*, std::allocator<char>&)   stl_uninitialized.h:715
+    6.56%    0.004 s  void std::vector<char, std::allocator<char> >::_M_range_insert<char*>(__gnu_cxx::__normal_iterator<char*, std::vector<char, std::allocator<char> > >, char*, char*, std::forward_iterator_tag)   vector.tcc:1019
+    6.56%    0.004 s  __gnu_cxx::__normal_iterator<char*, std::vector<char, std::allocator<char> > > std::vector<char, std::allocator<char> >::insert<char*, void>(__gnu_cxx::__normal_iterator<char const*, std::vector<char, std::allocator<char> > >, char*, char*)   stl_vector.h:1611
+    6.56%    0.004 s  read_all   main.cpp:44
+    4.92%    0.003 s  std::_List_const_iterator<leda::node>::operator++()   stl_list.h:700
+    4.92%    0.003 s  leda::cell_pool<24ul, 8ul>::put(void*)   leda_shim.h:67
+    4.92%    0.003 s  std::__cxx11::_List_base<leda::edge, leda::pool_allocator<leda::edge> >::_M_clear()   list.tcc:72
+    4.92%    0.003 s  std::__cxx11::_List_base<leda::edge, leda::pool_allocator<leda::edge> >::~_List_base()   stl_list.h:899
+    4.92%    0.003 s  std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::~list()   stl_list.h:1290
+    4.92%    0.003 s  leda::list<leda::edge>::~list()   leda_shim.h:96
+    4.92%    0.003 s  G_card_matching::find_apHG(leda::node)   GabowBeautified.h:342
+    3.28%    0.002 s  leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)   leda_shim.h:178
+    3.28%    0.002 s  G_card_matching::G_card_matching(leda::graph const&)   GabowBeautified.h:504
+    3.28%    0.002 s  void std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::_M_insert<leda::edge const&>(std::_List_iterator<leda::edge>, leda::edge const&)   stl_list.h:2472
+    3.28%    0.002 s  std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::push_back(leda::edge const&)   stl_list.h:1804
+    3.28%    0.002 s  leda::list<leda::edge>::append(leda::edge const&)   leda_shim.h:100
+    3.28%    0.002 s  simple_queue::insert(leda::edge, int)   GabowBeautified.h:16
+    3.28%    0.002 s  void std::destroy_at<leda::list<leda::edge> >(leda::list<leda::edge>*)   stl_construct.h:88
+    3.28%    0.002 s  void std::_Destroy<leda::list<leda::edge> >(leda::list<leda::edge>*)   stl_construct.h:164
+    3.28%    0.002 s  G_card_matching::d(leda::node const&)   GabowBeautified.h:188
+    3.28%    0.002 s  void std::_Construct<char, char>(char*, char&&)   stl_construct.h:133
+    3.28%    0.002 s  __nss_database_lookup   ??:?
+    3.28%    0.002 s  leda::graph::target(leda::edge) const   leda_shim.h:185
+    1.64%    0.001 s  void std::_Construct<leda::list<leda::node>>(leda::list<leda::node>*)   stl_construct.h:133
+
+Self time by source line:
+    9.84%    0.006 s  leda_shim.h:274  leda::node_partition::root(int)
+    8.20%    0.005 s  leda_shim.h:188  leda::graph::opposite(leda::edge, leda::node) const
+    6.56%    0.004 s  main.cpp:54  (anonymous namespace)::number(char const*&, char const*)
+    4.92%    0.003 s  stl_list.h:700  std::_List_const_iterator<leda::node>::operator++()
+    4.92%    0.003 s  leda_shim.h:67  leda::cell_pool<24ul, 8ul>::put(void*)
+    4.92%    0.003 s  leda_shim.h:273  leda::node_partition::root(int)
+    3.28%    0.002 s  GabowBeautified.h:247  G_card_matching::find_aug_path(leda::node, leda::node)
+    3.28%    0.002 s  GabowBeautified.h:236  G_card_matching::find_aug_path(leda::node, leda::node)
+    3.28%    0.002 s  stl_construct.h:133  void std::_Construct<char, char>(char*, char&&)
+    3.28%    0.002 s  ??:?  __nss_database_lookup
+    3.28%    0.002 s  stl_uninitialized.h:164  char* std::__do_uninit_copy<std::move_iterator<char*>, std::move_iterator<char*>, char*>(std::move_iterator<char*>, std::move_iterator<char*>, char*)
+    3.28%    0.002 s  leda_shim.h:185  leda::graph::target(leda::edge) const
+    3.28%    0.002 s  GabowBeautified.h:342  G_card_matching::find_apHG(leda::node)
+    1.64%    0.001 s  leda_shim.h:178  leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)
+    1.64%    0.001 s  stl_construct.h:133  void std::_Construct<leda::list<leda::node>>(leda::list<leda::node>*)
+    1.64%    0.001 s  GabowBeautified.h:522  G_card_matching::init()
+    1.64%    0.001 s  stl_vector.h:1273  std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const
+    1.64%    0.001 s  leda_shim.h:199  leda::graph::inout_end(leda::node) const
+    1.64%    0.001 s  GabowBeautified.h:166  G_card_matching::phase_1()
+    1.64%    0.001 s  GabowBeautified.h:565  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)
+    1.64%    0.001 s  stl_list.h:175  std::__detail::_List_node_header::_M_base()
+    1.64%    0.001 s  leda_shim.h:265  void leda::node_partition::split<leda::list<leda::node> >(leda::list<leda::node> const&)
+    1.64%    0.001 s  GabowBeautified.h:188  G_card_matching::d(leda::node const&)
+    1.64%    0.001 s  GabowBeautified.h:87  G_card_matching::phase_1()
+    1.64%    0.001 s  leda_shim.h:266  void leda::node_partition::split<leda::list<leda::node> >(leda::list<leda::node> const&)
+    1.64%    0.001 s  GabowBeautified.h:230  G_card_matching::find_aug_path(leda::node, leda::node)
+    1.64%    0.001 s  GabowBeautified.h:252  G_card_matching::find_aug_path(leda::node, leda::node)
+    1.64%    0.001 s  stl_construct.h:133  void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)
+    1.64%    0.001 s  GabowBeautified.h:244  G_card_matching::find_aug_path(leda::node, leda::node)
+    1.64%    0.001 s  list.tcc:71  std::__cxx11::_List_base<leda::edge, leda::pool_allocator<leda::edge> >::_M_clear()
+    1.64%    0.001 s  list.cc:134  std::__detail::_List_node_base::_M_hook(std::__detail::_List_node_base*)
+    1.64%    0.001 s  ??:?  __munmap
+    1.64%    0.001 s  GabowBeautified.h:277  G_card_matching::find_aug_path(leda::node, leda::node)
+    1.64%    0.001 s  stl_vector.h:1273  std::vector<int, std::allocator<int> >::operator[](unsigned long) const
+    1.64%    0.001 s  GabowBeautified.h:108  G_card_matching::phase_1()
+    1.64%    0.001 s  stl_vector.h:1254  std::vector<int, std::allocator<int> >::operator[](unsigned long)
+
+Call paths (outermost first):
+   13.11%  G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path
+    9.84%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > leda::node_partition::operator > leda::node_partition::root
+    6.56%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > (anonymous namespace)::number(char const*&, char const*)
+    4.92%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1
+    4.92%  G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > leda::graph::opposite
+    3.28%  G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > leda::node_partition::operator > leda::node_partition::root
+    3.28%  read_all > __gnu_cxx::__normal_iterator<char*, std::vector<char, std::allocator<char> > > std::vector<char, std::allocator<char> >::insert<char*, void> > void std::vector<char, std::allocator<char> >::_M_range_insert<char*> > char* std::__uninitialized_move_if_noexcept_a<char*, char*, std::allocator<char> > > char* std::__uninitialized_copy_a<std::move_iterator<char*>, std::move_iterator<char*>, char*, char> > char* std::uninitialized_copy<std::move_iterator<char*>, char*> > char* std::__do_uninit_copy<std::move_iterator<char*>, std::move_iterator<char*>, char*> > void std::_Construct<char, char>
+    3.28%  (anonymous namespace)::work(void*) > read_all > __gnu_cxx::__normal_iterator<char*, std::vector<char, std::allocator<char> > > std::vector<char, std::allocator<char> >::insert<char*, void> > void std::vector<char, std::allocator<char> >::_M_range_insert<char*> > char* std::__uninitialized_move_if_noexcept_a<char*, char*, std::allocator<char> > > char* std::__uninitialized_copy_a<std::move_iterator<char*>, std::move_iterator<char*>, char*, char> > char* std::uninitialized_copy<std::move_iterator<char*>, char*> > char* std::__do_uninit_copy<std::move_iterator<char*>, std::move_iterator<char*>, char*>
+    3.28%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > leda::graph::target
+    3.28%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > void leda::node_partition::split<leda::list<leda::node> > > std::_List_const_iterator<leda::node>::operator++
+    3.28%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_2 > G_card_matching::find_apHG > G_card_matching::find_apHG
+    1.64%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::graph::graph
+    1.64%  G_card_matching::G_card_matching > leda::node_array<leda::list<leda::node> >::node_array > std::vector<leda::list<leda::node>, std::allocator<leda::list<leda::node> > >::vector > std::vector<leda::list<leda::node>, std::allocator<leda::list<leda::node> > >::_M_default_initialize > leda::list<leda::node>* std::__uninitialized_default_n_a<leda::list<leda::node>*, unsigned long, leda::list<leda::node> > > leda::list<leda::node>* std::__uninitialized_default_n<leda::list<leda::node>*, unsigned long> > leda::list<leda::node>* std::__uninitialized_default_n_1<false>::__uninit_default_n<leda::list<leda::node>*, unsigned long> > void std::_Construct<leda::list<leda::node>>
+    1.64%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::init
+    1.64%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > void leda::node_partition::split<leda::list<leda::node> > > std::_List_const_iterator<leda::node>::operator++
+    1.64%  void std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::_M_insert<leda::edge const&> > std::_List_node<leda::edge>* std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::_M_create_node<leda::edge const&> > std::__allocated_obj<leda::pool_allocator<std::_List_node<leda::edge> > > std::__allocate_guarded_obj<leda::pool_allocator<std::_List_node<leda::edge> > > > std::__allocated_ptr<leda::pool_allocator<std::_List_node<leda::edge> > > std::__allocate_guarded<leda::pool_allocator<std::_List_node<leda::edge> > > > std::allocator_traits<leda::pool_allocator<std::_List_node<leda::edge> > >::allocate > leda::pool_allocator<std::_List_node<leda::edge> >::allocate > leda::cell_pool<24ul, 8ul>::get > leda::cell_pool<24ul, 8ul>::put
+    1.64%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > G_card_matching::scan_edge > leda::graph::opposite > std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[]
+    1.64%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > leda::graph::inout_end
+    1.64%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve
+    1.64%  void std::allocator_traits<leda::pool_allocator<std::_List_node<leda::list<leda::edge> > > >::destroy<leda::list<leda::edge> > > void std::_Destroy<leda::list<leda::edge> > > void std::destroy_at<leda::list<leda::edge> > > leda::list<leda::edge>::~list > std::__cxx11::list<leda::edge, leda::pool_allocator<leda::edge> >::~list > std::__cxx11::_List_base<leda::edge, leda::pool_allocator<leda::edge> >::~_List_base > std::__cxx11::_List_base<leda::edge, leda::pool_allocator<leda::edge> >::_M_clear > std::__detail::_List_node_header::_M_base

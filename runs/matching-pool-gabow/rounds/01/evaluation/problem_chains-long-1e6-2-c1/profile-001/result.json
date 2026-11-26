@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 32.34898,
+  "user_seconds": 31.446833,
+  "sys_seconds": 0.117988,
+  "cpu_seconds": 31.564821,
+  "max_rss_mb": 137.3,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/chains-long-1e6-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 2334375,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 31538,
+    "seconds": 31.538,
+    "top": [
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.1454
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1371
+      },
+      {
+        "function": "leda::graph::target(leda::edge) const",
+        "share": 0.1215
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::get()",
+        "share": 0.0702
+      },
+      {
+        "function": "G_card_matching::phase_1()",
+        "share": 0.0621
+      }
+    ]
+  }
+}

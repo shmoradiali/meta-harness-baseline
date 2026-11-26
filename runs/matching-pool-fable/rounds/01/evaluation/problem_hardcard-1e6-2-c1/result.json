@@ -1,0 +1,52 @@
+{
+  "id": "hardcard-1e6-2-c1",
+  "problem": "hardcard-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.081288,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.083384,
+  "cpu_seconds": 0.081288,
+  "max_rss_mb": 31.7,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 1062 edges",
+    "size": 1062,
+    "n": 2124,
+    "m": 1002528
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 71,
+    "seconds": 0.071,
+    "top": [
+      {
+        "function": "main",
+        "share": 0.2535
+      },
+      {
+        "function": "parseNumber",
+        "share": 0.2113
+      },
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.169
+      },
+      {
+        "function": "mcm::Matcher::scanForBridges(int)",
+        "share": 0.1549
+      },
+      {
+        "function": "parse",
+        "share": 0.0845
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/evaluation/problem_hardcard-1e6-2-c1/solver-001"
+}

@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "rand-d3-1e4-1-c1",
+  "started": "2026-11-25T18:23:19+01:00",
+  "ended": "2026-11-25T18:23:20+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 3088 edges",
+        "size": 3088,
+        "n": 6667,
+        "m": 10000
+      },
+      "seconds": 0.040461,
+      "user_seconds": 0.030017,
+      "sys_seconds": 0.007746,
+      "cpu_seconds": 0.037763,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_rand-d3-1e4-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.047388,
+      "user_seconds": 0.026743,
+      "sys_seconds": 0.016838,
+      "cpu_seconds": 0.043581,
+      "max_rss_mb": 13.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_rand-d3-1e4-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 27,
+        "seconds": 0.027,
+        "top": [
+          {
+            "function": "G_card_matching::phase_1()",
+            "share": 0.1481
+          },
+          {
+            "function": "G_card_matching::d(leda::node const&)",
+            "share": 0.1111
+          },
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+            "share": 0.0741
+          },
+          {
+            "function": "std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+            "share": 0.0741
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.0741
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.037763,
+      "speedup": null
+    }
+  }
+}

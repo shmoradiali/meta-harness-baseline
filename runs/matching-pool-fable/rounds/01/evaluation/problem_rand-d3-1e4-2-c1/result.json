@@ -1,0 +1,52 @@
+{
+  "id": "rand-d3-1e4-2-c1",
+  "problem": "rand-d3-1e4-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.015917,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.019353,
+  "cpu_seconds": 0.015917,
+  "max_rss_mb": 19.3,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 3092 edges",
+    "size": 3092,
+    "n": 6667,
+    "m": 10000
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 10,
+    "seconds": 0.01,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.5
+      },
+      {
+        "function": "__munmap",
+        "share": 0.1
+      },
+      {
+        "function": "mcm::Matcher::growthSteps()",
+        "share": 0.1
+      },
+      {
+        "function": "mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find(int) const",
+        "share": 0.1
+      },
+      {
+        "function": "mcm::Matcher::part1()",
+        "share": 0.1
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/evaluation/problem_rand-d3-1e4-2-c1/solver-001"
+}

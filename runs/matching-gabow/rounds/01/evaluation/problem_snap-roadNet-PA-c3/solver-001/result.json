@@ -1,0 +1,20 @@
+{
+  "status": "limit",
+  "seconds": 300.019298,
+  "user_seconds": 290.333251,
+  "sys_seconds": 0.390919,
+  "cpu_seconds": 290.72417,
+  "max_rss_mb": 247.0,
+  "exit_code": null,
+  "signal": 9,
+  "processes": 1,
+  "cores": [
+    3
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching/snap-roadNet-PA.edge",
+  "profiled": false,
+  "error": "the program ran past its time limit (300 s)",
+  "output_bytes": null
+}

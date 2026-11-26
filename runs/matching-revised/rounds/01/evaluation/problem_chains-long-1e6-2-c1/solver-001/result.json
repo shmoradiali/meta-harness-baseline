@@ -1,0 +1,28 @@
+{
+  "status": "ok",
+  "seconds": 40.575352,
+  "user_seconds": 39.341331,
+  "sys_seconds": 0.148955,
+  "cpu_seconds": 39.490286,
+  "max_rss_mb": 105.6,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching/chains-long-1e6-2.edge",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 2334375,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 174676 edges",
+    "size": 174676,
+    "n": 349352,
+    "m": 1000013
+  },
+  "correct": true
+}

@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.030093,
+  "user_seconds": 0.010846,
+  "sys_seconds": 0.013804,
+  "cpu_seconds": 0.02465,
+  "max_rss_mb": 13.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e4-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 36407,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 7,
+    "seconds": 0.007,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.2857
+      },
+      {
+        "function": "std::__detail::_List_node_base::_M_unhook()",
+        "share": 0.1429
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.1429
+      },
+      {
+        "function": "std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()",
+        "share": 0.1429
+      },
+      {
+        "function": "void std::__fill_a1<LABEL*, LABEL>(LABEL*, LABEL*, LABEL const&)",
+        "share": 0.1429
+      }
+    ]
+  }
+}

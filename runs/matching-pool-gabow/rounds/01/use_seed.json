@@ -1,0 +1,25 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "seed",
+  "step": "use_seed",
+  "kind": "copy",
+  "round": 1,
+  "visit": 1,
+  "started": "2026-11-25T18:19:33+01:00",
+  "ended": "2026-11-25T18:19:33+01:00",
+  "outputs": {
+    "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/use_seed",
+    "from": "/home/jyonggang/meta-harness-code/seeds/matching-gabow/src",
+    "files": {
+      "GabowBeautified.h": "d770736c8378a566ca1106ec66b96af6710b71e80af0006e8eb630e89acf33e5",
+      "build.sh": "5e8392978fbd1dd3ffebdd651e936e227d6108faf4fd704907c00895551b868f",
+      "leda_shim.h": "6a25aee5ee3109df69fcd3d1a07ac16c4bcfd1e54b0273d6802c9a84e0610d3f",
+      "main.cpp": "3ffdb1d504c7b2f84fd7345a7e465d06e6caf9c1faaea47465c88a1667edccb4"
+    }
+  },
+  "warnings": 0,
+  "set": {
+    "harness_to_evaluate": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/use_seed"
+  }
+}

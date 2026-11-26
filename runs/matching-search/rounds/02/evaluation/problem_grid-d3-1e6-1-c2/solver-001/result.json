@@ -1,0 +1,28 @@
+{
+  "status": "ok",
+  "seconds": 0.126922,
+  "user_seconds": 0.110427,
+  "sys_seconds": 0.015058,
+  "cpu_seconds": 0.125485,
+  "max_rss_mb": 71.0,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e6-1.edge",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 4519753,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 330720 edges",
+    "size": 330720,
+    "n": 665856,
+    "m": 998433
+  },
+  "correct": true
+}

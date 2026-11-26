@@ -1,0 +1,91 @@
+{
+  "status": "done",
+  "id": "rand-nc-1e6-2-c1",
+  "started": "2026-11-01T01:02:02+01:00",
+  "ended": "2026-11-01T01:02:03+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "negative-cycle",
+        "reason": "",
+        "n": 200000,
+        "m": 1000000,
+        "reachable": 200000,
+        "cycle_nodes": 28,
+        "cycle_length": -6954
+      },
+      "seconds": 0.276447,
+      "user_seconds": 0.250886,
+      "sys_seconds": 0.023081,
+      "cpu_seconds": 0.273967,
+      "max_rss_mb": 46.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/evaluation/problem_rand-nc-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.29763,
+      "user_seconds": 0.265366,
+      "sys_seconds": 0.027037,
+      "cpu_seconds": 0.292403,
+      "max_rss_mb": 54.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/evaluation/problem_rand-nc-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 277,
+        "seconds": 0.277,
+        "top": [
+          {
+            "function": "bounded_topological",
+            "share": 0.3141
+          },
+          {
+            "function": "main",
+            "share": 0.1769
+          },
+          {
+            "function": "Input::integer()",
+            "share": 0.1011
+          },
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.0794
+          },
+          {
+            "function": "Input::space()",
+            "share": 0.0469
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.273967,
+      "speedup": 1.1680238860884704
+    }
+  }
+}

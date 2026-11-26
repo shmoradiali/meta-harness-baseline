@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "planted-zero-1e6-1-c1",
+  "started": "2026-10-31T21:08:33+01:00",
+  "ended": "2026-10-31T21:08:35+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 250000,
+        "m": 1000000,
+        "reachable": 250000
+      },
+      "seconds": 0.795886,
+      "user_seconds": 0.769527,
+      "sys_seconds": 0.022015,
+      "cpu_seconds": 0.791542,
+      "max_rss_mb": 37.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/01/evaluation/problem_planted-zero-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.786375,
+      "user_seconds": 0.752013,
+      "sys_seconds": 0.028,
+      "cpu_seconds": 0.780013,
+      "max_rss_mb": 46.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/01/evaluation/problem_planted-zero-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 767,
+        "seconds": 0.767,
+        "top": [
+          {
+            "function": "bounded_topological",
+            "share": 0.751
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.0535
+          },
+          {
+            "function": "main",
+            "share": 0.0378
+          },
+          {
+            "function": "Input::integer()",
+            "share": 0.0326
+          },
+          {
+            "function": "std::vector<long, std::allocator<long> >::operator[](unsigned long)",
+            "share": 0.0261
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.791542,
+      "speedup": null
+    }
+  }
+}

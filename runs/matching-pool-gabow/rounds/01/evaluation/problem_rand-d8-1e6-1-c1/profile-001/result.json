@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 2.24713,
+  "user_seconds": 2.156575,
+  "sys_seconds": 0.061987,
+  "cpu_seconds": 2.218562,
+  "max_rss_mb": 121.2,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d8-1e6-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1638369,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 2205,
+    "seconds": 2.205,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1406
+      },
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.1052
+      },
+      {
+        "function": "G_card_matching::phase_1()",
+        "share": 0.0884
+      },
+      {
+        "function": "leda::graph::target(leda::edge) const",
+        "share": 0.088
+      },
+      {
+        "function": "G_card_matching::d(leda::node const&)",
+        "share": 0.0685
+      }
+    ]
+  }
+}

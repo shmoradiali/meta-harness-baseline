@@ -1,0 +1,13 @@
+{
+  "t": 1793474980.6,
+  "codex_weekly": {
+    "used_percent": 100,
+    "window_minutes": 10080,
+    "resets_at": 1793804178,
+    "plan": "pro",
+    "credits": "0"
+  },
+  "estimated": false,
+  "source": "codex app-server: the first reading of the run started at 2026-10-31T19:29:39+00:00",
+  "run_started": 1793474979.5
+}

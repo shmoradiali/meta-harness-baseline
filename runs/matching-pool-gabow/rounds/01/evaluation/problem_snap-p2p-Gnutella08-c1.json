@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-p2p-Gnutella08-c1",
+  "started": "2026-11-25T18:26:00+01:00",
+  "ended": "2026-11-25T18:26:01+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 2054 edges",
+        "size": 2054,
+        "n": 6301,
+        "m": 20777
+      },
+      "seconds": 0.028832,
+      "user_seconds": 0.021035,
+      "sys_seconds": 0.005258,
+      "cpu_seconds": 0.026293,
+      "max_rss_mb": 7.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_snap-p2p-Gnutella08-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.03689,
+      "user_seconds": 0.018264,
+      "sys_seconds": 0.01522,
+      "cpu_seconds": 0.033484,
+      "max_rss_mb": 14.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_snap-p2p-Gnutella08-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 17,
+        "seconds": 0.017,
+        "top": [
+          {
+            "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+            "share": 0.1176
+          },
+          {
+            "function": "G_card_matching::scan_edge(leda::edge const&, leda::node const&)",
+            "share": 0.1176
+          },
+          {
+            "function": "G_card_matching::d(leda::node const&)",
+            "share": 0.1176
+          },
+          {
+            "function": "leda::node_partition::operator()(leda::node)",
+            "share": 0.1176
+          },
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+            "share": 0.0588
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.026293,
+      "speedup": null
+    }
+  }
+}

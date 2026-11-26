@@ -1,0 +1,14 @@
+<verdict>reject</verdict>
+<reasons>
+Correctness — main.cpp, Input::natural (lines 36–42) and Graph/Raw (lines 59–70): the signed-32-bit narrowing is removed, but counts and labels now have an undeclared uint64_t limit. The guarantee imposes no upper bound on n.
+
+For example, this valid input has the immediate answer “negative cycle: 1”:
+
+p sp 18446744073709551616 1
+n 1 s
+a 1 1 -1
+
+Instead, natural() throws “DIMACS count exceeds uint64”, and the program exits without an answer. This counterexample requires neither enormous graph storage nor enormous output.
+
+Fix external counts and labels using arbitrary-precision integers, with compatible parsing, comparisons, and output counting. Native-width indices can remain for coordinate-compressed stored vertices where their range is established.
+</reasons>

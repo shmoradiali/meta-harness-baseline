@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.295347,
+  "user_seconds": 0.266797,
+  "sys_seconds": 0.023981,
+  "cpu_seconds": 0.290778,
+  "max_rss_mb": 54.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    3
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/grid-nhard-1e6-1.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1221740,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 275,
+    "seconds": 0.275,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.4618
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.1055
+      },
+      {
+        "function": "Input::space()",
+        "share": 0.0691
+      },
+      {
+        "function": "bool bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.0618
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.0545
+      }
+    ]
+  }
+}

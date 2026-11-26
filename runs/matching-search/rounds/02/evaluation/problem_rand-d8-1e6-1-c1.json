@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "rand-d8-1e6-1-c1",
+  "started": "2026-11-26T16:32:37+01:00",
+  "ended": "2026-11-26T16:32:38+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 124958 edges",
+        "size": 124958,
+        "n": 250000,
+        "m": 1000000
+      },
+      "seconds": 0.04355,
+      "user_seconds": 0.033872,
+      "sys_seconds": 0.007969,
+      "cpu_seconds": 0.041841,
+      "max_rss_mb": 50.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/evaluation/problem_rand-d8-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.080327,
+      "user_seconds": 0.051783,
+      "sys_seconds": 0.021908,
+      "cpu_seconds": 0.073691,
+      "max_rss_mb": 62.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/evaluation/problem_rand-d8-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 54,
+        "seconds": 0.054,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.4444
+          },
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.1481
+          },
+          {
+            "function": "parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]",
+            "share": 0.1296
+          },
+          {
+            "function": "ks_alive",
+            "share": 0.0926
+          },
+          {
+            "function": "_mm_madd_epi16(long long __vector(2), long long __vector(2))",
+            "share": 0.037
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.041841,
+      "speedup": 9.273200927320092
+    }
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "bad-gor-1e6-2-c1",
+  "started": "2026-10-31T23:56:02+01:00",
+  "ended": "2026-10-31T23:56:03+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 666667,
+        "m": 999998,
+        "reachable": 666667
+      },
+      "seconds": 0.207544,
+      "user_seconds": 0.182943,
+      "sys_seconds": 0.022114,
+      "cpu_seconds": 0.205057,
+      "max_rss_mb": 32.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/05/evaluation/problem_bad-gor-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.17973,
+      "user_seconds": 0.153551,
+      "sys_seconds": 0.021935,
+      "cpu_seconds": 0.175486,
+      "max_rss_mb": 41.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/05/evaluation/problem_bad-gor-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 167,
+        "seconds": 0.167,
+        "top": [
+          {
+            "function": "main",
+            "share": 0.479
+          },
+          {
+            "function": "Input::integer()",
+            "share": 0.1018
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.0958
+          },
+          {
+            "function": "std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long)",
+            "share": 0.0719
+          },
+          {
+            "function": "_ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_",
+            "share": 0.0419
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.205057,
+      "speedup": 1.336213833226859
+    }
+  }
+}

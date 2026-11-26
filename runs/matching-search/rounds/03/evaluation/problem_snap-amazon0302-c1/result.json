@@ -1,0 +1,52 @@
+{
+  "id": "snap-amazon0302-c1",
+  "problem": "snap-amazon0302",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.16018,
+  "speedup": 1.729304532401049,
+  "base_seconds": 0.277,
+  "wall_seconds": 0.197781,
+  "cpu_seconds": 0.16018,
+  "max_rss_mb": 39.0,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 130822 edges",
+    "size": 130822,
+    "n": 262111,
+    "m": 899792
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 116,
+    "seconds": 0.116,
+    "top": [
+      {
+        "function": "forest_run(Core&)",
+        "share": 0.2155
+      },
+      {
+        "function": "forest_revive",
+        "share": 0.1466
+      },
+      {
+        "function": "run(int, char**)",
+        "share": 0.1293
+      },
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.1207
+      },
+      {
+        "function": "forest_scan",
+        "share": 0.1034
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/evaluation/problem_snap-amazon0302-c1/solver-001"
+}

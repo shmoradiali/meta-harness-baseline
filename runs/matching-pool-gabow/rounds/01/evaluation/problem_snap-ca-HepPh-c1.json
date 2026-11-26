@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-ca-HepPh-c1",
+  "started": "2026-11-25T18:24:56+01:00",
+  "ended": "2026-11-25T18:24:57+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 5649 edges",
+        "size": 5649,
+        "n": 12008,
+        "m": 118489
+      },
+      "seconds": 0.07896,
+      "user_seconds": 0.070712,
+      "sys_seconds": 0.005892,
+      "cpu_seconds": 0.076604,
+      "max_rss_mb": 11.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_snap-ca-HepPh-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.10692,
+      "user_seconds": 0.083863,
+      "sys_seconds": 0.019732,
+      "cpu_seconds": 0.103595,
+      "max_rss_mb": 19.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_snap-ca-HepPh-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 87,
+        "seconds": 0.087,
+        "top": [
+          {
+            "function": "G_card_matching::d(leda::node const&)",
+            "share": 0.1149
+          },
+          {
+            "function": "G_card_matching::phase_1()",
+            "share": 0.092
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.092
+          },
+          {
+            "function": "leda::graph::target(leda::edge) const",
+            "share": 0.0575
+          },
+          {
+            "function": "std::__detail::_List_node_base::_M_hook(std::__detail::_List_node_base*)",
+            "share": 0.046
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.076604,
+      "speedup": null
+    }
+  }
+}

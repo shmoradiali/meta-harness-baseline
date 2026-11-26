@@ -1,0 +1,103 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 4,
+  "self": [
+    {
+      "function": "run(int, char**)",
+      "samples": 3,
+      "share": 0.75,
+      "seconds": 0.003,
+      "where": "solver.cpp:715"
+    },
+    {
+      "function": "ks_init",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "core.h:330"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 4,
+      "share": 1.0,
+      "seconds": 0.004,
+      "where": "solver.cpp:715"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 4,
+      "share": 1.0,
+      "seconds": 0.004,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 4,
+      "share": 1.0,
+      "seconds": 0.004,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 4,
+      "share": 1.0,
+      "seconds": 0.004,
+      "where": "??:?"
+    },
+    {
+      "function": "ks_init",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "core.h:330"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:715  run(int, char**)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:330  ks_init",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:330  run(int, char**)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:587  run(int, char**)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > run",
+      "samples": 2,
+      "share": 0.5
+    },
+    {
+      "path": "run",
+      "samples": 1,
+      "share": 0.25
+    },
+    {
+      "path": "run > ks_init",
+      "samples": 1,
+      "share": 0.25
+    }
+  ],
+  "seconds": 0.004,
+  "sample_seconds": 0.001
+}

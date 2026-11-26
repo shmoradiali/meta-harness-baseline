@@ -1,0 +1,26 @@
+{
+  "id": "acyc-neg-1e6-1-c3",
+  "problem": "acyc-neg-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.056259,
+  "speedup": 1.617518974741819,
+  "base_seconds": 0.091,
+  "wall_seconds": 0.058515,
+  "cpu_seconds": 0.056259,
+  "max_rss_mb": 46.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 62500,
+    "m": 1000000,
+    "reachable": 62500
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/evaluation/problem_acyc-neg-1e6-1-c3/solver-001"
+}

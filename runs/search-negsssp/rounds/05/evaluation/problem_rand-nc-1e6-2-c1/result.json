@@ -1,0 +1,55 @@
+{
+  "id": "rand-nc-1e6-2-c1",
+  "problem": "rand-nc-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/05/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.30106,
+  "speedup": 1.0629110476317014,
+  "base_seconds": 0.32,
+  "wall_seconds": 0.304186,
+  "cpu_seconds": 0.30106,
+  "max_rss_mb": 46.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "negative-cycle",
+    "reason": "",
+    "n": 200000,
+    "m": 1000000,
+    "reachable": 200000,
+    "cycle_nodes": 28,
+    "cycle_length": -6954
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 287,
+    "seconds": 0.287,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.3484
+      },
+      {
+        "function": "main",
+        "share": 0.1951
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.108
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.0836
+      },
+      {
+        "function": "Input::space()",
+        "share": 0.0732
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/05/evaluation/problem_rand-nc-1e6-2-c1/solver-001"
+}

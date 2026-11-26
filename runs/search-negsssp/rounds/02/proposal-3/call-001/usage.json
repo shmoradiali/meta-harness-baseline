@@ -1,0 +1,32 @@
+[
+  {
+    "input_tokens": 332041,
+    "cached_input_tokens": 325760,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 1009,
+    "reasoning_output_tokens": 233,
+    "partial": true,
+    "source": "/home/jyonggang/.codex/sessions/2026/10/31/rollout-2026-10-31T20-29-40-01a19370-6b90-7cd0-8479-b2f7d0f31f28.jsonl",
+    "thread_total": {
+      "input_tokens": 17873592,
+      "cached_input_tokens": 17326336,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 85821,
+      "reasoning_output_tokens": 29164
+    }
+  },
+  {
+    "input_tokens": 447227,
+    "cached_input_tokens": 438784,
+    "cache_write_input_tokens": 0,
+    "output_tokens": 523,
+    "reasoning_output_tokens": 229,
+    "sub_agent": {
+      "thread_id": "01a19370-be56-7e13-847d-38d1e7d9be7d",
+      "agent_path": "/root/guarantee",
+      "parent_thread_id": "01a19370-6b90-7cd0-8479-b2f7d0f31f28",
+      "model": "gpt-6.1-sol",
+      "effort": "max"
+    }
+  }
+]

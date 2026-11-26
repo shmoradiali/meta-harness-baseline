@@ -1,0 +1,37 @@
+{
+  "state": "finished",
+  "at": "2026-11-25T12:21:58+01:00",
+  "flow": "search",
+  "round": 1,
+  "variables": {
+    "rounds": 1,
+    "round": 1,
+    "seed_program": "../seeds/matching-revised/src",
+    "harness_to_evaluate": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/use_seed",
+    "k": 3,
+    "base_seconds": {
+      "chains-long-1e6-1": 26.423,
+      "chains-long-1e6-2": 39.587,
+      "chains-short-1e6-1": 0.233,
+      "chains-short-1e6-2": 0.613,
+      "grid-d3-1e6-1": 21.739,
+      "grid-d3-1e6-2": 19.907,
+      "hardcard-1e6-1": 0.118,
+      "hardcard-1e6-2": 0.167,
+      "rand-d3-1e6-1": 18.846,
+      "rand-d3-1e6-2": 18.658,
+      "rand-d8-1e6-1": 1.58,
+      "rand-d8-1e6-2": 1.021,
+      "snap-amazon0302": 2.345,
+      "snap-com-amazon": 18.327,
+      "snap-com-dblp": 11.226,
+      "snap-loc-gowalla": 3.986,
+      "snap-roadNet-PA": 58.458,
+      "snap-web-NotreDame": 3.261,
+      "tri-one-1e6-1": 0.516,
+      "tri-one-1e6-2": 153.081,
+      "tri-three-1e6-1": 0.201,
+      "tri-three-1e6-2": 61.591
+    }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "id": "acyc-neg-1e6-2-c1",
+  "problem": "acyc-neg-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.055889,
+  "speedup": 1.5566569450160137,
+  "base_seconds": 0.087,
+  "wall_seconds": 0.058104,
+  "cpu_seconds": 0.055889,
+  "max_rss_mb": 46.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 62500,
+    "m": 1000000,
+    "reachable": 62500
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 63,
+    "seconds": 0.063,
+    "top": [
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.254
+      },
+      {
+        "function": "_ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_",
+        "share": 0.127
+      },
+      {
+        "function": "arc_tokens_general",
+        "share": 0.1111
+      },
+      {
+        "function": "Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)",
+        "share": 0.0952
+      },
+      {
+        "function": "arc_tokens",
+        "share": 0.0635
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/evaluation/problem_acyc-neg-1e6-2-c1/solver-001"
+}

@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "planted-zero-1e6-2-c1",
+  "started": "2026-11-01T00:26:08+01:00",
+  "ended": "2026-11-01T00:26:10+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 250000,
+        "m": 1000000,
+        "reachable": 250000
+      },
+      "seconds": 0.753264,
+      "user_seconds": 0.728501,
+      "sys_seconds": 0.021984,
+      "cpu_seconds": 0.750485,
+      "max_rss_mb": 36.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/06/evaluation/problem_planted-zero-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.76158,
+      "user_seconds": 0.730712,
+      "sys_seconds": 0.025989,
+      "cpu_seconds": 0.756701,
+      "max_rss_mb": 44.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/06/evaluation/problem_planted-zero-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 740,
+        "seconds": 0.74,
+        "top": [
+          {
+            "function": "bounded_topological",
+            "share": 0.5257
+          },
+          {
+            "function": "operator()",
+            "share": 0.1716
+          },
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.077
+          },
+          {
+            "function": "Input::integer()",
+            "share": 0.0514
+          },
+          {
+            "function": "main",
+            "share": 0.0338
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.750485,
+      "speedup": 1.0912942963550238
+    }
+  }
+}

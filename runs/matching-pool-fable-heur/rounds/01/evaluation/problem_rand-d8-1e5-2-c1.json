@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "rand-d8-1e5-2-c1",
+  "started": "2026-11-25T18:09:56+01:00",
+  "ended": "2026-11-25T18:09:56+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 12494 edges",
+        "size": 12494,
+        "n": 25000,
+        "m": 100000
+      },
+      "seconds": 0.032462,
+      "user_seconds": 0.021327,
+      "sys_seconds": 0.00914,
+      "cpu_seconds": 0.030467,
+      "max_rss_mb": 20.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_rand-d8-1e5-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.050561,
+      "user_seconds": 0.025647,
+      "sys_seconds": 0.020517,
+      "cpu_seconds": 0.046164,
+      "max_rss_mb": 28.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_rand-d8-1e5-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 33,
+        "seconds": 0.033,
+        "top": [
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.3333
+          },
+          {
+            "function": "mcm::Matcher::singleSearch(int)",
+            "share": 0.1515
+          },
+          {
+            "function": "mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const",
+            "share": 0.1212
+          },
+          {
+            "function": "main",
+            "share": 0.0909
+          },
+          {
+            "function": "parseNumber",
+            "share": 0.0606
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.030467,
+      "speedup": null
+    }
+  }
+}

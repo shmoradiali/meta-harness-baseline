@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.192541,
+  "user_seconds": 0.159611,
+  "sys_seconds": 0.027932,
+  "cpu_seconds": 0.187543,
+  "max_rss_mb": 42.8,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/aug-rd-1e6-2.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 777778,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 171,
+    "seconds": 0.171,
+    "top": [
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.2281
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.1579
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1462
+      },
+      {
+        "function": "potential_dijkstra(Graph const&, std::vector<long, std::allocator<long> > const&, std::vector<long, std::allocator<long> >&)",
+        "share": 0.076
+      },
+      {
+        "function": "main",
+        "share": 0.0643
+      }
+    ]
+  }
+}

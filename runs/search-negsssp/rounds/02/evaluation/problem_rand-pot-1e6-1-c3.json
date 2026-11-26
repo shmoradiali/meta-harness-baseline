@@ -1,0 +1,45 @@
+{
+  "status": "done",
+  "id": "rand-pot-1e6-1-c3",
+  "started": "2026-10-31T22:21:08+01:00",
+  "ended": "2026-10-31T22:21:09+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 250000,
+        "m": 1000000,
+        "reachable": 250000
+      },
+      "seconds": 0.589659,
+      "user_seconds": 0.552917,
+      "sys_seconds": 0.033994,
+      "cpu_seconds": 0.586911,
+      "max_rss_mb": 57.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_rand-pot-1e6-1-c3/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.586911,
+      "speedup": 0.4021052595708719
+    }
+  }
+}

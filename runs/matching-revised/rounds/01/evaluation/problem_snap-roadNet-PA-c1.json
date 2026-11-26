@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-roadNet-PA-c1",
+  "started": "2026-11-25T12:16:25+01:00",
+  "ended": "2026-11-25T12:18:28+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 528802 edges",
+        "size": 528802,
+        "n": 1088092,
+        "m": 1541898
+      },
+      "seconds": 60.234259,
+      "user_seconds": 57.923399,
+      "sys_seconds": 0.183969,
+      "cpu_seconds": 58.107368,
+      "max_rss_mb": 255.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/evaluation/problem_snap-roadNet-PA-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 61.534275,
+      "user_seconds": 59.593488,
+      "sys_seconds": 0.23297,
+      "cpu_seconds": 59.826458,
+      "max_rss_mb": 265.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/evaluation/problem_snap-roadNet-PA-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 59798,
+        "seconds": 59.798,
+        "top": [
+          {
+            "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+            "share": 0.1567
+          },
+          {
+            "function": "std::_List_const_iterator<leda::node>::operator++()",
+            "share": 0.1403
+          },
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+            "share": 0.1234
+          },
+          {
+            "function": "std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()",
+            "share": 0.0904
+          },
+          {
+            "function": "leda::node_array<leda::list<leda::node> >::operator[](leda::node)",
+            "share": 0.0775
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 58.107368,
+      "speedup": null
+    }
+  }
+}

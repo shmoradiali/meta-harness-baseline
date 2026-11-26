@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "tri-one-1e5-2-c1",
+  "started": "2026-11-25T18:14:28+01:00",
+  "ended": "2026-11-25T18:14:31+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 37500 edges",
+        "size": 37500,
+        "n": 75000,
+        "m": 99999
+      },
+      "seconds": 1.087904,
+      "user_seconds": 1.064174,
+      "sys_seconds": 0.020983,
+      "cpu_seconds": 1.085157,
+      "max_rss_mb": 22.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_tri-one-1e5-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 1.166981,
+      "user_seconds": 1.138199,
+      "sys_seconds": 0.024025,
+      "cpu_seconds": 1.162224,
+      "max_rss_mb": 31.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_tri-one-1e5-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 1144,
+        "seconds": 1.144,
+        "top": [
+          {
+            "function": "G_card_matching_GR::phase_1()",
+            "share": 0.1198
+          },
+          {
+            "function": "std::_List_const_iterator<leda::node>::operator++()",
+            "share": 0.1049
+          },
+          {
+            "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+            "share": 0.09
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.0787
+          },
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+            "share": 0.0726
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 1.085157,
+      "speedup": null
+    }
+  }
+}

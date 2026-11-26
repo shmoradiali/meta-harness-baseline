@@ -1,0 +1,52 @@
+{
+  "id": "snap-amazon0302-c1",
+  "problem": "snap-amazon0302",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 2.267442,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 2.270729,
+  "cpu_seconds": 2.267442,
+  "max_rss_mb": 78.0,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 130822 edges",
+    "size": 130822,
+    "n": 262111,
+    "m": 899792
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 2448,
+    "seconds": 2.448,
+    "top": [
+      {
+        "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+        "share": 0.1458
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.1185
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.1136
+      },
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.0874
+      },
+      {
+        "function": "leda::node_array<leda::list<leda::node> >::operator[](leda::node)",
+        "share": 0.0776
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_snap-amazon0302-c1/solver-001"
+}

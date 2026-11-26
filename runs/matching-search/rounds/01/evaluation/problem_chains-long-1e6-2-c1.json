@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-long-1e6-2-c1",
+  "started": "2026-11-26T14:30:50+01:00",
+  "ended": "2026-11-26T14:30:51+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 174676 edges",
+        "size": 174676,
+        "n": 349352,
+        "m": 1000013
+      },
+      "seconds": 0.072366,
+      "user_seconds": 0.058604,
+      "sys_seconds": 0.011919,
+      "cpu_seconds": 0.070523,
+      "max_rss_mb": 38.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_chains-long-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.075404,
+      "user_seconds": 0.050652,
+      "sys_seconds": 0.019247,
+      "cpu_seconds": 0.069899,
+      "max_rss_mb": 50.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_chains-long-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 52,
+        "seconds": 0.052,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.4423
+          },
+          {
+            "function": "ks_init",
+            "share": 0.1538
+          },
+          {
+            "function": "parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]",
+            "share": 0.1154
+          },
+          {
+            "function": "ks_dec",
+            "share": 0.0962
+          },
+          {
+            "function": "_mm_madd_epi16(long long __vector(2), long long __vector(2))",
+            "share": 0.0577
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.070523,
+      "speedup": 39.33468513818187
+    }
+  }
+}

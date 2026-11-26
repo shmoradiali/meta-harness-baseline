@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 41.719133,
+  "user_seconds": 40.25253,
+  "sys_seconds": 0.169972,
+  "cpu_seconds": 40.422502,
+  "max_rss_mb": 183.3,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e6-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 4223513,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 40405,
+    "seconds": 40.405,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1298
+      },
+      {
+        "function": "G_card_matching::phase_1()",
+        "share": 0.1019
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.0565
+      },
+      {
+        "function": "G_card_matching::d(leda::node const&)",
+        "share": 0.0536
+      },
+      {
+        "function": "G_card_matching::solve(leda::node_array<int>&, int&, double, bool)",
+        "share": 0.0493
+      }
+    ]
+  }
+}

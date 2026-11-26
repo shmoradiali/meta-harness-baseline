@@ -1,0 +1,82 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 1,
+  "self": [
+    {
+      "function": "populate(void*, unsigned long) [clone .part.0]",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:143"
+    }
+  ],
+  "total": [
+    {
+      "function": "populate(void*, unsigned long) [clone .part.0]",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:143"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:520"
+    },
+    {
+      "function": "write_output",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:520"
+    },
+    {
+      "function": "run(int, char**)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:872"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:143  populate(void*, unsigned long) [clone .part.0]",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > write_output > write_output > populate",
+      "samples": 1,
+      "share": 1.0
+    }
+  ],
+  "seconds": 0.001,
+  "sample_seconds": 0.001
+}

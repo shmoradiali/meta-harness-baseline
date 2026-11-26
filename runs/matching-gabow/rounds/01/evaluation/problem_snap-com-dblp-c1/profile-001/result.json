@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 21.137724,
+  "user_seconds": 20.113464,
+  "sys_seconds": 0.097968,
+  "cpu_seconds": 20.211432,
+  "max_rss_mb": 108.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching/snap-com-dblp.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1829813,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 20193,
+    "seconds": 20.193,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.112
+      },
+      {
+        "function": "G_card_matching::phase_1()",
+        "share": 0.0988
+      },
+      {
+        "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+        "share": 0.0572
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.0542
+      },
+      {
+        "function": "G_card_matching::d(leda::node const&)",
+        "share": 0.0493
+      }
+    ]
+  }
+}

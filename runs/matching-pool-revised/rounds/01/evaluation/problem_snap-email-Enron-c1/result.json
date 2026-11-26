@@ -1,0 +1,52 @@
+{
+  "id": "snap-email-Enron-c1",
+  "problem": "snap-email-Enron",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.218545,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.255452,
+  "cpu_seconds": 0.218545,
+  "max_rss_mb": 17.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 12198 edges",
+    "size": 12198,
+    "n": 36692,
+    "m": 183831
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 217,
+    "seconds": 0.217,
+    "top": [
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.1889
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.0645
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.0599
+      },
+      {
+        "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+        "share": 0.0599
+      },
+      {
+        "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+        "share": 0.0599
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_snap-email-Enron-c1/solver-001"
+}

@@ -1,0 +1,29 @@
+{
+  "status": "ok",
+  "seconds": 0.196721,
+  "user_seconds": 0.174418,
+  "sys_seconds": 0.019933,
+  "cpu_seconds": 0.194351,
+  "max_rss_mb": 33.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/aug-rd-1e6-2.sp",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 777778,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 111110,
+    "m": 999978,
+    "reachable": 111110
+  },
+  "correct": true
+}

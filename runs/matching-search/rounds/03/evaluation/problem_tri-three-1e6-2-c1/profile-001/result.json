@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.172832,
+  "user_seconds": 0.112246,
+  "sys_seconds": 0.020497,
+  "cpu_seconds": 0.132743,
+  "max_rss_mb": 55.6,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e6-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 3388911,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 118,
+    "seconds": 0.118,
+    "top": [
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.3559
+      },
+      {
+        "function": "run(int, char**)",
+        "share": 0.2966
+      },
+      {
+        "function": "ks_alive",
+        "share": 0.1441
+      },
+      {
+        "function": "ks_first_alive",
+        "share": 0.0508
+      },
+      {
+        "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+        "share": 0.0424
+      }
+    ]
+  }
+}

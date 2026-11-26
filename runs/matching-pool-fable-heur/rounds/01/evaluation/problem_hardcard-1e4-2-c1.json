@@ -1,0 +1,80 @@
+{
+  "status": "done",
+  "id": "hardcard-1e4-2-c1",
+  "started": "2026-11-25T18:09:45+01:00",
+  "ended": "2026-11-25T18:09:45+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 105 edges",
+        "size": 105,
+        "n": 210,
+        "m": 9800
+      },
+      "seconds": 0.012609,
+      "user_seconds": 0.003799,
+      "sys_seconds": 0.006648,
+      "cpu_seconds": 0.010447,
+      "max_rss_mb": 19.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_hardcard-1e4-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.034078,
+      "user_seconds": 0.005772,
+      "sys_seconds": 0.025012,
+      "cpu_seconds": 0.030784,
+      "max_rss_mb": 28.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_hardcard-1e4-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 13,
+        "seconds": 0.013,
+        "top": [
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.8462
+          },
+          {
+            "function": "__default_morecore",
+            "share": 0.0769
+          },
+          {
+            "function": "__munmap",
+            "share": 0.0769
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.010447,
+      "speedup": null
+    }
+  }
+}

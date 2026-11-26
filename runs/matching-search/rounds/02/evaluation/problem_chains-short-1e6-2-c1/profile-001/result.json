@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.064436,
+  "user_seconds": 0.039613,
+  "sys_seconds": 0.020314,
+  "cpu_seconds": 0.059927,
+  "max_rss_mb": 56.7,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/chains-short-1e6-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1764071,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 42,
+    "seconds": 0.042,
+    "top": [
+      {
+        "function": "run(int, char**)",
+        "share": 0.3095
+      },
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.2857
+      },
+      {
+        "function": "parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]",
+        "share": 0.1429
+      },
+      {
+        "function": "ks_alive",
+        "share": 0.0476
+      },
+      {
+        "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+        "share": 0.0476
+      }
+    ]
+  }
+}

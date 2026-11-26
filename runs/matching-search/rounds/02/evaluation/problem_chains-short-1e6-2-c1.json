@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-short-1e6-2-c1",
+  "started": "2026-11-26T16:32:31+01:00",
+  "ended": "2026-11-26T16:32:32+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 133940 edges",
+        "size": 133940,
+        "n": 267881,
+        "m": 1000012
+      },
+      "seconds": 0.056324,
+      "user_seconds": 0.044173,
+      "sys_seconds": 0.010039,
+      "cpu_seconds": 0.054212,
+      "max_rss_mb": 44.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/evaluation/problem_chains-short-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.064436,
+      "user_seconds": 0.039613,
+      "sys_seconds": 0.020314,
+      "cpu_seconds": 0.059927,
+      "max_rss_mb": 56.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/evaluation/problem_chains-short-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 42,
+        "seconds": 0.042,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.3095
+          },
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.2857
+          },
+          {
+            "function": "parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]",
+            "share": 0.1429
+          },
+          {
+            "function": "ks_alive",
+            "share": 0.0476
+          },
+          {
+            "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+            "share": 0.0476
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.054212,
+      "speedup": 4.427064118645318
+    }
+  }
+}

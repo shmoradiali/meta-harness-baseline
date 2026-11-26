@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.080955,
+  "user_seconds": 0.05957,
+  "sys_seconds": 0.017871,
+  "cpu_seconds": 0.077441,
+  "max_rss_mb": 54.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/acyc-neg-1e6-1.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 552360,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 61,
+    "seconds": 0.061,
+    "top": [
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.2459
+      },
+      {
+        "function": "arc_tokens",
+        "share": 0.1475
+      },
+      {
+        "function": "arc_tokens_general",
+        "share": 0.1311
+      },
+      {
+        "function": "Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)",
+        "share": 0.1148
+      },
+      {
+        "function": "operator()",
+        "share": 0.082
+      }
+    ]
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-com-amazon-c1",
+  "started": "2026-11-26T16:32:38+01:00",
+  "ended": "2026-11-26T16:32:39+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 148485 edges",
+        "size": 148485,
+        "n": 334863,
+        "m": 925872
+      },
+      "seconds": 0.079898,
+      "user_seconds": 0.064024,
+      "sys_seconds": 0.014005,
+      "cpu_seconds": 0.078029,
+      "max_rss_mb": 55.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/evaluation/problem_snap-com-amazon-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.096921,
+      "user_seconds": 0.072264,
+      "sys_seconds": 0.019069,
+      "cpu_seconds": 0.091333,
+      "max_rss_mb": 67.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/evaluation/problem_snap-com-amazon-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 73,
+        "seconds": 0.073,
+        "top": [
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.2466
+          },
+          {
+            "function": "run(int, char**)",
+            "share": 0.2055
+          },
+          {
+            "function": "forest_run(Core&)",
+            "share": 0.1644
+          },
+          {
+            "function": "parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]",
+            "share": 0.0685
+          },
+          {
+            "function": "ks_rescue",
+            "share": 0.0548
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.078029,
+      "speedup": 38.17811326558075
+    }
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "rand-d3-1e6-1-c1",
+  "started": "2026-11-25T12:15:01+01:00",
+  "ended": "2026-11-25T12:15:42+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 309172 edges",
+        "size": 309172,
+        "n": 666667,
+        "m": 1000000
+      },
+      "seconds": 19.723337,
+      "user_seconds": 18.781605,
+      "sys_seconds": 0.103992,
+      "cpu_seconds": 18.885597,
+      "max_rss_mb": 154.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/evaluation/problem_rand-d3-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 20.101377,
+      "user_seconds": 19.374874,
+      "sys_seconds": 0.107982,
+      "cpu_seconds": 19.482856,
+      "max_rss_mb": 163.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/evaluation/problem_rand-d3-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 19455,
+        "seconds": 19.455,
+        "top": [
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.1975
+          },
+          {
+            "function": "G_card_matching_GR::phase_1()",
+            "share": 0.1897
+          },
+          {
+            "function": "G_card_matching_GR::find_apHG(leda::node)",
+            "share": 0.0828
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.0583
+          },
+          {
+            "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+            "share": 0.0383
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 18.885597,
+      "speedup": null
+    }
+  }
+}

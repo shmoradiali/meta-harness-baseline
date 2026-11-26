@@ -1,0 +1,28 @@
+{
+  "status": "ok",
+  "seconds": 9.513562,
+  "user_seconds": 6.974071,
+  "sys_seconds": 0.067737,
+  "cpu_seconds": 7.041808,
+  "max_rss_mb": 112.3,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    15
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching/tri-one-1e6-2.edge",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 5138911,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 375000 edges",
+    "size": 375000,
+    "n": 750000,
+    "m": 999999
+  },
+  "correct": true
+}

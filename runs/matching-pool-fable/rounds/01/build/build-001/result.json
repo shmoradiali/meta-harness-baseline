@@ -1,0 +1,8 @@
+{
+  "status": "ok",
+  "error": null,
+  "seconds": 4.125,
+  "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/build/build-001/program",
+  "produces": "solver",
+  "source": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/harness"
+}

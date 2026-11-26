@@ -1,0 +1,30 @@
+Where solver's time went (gperftools: 6 samples, 0.006 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   66.67%    0.004 s  run(int, char**)   solver.cpp:661
+   16.67%    0.001 s  __blsr_u64(unsigned long long)   bmiintrin.h:174
+   16.67%    0.001 s  ks_init   core.h:271
+
+Total time by function (the function and everything it called):
+  100.00%    0.006 s  run(int, char**)   solver.cpp:661
+  100.00%    0.006 s  __libc_init_first   ??:?
+  100.00%    0.006 s  __libc_start_main   ??:?
+  100.00%    0.006 s  _start   ??:?
+   16.67%    0.001 s  __blsr_u64(unsigned long long)   bmiintrin.h:174
+   16.67%    0.001 s  _blsr_u64(unsigned long long)   bmiintrin.h:180
+   16.67%    0.001 s  parse_avx2   solver.cpp:402
+   16.67%    0.001 s  ks_init   core.h:271
+
+Self time by source line:
+   16.67%    0.001 s  solver.cpp:661  run(int, char**)
+   16.67%    0.001 s  bmiintrin.h:174  __blsr_u64(unsigned long long)
+   16.67%    0.001 s  solver.cpp:535  run(int, char**)
+   16.67%    0.001 s  solver.cpp:714  run(int, char**)
+   16.67%    0.001 s  core.h:271  ks_init
+   16.67%    0.001 s  core.h:318  run(int, char**)
+
+Call paths (outermost first):
+   33.33%  run
+   33.33%  run > run
+   16.67%  run > run > parse_avx2 > _blsr_u64 > __blsr_u64
+   16.67%  run > ks_init

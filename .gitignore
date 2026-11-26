@@ -97,6 +97,12 @@ node_modules/
 /runs/**/*.edge
 /runs/**/*.gr
 /runs/**/*.out
+# The LLM calls' transcripts are left out too (the user, 2026-11-26: large, and nobody reads them on GitHub): each call
+# keeps its prompt, request, reply (response.txt), usage and process records.
+/runs/**/call-*/stdout.jsonl
+/runs/**/call-*/stderr.txt
+/runs/**/call-*/reasoning.json
+/runs/**/call-*/reasoning.md
 /seeds/*
 !/seeds/.gitkeep
 /datasets/*

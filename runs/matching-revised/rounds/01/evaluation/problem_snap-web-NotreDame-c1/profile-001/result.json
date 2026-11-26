@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 3.336763,
+  "user_seconds": 3.259513,
+  "sys_seconds": 0.072033,
+  "cpu_seconds": 3.331546,
+  "max_rss_mb": 112.2,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching/snap-web-NotreDame.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 879709,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 3308,
+    "seconds": 3.308,
+    "top": [
+      {
+        "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+        "share": 0.1019
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.0822
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+        "share": 0.0744
+      },
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.0671
+      },
+      {
+        "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long) const",
+        "share": 0.055
+      }
+    ]
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "hardcard-1e6-1-c1",
+  "started": "2026-11-25T18:09:46+01:00",
+  "ended": "2026-11-25T18:09:46+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 1062 edges",
+        "size": 1062,
+        "n": 2124,
+        "m": 1002528
+      },
+      "seconds": 0.068118,
+      "user_seconds": 0.036071,
+      "sys_seconds": 0.029246,
+      "cpu_seconds": 0.065317,
+      "max_rss_mb": 27.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_hardcard-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.162457,
+      "user_seconds": 0.046664,
+      "sys_seconds": 0.022317,
+      "cpu_seconds": 0.068981,
+      "max_rss_mb": 35.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_hardcard-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 50,
+        "seconds": 0.05,
+        "top": [
+          {
+            "function": "main",
+            "share": 0.32
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.24
+          },
+          {
+            "function": "parseNumber",
+            "share": 0.18
+          },
+          {
+            "function": "parse",
+            "share": 0.08
+          },
+          {
+            "function": "int& std::vector<int, std::allocator<int> >::emplace_back<int>(int&&)",
+            "share": 0.04
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.065317,
+      "speedup": null
+    }
+  }
+}

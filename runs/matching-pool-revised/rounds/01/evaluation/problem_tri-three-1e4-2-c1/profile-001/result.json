@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.037834,
+  "user_seconds": 0.021516,
+  "sys_seconds": 0.011736,
+  "cpu_seconds": 0.033252,
+  "max_rss_mb": 13.7,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e4-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 23907,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 17,
+    "seconds": 0.017,
+    "top": [
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.1176
+      },
+      {
+        "function": "std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()",
+        "share": 0.1176
+      },
+      {
+        "function": "std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+        "share": 0.1176
+      },
+      {
+        "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+        "share": 0.1176
+      },
+      {
+        "function": "leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)",
+        "share": 0.0588
+      }
+    ]
+  }
+}

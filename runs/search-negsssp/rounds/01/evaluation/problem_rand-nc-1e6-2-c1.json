@@ -1,0 +1,91 @@
+{
+  "status": "done",
+  "id": "rand-nc-1e6-2-c1",
+  "started": "2026-10-31T21:08:39+01:00",
+  "ended": "2026-10-31T21:08:40+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "negative-cycle",
+        "reason": "",
+        "n": 200000,
+        "m": 1000000,
+        "reachable": 200000,
+        "cycle_nodes": 28,
+        "cycle_length": -6954
+      },
+      "seconds": 0.323451,
+      "user_seconds": 0.300009,
+      "sys_seconds": 0.019064,
+      "cpu_seconds": 0.319073,
+      "max_rss_mb": 47.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/01/evaluation/problem_rand-nc-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.336748,
+      "user_seconds": 0.303521,
+      "sys_seconds": 0.026957,
+      "cpu_seconds": 0.330478,
+      "max_rss_mb": 56.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/01/evaluation/problem_rand-nc-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 315,
+        "seconds": 0.315,
+        "top": [
+          {
+            "function": "bounded_topological",
+            "share": 0.5873
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.1079
+          },
+          {
+            "function": "Input::integer()",
+            "share": 0.0889
+          },
+          {
+            "function": "main",
+            "share": 0.0635
+          },
+          {
+            "function": "Input::space()",
+            "share": 0.0444
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.319073,
+      "speedup": null
+    }
+  }
+}

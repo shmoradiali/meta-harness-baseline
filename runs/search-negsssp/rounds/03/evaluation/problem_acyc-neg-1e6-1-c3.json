@@ -1,0 +1,45 @@
+{
+  "status": "done",
+  "id": "acyc-neg-1e6-1-c3",
+  "started": "2026-10-31T22:50:47+01:00",
+  "ended": "2026-10-31T22:50:47+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 62500,
+        "m": 1000000,
+        "reachable": 62500
+      },
+      "seconds": 0.110085,
+      "user_seconds": 0.085986,
+      "sys_seconds": 0.01922,
+      "cpu_seconds": 0.105206,
+      "max_rss_mb": 46.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/03/evaluation/problem_acyc-neg-1e6-1-c3/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.105206,
+      "speedup": 0.8649696785354448
+    }
+  }
+}

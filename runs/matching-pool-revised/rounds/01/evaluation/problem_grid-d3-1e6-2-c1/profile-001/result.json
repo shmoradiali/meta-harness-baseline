@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 21.179439,
+  "user_seconds": 20.279453,
+  "sys_seconds": 0.14496,
+  "cpu_seconds": 20.424413,
+  "max_rss_mb": 162.8,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e6-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 4521985,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 20399,
+    "seconds": 20.399,
+    "top": [
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.0983
+      },
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.0767
+      },
+      {
+        "function": "G_card_matching_GR::find_apHG(leda::node)",
+        "share": 0.0702
+      },
+      {
+        "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long) const",
+        "share": 0.0649
+      },
+      {
+        "function": "std::vector<leda::list<leda::node>, std::allocator<leda::list<leda::node> > >::operator[](unsigned long)",
+        "share": 0.0647
+      }
+    ]
+  }
+}

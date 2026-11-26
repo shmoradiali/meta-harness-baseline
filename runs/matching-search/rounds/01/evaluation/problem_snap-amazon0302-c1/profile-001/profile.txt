@@ -1,0 +1,102 @@
+Where solver's time went (gperftools: 85 samples, 0.085 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   50.59%    0.043 s  run(int, char**)   solver.cpp:660
+   12.94%    0.011 s  forest_revive   core.h:559
+   11.76%    0.010 s  forest_scan   core.h:521
+    7.06%    0.006 s  ks_init   core.h:200
+    2.35%    0.002 s  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]   solver.cpp:415
+    2.35%    0.002 s  uf_find   core.h:351
+    2.35%    0.002 s  forest_grow   core.h:503
+    2.35%    0.002 s  forest_shrink(Core&, unsigned int, unsigned int, unsigned int)   core.h:382
+    2.35%    0.002 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    2.35%    0.002 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+    1.18%    0.001 s  forest_run   core.h:605
+    1.18%    0.001 s  forest_lca   core.h:370
+    1.18%    0.001 s  forest_path(Core&, unsigned int, unsigned int)   core.h:443
+
+Total time by function (the function and everything it called):
+  100.00%    0.085 s  run(int, char**)   solver.cpp:660
+  100.00%    0.085 s  __libc_init_first   ??:?
+  100.00%    0.085 s  __libc_start_main   ??:?
+  100.00%    0.085 s  _start   ??:?
+   62.35%    0.053 s  forest_run   core.h:605
+   42.35%    0.036 s  forest_scan   core.h:521
+   14.12%    0.012 s  ks_init   core.h:200
+   12.94%    0.011 s  forest_revive   core.h:559
+    8.24%    0.007 s  forest_augment   core.h:491
+    7.06%    0.006 s  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]   solver.cpp:415
+    5.88%    0.005 s  ks_dec   core.h:130
+    3.53%    0.003 s  forest_lca   core.h:370
+    2.35%    0.002 s  uf_find   core.h:351
+    2.35%    0.002 s  forest_grow   core.h:503
+    2.35%    0.002 s  forest_shrink(Core&, unsigned int, unsigned int, unsigned int)   core.h:382
+    2.35%    0.002 s  put_u32   solver.cpp:486
+    2.35%    0.002 s  write_output   solver.cpp:532
+    2.35%    0.002 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    2.35%    0.002 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+    1.18%    0.001 s  forest_path(Core&, unsigned int, unsigned int)   core.h:443
+
+Self time by source line:
+    8.24%    0.007 s  core.h:460  run(int, char**)
+    8.24%    0.007 s  core.h:349  run(int, char**)
+    7.06%    0.006 s  core.h:560  forest_revive
+    5.88%    0.005 s  core.h:125  run(int, char**)
+    4.71%    0.004 s  core.h:520  forest_scan
+    4.71%    0.004 s  core.h:559  forest_revive
+    4.71%    0.004 s  core.h:518  run(int, char**)
+    3.53%    0.003 s  core.h:316  run(int, char**)
+    3.53%    0.003 s  core.h:521  forest_scan
+    3.53%    0.003 s  core.h:506  run(int, char**)
+    2.35%    0.002 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    2.35%    0.002 s  emmintrin.h:1157  _mm_madd_epi16(long long __vector(2), long long __vector(2))
+    1.18%    0.001 s  solver.cpp:660  run(int, char**)
+    1.18%    0.001 s  solver.cpp:715  run(int, char**)
+    1.18%    0.001 s  solver.cpp:719  run(int, char**)
+    1.18%    0.001 s  solver.cpp:717  run(int, char**)
+    1.18%    0.001 s  solver.cpp:716  run(int, char**)
+    1.18%    0.001 s  core.h:133  run(int, char**)
+    1.18%    0.001 s  core.h:270  ks_init
+    1.18%    0.001 s  solver.cpp:662  run(int, char**)
+    1.18%    0.001 s  core.h:226  ks_init
+    1.18%    0.001 s  core.h:271  ks_init
+    1.18%    0.001 s  core.h:330  ks_init
+    1.18%    0.001 s  core.h:298  ks_init
+    1.18%    0.001 s  core.h:336  ks_init
+    1.18%    0.001 s  core.h:587  run(int, char**)
+    1.18%    0.001 s  core.h:534  forest_scan
+    1.18%    0.001 s  solver.cpp:415  parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]
+    1.18%    0.001 s  core.h:603  forest_run
+    1.18%    0.001 s  core.h:370  forest_lca
+    1.18%    0.001 s  core.h:561  forest_revive
+    1.18%    0.001 s  solver.cpp:668  run(int, char**)
+    1.18%    0.001 s  core.h:351  uf_find
+    1.18%    0.001 s  core.h:503  forest_grow
+    1.18%    0.001 s  core.h:535  forest_scan
+    1.18%    0.001 s  core.h:369  run(int, char**)
+    1.18%    0.001 s  core.h:511  forest_grow
+    1.18%    0.001 s  core.h:528  forest_scan
+    1.18%    0.001 s  core.h:443  forest_path(Core&, unsigned int, unsigned int)
+    1.18%    0.001 s  solver.cpp:718  run(int, char**)
+
+Call paths (outermost first):
+   12.94%  run > forest_run > forest_revive
+   11.76%  run > forest_run > forest_scan
+   10.59%  run > forest_run > forest_scan > run
+    9.41%  run
+    8.24%  run > forest_run > forest_scan > forest_augment > run
+    7.06%  run > ks_init
+    5.88%  run > forest_run > run
+    5.88%  run > ks_init > ks_dec > run
+    4.71%  run > run
+    2.35%  run > run > parse_avx2
+    2.35%  run > forest_run > forest_scan > uf_find
+    2.35%  run > forest_run > forest_scan > forest_grow
+    2.35%  run > forest_run > forest_scan > forest_lca > run
+    2.35%  run > write_output > put_u32 > run
+    2.35%  run > run > parse_avx2 > _mm_storel_epi64
+    2.35%  run > run > parse_avx2 > _mm_madd_epi16
+    1.18%  run > ks_init > run
+    1.18%  run > forest_run
+    1.18%  run > forest_run > forest_scan > forest_lca
+    1.18%  run > forest_run > forest_scan > run > forest_path

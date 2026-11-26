@@ -1,0 +1,192 @@
+# Run index: runs/matching-pool-revised (flow search)
+
+Written 2026-11-25 18:19. Finished (round 1).
+Paths are relative to /home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds. Warnings: 1 (see the web UI).
+
+## Rounds
+| round | use_seed | harness | build | evaluation | problems | runs | geomean_seconds | speedup | correct_rate | expected_seconds | expected_wall_seconds | seconds_total | solved | pass | wrong | limit_exceeded | crashes | cpu_rule | build_failures | max_rss_mb_max | set harness_to_evaluate |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 01/use_seed | 01/harness | 01/build | 01/evaluation | 58 | 174 | 0.2607 | none | 1.0 | 7.993 | 8.25 | 1390.861 | 58 | 174 | 0 | 0 | 0 | 0 | 0 | 255.4 | /home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/use_seed |
+
+## evaluation: category, score, seconds, wall_seconds, speedup
+| problem | round 1 |
+|---|---|
+| chains-long-1e4-1-c1 | PASS, 1, 0.02409, 0.028521, none |
+| chains-long-1e4-1-c2 | PASS, 1, 0.017215, 0.020995, none |
+| chains-long-1e4-1-c3 | PASS, 1, 0.023886, 0.027066, none |
+| chains-long-1e4-2-c1 | PASS, 1, 0.021654, 0.02405, none |
+| chains-long-1e4-2-c2 | PASS, 1, 0.021027, 0.023632, none |
+| chains-long-1e4-2-c3 | PASS, 1, 0.021127, 0.024999, none |
+| chains-long-1e5-1-c1 | PASS, 1, 0.294739, 0.297159, none |
+| chains-long-1e5-1-c2 | PASS, 1, 0.294711, 0.29707, none |
+| chains-long-1e5-1-c3 | PASS, 1, 0.276728, 0.279065, none |
+| chains-long-1e5-2-c1 | PASS, 1, 0.34609, 0.34929, none |
+| chains-long-1e5-2-c2 | PASS, 1, 0.375596, 0.377976, none |
+| chains-long-1e5-2-c3 | PASS, 1, 0.37652, 0.37896, none |
+| chains-long-1e6-1-c1 | PASS, 1, 28.09135, 29.310951, none |
+| chains-long-1e6-1-c2 | PASS, 1, 27.760297, 28.96676, none |
+| chains-long-1e6-1-c3 | PASS, 1, 28.093495, 29.319615, none |
+| chains-long-1e6-2-c1 | PASS, 1, 41.555447, 43.400676, none |
+| chains-long-1e6-2-c2 | PASS, 1, 40.373614, 41.489226, none |
+| chains-long-1e6-2-c3 | PASS, 1, 40.694359, 41.821224, none |
+| chains-short-1e4-1-c1 | PASS, 1, 0.003868, 0.005694, none |
+| chains-short-1e4-1-c2 | PASS, 1, 0.004056, 0.005845, none |
+| chains-short-1e4-1-c3 | PASS, 1, 0.003966, 0.005795, none |
+| chains-short-1e4-2-c1 | PASS, 1, 0.00532, 0.009476, none |
+| chains-short-1e4-2-c2 | PASS, 1, 0.013122, 0.015566, none |
+| chains-short-1e4-2-c3 | PASS, 1, 0.01358, 0.016164, none |
+| chains-short-1e5-1-c1 | PASS, 1, 0.039751, 0.042046, none |
+| chains-short-1e5-1-c2 | PASS, 1, 0.039566, 0.042049, none |
+| chains-short-1e5-1-c3 | PASS, 1, 0.022921, 0.028399, none |
+| chains-short-1e5-2-c1 | PASS, 1, 0.03344, 0.056247, none |
+| chains-short-1e5-2-c2 | PASS, 1, 0.050684, 0.052701, none |
+| chains-short-1e5-2-c3 | PASS, 1, 0.049977, 0.052442, none |
+| chains-short-1e6-1-c1 | PASS, 1, 0.256597, 0.25912, none |
+| chains-short-1e6-1-c2 | PASS, 1, 0.240449, 0.243234, none |
+| chains-short-1e6-1-c3 | PASS, 1, 0.24064, 0.24331, none |
+| chains-short-1e6-2-c1 | PASS, 1, 0.648327, 0.650788, none |
+| chains-short-1e6-2-c2 | PASS, 1, 0.628567, 0.631533, none |
+| chains-short-1e6-2-c3 | PASS, 1, 0.724832, 0.727744, none |
+| grid-d3-1e4-1-c1 | PASS, 1, 0.028283, 0.03083, none |
+| grid-d3-1e4-1-c2 | PASS, 1, 0.028173, 0.030714, none |
+| grid-d3-1e4-1-c3 | PASS, 1, 0.028644, 0.031405, none |
+| grid-d3-1e4-2-c1 | PASS, 1, 0.028637, 0.031353, none |
+| grid-d3-1e4-2-c2 | PASS, 1, 0.028719, 0.031216, none |
+| grid-d3-1e4-2-c3 | PASS, 1, 0.026074, 0.028311, none |
+| grid-d3-1e5-1-c1 | PASS, 1, 0.428431, 0.430992, none |
+| grid-d3-1e5-1-c2 | PASS, 1, 0.469962, 0.472416, none |
+| grid-d3-1e5-1-c3 | PASS, 1, 0.440851, 0.44346, none |
+| grid-d3-1e5-2-c1 | PASS, 1, 0.419117, 0.421936, none |
+| grid-d3-1e5-2-c2 | PASS, 1, 0.415265, 0.418289, none |
+| grid-d3-1e5-2-c3 | PASS, 1, 0.409268, 0.411915, none |
+| grid-d3-1e6-1-c1 | PASS, 1, 21.931836, 23.004113, none |
+| grid-d3-1e6-1-c2 | PASS, 1, 22.069105, 23.215557, none |
+| grid-d3-1e6-1-c3 | PASS, 1, 21.767135, 22.918804, none |
+| grid-d3-1e6-2-c1 | PASS, 1, 20.058077, 20.624255, none |
+| grid-d3-1e6-2-c2 | PASS, 1, 20.175226, 20.610313, none |
+| grid-d3-1e6-2-c3 | PASS, 1, 20.26697, 20.714945, none |
+| hardcard-1e4-1-c1 | PASS, 1, 0.008462, 0.011107, none |
+| hardcard-1e4-1-c2 | PASS, 1, 0.00357, 0.010177, none |
+| hardcard-1e4-1-c3 | PASS, 1, 0.008294, 0.010961, none |
+| hardcard-1e4-2-c1 | PASS, 1, 0.009365, 0.01209, none |
+| hardcard-1e4-2-c2 | PASS, 1, 0.009586, 0.01231, none |
+| hardcard-1e4-2-c3 | PASS, 1, 0.009538, 0.012144, none |
+| hardcard-1e5-1-c1 | PASS, 1, 0.02469, 0.027217, none |
+| hardcard-1e5-1-c2 | PASS, 1, 0.024598, 0.027027, none |
+| hardcard-1e5-1-c3 | PASS, 1, 0.024817, 0.027876, none |
+| hardcard-1e5-2-c1 | PASS, 1, 0.01951, 0.021709, none |
+| hardcard-1e5-2-c2 | PASS, 1, 0.027405, 0.03003, none |
+| hardcard-1e5-2-c3 | PASS, 1, 0.027717, 0.030391, none |
+| hardcard-1e6-1-c1 | PASS, 1, 0.1096, 0.119949, none |
+| hardcard-1e6-1-c2 | PASS, 1, 0.118145, 0.120693, none |
+| hardcard-1e6-1-c3 | PASS, 1, 0.098073, 0.100038, none |
+| hardcard-1e6-2-c1 | PASS, 1, 0.174386, 0.176893, none |
+| hardcard-1e6-2-c2 | PASS, 1, 0.172449, 0.174926, none |
+| hardcard-1e6-2-c3 | PASS, 1, 0.170196, 0.172692, none |
+| rand-d3-1e4-1-c1 | PASS, 1, 0.037724, 0.040258, none |
+| rand-d3-1e4-1-c2 | PASS, 1, 0.038862, 0.041298, none |
+| rand-d3-1e4-1-c3 | PASS, 1, 0.037306, 0.039875, none |
+| rand-d3-1e4-2-c1 | PASS, 1, 0.039469, 0.041924, none |
+| rand-d3-1e4-2-c2 | PASS, 1, 0.038672, 0.041261, none |
+| rand-d3-1e4-2-c3 | PASS, 1, 0.037969, 0.040499, none |
+| rand-d3-1e5-1-c1 | PASS, 1, 0.439713, 0.442701, none |
+| rand-d3-1e5-1-c2 | PASS, 1, 0.435476, 0.438067, none |
+| rand-d3-1e5-1-c3 | PASS, 1, 0.417707, 0.420406, none |
+| rand-d3-1e5-2-c1 | PASS, 1, 0.45056, 0.453275, none |
+| rand-d3-1e5-2-c2 | PASS, 1, 0.428258, 0.43849, none |
+| rand-d3-1e5-2-c3 | PASS, 1, 0.450185, 0.452747, none |
+| rand-d3-1e6-1-c1 | PASS, 1, 19.499483, 19.970895, none |
+| rand-d3-1e6-1-c2 | PASS, 1, 19.28657, 19.758566, none |
+| rand-d3-1e6-1-c3 | PASS, 1, 19.670688, 20.142082, none |
+| rand-d3-1e6-2-c1 | PASS, 1, 18.849112, 19.400148, none |
+| rand-d3-1e6-2-c2 | PASS, 1, 18.983163, 19.543892, none |
+| rand-d3-1e6-2-c3 | PASS, 1, 18.845996, 19.384384, none |
+| rand-d8-1e4-1-c1 | PASS, 1, 0.012977, 0.015949, none |
+| rand-d8-1e4-1-c2 | PASS, 1, 0.004865, 0.00858, none |
+| rand-d8-1e4-1-c3 | PASS, 1, 0.004593, 0.006301, none |
+| rand-d8-1e4-2-c1 | PASS, 1, 0.004473, 0.007407, none |
+| rand-d8-1e4-2-c2 | PASS, 1, 0.004592, 0.009504, none |
+| rand-d8-1e4-2-c3 | PASS, 1, 0.004478, 0.008838, none |
+| rand-d8-1e5-1-c1 | PASS, 1, 0.041352, 0.052172, none |
+| rand-d8-1e5-1-c2 | PASS, 1, 0.04166, 0.054478, none |
+| rand-d8-1e5-1-c3 | PASS, 1, 0.040961, 0.050775, none |
+| rand-d8-1e5-2-c1 | PASS, 1, 0.048918, 0.058688, none |
+| rand-d8-1e5-2-c2 | PASS, 1, 0.048856, 0.055803, none |
+| rand-d8-1e5-2-c3 | PASS, 1, 0.049059, 0.061956, none |
+| rand-d8-1e6-1-c1 | PASS, 1, 1.581526, 1.658137, none |
+| rand-d8-1e6-1-c2 | PASS, 1, 1.561941, 1.59806, none |
+| rand-d8-1e6-1-c3 | PASS, 1, 1.563286, 1.589568, none |
+| rand-d8-1e6-2-c1 | PASS, 1, 1.071057, 1.073773, none |
+| rand-d8-1e6-2-c2 | PASS, 1, 1.067668, 1.070451, none |
+| rand-d8-1e6-2-c3 | PASS, 1, 1.025428, 1.028187, none |
+| snap-amazon0302-c1 | PASS, 1, 2.267442, 2.270729, none |
+| snap-amazon0302-c2 | PASS, 1, 2.188199, 2.190972, none |
+| snap-amazon0302-c3 | PASS, 1, 2.182946, 2.18562, none |
+| snap-ca-GrQc-c1 | PASS, 1, 0.031517, 0.034326, none |
+| snap-ca-GrQc-c2 | PASS, 1, 0.032044, 0.035011, none |
+| snap-ca-GrQc-c3 | PASS, 1, 0.032216, 0.034896, none |
+| snap-ca-HepPh-c1 | PASS, 1, 0.081351, 0.084315, none |
+| snap-ca-HepPh-c2 | PASS, 1, 0.081321, 0.083716, none |
+| snap-ca-HepPh-c3 | PASS, 1, 0.08315, 0.085494, none |
+| snap-com-amazon-c1 | PASS, 1, 18.748708, 19.325042, none |
+| snap-com-amazon-c2 | PASS, 1, 18.826393, 19.380235, none |
+| snap-com-amazon-c3 | PASS, 1, 18.772124, 19.349985, none |
+| snap-com-dblp-c1 | PASS, 1, 11.504328, 12.070504, none |
+| snap-com-dblp-c2 | PASS, 1, 11.610264, 12.121527, none |
+| snap-com-dblp-c3 | PASS, 1, 11.393704, 11.902221, none |
+| snap-email-Enron-c1 | PASS, 1, 0.218545, 0.255452, none |
+| snap-email-Enron-c2 | PASS, 1, 0.218094, 0.263934, none |
+| snap-email-Enron-c3 | PASS, 1, 0.221522, 0.224192, none |
+| snap-loc-gowalla-c1 | PASS, 1, 3.964728, 3.967709, none |
+| snap-loc-gowalla-c2 | PASS, 1, 4.107424, 4.110544, none |
+| snap-loc-gowalla-c3 | PASS, 1, 4.138681, 4.141573, none |
+| snap-p2p-Gnutella08-c1 | PASS, 1, 0.024012, 0.026954, none |
+| snap-p2p-Gnutella08-c2 | PASS, 1, 0.024158, 0.026955, none |
+| snap-p2p-Gnutella08-c3 | PASS, 1, 0.023389, 0.026122, none |
+| snap-roadNet-PA-c1 | PASS, 1, 58.975197, 60.960183, none |
+| snap-roadNet-PA-c2 | PASS, 1, 59.561601, 61.56871, none |
+| snap-roadNet-PA-c3 | PASS, 1, 58.895625, 60.906952, none |
+| snap-web-NotreDame-c1 | PASS, 1, 3.187942, 3.191379, none |
+| snap-web-NotreDame-c2 | PASS, 1, 3.257764, 3.260248, none |
+| snap-web-NotreDame-c3 | PASS, 1, 3.543046, 3.546183, none |
+| tri-one-1e4-1-c1 | PASS, 1, 0.013853, 0.016377, none |
+| tri-one-1e4-1-c2 | PASS, 1, 0.013277, 0.015995, none |
+| tri-one-1e4-1-c3 | PASS, 1, 0.014057, 0.016573, none |
+| tri-one-1e4-2-c1 | PASS, 1, 0.039269, 0.041699, none |
+| tri-one-1e4-2-c2 | PASS, 1, 0.039977, 0.042671, none |
+| tri-one-1e4-2-c3 | PASS, 1, 0.040238, 0.04257, none |
+| tri-one-1e5-1-c1 | PASS, 1, 0.054011, 0.05667, none |
+| tri-one-1e5-1-c2 | PASS, 1, 0.053536, 0.056347, none |
+| tri-one-1e5-1-c3 | PASS, 1, 0.052609, 0.055634, none |
+| tri-one-1e5-2-c1 | PASS, 1, 1.085157, 1.087904, none |
+| tri-one-1e5-2-c2 | PASS, 1, 1.08759, 1.10533, none |
+| tri-one-1e5-2-c3 | PASS, 1, 1.116847, 1.332091, none |
+| tri-one-1e6-1-c1 | PASS, 1, 0.531562, 0.66143, none |
+| tri-one-1e6-1-c2 | PASS, 1, 0.557779, 0.560531, none |
+| tri-one-1e6-1-c3 | PASS, 1, 0.593876, 0.596655, none |
+| tri-one-1e6-2-c1 | PASS, 1, 149.302367, 153.372572, none |
+| tri-one-1e6-2-c2 | PASS, 1, 149.985808, 154.250353, none |
+| tri-one-1e6-2-c3 | PASS, 1, 150.655628, 154.954219, none |
+| tri-three-1e4-1-c1 | PASS, 1, 0.010808, 0.013947, none |
+| tri-three-1e4-1-c2 | PASS, 1, 0.010661, 0.01312, none |
+| tri-three-1e4-1-c3 | PASS, 1, 0.010557, 0.013124, none |
+| tri-three-1e4-2-c1 | PASS, 1, 0.026058, 0.028805, none |
+| tri-three-1e4-2-c2 | PASS, 1, 0.0252, 0.027623, none |
+| tri-three-1e4-2-c3 | PASS, 1, 0.02579, 0.028296, none |
+| tri-three-1e5-1-c1 | PASS, 1, 0.037505, 0.039971, none |
+| tri-three-1e5-1-c2 | PASS, 1, 0.020693, 0.022609, none |
+| tri-three-1e5-1-c3 | PASS, 1, 0.03787, 0.040412, none |
+| tri-three-1e5-2-c1 | PASS, 1, 0.438755, 0.441566, none |
+| tri-three-1e5-2-c2 | PASS, 1, 0.435729, 0.438239, none |
+| tri-three-1e5-2-c3 | PASS, 1, 0.45934, 0.462003, none |
+| tri-three-1e6-1-c1 | PASS, 1, 0.207878, 0.239006, none |
+| tri-three-1e6-1-c2 | PASS, 1, 0.196206, 0.232135, none |
+| tri-three-1e6-1-c3 | PASS, 1, 0.196423, 0.229508, none |
+| tri-three-1e6-2-c1 | PASS, 1, 55.274335, 57.071006, none |
+| tri-three-1e6-2-c2 | PASS, 1, 56.010772, 58.048713, none |
+| tri-three-1e6-2-c3 | PASS, 1, 56.095081, 58.147181, none |
+
+## Other steps
+- round 1, use_seed: folder: 01/use_seed; from: /home/jyonggang/meta-harness-code/seeds/matching-revised/src
+- round 1, harness: folder: 01/harness; from: 01/use_seed
+- round 1, build: status: ok; folder: 01/build/build-001/program; seconds: 4.394; log: 

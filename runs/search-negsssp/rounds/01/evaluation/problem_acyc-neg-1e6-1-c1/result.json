@@ -1,0 +1,53 @@
+{
+  "id": "acyc-neg-1e6-1-c1",
+  "problem": "acyc-neg-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.08567,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.090351,
+  "cpu_seconds": 0.08567,
+  "max_rss_mb": 46.3,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 62500,
+    "m": 1000000,
+    "reachable": 62500
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 81,
+    "seconds": 0.081,
+    "top": [
+      {
+        "function": "Input::space()",
+        "share": 0.321
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.2469
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1852
+      },
+      {
+        "function": "main",
+        "share": 0.0864
+      },
+      {
+        "function": "_ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_",
+        "share": 0.0494
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/01/evaluation/problem_acyc-neg-1e6-1-c1/solver-001"
+}

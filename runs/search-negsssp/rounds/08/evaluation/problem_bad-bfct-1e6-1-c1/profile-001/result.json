@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.103386,
+  "user_seconds": 0.063909,
+  "sys_seconds": 0.03495,
+  "cpu_seconds": 0.098859,
+  "max_rss_mb": 54.1,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/bad-bfct-1e6-1.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 6288891,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 82,
+    "seconds": 0.082,
+    "top": [
+      {
+        "function": "Output::integer(long)",
+        "share": 0.1098
+      },
+      {
+        "function": "arc_tokens",
+        "share": 0.0976
+      },
+      {
+        "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+        "share": 0.0976
+      },
+      {
+        "function": "_ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_",
+        "share": 0.061
+      },
+      {
+        "function": "Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)",
+        "share": 0.061
+      }
+    ]
+  }
+}

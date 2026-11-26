@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-short-1e6-1-c1",
+  "started": "2026-11-26T18:03:53+01:00",
+  "ended": "2026-11-26T18:03:54+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 133940 edges",
+        "size": 133940,
+        "n": 267881,
+        "m": 1000012
+      },
+      "seconds": 0.0492,
+      "user_seconds": 0.023477,
+      "sys_seconds": 0.007145,
+      "cpu_seconds": 0.030622,
+      "max_rss_mb": 32.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/evaluation/problem_chains-short-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.068743,
+      "user_seconds": 0.024545,
+      "sys_seconds": 0.020909,
+      "cpu_seconds": 0.045454,
+      "max_rss_mb": 44.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/evaluation/problem_chains-short-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 30,
+        "seconds": 0.03,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.3667
+          },
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.2667
+          },
+          {
+            "function": "_mm_storel_epi64(long long __vector(2)*, long long __vector(2))",
+            "share": 0.1333
+          },
+          {
+            "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+            "share": 0.1
+          },
+          {
+            "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+            "share": 0.0333
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.030622,
+      "speedup": 3.7554699235843514
+    }
+  }
+}

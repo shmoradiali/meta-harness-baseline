@@ -1,0 +1,214 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 7,
+  "self": [
+    {
+      "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+      "samples": 2,
+      "share": 0.2857,
+      "seconds": 0.002,
+      "where": "solver.cpp:390"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 2,
+      "share": 0.2857,
+      "seconds": 0.002,
+      "where": "core.h:175"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 1,
+      "share": 0.1429,
+      "seconds": 0.001,
+      "where": "solver.cpp:496"
+    },
+    {
+      "function": "run(int, char**)",
+      "samples": 1,
+      "share": 0.1429,
+      "seconds": 0.001,
+      "where": "solver.cpp:451"
+    },
+    {
+      "function": "__cxa_finalize",
+      "samples": 1,
+      "share": 0.1429,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "total": [
+    {
+      "function": "__libc_init_first",
+      "samples": 7,
+      "share": 1.0,
+      "seconds": 0.007,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 7,
+      "share": 1.0,
+      "seconds": 0.007,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 7,
+      "share": 1.0,
+      "seconds": 0.007,
+      "where": "??:?"
+    },
+    {
+      "function": "run(int, char**)",
+      "samples": 6,
+      "share": 0.8571,
+      "seconds": 0.006,
+      "where": "solver.cpp:451"
+    },
+    {
+      "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+      "samples": 2,
+      "share": 0.2857,
+      "seconds": 0.002,
+      "where": "solver.cpp:390"
+    },
+    {
+      "function": "ks_init(Core&)",
+      "samples": 2,
+      "share": 0.2857,
+      "seconds": 0.002,
+      "where": "core.h:175"
+    },
+    {
+      "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 1,
+      "share": 0.1429,
+      "seconds": 0.001,
+      "where": "solver.cpp:496"
+    },
+    {
+      "function": "write_output",
+      "samples": 1,
+      "share": 0.1429,
+      "seconds": 0.001,
+      "where": "solver.cpp:539"
+    },
+    {
+      "function": "__cxa_finalize",
+      "samples": 1,
+      "share": 0.1429,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "[libprofiler.so.0.5.23]",
+      "samples": 1,
+      "share": 0.1429,
+      "seconds": 0.001,
+      "where": "??:0"
+    },
+    {
+      "function": "[ld-linux-x86-64.so.2]",
+      "samples": 1,
+      "share": 0.1429,
+      "seconds": 0.001,
+      "where": "??:0"
+    },
+    {
+      "function": "__nptl_change_stack_perm",
+      "samples": 1,
+      "share": 0.1429,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "erand48_r",
+      "samples": 1,
+      "share": 0.1429,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "exit",
+      "samples": 1,
+      "share": 0.1429,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:390  parse_avx2(char const*, unsigned long, Parsed&)",
+      "samples": 2,
+      "share": 0.2857,
+      "seconds": 0.002
+    },
+    {
+      "line": "core.h:175  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.1429,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:448  ks_init(Core&)",
+      "samples": 1,
+      "share": 0.1429,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:496  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+      "samples": 1,
+      "share": 0.1429,
+      "seconds": 0.001
+    },
+    {
+      "line": "solver.cpp:853  run(int, char**)",
+      "samples": 1,
+      "share": 0.1429,
+      "seconds": 0.001
+    },
+    {
+      "line": "??:?  __cxa_finalize",
+      "samples": 1,
+      "share": 0.1429,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > run > parse_avx2",
+      "samples": 2,
+      "share": 0.2857
+    },
+    {
+      "path": "run > ks_init > ks_init",
+      "samples": 1,
+      "share": 0.1429
+    },
+    {
+      "path": "run > ks_init",
+      "samples": 1,
+      "share": 0.1429
+    },
+    {
+      "path": "run > write_output > write_output",
+      "samples": 1,
+      "share": 0.1429
+    },
+    {
+      "path": "run",
+      "samples": 1,
+      "share": 0.1429
+    },
+    {
+      "path": "exit > erand48_r > __nptl_change_stack_perm > [ld-linux-x86-64.so.2] > [libprofiler.so.0.5.23] > __cxa_finalize",
+      "samples": 1,
+      "share": 0.1429
+    }
+  ],
+  "seconds": 0.007,
+  "sample_seconds": 0.001
+}

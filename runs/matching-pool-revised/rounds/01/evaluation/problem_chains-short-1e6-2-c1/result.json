@@ -1,0 +1,52 @@
+{
+  "id": "chains-short-1e6-2-c1",
+  "problem": "chains-short-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.648327,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.650788,
+  "cpu_seconds": 0.648327,
+  "max_rss_mb": 81.2,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 133940 edges",
+    "size": 133940,
+    "n": 267881,
+    "m": 1000012
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 646,
+    "seconds": 0.646,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1873
+      },
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.1192
+      },
+      {
+        "function": "G_card_matching_GR::phase_1()",
+        "share": 0.0867
+      },
+      {
+        "function": "G_card_matching_GR::find_apHG(leda::node)",
+        "share": 0.0464
+      },
+      {
+        "function": "G_card_matching_GR::find_aug_path(leda::node, leda::node, leda::list<leda::node>&)",
+        "share": 0.0433
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_chains-short-1e6-2-c1/solver-001"
+}

@@ -1,0 +1,25 @@
+{
+  "id": "snap-com-amazon-c2",
+  "problem": "snap-com-amazon",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 33.035595,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 34.191338,
+  "cpu_seconds": 33.035595,
+  "max_rss_mb": 99.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 148485 edges",
+    "size": 148485,
+    "n": 334863,
+    "m": 925872
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_snap-com-amazon-c2/solver-001"
+}

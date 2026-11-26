@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-ca-GrQc-c1",
+  "started": "2026-11-25T18:08:29+01:00",
+  "ended": "2026-11-25T18:08:29+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 2329 edges",
+        "size": 2329,
+        "n": 5242,
+        "m": 14484
+      },
+      "seconds": 0.029023,
+      "user_seconds": 0.004922,
+      "sys_seconds": 0.012799,
+      "cpu_seconds": 0.017721,
+      "max_rss_mb": 19.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/evaluation/problem_snap-ca-GrQc-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.023282,
+      "user_seconds": 0.004676,
+      "sys_seconds": 0.013093,
+      "cpu_seconds": 0.017769,
+      "max_rss_mb": 27.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/evaluation/problem_snap-ca-GrQc-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 10,
+        "seconds": 0.01,
+        "top": [
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.6
+          },
+          {
+            "function": "mcm::Matcher::growthSteps()",
+            "share": 0.1
+          },
+          {
+            "function": "mcm::Matcher::findAp()",
+            "share": 0.1
+          },
+          {
+            "function": "void std::_Construct<mcm::HotRecord>(mcm::HotRecord*)",
+            "share": 0.1
+          },
+          {
+            "function": "__munmap",
+            "share": 0.1
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.017721,
+      "speedup": null
+    }
+  }
+}

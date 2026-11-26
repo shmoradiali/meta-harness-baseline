@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "grid-d3-1e6-2-c1",
+  "started": "2026-11-25T18:12:06+01:00",
+  "ended": "2026-11-25T18:12:49+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 330879 edges",
+        "size": 330879,
+        "n": 665856,
+        "m": 996833
+      },
+      "seconds": 20.624255,
+      "user_seconds": 19.917119,
+      "sys_seconds": 0.140958,
+      "cpu_seconds": 20.058077,
+      "max_rss_mb": 153.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_grid-d3-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 21.179439,
+      "user_seconds": 20.279453,
+      "sys_seconds": 0.14496,
+      "cpu_seconds": 20.424413,
+      "max_rss_mb": 162.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_grid-d3-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 20399,
+        "seconds": 20.399,
+        "top": [
+          {
+            "function": "G_card_matching_GR::phase_1()",
+            "share": 0.0983
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.0767
+          },
+          {
+            "function": "G_card_matching_GR::find_apHG(leda::node)",
+            "share": 0.0702
+          },
+          {
+            "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long) const",
+            "share": 0.0649
+          },
+          {
+            "function": "std::vector<leda::list<leda::node>, std::allocator<leda::list<leda::node> > >::operator[](unsigned long)",
+            "share": 0.0647
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 20.058077,
+      "speedup": null
+    }
+  }
+}

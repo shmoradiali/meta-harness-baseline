@@ -1,0 +1,52 @@
+{
+  "id": "rand-d3-1e6-1-c1",
+  "problem": "rand-d3-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-fable-heur/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 3.277373,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 4.447727,
+  "cpu_seconds": 3.277373,
+  "max_rss_mb": 84.3,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 309172 edges",
+    "size": 309172,
+    "n": 666667,
+    "m": 1000000
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 3465,
+    "seconds": 3.465,
+    "top": [
+      {
+        "function": "mcm::Matcher::scanForBridges(int)",
+        "share": 0.2768
+      },
+      {
+        "function": "mcm::Matcher::findAp()",
+        "share": 0.2462
+      },
+      {
+        "function": "mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const",
+        "share": 0.2173
+      },
+      {
+        "function": "mcm::Matcher::growthSteps()",
+        "share": 0.1152
+      },
+      {
+        "function": "main",
+        "share": 0.0289
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-fable-heur/rounds/01/evaluation/problem_rand-d3-1e6-1-c1/solver-001"
+}

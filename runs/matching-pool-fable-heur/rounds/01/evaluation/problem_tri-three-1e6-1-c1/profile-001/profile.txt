@@ -1,0 +1,137 @@
+Where solver's time went (gperftools: 117 samples, 0.117 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   17.09%    0.020 s  __nss_database_lookup   ??:?
+   15.38%    0.018 s  main   main.cpp:287
+   10.26%    0.012 s  parseNumber   main.cpp:88
+    9.40%    0.011 s  mcm::Matcher::singleSearch(int)   matching.cpp:954
+    9.40%    0.011 s  _IO_vfprintf   ??:?
+    5.13%    0.006 s  __strtof128_nan   ??:?
+    4.27%    0.005 s  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const   blossom_sets.hpp:69
+    4.27%    0.005 s  std::vector<mcm::Matcher::SearchFrame, std::allocator<mcm::Matcher::SearchFrame> >::push_back(mcm::Matcher::SearchFrame const&)   stl_vector.h:1413
+    3.42%    0.004 s  void std::__new_allocator<int>::construct<int, int>(int*, int&&)   new_allocator.h:203
+    2.56%    0.003 s  mcm::Matcher::Matcher(int, unsigned int const*, int const*)   matching.cpp:33
+    1.71%    0.002 s  parse   main.cpp:109
+    1.71%    0.002 s  __write   ??:?
+    1.71%    0.002 s  void std::_Construct<mcm::HotRecord>(mcm::HotRecord*)   stl_construct.h:133
+    1.71%    0.002 s  void std::_Construct<mcm::ColdRecord>(mcm::ColdRecord*)   stl_construct.h:133
+    0.85%    0.001 s  std::vector<int, std::allocator<int> >::size() const   stl_vector.h:1109
+    0.85%    0.001 s  mcm::ColdRecord* std::__uninitialized_default_n_a<mcm::ColdRecord*, unsigned long, mcm::HugePageAllocator<mcm::ColdRecord> >(mcm::ColdRecord*, unsigned long, mcm::HugePageAllocator<mcm::ColdRecord>&)   stl_uninitialized.h:1039
+    0.85%    0.001 s  int* std::__do_uninit_fill_n<int*, unsigned long, int>(int*, unsigned long, int const&)   stl_uninitialized.h:491
+    0.85%    0.001 s  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::base(int) const   blossom_sets.hpp:79
+    0.85%    0.001 s  __gnu_cxx::__normal_iterator<mcm::Matcher::SearchFrame const*, std::vector<mcm::Matcher::SearchFrame, std::allocator<mcm::Matcher::SearchFrame> > >::__normal_iterator(mcm::Matcher::SearchFrame const* const&)   stl_iterator.h:1059
+    0.85%    0.001 s  void std::__new_allocator<mcm::Matcher::SearchFrame>::construct<mcm::Matcher::SearchFrame, mcm::Matcher::SearchFrame const&>(mcm::Matcher::SearchFrame*, mcm::Matcher::SearchFrame const&)   new_allocator.h:203
+    0.85%    0.001 s  [solver]   ??:0
+    0.85%    0.001 s  mcm::Matcher::useAuthorsHeuristics(std::vector<int, std::allocator<int> > const&, long long, double)   matching.cpp:864
+    0.85%    0.001 s  mcm::Matcher::unite(int, int)   matching.cpp:911
+    0.85%    0.001 s  parse_printf_format   ??:?
+    0.85%    0.001 s  vscanf   ??:?
+    0.85%    0.001 s  __munmap   ??:?
+    0.85%    0.001 s  void std::_Construct<int, int const&>(int*, int const&)   stl_construct.h:133
+    0.85%    0.001 s  read   ??:?
+
+Total time by function (the function and everything it called):
+  100.00%    0.117 s  main   main.cpp:287
+  100.00%    0.117 s  __libc_init_first   ??:?
+  100.00%    0.117 s  __libc_start_main   ??:?
+  100.00%    0.117 s  _start   ??:?
+   23.08%    0.027 s  mcm::Matcher::singleSearch(int)   matching.cpp:954
+   23.08%    0.027 s  mcm::Matcher::finishWithSingleSearches()   matching.cpp:900
+   23.08%    0.027 s  mcm::Matcher::run(long long)   matching.cpp:157
+   18.80%    0.022 s  parse   main.cpp:109
+   17.95%    0.021 s  vscanf   ??:?
+   17.95%    0.021 s  snprintf   ??:?
+   17.09%    0.020 s  __nss_database_lookup   ??:?
+   17.09%    0.020 s  _IO_vfprintf   ??:?
+   11.97%    0.014 s  parseNumber   main.cpp:88
+    9.40%    0.011 s  __gnu_cxx::__enable_if<std::__is_byte<char>::__value&&(std::__are_same<char, char>::__value||std::__memcpyable_integer<char>::__width), void>::__type std::__fill_a1<char, char>(char*, char*, char const&)   stl_algobase.h:949
+    9.40%    0.011 s  void std::__fill_a<char*, char>(char*, char*, char const&)   stl_algobase.h:977
+    9.40%    0.011 s  char* std::__fill_n_a<char*, unsigned long, char>(char*, unsigned long, char const&, std::random_access_iterator_tag)   stl_algobase.h:1154
+    9.40%    0.011 s  char* std::fill_n<char*, unsigned long, char>(char*, unsigned long, char const&)   stl_algobase.h:1184
+    9.40%    0.011 s  char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long>(char*, unsigned long)   stl_uninitialized.h:947
+    9.40%    0.011 s  char* std::__uninitialized_default_n<char*, unsigned long>(char*, unsigned long)   stl_uninitialized.h:998
+    9.40%    0.011 s  char* std::__uninitialized_default_n_a<char*, unsigned long, char>(char*, unsigned long, std::allocator<char>&)   stl_uninitialized.h:1053
+    9.40%    0.011 s  std::vector<char, std::allocator<char> >::_M_default_append(unsigned long)   vector.tcc:862
+    9.40%    0.011 s  std::vector<char, std::allocator<char> >::resize(unsigned long)   stl_vector.h:1136
+    9.40%    0.011 s  readFile   main.cpp:49
+    8.55%    0.010 s  mcm::Matcher::Matcher(int, unsigned int const*, int const*)   matching.cpp:33
+    5.98%    0.007 s  std::vector<mcm::Matcher::SearchFrame, std::allocator<mcm::Matcher::SearchFrame> >::push_back(mcm::Matcher::SearchFrame const&)   stl_vector.h:1413
+    5.13%    0.006 s  __strtof128_nan   ??:?
+    4.27%    0.005 s  int& std::vector<int, std::allocator<int> >::emplace_back<int>(int&&)   vector.tcc:121
+    4.27%    0.005 s  std::vector<int, std::allocator<int> >::push_back(int&&)   stl_vector.h:1424
+    4.27%    0.005 s  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const   blossom_sets.hpp:69
+    4.27%    0.005 s  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::base(int) const   blossom_sets.hpp:79
+    3.42%    0.004 s  void std::__new_allocator<int>::construct<int, int>(int*, int&&)   new_allocator.h:203
+    3.42%    0.004 s  void std::allocator_traits<std::allocator<int> >::construct<int, int>(std::allocator<int>&, int*, int&&)   alloc_traits.h:714
+    2.56%    0.003 s  mcm::ColdRecord* std::__uninitialized_default_n_a<mcm::ColdRecord*, unsigned long, mcm::HugePageAllocator<mcm::ColdRecord> >(mcm::ColdRecord*, unsigned long, mcm::HugePageAllocator<mcm::ColdRecord>&)   stl_uninitialized.h:1039
+    2.56%    0.003 s  std::vector<mcm::ColdRecord, mcm::HugePageAllocator<mcm::ColdRecord> >::_M_default_append(unsigned long)   vector.tcc:862
+    2.56%    0.003 s  std::vector<mcm::ColdRecord, mcm::HugePageAllocator<mcm::ColdRecord> >::resize(unsigned long)   stl_vector.h:1136
+    2.56%    0.003 s  int* std::__do_uninit_fill_n<int*, unsigned long, int>(int*, unsigned long, int const&)   stl_uninitialized.h:491
+    2.56%    0.003 s  int* std::uninitialized_fill_n<int*, unsigned long, int>(int*, unsigned long, int const&)   stl_uninitialized.h:595
+    2.56%    0.003 s  int* std::__uninitialized_fill_n_a<int*, unsigned long, int, int>(int*, unsigned long, int const&, std::allocator<int>&)   stl_uninitialized.h:778
+    2.56%    0.003 s  std::vector<int, std::allocator<int> >::_M_fill_initialize(unsigned long, int const&)   stl_vector.h:1990
+    2.56%    0.003 s  std::vector<int, std::allocator<int> >::vector(unsigned long, int const&, std::allocator<int> const&)   stl_vector.h:592
+
+Self time by source line:
+   17.09%    0.020 s  ??:?  __nss_database_lookup
+    9.40%    0.011 s  ??:?  _IO_vfprintf
+    5.13%    0.006 s  main.cpp:88  parseNumber
+    5.13%    0.006 s  ??:?  __strtof128_nan
+    4.27%    0.005 s  main.cpp:89  parseNumber
+    4.27%    0.005 s  stl_vector.h:1413  std::vector<mcm::Matcher::SearchFrame, std::allocator<mcm::Matcher::SearchFrame> >::push_back(mcm::Matcher::SearchFrame const&)
+    3.42%    0.004 s  new_allocator.h:203  void std::__new_allocator<int>::construct<int, int>(int*, int&&)
+    3.42%    0.004 s  matching.cpp:954  mcm::Matcher::singleSearch(int)
+    2.56%    0.003 s  blossom_sets.hpp:69  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const
+    2.56%    0.003 s  matching.cpp:967  mcm::Matcher::singleSearch(int)
+    1.71%    0.002 s  main.cpp:89  main
+    1.71%    0.002 s  main.cpp:344  main
+    1.71%    0.002 s  ??:?  __write
+    1.71%    0.002 s  main.cpp:432  main
+    1.71%    0.002 s  main.cpp:86  main
+    1.71%    0.002 s  stl_construct.h:133  void std::_Construct<mcm::HotRecord>(mcm::HotRecord*)
+    1.71%    0.002 s  stl_construct.h:133  void std::_Construct<mcm::ColdRecord>(mcm::ColdRecord*)
+    0.85%    0.001 s  main.cpp:109  parse
+    0.85%    0.001 s  main.cpp:85  main
+    0.85%    0.001 s  main.cpp:138  parse
+    0.85%    0.001 s  main.cpp:109  main
+    0.85%    0.001 s  main.cpp:90  parseNumber
+    0.85%    0.001 s  main.cpp:296  main
+    0.85%    0.001 s  main.cpp:310  main
+    0.85%    0.001 s  stl_vector.h:1109  std::vector<int, std::allocator<int> >::size() const
+    0.85%    0.001 s  main.cpp:321  main
+    0.85%    0.001 s  main.cpp:350  main
+    0.85%    0.001 s  main.cpp:351  main
+    0.85%    0.001 s  main.cpp:181  main
+    0.85%    0.001 s  stl_uninitialized.h:1039  mcm::ColdRecord* std::__uninitialized_default_n_a<mcm::ColdRecord*, unsigned long, mcm::HugePageAllocator<mcm::ColdRecord> >(mcm::ColdRecord*, unsigned long, mcm::HugePageAllocator<mcm::ColdRecord>&)
+    0.85%    0.001 s  stl_uninitialized.h:491  int* std::__do_uninit_fill_n<int*, unsigned long, int>(int*, unsigned long, int const&)
+    0.85%    0.001 s  matching.cpp:989  mcm::Matcher::singleSearch(int)
+    0.85%    0.001 s  blossom_sets.hpp:79  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::base(int) const
+    0.85%    0.001 s  matching.cpp:1001  mcm::Matcher::singleSearch(int)
+    0.85%    0.001 s  stl_iterator.h:1059  __gnu_cxx::__normal_iterator<mcm::Matcher::SearchFrame const*, std::vector<mcm::Matcher::SearchFrame, std::allocator<mcm::Matcher::SearchFrame> > >::__normal_iterator(mcm::Matcher::SearchFrame const* const&)
+    0.85%    0.001 s  matching.cpp:961  mcm::Matcher::singleSearch(int)
+    0.85%    0.001 s  new_allocator.h:203  void std::__new_allocator<mcm::Matcher::SearchFrame>::construct<mcm::Matcher::SearchFrame, mcm::Matcher::SearchFrame const&>(mcm::Matcher::SearchFrame*, mcm::Matcher::SearchFrame const&)
+    0.85%    0.001 s  main.cpp:367  main
+    0.85%    0.001 s  main.cpp:433  main
+    0.85%    0.001 s  matching.cpp:40  mcm::Matcher::Matcher(int, unsigned int const*, int const*)
+
+Call paths (outermost first):
+   10.26%  main > parse > parseNumber > parseNumber
+    9.40%  main
+    9.40%  main > mcm::Matcher::run > mcm::Matcher::finishWithSingleSearches > mcm::Matcher::singleSearch
+    9.40%  main > snprintf > vscanf > _IO_vfprintf
+    9.40%  char* std::__uninitialized_default_n<char*, unsigned long> > char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long> > char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long> > char* std::fill_n<char*, unsigned long, char> > char* std::__fill_n_a<char*, unsigned long, char> > void std::__fill_a<char*, char> > __gnu_cxx::__enable_if<std::__is_byte<char>::__value&&(std::__are_same<char, char>::__value||std::__memcpyable_integer<char>::__width), void>::__type std::__fill_a1<char, char> > __nss_database_lookup
+    5.13%  main > snprintf > vscanf > _IO_vfprintf > __strtof128_nan
+    4.27%  main > mcm::Matcher::run > mcm::Matcher::finishWithSingleSearches > mcm::Matcher::singleSearch > std::vector<mcm::Matcher::SearchFrame, std::allocator<mcm::Matcher::SearchFrame> >::push_back
+    3.42%  main > mcm::Matcher::run > mcm::Matcher::finishWithSingleSearches > mcm::Matcher::singleSearch > mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::base > mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find
+    2.56%  main > parse > std::vector<int, std::allocator<int> >::push_back > int& std::vector<int, std::allocator<int> >::emplace_back<int> > void std::allocator_traits<std::allocator<int> >::construct<int, int> > void std::__new_allocator<int>::construct<int, int>
+    2.56%  main > parse > main
+    2.56%  main > mcm::Matcher::Matcher
+    1.71%  main > parse
+    1.71%  main > parse > parseNumber > main
+    1.71%  main > main
+    1.71%  main > mcm::Matcher::Matcher > std::vector<mcm::HotRecord, mcm::HugePageAllocator<mcm::HotRecord> >::resize > std::vector<mcm::HotRecord, mcm::HugePageAllocator<mcm::HotRecord> >::_M_default_append > mcm::HotRecord* std::__uninitialized_default_n_a<mcm::HotRecord*, unsigned long, mcm::HugePageAllocator<mcm::HotRecord> > > std::enable_if<__can_construct<mcm::HugePageAllocator<mcm::HotRecord>, mcm::HotRecord>, void>::type std::allocator_traits<mcm::HugePageAllocator<mcm::HotRecord> >::construct<mcm::HotRecord> > void std::_Construct<mcm::HotRecord>
+    1.71%  main > mcm::Matcher::Matcher > std::vector<mcm::ColdRecord, mcm::HugePageAllocator<mcm::ColdRecord> >::resize > std::vector<mcm::ColdRecord, mcm::HugePageAllocator<mcm::ColdRecord> >::_M_default_append > mcm::ColdRecord* std::__uninitialized_default_n_a<mcm::ColdRecord*, unsigned long, mcm::HugePageAllocator<mcm::ColdRecord> > > std::enable_if<__can_construct<mcm::HugePageAllocator<mcm::ColdRecord>, mcm::ColdRecord>, void>::type std::allocator_traits<mcm::HugePageAllocator<mcm::ColdRecord> >::construct<mcm::ColdRecord> > void std::_Construct<mcm::ColdRecord>
+    0.85%  main > std::vector<int, std::allocator<int> >::size
+    0.85%  main > std::vector<int, std::allocator<int> >::push_back > int& std::vector<int, std::allocator<int> >::emplace_back<int> > void std::allocator_traits<std::allocator<int> >::construct<int, int> > void std::__new_allocator<int>::construct<int, int>
+    0.85%  main > mcm::Matcher::Matcher > std::vector<mcm::ColdRecord, mcm::HugePageAllocator<mcm::ColdRecord> >::resize > std::vector<mcm::ColdRecord, mcm::HugePageAllocator<mcm::ColdRecord> >::_M_default_append > mcm::ColdRecord* std::__uninitialized_default_n_a<mcm::ColdRecord*, unsigned long, mcm::HugePageAllocator<mcm::ColdRecord> >
+    0.85%  mcm::Matcher::Matcher > std::vector<int, std::allocator<int> >::assign > std::vector<int, std::allocator<int> >::_M_fill_assign > std::vector<int, std::allocator<int> >::vector > std::vector<int, std::allocator<int> >::_M_fill_initialize > int* std::__uninitialized_fill_n_a<int*, unsigned long, int, int> > int* std::uninitialized_fill_n<int*, unsigned long, int> > int* std::__do_uninit_fill_n<int*, unsigned long, int>

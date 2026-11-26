@@ -1,0 +1,82 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 1,
+  "self": [
+    {
+      "function": "run(int, char**)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:32"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:32"
+    },
+    {
+      "function": "sys3",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:38"
+    },
+    {
+      "function": "write_output",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:510"
+    },
+    {
+      "function": "run",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "solver.cpp:739"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "lines": [
+    {
+      "line": "solver.cpp:32  run(int, char**)",
+      "samples": 1,
+      "share": 1.0,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > write_output > sys3 > run",
+      "samples": 1,
+      "share": 1.0
+    }
+  ],
+  "seconds": 0.001,
+  "sample_seconds": 0.001
+}

@@ -1,0 +1,5 @@
+Round 3 is ready: [source](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/main.cpp) and [rationale](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md).
+
+- Added BFS-seeded repair, radix Dijkstra, and late SCC rescue.
+- Clean build; 3,357 checker runs and boundary tests passed.
+- Local mixed benchmark: **1.39× faster than round 2**, not an official score.

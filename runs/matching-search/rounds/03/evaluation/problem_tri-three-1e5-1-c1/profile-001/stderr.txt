@@ -1,0 +1,2 @@
+n 50001 m 99999 rule1 0 kernel 50001 k2 0 k3 6 k4 49995 greedy 25000 stranded 1 rescued 0 looks 19 roots 1 aug 0 blossoms 0 scans 0 killed 0 grafts 0 rounds 0 plan 1 | kticks: map 537 parse 5369 count 2548 fill 1577 greedy 4215 forest 114 write 2734 total 17097
+PROFILE: interrupts/evictions/bytes = 6/0/384

@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "tri-one-1e4-1-c1",
+  "started": "2026-11-25T18:14:26+01:00",
+  "ended": "2026-11-25T18:14:26+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 3750 edges",
+        "size": 3750,
+        "n": 7500,
+        "m": 9999
+      },
+      "seconds": 0.016377,
+      "user_seconds": 0.005937,
+      "sys_seconds": 0.007916,
+      "cpu_seconds": 0.013853,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_tri-one-1e4-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.030093,
+      "user_seconds": 0.010846,
+      "sys_seconds": 0.013804,
+      "cpu_seconds": 0.02465,
+      "max_rss_mb": 13.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_tri-one-1e4-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 7,
+        "seconds": 0.007,
+        "top": [
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.2857
+          },
+          {
+            "function": "std::__detail::_List_node_base::_M_unhook()",
+            "share": 0.1429
+          },
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+            "share": 0.1429
+          },
+          {
+            "function": "std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()",
+            "share": 0.1429
+          },
+          {
+            "function": "void std::__fill_a1<LABEL*, LABEL>(LABEL*, LABEL*, LABEL const&)",
+            "share": 0.1429
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.013853,
+      "speedup": null
+    }
+  }
+}

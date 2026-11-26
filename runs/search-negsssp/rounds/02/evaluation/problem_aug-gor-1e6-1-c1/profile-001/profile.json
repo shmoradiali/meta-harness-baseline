@@ -1,0 +1,845 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 241,
+  "self": [
+    {
+      "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+      "samples": 49,
+      "share": 0.2033,
+      "seconds": 0.049,
+      "where": "dag_potential.h:64"
+    },
+    {
+      "function": "Graph::Graph(char const*)",
+      "samples": 32,
+      "share": 0.1328,
+      "seconds": 0.032,
+      "where": "main.cpp:108"
+    },
+    {
+      "function": "potential_dijkstra",
+      "samples": 25,
+      "share": 0.1037,
+      "seconds": 0.025,
+      "where": "main.cpp:271"
+    },
+    {
+      "function": "Natural::append_digit(unsigned int)",
+      "samples": 24,
+      "share": 0.0996,
+      "seconds": 0.024,
+      "where": "natural.h:61"
+    },
+    {
+      "function": "main",
+      "samples": 19,
+      "share": 0.0788,
+      "seconds": 0.019,
+      "where": "main.cpp:412"
+    },
+    {
+      "function": "Input::natural()",
+      "samples": 15,
+      "share": 0.0622,
+      "seconds": 0.015,
+      "where": "main.cpp:42"
+    },
+    {
+      "function": "MinHeap<__int128>::less(unsigned long, unsigned long) const",
+      "samples": 15,
+      "share": 0.0622,
+      "seconds": 0.015,
+      "where": "main.cpp:203"
+    },
+    {
+      "function": "Input::length()",
+      "samples": 9,
+      "share": 0.0373,
+      "seconds": 0.009,
+      "where": "main.cpp:54"
+    },
+    {
+      "function": "Input::space()",
+      "samples": 9,
+      "share": 0.0373,
+      "seconds": 0.009,
+      "where": "main.cpp:36"
+    },
+    {
+      "function": "long const& std::max<long>(long const&, long const&)",
+      "samples": 6,
+      "share": 0.0249,
+      "seconds": 0.006,
+      "where": "stl_algobase.h:261"
+    },
+    {
+      "function": "void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)",
+      "samples": 5,
+      "share": 0.0207,
+      "seconds": 0.005,
+      "where": "stl_algobase.h:923"
+    },
+    {
+      "function": "MinHeap<__int128>::pop()",
+      "samples": 5,
+      "share": 0.0207,
+      "seconds": 0.005,
+      "where": "main.cpp:216"
+    },
+    {
+      "function": "Output::integer(__int128)",
+      "samples": 4,
+      "share": 0.0166,
+      "seconds": 0.004,
+      "where": "main.cpp:159"
+    },
+    {
+      "function": "Natural::compare(Natural const&, Natural const&)",
+      "samples": 3,
+      "share": 0.0124,
+      "seconds": 0.003,
+      "where": "natural.h:31"
+    },
+    {
+      "function": "__munmap",
+      "samples": 3,
+      "share": 0.0124,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "Natural::limb_count() const",
+      "samples": 2,
+      "share": 0.0083,
+      "seconds": 0.002,
+      "where": "natural.h:18"
+    },
+    {
+      "function": "_ZSt12construct_atI9StoredRawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_",
+      "samples": 2,
+      "share": 0.0083,
+      "seconds": 0.002,
+      "where": "stl_construct.h:110"
+    },
+    {
+      "function": "std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long) const",
+      "samples": 2,
+      "share": 0.0083,
+      "seconds": 0.002,
+      "where": "stl_vector.h:1273"
+    },
+    {
+      "function": "__gnu_cxx::__normal_iterator<unsigned long const*, std::vector<unsigned long, std::allocator<unsigned long> > >::__normal_iterator(unsigned long const* const&)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001,
+      "where": "stl_iterator.h:1059"
+    },
+    {
+      "function": "StoredRaw& std::vector<StoredRaw, std::allocator<StoredRaw> >::emplace_back<StoredRaw>(StoredRaw&&)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001,
+      "where": "vector.tcc:123"
+    },
+    {
+      "function": "std::_Vector_base<unsigned long, std::allocator<unsigned long> >::_M_deallocate(unsigned long*, unsigned long)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001,
+      "where": "stl_vector.h:397"
+    },
+    {
+      "function": "operator>(Natural const&, Natural const&)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001,
+      "where": "natural.h:113"
+    },
+    {
+      "function": "_ZSt12construct_atImJRKmEQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S2_pispcl7declvalIT0_EEEEEPS2_S5_DpOS4_",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001,
+      "where": "stl_construct.h:110"
+    },
+    {
+      "function": "std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "void std::__fill_a1<__int128*, __int128>(__int128*, __int128*, __int128 const&)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001,
+      "where": "stl_algobase.h:923"
+    },
+    {
+      "function": "std::vector<unsigned long, std::allocator<unsigned long> >::push_back(unsigned long const&)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1411"
+    },
+    {
+      "function": "MinHeap<__int128>::update(unsigned long)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001,
+      "where": "main.cpp:208"
+    },
+    {
+      "function": "std::vector<__int128, std::allocator<__int128> >::operator[](unsigned long)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "__nss_database_lookup",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "void std::_Construct<__int128, __int128 const&>(__int128*, __int128 const&)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001,
+      "where": "stl_construct.h:133"
+    }
+  ],
+  "total": [
+    {
+      "function": "main",
+      "samples": 241,
+      "share": 1.0,
+      "seconds": 0.241,
+      "where": "main.cpp:412"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 241,
+      "share": 1.0,
+      "seconds": 0.241,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 241,
+      "share": 1.0,
+      "seconds": 0.241,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 241,
+      "share": 1.0,
+      "seconds": 0.241,
+      "where": "??:?"
+    },
+    {
+      "function": "Graph::Graph(char const*)",
+      "samples": 106,
+      "share": 0.4398,
+      "seconds": 0.106,
+      "where": "main.cpp:108"
+    },
+    {
+      "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+      "samples": 57,
+      "share": 0.2365,
+      "seconds": 0.057,
+      "where": "dag_potential.h:64"
+    },
+    {
+      "function": "potential_dijkstra",
+      "samples": 50,
+      "share": 0.2075,
+      "seconds": 0.05,
+      "where": "main.cpp:271"
+    },
+    {
+      "function": "Input::natural()",
+      "samples": 45,
+      "share": 0.1867,
+      "seconds": 0.045,
+      "where": "main.cpp:42"
+    },
+    {
+      "function": "Natural::append_digit(unsigned int)",
+      "samples": 25,
+      "share": 0.1037,
+      "seconds": 0.025,
+      "where": "natural.h:61"
+    },
+    {
+      "function": "MinHeap<__int128>::pop()",
+      "samples": 18,
+      "share": 0.0747,
+      "seconds": 0.018,
+      "where": "main.cpp:216"
+    },
+    {
+      "function": "MinHeap<__int128>::less(unsigned long, unsigned long) const",
+      "samples": 15,
+      "share": 0.0622,
+      "seconds": 0.015,
+      "where": "main.cpp:203"
+    },
+    {
+      "function": "Input::length()",
+      "samples": 13,
+      "share": 0.0539,
+      "seconds": 0.013,
+      "where": "main.cpp:54"
+    },
+    {
+      "function": "Input::space()",
+      "samples": 9,
+      "share": 0.0373,
+      "seconds": 0.009,
+      "where": "main.cpp:36"
+    },
+    {
+      "function": "operator>(Natural const&, Natural const&)",
+      "samples": 6,
+      "share": 0.0249,
+      "seconds": 0.006,
+      "where": "natural.h:113"
+    },
+    {
+      "function": "long const& std::max<long>(long const&, long const&)",
+      "samples": 6,
+      "share": 0.0249,
+      "seconds": 0.006,
+      "where": "stl_algobase.h:261"
+    },
+    {
+      "function": "Natural::compare(Natural const&, Natural const&)",
+      "samples": 5,
+      "share": 0.0207,
+      "seconds": 0.005,
+      "where": "natural.h:31"
+    },
+    {
+      "function": "void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)",
+      "samples": 5,
+      "share": 0.0207,
+      "seconds": 0.005,
+      "where": "stl_algobase.h:923"
+    },
+    {
+      "function": "void std::__fill_a<Arc*, Arc>(Arc*, Arc*, Arc const&)",
+      "samples": 5,
+      "share": 0.0207,
+      "seconds": 0.005,
+      "where": "stl_algobase.h:977"
+    },
+    {
+      "function": "Arc* std::__fill_n_a<Arc*, unsigned long, Arc>(Arc*, unsigned long, Arc const&, std::random_access_iterator_tag)",
+      "samples": 5,
+      "share": 0.0207,
+      "seconds": 0.005,
+      "where": "stl_algobase.h:1154"
+    },
+    {
+      "function": "Arc* std::fill_n<Arc*, unsigned long, Arc>(Arc*, unsigned long, Arc const&)",
+      "samples": 5,
+      "share": 0.0207,
+      "seconds": 0.005,
+      "where": "stl_algobase.h:1184"
+    },
+    {
+      "function": "Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long>(Arc*, unsigned long)",
+      "samples": 5,
+      "share": 0.0207,
+      "seconds": 0.005,
+      "where": "stl_uninitialized.h:947"
+    },
+    {
+      "function": "Arc* std::__uninitialized_default_n<Arc*, unsigned long>(Arc*, unsigned long)",
+      "samples": 5,
+      "share": 0.0207,
+      "seconds": 0.005,
+      "where": "stl_uninitialized.h:998"
+    },
+    {
+      "function": "Arc* std::__uninitialized_default_n_a<Arc*, unsigned long, Arc>(Arc*, unsigned long, std::allocator<Arc>&)",
+      "samples": 5,
+      "share": 0.0207,
+      "seconds": 0.005,
+      "where": "stl_uninitialized.h:1053"
+    },
+    {
+      "function": "std::vector<Arc, std::allocator<Arc> >::_M_default_append(unsigned long)",
+      "samples": 5,
+      "share": 0.0207,
+      "seconds": 0.005,
+      "where": "vector.tcc:862"
+    },
+    {
+      "function": "std::vector<Arc, std::allocator<Arc> >::resize(unsigned long)",
+      "samples": 5,
+      "share": 0.0207,
+      "seconds": 0.005,
+      "where": "stl_vector.h:1136"
+    },
+    {
+      "function": "Output::integer(__int128)",
+      "samples": 4,
+      "share": 0.0166,
+      "seconds": 0.004,
+      "where": "main.cpp:159"
+    },
+    {
+      "function": "Output::distances(Graph const&, std::vector<__int128, std::allocator<__int128> > const&)",
+      "samples": 4,
+      "share": 0.0166,
+      "seconds": 0.004,
+      "where": "main.cpp:184"
+    },
+    {
+      "function": "StoredRaw& std::vector<StoredRaw, std::allocator<StoredRaw> >::emplace_back<StoredRaw>(StoredRaw&&)",
+      "samples": 3,
+      "share": 0.0124,
+      "seconds": 0.003,
+      "where": "vector.tcc:123"
+    },
+    {
+      "function": "std::vector<StoredRaw, std::allocator<StoredRaw> >::push_back(StoredRaw&&)",
+      "samples": 3,
+      "share": 0.0124,
+      "seconds": 0.003,
+      "where": "stl_vector.h:1424"
+    },
+    {
+      "function": "MinHeap<__int128>::update(unsigned long)",
+      "samples": 3,
+      "share": 0.0124,
+      "seconds": 0.003,
+      "where": "main.cpp:208"
+    },
+    {
+      "function": "__munmap",
+      "samples": 3,
+      "share": 0.0124,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_free",
+      "samples": 3,
+      "share": 0.0124,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "Natural::limb_count() const",
+      "samples": 2,
+      "share": 0.0083,
+      "seconds": 0.002,
+      "where": "natural.h:18"
+    },
+    {
+      "function": "_ZSt12construct_atI9StoredRawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_",
+      "samples": 2,
+      "share": 0.0083,
+      "seconds": 0.002,
+      "where": "stl_construct.h:110"
+    },
+    {
+      "function": "void std::allocator_traits<std::allocator<StoredRaw> >::construct<StoredRaw, StoredRaw>(std::allocator<StoredRaw>&, StoredRaw*, StoredRaw&&)",
+      "samples": 2,
+      "share": 0.0083,
+      "seconds": 0.002,
+      "where": "alloc_traits.h:716"
+    },
+    {
+      "function": "std::vector<unsigned long, std::allocator<unsigned long> >::push_back(unsigned long const&)",
+      "samples": 2,
+      "share": 0.0083,
+      "seconds": 0.002,
+      "where": "stl_vector.h:1411"
+    },
+    {
+      "function": "std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long) const",
+      "samples": 2,
+      "share": 0.0083,
+      "seconds": 0.002,
+      "where": "stl_vector.h:1273"
+    },
+    {
+      "function": "__gnu_cxx::__normal_iterator<unsigned long const*, std::vector<unsigned long, std::allocator<unsigned long> > >::__normal_iterator(unsigned long const* const&)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001,
+      "where": "stl_iterator.h:1059"
+    },
+    {
+      "function": "std::vector<unsigned long, std::allocator<unsigned long> >::begin() const",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001,
+      "where": "stl_vector.h:999"
+    },
+    {
+      "function": "std::vector<unsigned long, std::allocator<unsigned long> >::empty() const",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1214"
+    }
+  ],
+  "lines": [
+    {
+      "line": "dag_potential.h:64  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+      "samples": 18,
+      "share": 0.0747,
+      "seconds": 0.018
+    },
+    {
+      "line": "main.cpp:143  Graph::Graph(char const*)",
+      "samples": 17,
+      "share": 0.0705,
+      "seconds": 0.017
+    },
+    {
+      "line": "main.cpp:427  main",
+      "samples": 16,
+      "share": 0.0664,
+      "seconds": 0.016
+    },
+    {
+      "line": "main.cpp:203  MinHeap<__int128>::less(unsigned long, unsigned long) const",
+      "samples": 15,
+      "share": 0.0622,
+      "seconds": 0.015
+    },
+    {
+      "line": "main.cpp:278  potential_dijkstra",
+      "samples": 12,
+      "share": 0.0498,
+      "seconds": 0.012
+    },
+    {
+      "line": "main.cpp:277  potential_dijkstra",
+      "samples": 12,
+      "share": 0.0498,
+      "seconds": 0.012
+    },
+    {
+      "line": "dag_potential.h:57  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+      "samples": 12,
+      "share": 0.0498,
+      "seconds": 0.012
+    },
+    {
+      "line": "natural.h:54  Natural::append_digit(unsigned int)",
+      "samples": 9,
+      "share": 0.0373,
+      "seconds": 0.009
+    },
+    {
+      "line": "main.cpp:108  Graph::Graph(char const*)",
+      "samples": 9,
+      "share": 0.0373,
+      "seconds": 0.009
+    },
+    {
+      "line": "main.cpp:36  Input::space()",
+      "samples": 9,
+      "share": 0.0373,
+      "seconds": 0.009
+    },
+    {
+      "line": "dag_potential.h:100  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+      "samples": 8,
+      "share": 0.0332,
+      "seconds": 0.008
+    },
+    {
+      "line": "natural.h:55  Natural::append_digit(unsigned int)",
+      "samples": 7,
+      "share": 0.029,
+      "seconds": 0.007
+    },
+    {
+      "line": "main.cpp:40  Input::natural()",
+      "samples": 6,
+      "share": 0.0249,
+      "seconds": 0.006
+    },
+    {
+      "line": "stl_algobase.h:261  long const& std::max<long>(long const&, long const&)",
+      "samples": 6,
+      "share": 0.0249,
+      "seconds": 0.006
+    },
+    {
+      "line": "main.cpp:140  Graph::Graph(char const*)",
+      "samples": 5,
+      "share": 0.0207,
+      "seconds": 0.005
+    },
+    {
+      "line": "stl_algobase.h:923  void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)",
+      "samples": 5,
+      "share": 0.0207,
+      "seconds": 0.005
+    },
+    {
+      "line": "main.cpp:54  Input::length()",
+      "samples": 4,
+      "share": 0.0166,
+      "seconds": 0.004
+    },
+    {
+      "line": "main.cpp:41  Input::natural()",
+      "samples": 4,
+      "share": 0.0166,
+      "seconds": 0.004
+    },
+    {
+      "line": "natural.h:56  Natural::append_digit(unsigned int)",
+      "samples": 4,
+      "share": 0.0166,
+      "seconds": 0.004
+    },
+    {
+      "line": "main.cpp:52  Input::length()",
+      "samples": 4,
+      "share": 0.0166,
+      "seconds": 0.004
+    },
+    {
+      "line": "dag_potential.h:69  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+      "samples": 4,
+      "share": 0.0166,
+      "seconds": 0.004
+    },
+    {
+      "line": "dag_potential.h:55  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+      "samples": 4,
+      "share": 0.0166,
+      "seconds": 0.004
+    },
+    {
+      "line": "main.cpp:159  Output::integer(__int128)",
+      "samples": 4,
+      "share": 0.0166,
+      "seconds": 0.004
+    },
+    {
+      "line": "natural.h:57  Natural::append_digit(unsigned int)",
+      "samples": 3,
+      "share": 0.0124,
+      "seconds": 0.003
+    },
+    {
+      "line": "??:?  __munmap",
+      "samples": 3,
+      "share": 0.0124,
+      "seconds": 0.003
+    },
+    {
+      "line": "main.cpp:37  Input::natural()",
+      "samples": 2,
+      "share": 0.0083,
+      "seconds": 0.002
+    },
+    {
+      "line": "natural.h:18  Natural::limb_count() const",
+      "samples": 2,
+      "share": 0.0083,
+      "seconds": 0.002
+    },
+    {
+      "line": "natural.h:38  Natural::compare(Natural const&, Natural const&)",
+      "samples": 2,
+      "share": 0.0083,
+      "seconds": 0.002
+    },
+    {
+      "line": "main.cpp:38  Input::natural()",
+      "samples": 2,
+      "share": 0.0083,
+      "seconds": 0.002
+    },
+    {
+      "line": "stl_construct.h:110  _ZSt12construct_atI9StoredRawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_",
+      "samples": 2,
+      "share": 0.0083,
+      "seconds": 0.002
+    },
+    {
+      "line": "main.cpp:216  MinHeap<__int128>::pop()",
+      "samples": 2,
+      "share": 0.0083,
+      "seconds": 0.002
+    },
+    {
+      "line": "stl_vector.h:1273  std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long) const",
+      "samples": 2,
+      "share": 0.0083,
+      "seconds": 0.002
+    },
+    {
+      "line": "main.cpp:218  MinHeap<__int128>::pop()",
+      "samples": 2,
+      "share": 0.0083,
+      "seconds": 0.002
+    },
+    {
+      "line": "natural.h:61  Natural::append_digit(unsigned int)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001
+    },
+    {
+      "line": "stl_iterator.h:1059  __gnu_cxx::__normal_iterator<unsigned long const*, std::vector<unsigned long, std::allocator<unsigned long> > >::__normal_iterator(unsigned long const* const&)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001
+    },
+    {
+      "line": "main.cpp:46  Input::natural()",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001
+    },
+    {
+      "line": "vector.tcc:123  StoredRaw& std::vector<StoredRaw, std::allocator<StoredRaw> >::emplace_back<StoredRaw>(StoredRaw&&)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001
+    },
+    {
+      "line": "natural.h:30  Natural::compare(Natural const&, Natural const&)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001
+    },
+    {
+      "line": "stl_vector.h:397  std::_Vector_base<unsigned long, std::allocator<unsigned long> >::_M_deallocate(unsigned long*, unsigned long)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001
+    },
+    {
+      "line": "main.cpp:90  Graph::Graph(char const*)",
+      "samples": 1,
+      "share": 0.0041,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "main > bool certified_dag_potential<Graph>",
+      "samples": 49,
+      "share": 0.2033
+    },
+    {
+      "path": "main > Graph::Graph",
+      "samples": 32,
+      "share": 0.1328
+    },
+    {
+      "path": "main > potential_dijkstra",
+      "samples": 25,
+      "share": 0.1037
+    },
+    {
+      "path": "main > Graph::Graph > Input::natural > Natural::append_digit > Natural::append_digit",
+      "samples": 20,
+      "share": 0.083
+    },
+    {
+      "path": "main",
+      "samples": 18,
+      "share": 0.0747
+    },
+    {
+      "path": "main > Graph::Graph > Input::natural",
+      "samples": 15,
+      "share": 0.0622
+    },
+    {
+      "path": "main > potential_dijkstra > MinHeap<__int128>::pop > MinHeap<__int128>::less",
+      "samples": 13,
+      "share": 0.0539
+    },
+    {
+      "path": "main > Graph::Graph > Input::length",
+      "samples": 9,
+      "share": 0.0373
+    },
+    {
+      "path": "main > bool certified_dag_potential<Graph> > long const& std::max<long>",
+      "samples": 6,
+      "share": 0.0249
+    },
+    {
+      "path": "main > Graph::Graph > Input::natural > Input::space",
+      "samples": 5,
+      "share": 0.0207
+    },
+    {
+      "path": "Arc* std::__uninitialized_default_n_a<Arc*, unsigned long, Arc> > Arc* std::__uninitialized_default_n<Arc*, unsigned long> > Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long> > Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long> > Arc* std::fill_n<Arc*, unsigned long, Arc> > Arc* std::__fill_n_a<Arc*, unsigned long, Arc> > void std::__fill_a<Arc*, Arc> > void std::__fill_a1<Arc*, Arc>",
+      "samples": 5,
+      "share": 0.0207
+    },
+    {
+      "path": "main > potential_dijkstra > MinHeap<__int128>::pop",
+      "samples": 5,
+      "share": 0.0207
+    },
+    {
+      "path": "main > Graph::Graph > Input::natural > Natural::append_digit",
+      "samples": 4,
+      "share": 0.0166
+    },
+    {
+      "path": "main > Graph::Graph > Input::length > Input::space",
+      "samples": 4,
+      "share": 0.0166
+    },
+    {
+      "path": "main > Output::distances > Output::integer",
+      "samples": 4,
+      "share": 0.0166
+    },
+    {
+      "path": "main > Graph::Graph > operator>(Natural const&, Natural const&) > Natural::compare",
+      "samples": 3,
+      "share": 0.0124
+    },
+    {
+      "path": "main > Graph::Graph > operator>(Natural const&, Natural const&) > Natural::compare > Natural::limb_count",
+      "samples": 2,
+      "share": 0.0083
+    },
+    {
+      "path": "main > Graph::Graph > std::vector<StoredRaw, std::allocator<StoredRaw> >::push_back > StoredRaw& std::vector<StoredRaw, std::allocator<StoredRaw> >::emplace_back<StoredRaw> > void std::allocator_traits<std::allocator<StoredRaw> >::construct<StoredRaw, StoredRaw> > _ZSt12construct_atI9StoredRawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_",
+      "samples": 2,
+      "share": 0.0083
+    },
+    {
+      "path": "main > potential_dijkstra > std::vector<unsigned long, std::allocator<unsigned long> >::operator[]",
+      "samples": 2,
+      "share": 0.0083
+    },
+    {
+      "path": "main > potential_dijkstra > MinHeap<__int128>::update > MinHeap<__int128>::less",
+      "samples": 2,
+      "share": 0.0083
+    }
+  ],
+  "seconds": 0.241,
+  "sample_seconds": 0.001
+}

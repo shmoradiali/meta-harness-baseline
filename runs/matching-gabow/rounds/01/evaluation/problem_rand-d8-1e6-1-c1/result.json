@@ -1,0 +1,52 @@
+{
+  "id": "rand-d8-1e6-1-c1",
+  "problem": "rand-d8-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 2.109903,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 2.286749,
+  "cpu_seconds": 2.109903,
+  "max_rss_mb": 112.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 124958 edges",
+    "size": 124958,
+    "n": 250000,
+    "m": 1000000
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 2073,
+    "seconds": 2.073,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.15
+      },
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.0902
+      },
+      {
+        "function": "G_card_matching::phase_1()",
+        "share": 0.0888
+      },
+      {
+        "function": "leda::graph::target(leda::edge) const",
+        "share": 0.0873
+      },
+      {
+        "function": "G_card_matching::d(leda::node const&)",
+        "share": 0.0622
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/evaluation/problem_rand-d8-1e6-1-c1/solver-001"
+}

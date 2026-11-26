@@ -1,0 +1,25 @@
+{
+  "id": "grid-d3-1e6-1-c3",
+  "problem": "grid-d3-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-fable-heur/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 6.751299,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 9.202211,
+  "cpu_seconds": 6.751299,
+  "max_rss_mb": 81.4,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 330720 edges",
+    "size": 330720,
+    "n": 665856,
+    "m": 998433
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-fable-heur/rounds/01/evaluation/problem_grid-d3-1e6-1-c3/solver-001"
+}

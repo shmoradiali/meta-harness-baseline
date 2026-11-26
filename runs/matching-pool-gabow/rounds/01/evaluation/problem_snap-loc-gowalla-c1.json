@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-loc-gowalla-c1",
+  "started": "2026-11-25T18:25:42+01:00",
+  "ended": "2026-11-25T18:26:00+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 81404 edges",
+        "size": 81404,
+        "n": 196591,
+        "m": 950327
+      },
+      "seconds": 8.238376,
+      "user_seconds": 8.180967,
+      "sys_seconds": 0.053993,
+      "cpu_seconds": 8.23496,
+      "max_rss_mb": 79.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_snap-loc-gowalla-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 9.035315,
+      "user_seconds": 8.394264,
+      "sys_seconds": 0.064994,
+      "cpu_seconds": 8.459258,
+      "max_rss_mb": 88.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_snap-loc-gowalla-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 8438,
+        "seconds": 8.438,
+        "top": [
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.1273
+          },
+          {
+            "function": "G_card_matching::phase_1()",
+            "share": 0.1108
+          },
+          {
+            "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+            "share": 0.0622
+          },
+          {
+            "function": "G_card_matching::d(leda::node const&)",
+            "share": 0.0519
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.0497
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 8.23496,
+      "speedup": null
+    }
+  }
+}

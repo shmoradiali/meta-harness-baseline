@@ -1,0 +1,80 @@
+{
+  "status": "done",
+  "id": "tri-one-1e4-1-c1",
+  "started": "2026-11-25T18:10:09+01:00",
+  "ended": "2026-11-25T18:10:09+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 3750 edges",
+        "size": 3750,
+        "n": 7500,
+        "m": 9999
+      },
+      "seconds": 0.027325,
+      "user_seconds": 0.006123,
+      "sys_seconds": 0.01837,
+      "cpu_seconds": 0.024493,
+      "max_rss_mb": 19.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_tri-one-1e4-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.036833,
+      "user_seconds": 0.00508,
+      "sys_seconds": 0.027433,
+      "cpu_seconds": 0.032513,
+      "max_rss_mb": 28.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_tri-one-1e4-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 16,
+        "seconds": 0.016,
+        "top": [
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.875
+          },
+          {
+            "function": "mcm::Matcher::growthSteps()",
+            "share": 0.0625
+          },
+          {
+            "function": "__munmap",
+            "share": 0.0625
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.024493,
+      "speedup": null
+    }
+  }
+}

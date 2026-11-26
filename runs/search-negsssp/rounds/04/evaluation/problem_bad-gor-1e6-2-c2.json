@@ -1,0 +1,45 @@
+{
+  "status": "done",
+  "id": "bad-gor-1e6-2-c2",
+  "started": "2026-10-31T23:22:00+01:00",
+  "ended": "2026-10-31T23:22:00+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 666667,
+        "m": 999998,
+        "reachable": 666667
+      },
+      "seconds": 0.183917,
+      "user_seconds": 0.157536,
+      "sys_seconds": 0.019064,
+      "cpu_seconds": 0.1766,
+      "max_rss_mb": 32.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/04/evaluation/problem_bad-gor-1e6-2-c2/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.1766,
+      "speedup": 1.551528878822197
+    }
+  }
+}

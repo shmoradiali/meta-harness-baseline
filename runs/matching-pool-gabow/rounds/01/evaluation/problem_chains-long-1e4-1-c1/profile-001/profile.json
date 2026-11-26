@@ -1,0 +1,393 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 14,
+  "self": [
+    {
+      "function": "leda::node_partition::root(int)",
+      "samples": 5,
+      "share": 0.3571,
+      "seconds": 0.005,
+      "where": "leda_shim.h:275"
+    },
+    {
+      "function": "leda::node_partition::node_partition(leda::graph const&)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "leda_shim.h:248"
+    },
+    {
+      "function": "leda::array<leda::list<leda::edge> >::operator[](int)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "leda_shim.h:147"
+    },
+    {
+      "function": "__nptl_death_event",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "leda::node_partition::operator()(leda::node)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "leda_shim.h:250"
+    },
+    {
+      "function": "leda::graph::current()",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "leda_shim.h:200"
+    },
+    {
+      "function": "G_card_matching::find_aug_path(leda::node, leda::node)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:260"
+    },
+    {
+      "function": "G_card_matching::find_apHG(leda::node)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:340"
+    },
+    {
+      "function": "(anonymous namespace)::number(char const*&, char const*)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "main.cpp:54"
+    },
+    {
+      "function": "leda::graph::out_end(leda::node) const",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "leda_shim.h:197"
+    }
+  ],
+  "total": [
+    {
+      "function": "(anonymous namespace)::work(void*)",
+      "samples": 13,
+      "share": 0.9286,
+      "seconds": 0.013,
+      "where": "main.cpp:90"
+    },
+    {
+      "function": "pthread_condattr_setpshared",
+      "samples": 13,
+      "share": 0.9286,
+      "seconds": 0.013,
+      "where": "??:?"
+    },
+    {
+      "function": "__clone",
+      "samples": 13,
+      "share": 0.9286,
+      "seconds": 0.013,
+      "where": "??:?"
+    },
+    {
+      "function": "G_card_matching::solve(leda::node_array<int>&, int&, double, bool)",
+      "samples": 11,
+      "share": 0.7857,
+      "seconds": 0.011,
+      "where": "GabowBeautified.h:616"
+    },
+    {
+      "function": "G_card_matching::phase_1()",
+      "samples": 6,
+      "share": 0.4286,
+      "seconds": 0.006,
+      "where": "GabowBeautified.h:93"
+    },
+    {
+      "function": "leda::node_partition::operator()(leda::node)",
+      "samples": 6,
+      "share": 0.4286,
+      "seconds": 0.006,
+      "where": "leda_shim.h:250"
+    },
+    {
+      "function": "leda::node_partition::root(int)",
+      "samples": 5,
+      "share": 0.3571,
+      "seconds": 0.005,
+      "where": "leda_shim.h:275"
+    },
+    {
+      "function": "G_card_matching::find_aug_path(leda::node, leda::node)",
+      "samples": 3,
+      "share": 0.2143,
+      "seconds": 0.003,
+      "where": "GabowBeautified.h:260"
+    },
+    {
+      "function": "leda::node_partition::node_partition(leda::graph const&)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "leda_shim.h:248"
+    },
+    {
+      "function": "G_card_matching::G_card_matching(leda::graph const&)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:487"
+    },
+    {
+      "function": "leda::array<leda::list<leda::edge> >::operator[](int)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "leda_shim.h:147"
+    },
+    {
+      "function": "simple_queue::delete_at_Delta(int const&)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:21"
+    },
+    {
+      "function": "__nptl_death_event",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "pthread_join",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "main",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "main.cpp:139"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "leda::graph::current()",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "leda_shim.h:200"
+    },
+    {
+      "function": "G_card_matching::d(leda::node const&)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:189"
+    },
+    {
+      "function": "G_card_matching::scan_edge(leda::edge const&, leda::node const&)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:197"
+    },
+    {
+      "function": "G_card_matching::shrink_path(leda::node, leda::node, leda::node, leda::list<leda::node>&)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:223"
+    },
+    {
+      "function": "G_card_matching::find_apHG(leda::node)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:340"
+    },
+    {
+      "function": "G_card_matching::phase_2()",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:319"
+    },
+    {
+      "function": "(anonymous namespace)::number(char const*&, char const*)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "main.cpp:54"
+    },
+    {
+      "function": "leda::graph::out_end(leda::node) const",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001,
+      "where": "leda_shim.h:197"
+    }
+  ],
+  "lines": [
+    {
+      "line": "leda_shim.h:275  leda::node_partition::root(int)",
+      "samples": 3,
+      "share": 0.2143,
+      "seconds": 0.003
+    },
+    {
+      "line": "leda_shim.h:274  leda::node_partition::root(int)",
+      "samples": 2,
+      "share": 0.1429,
+      "seconds": 0.002
+    },
+    {
+      "line": "leda_shim.h:248  leda::node_partition::node_partition(leda::graph const&)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001
+    },
+    {
+      "line": "leda_shim.h:147  leda::array<leda::list<leda::edge> >::operator[](int)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001
+    },
+    {
+      "line": "??:?  __nptl_death_event",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001
+    },
+    {
+      "line": "leda_shim.h:250  leda::node_partition::operator()(leda::node)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001
+    },
+    {
+      "line": "leda_shim.h:200  leda::graph::current()",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001
+    },
+    {
+      "line": "GabowBeautified.h:263  G_card_matching::find_aug_path(leda::node, leda::node)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001
+    },
+    {
+      "line": "GabowBeautified.h:340  G_card_matching::find_apHG(leda::node)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001
+    },
+    {
+      "line": "main.cpp:54  (anonymous namespace)::number(char const*&, char const*)",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001
+    },
+    {
+      "line": "leda_shim.h:197  leda::graph::out_end(leda::node) const",
+      "samples": 1,
+      "share": 0.0714,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > leda::node_partition::operator > leda::node_partition::root",
+      "samples": 3,
+      "share": 0.2143
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::G_card_matching > leda::node_partition::node_partition",
+      "samples": 1,
+      "share": 0.0714
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > simple_queue::delete_at_Delta > leda::array<leda::list<leda::edge> >::operator[]",
+      "samples": 1,
+      "share": 0.0714
+    },
+    {
+      "path": "main > pthread_join > __nptl_death_event",
+      "samples": 1,
+      "share": 0.0714
+    },
+    {
+      "path": "G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > leda::node_partition::operator",
+      "samples": 1,
+      "share": 0.0714
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > leda::graph::current",
+      "samples": 1,
+      "share": 0.0714
+    },
+    {
+      "path": "G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > leda::node_partition::operator > leda::node_partition::root",
+      "samples": 1,
+      "share": 0.0714
+    },
+    {
+      "path": "G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path",
+      "samples": 1,
+      "share": 0.0714
+    },
+    {
+      "path": "(anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > G_card_matching::shrink_path > G_card_matching::scan_edge > G_card_matching::d > leda::node_partition::operator > leda::node_partition::root",
+      "samples": 1,
+      "share": 0.0714
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_2 > G_card_matching::find_apHG > G_card_matching::find_apHG > G_card_matching::find_apHG",
+      "samples": 1,
+      "share": 0.0714
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > (anonymous namespace)::number(char const*&, char const*)",
+      "samples": 1,
+      "share": 0.0714
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > leda::graph::out_end",
+      "samples": 1,
+      "share": 0.0714
+    }
+  ],
+  "seconds": 0.014,
+  "sample_seconds": 0.001
+}

@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.108663,
+  "user_seconds": 0.081278,
+  "sys_seconds": 0.023788,
+  "cpu_seconds": 0.105066,
+  "max_rss_mb": 54.8,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/acyc-neg-1e6-2.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 552020,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 88,
+    "seconds": 0.088,
+    "top": [
+      {
+        "function": "Input::space()",
+        "share": 0.25
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.25
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.2386
+      },
+      {
+        "function": "main",
+        "share": 0.1023
+      },
+      {
+        "function": "_ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_",
+        "share": 0.0455
+      }
+    ]
+  }
+}

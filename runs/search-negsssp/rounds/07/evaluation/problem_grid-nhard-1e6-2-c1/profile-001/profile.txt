@@ -1,0 +1,144 @@
+Where solver's time went (gperftools: 112 samples, 0.112 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   18.75%    0.021 s  Input::integer()   main.cpp:52
+    9.82%    0.011 s  bool certified_full_scc<true, Graph>(Graph const&, FullSCCData const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)   full_scc.h:171
+    7.14%    0.008 s  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)   dag_potential.h:42
+    5.36%    0.006 s  _ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_   stl_construct.h:110
+    5.36%    0.006 s  Input::space()   main.cpp:45
+    4.46%    0.005 s  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)   main.cpp:135
+    4.46%    0.005 s  arc_tokens   main.cpp:83
+    4.46%    0.005 s  Graph::Graph(char const*)   main.cpp:166
+    4.46%    0.005 s  FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)   full_scc.h:36
+    2.68%    0.003 s  negsssp_radix::LazyHeap64<unsigned int>::refill()   radix_heap.h:121
+    2.68%    0.003 s  void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)   stl_algobase.h:923
+    2.68%    0.003 s  __munmap   ??:?
+    2.68%    0.003 s  _mm256_sub_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:803
+    1.79%    0.002 s  Input::line_end()   main.cpp:56
+    1.79%    0.002 s  Raw& std::vector<Raw, std::allocator<Raw> >::emplace_back<Raw>(Raw&&)   vector.tcc:121
+    1.79%    0.002 s  certified_full_scc<true, Graph>(Graph const&, FullSCCData const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)::{lambda(long, int, long&)#1}::operator()(long, int, long&) const   full_scc.h:88
+    1.79%    0.002 s  negsssp_radix::LazyHeap64<unsigned int>::Entry& std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::emplace_back<negsssp_radix::LazyHeap64<unsigned int>::Entry>(negsssp_radix::LazyHeap64<unsigned int>::Entry&&)   vector.tcc:123
+    1.79%    0.002 s  Output::integer(long)   main.cpp:198
+    1.79%    0.002 s  __nss_database_lookup   ??:?
+    0.89%    0.001 s  _ZSt12construct_atIjJRKjEQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S2_pispcl7declvalIT0_EEEEEPS2_S5_DpOS4_   stl_construct.h:110
+    0.89%    0.001 s  _mm256_min_epu8(long long __vector(4), long long __vector(4))   avx2intrin.h:414
+    0.89%    0.001 s  std::vector<unsigned int, std::allocator<unsigned int> >::operator[](unsigned long)   stl_vector.h:1254
+    0.89%    0.001 s  std::vector<Arc, std::allocator<Arc> >::operator[](unsigned long) const   stl_vector.h:1273
+    0.89%    0.001 s  long const& std::max<long>(long const&, long const&)   stl_algobase.h:261
+    0.89%    0.001 s  void std::_Construct<long, long const&>(long*, long const&)   stl_construct.h:123
+    0.89%    0.001 s  __gnu_cxx::__normal_iterator<negsssp_radix::LazyHeap64<unsigned int>::Entry*, std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> > >::__normal_iterator(negsssp_radix::LazyHeap64<unsigned int>::Entry* const&)   stl_iterator.h:1059
+    0.89%    0.001 s  int std::__countr_zero<unsigned long>(unsigned long)   bit:268
+    0.89%    0.001 s  negsssp_radix::LazyHeap64<unsigned int>::push(unsigned long, unsigned int)   radix_heap.h:137
+    0.89%    0.001 s  std::vector<long, std::allocator<long> >::operator[](unsigned long)   stl_vector.h:1254
+    0.89%    0.001 s  std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::size() const   stl_vector.h:1109
+    0.89%    0.001 s  std::__new_allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry>::deallocate(negsssp_radix::LazyHeap64<unsigned int>::Entry*, unsigned long)   new_allocator.h:183
+    0.89%    0.001 s  void std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::_M_realloc_append<negsssp_radix::LazyHeap64<unsigned int>::Entry const&>(negsssp_radix::LazyHeap64<unsigned int>::Entry const&)   vector.tcc:649
+    0.89%    0.001 s  __libc_free   ??:?
+    0.89%    0.001 s  malloc   ??:?
+    0.89%    0.001 s  __default_morecore   ??:?
+
+Total time by function (the function and everything it called):
+  100.00%    0.112 s  main   main.cpp:468
+  100.00%    0.112 s  __libc_init_first   ??:?
+  100.00%    0.112 s  __libc_start_main   ??:?
+  100.00%    0.112 s  _start   ??:?
+   53.57%    0.060 s  Graph::Graph(char const*)   main.cpp:166
+   45.54%    0.051 s  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)   main.cpp:135
+   25.89%    0.029 s  bool certified_full_scc<true, Graph>(Graph const&, FullSCCData const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)   full_scc.h:171
+   24.11%    0.027 s  Input::integer()   main.cpp:52
+    9.82%    0.011 s  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)   dag_potential.h:42
+    8.04%    0.009 s  arc_tokens   main.cpp:83
+    7.14%    0.008 s  Raw& std::vector<Raw, std::allocator<Raw> >::emplace_back<Raw>(Raw&&)   vector.tcc:121
+    7.14%    0.008 s  std::vector<Raw, std::allocator<Raw> >::push_back(Raw&&)   stl_vector.h:1424
+    7.14%    0.008 s  FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)   full_scc.h:36
+    7.14%    0.008 s  negsssp_radix::LazyHeap64<unsigned int>::pop()   radix_heap.h:142
+    6.25%    0.007 s  negsssp_radix::LazyHeap64<unsigned int>::refill()   radix_heap.h:121
+    5.36%    0.006 s  _ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_   stl_construct.h:110
+    5.36%    0.006 s  void std::allocator_traits<std::allocator<Raw> >::construct<Raw, Raw>(std::allocator<Raw>&, Raw*, Raw&&)   alloc_traits.h:716
+    5.36%    0.006 s  Input::space()   main.cpp:45
+    4.46%    0.005 s  negsssp_radix::LazyHeap64<unsigned int>::push(unsigned long, unsigned int)   radix_heap.h:137
+    3.57%    0.004 s  negsssp_radix::LazyHeap64<unsigned int>::Entry& std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::emplace_back<negsssp_radix::LazyHeap64<unsigned int>::Entry>(negsssp_radix::LazyHeap64<unsigned int>::Entry&&)   vector.tcc:123
+    3.57%    0.004 s  std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::push_back(negsssp_radix::LazyHeap64<unsigned int>::Entry&&)   stl_vector.h:1424
+    3.57%    0.004 s  __libc_free   ??:?
+    2.68%    0.003 s  std::__new_allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry>::deallocate(negsssp_radix::LazyHeap64<unsigned int>::Entry*, unsigned long)   new_allocator.h:183
+    2.68%    0.003 s  std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry>::deallocate(negsssp_radix::LazyHeap64<unsigned int>::Entry*, unsigned long)   allocator.h:218
+    2.68%    0.003 s  std::allocator_traits<std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::deallocate(std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry>&, negsssp_radix::LazyHeap64<unsigned int>::Entry*, unsigned long)   alloc_traits.h:689
+    2.68%    0.003 s  std::_Vector_base<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::_M_deallocate(negsssp_radix::LazyHeap64<unsigned int>::Entry*, unsigned long)   stl_vector.h:398
+    2.68%    0.003 s  void std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::_M_realloc_append<negsssp_radix::LazyHeap64<unsigned int>::Entry const&>(negsssp_radix::LazyHeap64<unsigned int>::Entry const&)   vector.tcc:649
+    2.68%    0.003 s  std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::push_back(negsssp_radix::LazyHeap64<unsigned int>::Entry const&)   stl_vector.h:1417
+    2.68%    0.003 s  void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)   stl_algobase.h:923
+    2.68%    0.003 s  void std::__fill_a<Arc*, Arc>(Arc*, Arc*, Arc const&)   stl_algobase.h:977
+    2.68%    0.003 s  Arc* std::__fill_n_a<Arc*, unsigned long, Arc>(Arc*, unsigned long, Arc const&, std::random_access_iterator_tag)   stl_algobase.h:1154
+    2.68%    0.003 s  Arc* std::fill_n<Arc*, unsigned long, Arc>(Arc*, unsigned long, Arc const&)   stl_algobase.h:1184
+    2.68%    0.003 s  Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long>(Arc*, unsigned long)   stl_uninitialized.h:947
+    2.68%    0.003 s  Arc* std::__uninitialized_default_n<Arc*, unsigned long>(Arc*, unsigned long)   stl_uninitialized.h:998
+    2.68%    0.003 s  Arc* std::__uninitialized_default_n_a<Arc*, unsigned long, Arc>(Arc*, unsigned long, std::allocator<Arc>&)   stl_uninitialized.h:1053
+    2.68%    0.003 s  std::vector<Arc, std::allocator<Arc> >::_M_default_append(unsigned long)   vector.tcc:862
+    2.68%    0.003 s  std::vector<Arc, std::allocator<Arc> >::resize(unsigned long)   stl_vector.h:1136
+    2.68%    0.003 s  __munmap   ??:?
+    2.68%    0.003 s  _mm256_sub_epi8(long long __vector(4), long long __vector(4))   avx2intrin.h:803
+    1.79%    0.002 s  Input::line_end()   main.cpp:56
+
+Self time by source line:
+    9.82%    0.011 s  main.cpp:52  Input::integer()
+    5.36%    0.006 s  stl_construct.h:110  _ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_
+    5.36%    0.006 s  main.cpp:45  Input::space()
+    2.68%    0.003 s  main.cpp:54  Input::integer()
+    2.68%    0.003 s  main.cpp:183  Graph::Graph(char const*)
+    2.68%    0.003 s  full_scc.h:196  bool certified_full_scc<true, Graph>(Graph const&, FullSCCData const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)
+    2.68%    0.003 s  stl_algobase.h:923  void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)
+    2.68%    0.003 s  ??:?  __munmap
+    2.68%    0.003 s  avx2intrin.h:803  _mm256_sub_epi8(long long __vector(4), long long __vector(4))
+    1.79%    0.002 s  main.cpp:55  Input::integer()
+    1.79%    0.002 s  main.cpp:56  Input::line_end()
+    1.79%    0.002 s  vector.tcc:123  Raw& std::vector<Raw, std::allocator<Raw> >::emplace_back<Raw>(Raw&&)
+    1.79%    0.002 s  main.cpp:136  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)
+    1.79%    0.002 s  main.cpp:48  Input::integer()
+    1.79%    0.002 s  dag_potential.h:42  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)
+    1.79%    0.002 s  full_scc.h:96  bool certified_full_scc<true, Graph>(Graph const&, FullSCCData const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)
+    1.79%    0.002 s  full_scc.h:88  certified_full_scc<true, Graph>(Graph const&, FullSCCData const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)::{lambda(long, int, long&)#1}::operator()(long, int, long&) const
+    1.79%    0.002 s  vector.tcc:123  negsssp_radix::LazyHeap64<unsigned int>::Entry& std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::emplace_back<negsssp_radix::LazyHeap64<unsigned int>::Entry>(negsssp_radix::LazyHeap64<unsigned int>::Entry&&)
+    1.79%    0.002 s  full_scc.h:185  bool certified_full_scc<true, Graph>(Graph const&, FullSCCData const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)
+    1.79%    0.002 s  main.cpp:180  Graph::Graph(char const*)
+    1.79%    0.002 s  main.cpp:198  Output::integer(long)
+    1.79%    0.002 s  ??:?  __nss_database_lookup
+    1.79%    0.002 s  main.cpp:72  arc_tokens
+    0.89%    0.001 s  main.cpp:83  arc_tokens
+    0.89%    0.001 s  main.cpp:76  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)
+    0.89%    0.001 s  main.cpp:119  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)
+    0.89%    0.001 s  main.cpp:53  Input::integer()
+    0.89%    0.001 s  main.cpp:46  Input::integer()
+    0.89%    0.001 s  main.cpp:51  Input::integer()
+    0.89%    0.001 s  main.cpp:86  arc_tokens
+    0.89%    0.001 s  main.cpp:120  Graph::read_simd(Input&, std::vector<Raw, std::allocator<Raw> >&)
+    0.89%    0.001 s  main.cpp:84  arc_tokens
+    0.89%    0.001 s  full_scc.h:36  FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)
+    0.89%    0.001 s  stl_construct.h:110  _ZSt12construct_atIjJRKjEQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S2_pispcl7declvalIT0_EEEEEPS2_S5_DpOS4_
+    0.89%    0.001 s  full_scc.h:32  FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)
+    0.89%    0.001 s  full_scc.h:40  FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)
+    0.89%    0.001 s  full_scc.h:49  FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)
+    0.89%    0.001 s  full_scc.h:41  FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)
+    0.89%    0.001 s  avx2intrin.h:414  _mm256_min_epu8(long long __vector(4), long long __vector(4))
+    0.89%    0.001 s  stl_vector.h:1254  std::vector<unsigned int, std::allocator<unsigned int> >::operator[](unsigned long)
+
+Call paths (outermost first):
+   18.75%  main > Graph::Graph > Graph::read_simd > Input::integer
+    9.82%  main > bool certified_full_scc<true, Graph>
+    7.14%  main > bool certified_dag_potential<Graph>
+    5.36%  main > Graph::Graph > Graph::read_simd > std::vector<Raw, std::allocator<Raw> >::push_back > Raw& std::vector<Raw, std::allocator<Raw> >::emplace_back<Raw> > void std::allocator_traits<std::allocator<Raw> >::construct<Raw, Raw> > _ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_
+    5.36%  main > Graph::Graph > Graph::read_simd > Input::integer > Input::space
+    4.46%  main > Graph::Graph > Graph::read_simd > arc_tokens
+    4.46%  main > Graph::Graph
+    4.46%  main > FullSCCData decompose_full_scc<Graph>
+    3.57%  main > Graph::Graph > Graph::read_simd
+    2.68%  main > bool certified_full_scc<true, Graph> > negsssp_radix::LazyHeap64<unsigned int>::pop > negsssp_radix::LazyHeap64<unsigned int>::refill
+    2.68%  Arc* std::__uninitialized_default_n_a<Arc*, unsigned long, Arc> > Arc* std::__uninitialized_default_n<Arc*, unsigned long> > Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long> > Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long> > Arc* std::fill_n<Arc*, unsigned long, Arc> > Arc* std::__fill_n_a<Arc*, unsigned long, Arc> > void std::__fill_a<Arc*, Arc> > void std::__fill_a1<Arc*, Arc>
+    2.68%  main > Graph::Graph > Graph::read_simd > arc_tokens > _mm256_sub_epi8
+    1.79%  main > Graph::Graph > Graph::read_simd > Input::line_end
+    1.79%  main > Graph::Graph > Graph::read_simd > std::vector<Raw, std::allocator<Raw> >::push_back > Raw& std::vector<Raw, std::allocator<Raw> >::emplace_back<Raw>
+    1.79%  main > bool certified_full_scc<true, Graph> > certified_full_scc<true, Graph>
+    1.79%  main > bool certified_full_scc<true, Graph> > negsssp_radix::LazyHeap64<unsigned int>::push > std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::push_back > negsssp_radix::LazyHeap64<unsigned int>::Entry& std::vector<negsssp_radix::LazyHeap64<unsigned int>::Entry, std::allocator<negsssp_radix::LazyHeap64<unsigned int>::Entry> >::emplace_back<negsssp_radix::LazyHeap64<unsigned int>::Entry>
+    1.79%  main > Output::distances > Output::distances > Output::integer
+    0.89%  main > Graph::Graph > Graph::read_simd > Graph::read_simd
+    0.89%  main > FullSCCData decompose_full_scc<Graph> > decompose_full_scc<Graph> > std::vector<unsigned int, std::allocator<unsigned int> >::push_back > void std::allocator_traits<std::allocator<unsigned int> >::construct<unsigned int, unsigned int const&> > _ZSt12construct_atIjJRKjEQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S2_pispcl7declvalIT0_EEEEEPS2_S5_DpOS4_
+    0.89%  main > Graph::Graph > Graph::read_simd > arc_tokens > _mm256_min_epu8

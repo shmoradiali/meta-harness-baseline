@@ -1,0 +1,25 @@
+{
+  "id": "tri-one-1e6-2-c3",
+  "problem": "tri-one-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 154.213223,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 159.871477,
+  "cpu_seconds": 154.213223,
+  "max_rss_mb": 219.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 375000 edges",
+    "size": 375000,
+    "n": 750000,
+    "m": 999999
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-revised/rounds/01/evaluation/problem_tri-one-1e6-2-c3/solver-001"
+}

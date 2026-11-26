@@ -1,0 +1,92 @@
+[
+  {
+    "usage": {
+      "input_tokens": 168,
+      "cache_creation_input_tokens": 1628402,
+      "cache_read_input_tokens": 37592824,
+      "output_tokens": 350459,
+      "output_tokens_details": {
+        "thinking_tokens": 239609
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 2888
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 232,
+          "cache_read_input_tokens": 613021,
+          "cache_creation_input_tokens": 1122,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 1122,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-fable-5-2": {
+        "inputTokens": 168,
+        "outputTokens": 350459,
+        "cacheReadInputTokens": 37592824,
+        "cacheCreationInputTokens": 1628402,
+        "webSearchRequests": 0,
+        "costUSD": 37.82228880000002,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 239609,
+        "cacheCreationEphemeral5mInputTokens": 1628402,
+        "cacheCreationEphemeral1hInputTokens": 0,
+        "canonicalModel": "claude-fable-5-2",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "total_cost_usd": 37.82228880000002,
+    "num_turns": 2,
+    "reported_usage": {
+      "input_tokens": 6,
+      "cache_creation_input_tokens": 2888,
+      "cache_read_input_tokens": 1224276,
+      "output_tokens": 1019,
+      "output_tokens_details": {
+        "thinking_tokens": 499
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 2888
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 232,
+          "cache_read_input_tokens": 613021,
+          "cache_creation_input_tokens": 1122,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 1122,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    }
+  }
+]

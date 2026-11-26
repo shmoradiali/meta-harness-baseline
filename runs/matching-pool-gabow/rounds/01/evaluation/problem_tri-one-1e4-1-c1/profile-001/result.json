@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.028933,
+  "user_seconds": 0.012194,
+  "sys_seconds": 0.012194,
+  "cpu_seconds": 0.024388,
+  "max_rss_mb": 14.2,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e4-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 36407,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 8,
+    "seconds": 0.008,
+    "top": [
+      {
+        "function": "(anonymous namespace)::number(char const*&, char const*)",
+        "share": 0.125
+      },
+      {
+        "function": "std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_inc_size(unsigned long)",
+        "share": 0.125
+      },
+      {
+        "function": "__write",
+        "share": 0.125
+      },
+      {
+        "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+        "share": 0.125
+      },
+      {
+        "function": "G_card_matching::augmentG(leda::list<leda::edge> const&)",
+        "share": 0.125
+      }
+    ]
+  }
+}

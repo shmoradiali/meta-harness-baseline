@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-short-1e6-2-c1",
+  "started": "2026-11-25T18:11:44+01:00",
+  "ended": "2026-11-25T18:11:46+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 133940 edges",
+        "size": 133940,
+        "n": 267881,
+        "m": 1000012
+      },
+      "seconds": 0.650788,
+      "user_seconds": 0.593129,
+      "sys_seconds": 0.055198,
+      "cpu_seconds": 0.648327,
+      "max_rss_mb": 81.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_chains-short-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.670472,
+      "user_seconds": 0.605018,
+      "sys_seconds": 0.061899,
+      "cpu_seconds": 0.666917,
+      "max_rss_mb": 89.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_chains-short-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 646,
+        "seconds": 0.646,
+        "top": [
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.1873
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.1192
+          },
+          {
+            "function": "G_card_matching_GR::phase_1()",
+            "share": 0.0867
+          },
+          {
+            "function": "G_card_matching_GR::find_apHG(leda::node)",
+            "share": 0.0464
+          },
+          {
+            "function": "G_card_matching_GR::find_aug_path(leda::node, leda::node, leda::list<leda::node>&)",
+            "share": 0.0433
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.648327,
+      "speedup": null
+    }
+  }
+}

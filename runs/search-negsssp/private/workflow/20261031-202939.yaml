@@ -1,0 +1,557 @@
+# THE WORKFLOW of the code branch: the search for a fast program for single-source shortest paths
+# with negative arc lengths. A proposer (a Codex model) writes the program, src/ with build.sh,
+# from round 1 on (there is no seed: the user's choice, 2026-10-31). Before a program is
+# evaluated, a checker (another model, in a fresh session) reads it and decides whether it meets
+# the guarantee (texts.guarantee: the problem it must solve and a bound on its running time); a
+# rejection's reasons go back to the proposer's own session, which revises the program, and the
+# checker checks it again, until it accepts. The evaluator builds the program once a round and runs it on every instance of
+# folders.problems k times, timed on one pinned core in a sandbox without network, checks each
+# output with the checker (which needs no reference answer: train/README.md), and profiles one
+# more run of each instance (where the CPU time went: by function, source line and call path).
+# The goal: the shortest time, the geometric mean over instances of each one's geometric-mean time
+# (a run that is not correct counts as taking the time limit); the same as the highest speedup
+# over round 1's program (each instance's round-1 mean time divided by a run's time). A run's time
+# is its CPU time (user and system, all its processes), which a busy machine disturbs far less
+# than the wall-clock time (both are recorded): with the matharena search running beside it (load
+# ~98 on 24 cores, 2026-10-30), three runs of a Bellman-Ford program differed by 7% in wall-clock
+# time and 2.4% in CPU time (medians over the instances), at worst 83% and 21%.
+# Commands, from the repository folder:
+#   toolchain/install.sh                          # once per machine: the programs' toolchain
+#   python3 datasets/negsssp/build.py             # once per checkout: data/, train/ and the checker
+#   . ~/.config/meta-harness/cost-opt.env         # PATH with the Codex CLI; API key file configured below
+#   .venv/bin/python -B runner/run.py check       # no model call
+#   .venv/bin/python -B runner/run.py search --pause-after 1   # round 1, then a planned pause;
+#       # again to go on
+# No incumbent and no gate: every round evaluates the proposer's program k times per instance and
+# records the results; the last round's program is handed over.
+version: 2
+folders:
+  run: ../runs/search-negsssp
+  # the evaluated instances: one scale (m about 10^6) of the collection
+  problems: ../train
+  # the collection: every family at m about 10^4 .. 10^7, two of each (the proposer reads none of
+  # its graphs, nor problems', against overfitting: of problems only README.md, the statement)
+  data: ../data
+  # the checker, built by datasets/negsssp/build.py: bin/check INPUT OUTPUT prints its verdict
+  checker: ../datasets/negsssp/bin
+  # the programs' toolchain (toolchain/install.sh): the proposer builds and tests with it too
+  toolchain: ~/.local/share/mhc-toolchain
+  papers: ../papers
+  papers_archive: ../archive/papers
+  research: ../runs/research
+  runner: ../runner
+models:
+  proposer:
+    # GPT-6.1 Sol at effort max with sub-agents (the user's choice of 2026-10-31: every model of
+    # the code search is GPT-6.1 Sol at max, through the API), through the user's API endpoint: a
+    # shell and file edits in its working folder, live web search and the network (the user's
+    # rule: the proposer always has the web).
+    backend: codex
+    command:   # the native Codex on PATH (a shell wrapper is refused: give the binary's path)
+    - codex
+    model: gpt-6.1-sol
+    effort: max
+    sub_agents: true
+    reasoning_summary: auto
+    timeout_seconds: 0
+    web_search: live
+    api_key: file:~/.config/meta-harness/proposer-api.key
+    api_url: https://pebblefield.uk
+    api_header: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-code/negsssp proposer'
+  # The research flow's model (not run by the search): GPT-6.1 Sol at max on the API too.
+  researcher:
+    backend: codex
+    command:
+    - codex
+    model: gpt-6.1-sol
+    effort: max
+    sub_agents: true
+    agent_threads: 6
+    reasoning_summary: auto
+    timeout_seconds: 0
+    web_search: live
+    api_key: file:~/.config/meta-harness/proposer-api.key
+    api_url: https://pebblefield.uk
+    api_header: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-code/negsssp researcher'
+  # The guarantee checker (step guarantee): GPT-6.1 Sol at effort max (the user's choice,
+  # 2026-10-31), through the proposer's API endpoint with a request label of its own, a fresh
+  # session for every check, its tools only to read the program and its notes.
+  checker:
+    backend: codex
+    command:
+    - codex
+    model: gpt-6.1-sol
+    effort: max
+    sub_agents: false
+    agent_threads: 1
+    reasoning_summary: auto
+    timeout_seconds: 0
+    web_search: disabled
+    api_key: file:~/.config/meta-harness/proposer-api.key
+    api_url: https://pebblefield.uk
+    api_header: 'X-CLIProxy-Source: stiefel.inf.ethz.ch meta-harness-code/negsssp checker'
+limits:
+  # A run's wall-clock limit; a run past it is stopped and counts as taking this long.
+  problem_timeout_seconds: 300
+  # A build's limit (build.sh)
+  build_timeout_seconds: 600
+flows:
+  search:
+    records: folders.run
+    variables:
+      # The search may go on for more than a hundred rounds (the user, 2026-10-31); the proposer
+      # is never told the number.
+      rounds: 200
+      round: 0
+      harness_to_evaluate: null
+      k: 3
+      # The checker's reasons for rejecting the round's latest program ("": none): the proposal
+      # step revises it in the same session, the check node loops until it is empty.
+      feedback: ""
+      # Round 1's mean CPU time per instance (a run that is not correct counted at the time
+      # limit), filled from round 1's evaluation summary and kept: the speedups' base.
+      base_seconds: {}
+    start: propose
+    nodes:
+      propose:
+        title: Propose
+        new_round: round
+        steps:
+        - proposal
+        next: check
+      # The guarantee check of every program, round 1's too.
+      check:
+        title: Check the guarantee
+        steps:
+        - guarantee
+        next:
+        - if: feedback
+          go: revise
+          label: rejected
+        - go: evaluate
+          label: accepted
+      revise:
+        title: Revise
+        steps:
+        - proposal
+        next: check
+      evaluate:
+        title: Evaluate
+        steps:
+        - harness
+        - build
+        - evaluation
+        next:
+        - if: round < rounds
+          go: propose
+          label: next round
+        - go: final_evaluate
+          label: last round
+      final_evaluate:
+        title: Final evaluate
+        steps:
+        - handover
+        next: end
+  research:
+    records: folders.research
+    new_folder_each_start: true
+    variables:
+      task: strip(texts.research_task)
+      keep_top: 15
+    start: research
+    nodes:
+      research:
+        title: Research
+        steps:
+        - clear_papers
+        - find_papers
+        next: end
+steps:
+  proposal:
+    title: Write the next program
+    kind: ask
+    model: proposer
+    tools: true
+    network: true      # the proposer always has the network (the user's rule)
+    workspace: folders.run + "/workspace"
+    reads:
+    - folders.run + "/rounds"
+    - folders.problems + "/README.md"   # the statement alone: the graphs stay hidden
+    - folders.checker
+    - folders.toolchain
+    - folders.papers
+    - folders.runner
+    writes: []
+    move_aside:
+    - src
+    - rationale.md
+    # A revision (the checker rejected the program) continues the same session with the
+    # checker's reasons, and keeps src/ and rationale.md where they are.
+    prompt: texts.proposer_revision if feedback else texts.proposer_prompt
+    move_aside_if: not feedback
+    environment_prompt: texts.proposer_environment
+    continue_prompt: texts.proposer_continue
+    incomplete_prompt: texts.proposer_incomplete
+    values:
+      task: strip(texts.research_task)
+      round: round   # (never the number of rounds: the search may go on)
+      records: folders.run + "/rounds"
+      statement: folders.problems + "/README.md"
+      checker: folders.checker
+      toolchain: folders.toolchain
+      papers: folders.papers
+      runner: folders.runner
+      time_limit_seconds: limits.problem_timeout_seconds
+      build_timeout_seconds: limits.build_timeout_seconds
+      k: k
+      guarantee: strip(texts.guarantee)
+      feedback: feedback
+    must_exist:
+    - proposal.workspace + "/src/build.sh"
+    keep:
+    - rationale.md
+    resume_session: true
+    # One proposer thread across rounds; interruptions resume it too.
+    session_scope: run
+    set:
+      harness_to_evaluate: proposal.workspace + "/src"
+  # The checker reads the program (src/ alone, not rationale.md) where the proposer wrote it, in
+  # a session of its own (every check afresh), and replies with a verdict: accept, or reject with
+  # reasons, which become `feedback`. A reply without exactly one verdict (and, with reject, reasons) is
+  # asked again in a new session, up to 3 times; then the step pauses.
+  guarantee:
+    title: Check the program's guarantee
+    kind: ask
+    model: checker
+    tools: true
+    network: false
+    reads:
+    - proposal.workspace + "/src"
+    writes: []
+    prompt: texts.checker_prompt
+    continue_prompt: texts.checker_continue
+    values:
+      guarantee: strip(texts.guarantee)
+      src: proposal.workspace + "/src"
+      previous: '"\nAn earlier version of this program was rejected for these reasons; check whether
+        they are resolved, and check everything else afresh:\n\n" + feedback + "\n" if feedback
+        else ""'
+    attempts: 3
+    retry_prompt: texts.checker_retry
+    valid: lower(tag_in(reply, "verdict")) == "accept" or (lower(tag_in(reply, "verdict")) ==
+      "reject" and tag_in(reply, "reasons") is not none)
+    set:
+      feedback: '"" if lower(tag_in(guarantee.text, "verdict")) == "accept" else
+        tag_in(guarantee.text, "reasons")'
+  harness:
+    title: Freeze the program
+    kind: copy
+    from: harness_to_evaluate
+  build:
+    title: Build the program
+    kind: build
+    program: harness.folder
+    timeout_seconds: limits.build_timeout_seconds
+    produces: solver
+  evaluation:
+    title: Evaluate the round's program (k timed runs per instance, one profiled)
+    kind: for_each
+    items: assign(repeat(problems_in(folders.problems), k, "c"), "tier", "search", "harness", harness.folder)
+    as: problem
+    # Runs at once, each pinned to a core of its own (runner.program.cpus). More at once makes
+    # every run slower (shared caches, a lower clock), so keep it fixed across the rounds compared.
+    parallel: 4
+    do:
+    - id: solver
+      title: Run the program (timed, then checked)
+      kind: run_program
+      program: build.folder
+      input: folders.problems + "/" + problem.base + ".sp"
+      limits:
+        timeout_seconds: limits.problem_timeout_seconds
+      cpus: 1
+      check: folders.checker + "/check"
+    # Where the time goes: one more run of each instance, profiled (not timed for the score).
+    - id: profile
+      title: Profile the program
+      kind: run_program
+      if: problem.rep == 1 and solver.status == "ok"
+      program: build.folder
+      input: folders.problems + "/" + problem.base + ".sp"
+      limits:
+        timeout_seconds: limits.problem_timeout_seconds
+      cpus: 1
+      profile: true
+    - id: result
+      title: Category, time and speedup
+      kind: compute
+      compute:
+        cpu_rule: solver.status == "ok" and solver.cpus_exceeded
+        correct: solver.status == "ok" and solver.correct == true and not cpu_rule
+        category: '"PASS" if correct else "CPU_RULE" if cpu_rule else "WRONG" if solver.status
+          == "ok" else "LIMIT_EXCEEDED" if solver.status == "limit" else "CRASH" if solver.status
+          == "crash" else "BUILD_FAILURE"'
+        score: 1 if correct else 0
+        # The run's CPU time; a run that is not correct counts as taking the time limit.
+        seconds: solver.cpu_seconds if correct else limits.problem_timeout_seconds
+        base: get(base_seconds, problem.base)
+        # none in round 1, whose summary gives the base
+        speedup: base / seconds if base is not none and seconds > 0 else none
+      outputs:
+      - category
+      - correct
+      - score
+      - seconds
+      - speedup
+      save:
+        result.json:
+          id: problem.id
+          problem: problem.base
+          harness: problem.harness
+          category: category
+          correct: correct
+          score: score
+          seconds: seconds
+          speedup: speedup
+          # round 1's mean time on the instance, which the speedup divides (none in round 1)
+          base_seconds: base
+          wall_seconds: solver.seconds
+          cpu_seconds: solver.cpu_seconds
+          max_rss_mb: solver.max_rss_mb
+          status: solver.status
+          error: solver.error
+          verdict: solver.verdict
+          profile: profile.profile if problem.rep == 1 and solver.status == "ok" else none
+          solver_dir: solver.folder
+    summary:
+      problems:
+        distinct: problem.base
+      runs:
+        count: true
+      # The goal: the geometric mean over instances of each one's geometric-mean time, and the same
+      # as a speedup over round 1's program (none in round 1, whose times are the base).
+      geomean_seconds:
+        geomean: result.seconds
+        per: problem.base
+      speedup:
+        geomean: result.speedup
+        per: problem.base
+        where: result.speedup is not none
+      correct_rate:
+        mean: result.score
+        per: problem.base
+      # The mean over instances of each one's mean CPU time of correct runs, and the same of
+      # their wall-clock time.
+      expected_seconds:
+        mean: result.seconds
+        per: problem.base
+        where: result.correct
+      expected_wall_seconds:
+        mean: solver.seconds
+        per: problem.base
+        where: result.correct
+      seconds_total:
+        sum: result.seconds
+      solved:
+        distinct: problem.base
+        where: result.correct
+      pass:
+        count: result.category == "PASS"
+      wrong:
+        count: result.category == "WRONG"
+      limit_exceeded:
+        count: result.category == "LIMIT_EXCEEDED"
+      crashes:
+        count: result.category == "CRASH"
+      cpu_rule:
+        count: result.category == "CPU_RULE"
+      build_failures:
+        count: result.category == "BUILD_FAILURE"
+      # Each instance's mean time (a run that is not correct at the time limit): round 1's is the
+      # base of every later speedup.
+      seconds_by_problem:
+        mean: result.seconds
+        by: problem.base
+      speedup_by_problem:
+        geomean: result.speedup
+        by: problem.base
+        where: result.speedup is not none
+      max_rss_mb_max:
+        max: solver.max_rss_mb
+    set:
+      base_seconds: evaluation.seconds_by_problem if round == 1 else base_seconds
+    index:
+      category: result.category
+      score: result.score
+      seconds: result.seconds
+      wall_seconds: solver.seconds
+      speedup: result.speedup
+  handover:
+    title: Hand over the last round's program
+    kind: copy
+    from: harness.folder
+  clear_papers:
+    title: Archive papers/
+    kind: trash
+    folder: folders.papers
+    to: folders.papers_archive
+    keep:
+    - .gitkeep
+  find_papers:
+    title: Collect papers
+    kind: ask
+    model: researcher
+    tools: true
+    ultracode: false
+    network: true
+    reads: []
+    writes:
+    - folders.papers
+    prompt: texts.research_prompt
+    continue_prompt: texts.research_continue
+    incomplete_prompt: texts.research_incomplete
+    lost_prompt: texts.research_lost
+    values:
+      task: task
+      keep_top: keep_top
+      papers_dir: folders.papers
+      date: today()
+    must_exist:
+    - folders.papers + "/index.md"
+    resume_session: true
+texts:
+  proposer_prompt:
+    file: ../prompts/proposer.md
+  proposer_revision:
+    file: ../prompts/proposer_revision.md
+  guarantee:
+    file: ../prompts/guarantee.md
+  checker_prompt:
+    file: ../prompts/checker.md
+  # A check that a pause cut off is resumed with this; a new attempt is a new session with the
+  # prompt itself.
+  checker_continue: Your session was interrupted and is now resumed. Answer the request above in full,
+    in the format it asks for.
+  checker_retry: '{prompt}'
+  proposer_continue: 'Your session was interrupted and is now resumed. Your working folder is as you left
+    it. Continue the task.
+
+    '
+  proposer_incomplete: 'Your session ended, but {missing} does not exist. Finish the task.
+
+    '
+  proposer_environment: 'About this session:
+
+    - {temp} is your temp folder; it is emptied when the session ends, so keep what matters in your working
+    folder.
+
+    - You can read only your working folder, your temp folder and the folders named above; you can write
+    only your working folder and your temp folder.
+
+    '
+  research_prompt:
+    file: ../prompts/research.md
+  research_task:
+    file: ../prompts/research_task.md
+  research_continue: 'Your session was interrupted and is now resumed; what you wrote is still in {papers_dir}.
+    Continue the task. At the end, {papers_dir} holds index.md and the top {keep_top} sources, and nothing
+    else.
+
+    '
+  research_incomplete: 'Your session ended, but {missing} does not exist. Finish the task: at the end,
+    {papers_dir} holds index.md and the top {keep_top} sources, and nothing else.
+
+    '
+  research_lost: '{prompt}
+
+
+    An earlier session on this task was cut off and cannot be resumed. What it wrote is still in {papers_dir}:
+    continue from there.
+
+    '
+runner:
+  sandbox: true
+  retries:
+    waits_seconds:
+    - 60
+    give_up_after_seconds: null
+    silent_start_seconds: 120
+    pause_grace_seconds: 90
+  copy_limit_mb: 20
+  # The program steps (runner/program.py).
+  program:
+    tool_roots:
+    - ~/.local/share/mhc-toolchain
+    cpus: auto           # every core but 0 and 1, one run per core at a time
+    # gperftools' CPU profiler (preloaded; needs no privilege). perf works once the kernel lets
+    # this user sample (sysctl kernel.perf_event_paranoid=2 or lower); auto then takes it.
+    profiler: gperftools
+    profile_frequency: 1000
+    scratch: /tmp        # a run's working folder and output: a local disk, not NFS
+    keep_output_bytes: 4096
+    max_output_gib: 4    # the largest file a program may write
+  claude_env:
+    CLAUDE_CODE_MAX_RETRIES: '15'
+    DISABLE_AUTOUPDATER: '1'
+    CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION: '2000'
+    CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: '1'
+  codex_settings:
+    agents.enabled: false
+    features.multi_agent: false
+    features.hooks: false
+    features.memories: false
+    features.apps: false
+    features.plugins: false
+    features.remote_plugin: false
+    features.skill_mcp_dependency_install: false
+    features.tool_suggest: false
+    features.image_generation: false
+    features.view_image: false
+    personality: none
+    skills.include_instructions: false
+    tools.update_plan.enabled: false
+    # Strip secret-named variables (API keys, tokens) from the environment of the commands a
+    # tool-using Codex ask session runs: Codex passes its whole environment otherwise.
+    shell_environment_policy.ignore_default_excludes: false
+  codex_sub_agents:
+    agents.enabled: true
+    features.multi_agent_v2.enabled: true
+    features.multi_agent_v2.expose_spawn_agent_model_overrides: false
+    features.multi_agent_v2.multi_agent_mode_hint_text: 'Proactive multi-agent delegation is active. Any
+      earlier developer instruction requiring an explicit user request before spawning sub-agents no longer
+      applies. This mode remains active until a later multi-agent mode developer message changes it. User
+      requests override this hint.
+
+
+      If at any point you can parallelize work by delegating tasks to another agent (no matter if you
+      are root or subagent), you should do so using collaboration tools if it could save time or improve
+      quality.'
+  repository_readable:
+  - .venv
+  never_readable:
+  - ~/.config/meta-harness   # the models' API key (models.*.api_key)
+  - ~/.cache
+  - /home/jyonggang/meta-harness-backups
+  # The other checkouts of this repository on stiefel (the main one's .git holds this branch's
+  # git data).
+  - /home/jyonggang/meta-harness-baseline
+  - /home/jyonggang/meta-harness-parallel
+  - /home/jyonggang/meta-harness-matharena
+  - ~/.ssh
+  - ~/.aws
+  - ~/.gnupg
+  - ~/.config/gh
+  - ~/.codex
+  - ~/.claude
+  - ~/.claude.json
+  - ~/.netrc
+  - ~/.docker
+  - ~/.kube
+  - ~/.npmrc
+  - ~/.pypirc
+  # stiefel: the automounter's second view of the home folder, and other local mounts.
+  - /net
+  - /net5
+  - /net5i
+  - /net5p
+  - /local

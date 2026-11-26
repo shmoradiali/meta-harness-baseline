@@ -1,0 +1,138 @@
+Where solver's time went (gperftools: 268 samples, 0.268 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   21.27%    0.057 s  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)   dag_potential.h:35
+   11.19%    0.030 s  Graph::Graph(char const*)   main.cpp:108
+   11.19%    0.030 s  potential_dijkstra   main.cpp:271
+    9.70%    0.026 s  MinHeap<__int128>::less(unsigned long, unsigned long) const   main.cpp:203
+    6.34%    0.017 s  Input::length()   main.cpp:50
+    5.60%    0.015 s  Natural::append_digit(unsigned int)   natural.h:56
+    5.22%    0.014 s  Input::natural()   main.cpp:42
+    4.48%    0.012 s  main   main.cpp:412
+    3.36%    0.009 s  _ZSt12construct_atI9StoredRawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_   stl_construct.h:110
+    3.36%    0.009 s  MinHeap<__int128>::pop()   main.cpp:218
+    1.87%    0.005 s  void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)   stl_algobase.h:923
+    1.87%    0.005 s  MinHeap<__int128>::update(unsigned long)   main.cpp:210
+    1.49%    0.004 s  Natural::compare(Natural const&, Natural const&)   natural.h:34
+    1.49%    0.004 s  Input::space()   main.cpp:36
+    1.49%    0.004 s  Output::integer(__int128)   main.cpp:159
+    1.12%    0.003 s  std::_Vector_base<unsigned long, std::allocator<unsigned long> >::_Vector_impl_data::_Vector_impl_data()   stl_vector.h:106
+    1.12%    0.003 s  __gnu_cxx::__normal_iterator<unsigned long const*, std::vector<unsigned long, std::allocator<unsigned long> > >::__normal_iterator(unsigned long const* const&)   stl_iterator.h:1059
+    1.12%    0.003 s  long const& std::max<long>(long const&, long const&)   stl_algobase.h:261
+    1.12%    0.003 s  std::vector<__int128, std::allocator<__int128> >::operator[](unsigned long) const   stl_vector.h:1273
+    1.12%    0.003 s  __munmap   ??:?
+    0.75%    0.002 s  StoredRaw& std::vector<StoredRaw, std::allocator<StoredRaw> >::emplace_back<StoredRaw>(StoredRaw&&)   vector.tcc:121
+    0.75%    0.002 s  operator>(Natural const&, Natural const&)   natural.h:113
+    0.75%    0.002 s  _ZSt12construct_atImJRKmEQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S2_pispcl7declvalIT0_EEEEEPS2_S5_DpOS4_   stl_construct.h:110
+    0.37%    0.001 s  Natural::is_zero() const   natural.h:44
+    0.37%    0.001 s  Natural::limb(unsigned long) const   natural.h:20
+    0.37%    0.001 s  Natural::limb_count() const   natural.h:18
+    0.37%    0.001 s  std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long) const   stl_vector.h:1273
+    0.37%    0.001 s  void std::__fill_a1<__int128*, __int128>(__int128*, __int128*, __int128 const&)   stl_algobase.h:923
+    0.37%    0.001 s  void std::_Construct<__int128, __int128 const&>(__int128*, __int128 const&)   stl_construct.h:133
+
+Total time by function (the function and everything it called):
+  100.00%    0.268 s  main   main.cpp:412
+  100.00%    0.268 s  __libc_init_first   ??:?
+  100.00%    0.268 s  __libc_start_main   ??:?
+  100.00%    0.268 s  _start   ??:?
+   41.79%    0.112 s  Graph::Graph(char const*)   main.cpp:108
+   27.61%    0.074 s  potential_dijkstra   main.cpp:271
+   23.13%    0.062 s  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)   dag_potential.h:35
+   13.06%    0.035 s  Input::natural()   main.cpp:42
+   11.94%    0.032 s  MinHeap<__int128>::pop()   main.cpp:218
+   10.82%    0.029 s  MinHeap<__int128>::less(unsigned long, unsigned long) const   main.cpp:203
+    7.09%    0.019 s  Input::length()   main.cpp:50
+    5.97%    0.016 s  Natural::append_digit(unsigned int)   natural.h:56
+    4.10%    0.011 s  StoredRaw& std::vector<StoredRaw, std::allocator<StoredRaw> >::emplace_back<StoredRaw>(StoredRaw&&)   vector.tcc:121
+    4.10%    0.011 s  std::vector<StoredRaw, std::allocator<StoredRaw> >::push_back(StoredRaw&&)   stl_vector.h:1424
+    4.10%    0.011 s  MinHeap<__int128>::update(unsigned long)   main.cpp:210
+    3.73%    0.010 s  operator>(Natural const&, Natural const&)   natural.h:113
+    3.36%    0.009 s  _ZSt12construct_atI9StoredRawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_   stl_construct.h:110
+    3.36%    0.009 s  void std::allocator_traits<std::allocator<StoredRaw> >::construct<StoredRaw, StoredRaw>(std::allocator<StoredRaw>&, StoredRaw*, StoredRaw&&)   alloc_traits.h:716
+    2.99%    0.008 s  Natural::compare(Natural const&, Natural const&)   natural.h:34
+    1.87%    0.005 s  void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)   stl_algobase.h:923
+    1.87%    0.005 s  void std::__fill_a<Arc*, Arc>(Arc*, Arc*, Arc const&)   stl_algobase.h:977
+    1.87%    0.005 s  Arc* std::__fill_n_a<Arc*, unsigned long, Arc>(Arc*, unsigned long, Arc const&, std::random_access_iterator_tag)   stl_algobase.h:1154
+    1.87%    0.005 s  Arc* std::fill_n<Arc*, unsigned long, Arc>(Arc*, unsigned long, Arc const&)   stl_algobase.h:1184
+    1.87%    0.005 s  Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long>(Arc*, unsigned long)   stl_uninitialized.h:947
+    1.87%    0.005 s  Arc* std::__uninitialized_default_n<Arc*, unsigned long>(Arc*, unsigned long)   stl_uninitialized.h:998
+    1.87%    0.005 s  Arc* std::__uninitialized_default_n_a<Arc*, unsigned long, Arc>(Arc*, unsigned long, std::allocator<Arc>&)   stl_uninitialized.h:1053
+    1.87%    0.005 s  std::vector<Arc, std::allocator<Arc> >::_M_default_append(unsigned long)   vector.tcc:862
+    1.87%    0.005 s  std::vector<Arc, std::allocator<Arc> >::resize(unsigned long)   stl_vector.h:1136
+    1.49%    0.004 s  Input::space()   main.cpp:36
+    1.49%    0.004 s  Output::integer(__int128)   main.cpp:159
+    1.49%    0.004 s  Output::distances(Graph const&, std::vector<__int128, std::allocator<__int128> > const&)   main.cpp:184
+    1.12%    0.003 s  std::_Vector_base<unsigned long, std::allocator<unsigned long> >::_Vector_impl_data::_Vector_impl_data()   stl_vector.h:106
+    1.12%    0.003 s  _ZNSt12_Vector_baseImSaImEE12_Vector_implC4EvQ26is_default_constructible_vIN9__gnu_cxx14__alloc_traitsIT0_NS5_10value_typeEE6rebindIT_E5otherEE   stl_vector.h:148
+    1.12%    0.003 s  std::_Vector_base<unsigned long, std::allocator<unsigned long> >::_Vector_base()   stl_vector.h:321
+    1.12%    0.003 s  std::vector<unsigned long, std::allocator<unsigned long> >::vector()   stl_vector.h:551
+    1.12%    0.003 s  Natural::Natural(unsigned long)   natural.h:43
+    1.12%    0.003 s  __gnu_cxx::__normal_iterator<unsigned long const*, std::vector<unsigned long, std::allocator<unsigned long> > >::__normal_iterator(unsigned long const* const&)   stl_iterator.h:1059
+    1.12%    0.003 s  std::vector<unsigned long, std::allocator<unsigned long> >::begin() const   stl_vector.h:999
+    1.12%    0.003 s  std::vector<unsigned long, std::allocator<unsigned long> >::empty() const   stl_vector.h:1214
+    1.12%    0.003 s  Natural::limb_count() const   natural.h:18
+
+Self time by source line:
+    9.70%    0.026 s  main.cpp:203  MinHeap<__int128>::less(unsigned long, unsigned long) const
+    6.34%    0.017 s  main.cpp:143  Graph::Graph(char const*)
+    5.97%    0.016 s  main.cpp:278  potential_dijkstra
+    5.22%    0.014 s  dag_potential.h:64  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)
+    5.22%    0.014 s  main.cpp:277  potential_dijkstra
+    4.48%    0.012 s  dag_potential.h:100  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)
+    3.73%    0.010 s  main.cpp:427  main
+    3.36%    0.009 s  stl_construct.h:110  _ZSt12construct_atI9StoredRawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_
+    3.36%    0.009 s  dag_potential.h:57  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)
+    3.36%    0.009 s  dag_potential.h:69  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)
+    2.99%    0.008 s  main.cpp:41  Input::natural()
+    2.99%    0.008 s  main.cpp:54  Input::length()
+    2.61%    0.007 s  main.cpp:108  Graph::Graph(char const*)
+    2.61%    0.007 s  dag_potential.h:55  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)
+    1.87%    0.005 s  natural.h:56  Natural::append_digit(unsigned int)
+    1.87%    0.005 s  stl_algobase.h:923  void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)
+    1.87%    0.005 s  main.cpp:140  Graph::Graph(char const*)
+    1.49%    0.004 s  natural.h:54  Natural::append_digit(unsigned int)
+    1.49%    0.004 s  main.cpp:36  Input::space()
+    1.49%    0.004 s  main.cpp:218  MinHeap<__int128>::pop()
+    1.49%    0.004 s  main.cpp:216  MinHeap<__int128>::pop()
+    1.12%    0.003 s  natural.h:55  Natural::append_digit(unsigned int)
+    1.12%    0.003 s  stl_vector.h:106  std::_Vector_base<unsigned long, std::allocator<unsigned long> >::_Vector_impl_data::_Vector_impl_data()
+    1.12%    0.003 s  main.cpp:40  Input::natural()
+    1.12%    0.003 s  stl_iterator.h:1059  __gnu_cxx::__normal_iterator<unsigned long const*, std::vector<unsigned long, std::allocator<unsigned long> > >::__normal_iterator(unsigned long const* const&)
+    1.12%    0.003 s  main.cpp:52  Input::length()
+    1.12%    0.003 s  stl_algobase.h:261  long const& std::max<long>(long const&, long const&)
+    1.12%    0.003 s  main.cpp:55  Input::length()
+    1.12%    0.003 s  stl_vector.h:1273  std::vector<__int128, std::allocator<__int128> >::operator[](unsigned long) const
+    1.12%    0.003 s  main.cpp:159  Output::integer(__int128)
+    1.12%    0.003 s  ??:?  __munmap
+    0.75%    0.002 s  main.cpp:50  Input::length()
+    0.75%    0.002 s  vector.tcc:123  StoredRaw& std::vector<StoredRaw, std::allocator<StoredRaw> >::emplace_back<StoredRaw>(StoredRaw&&)
+    0.75%    0.002 s  natural.h:57  Natural::append_digit(unsigned int)
+    0.75%    0.002 s  main.cpp:37  Input::natural()
+    0.75%    0.002 s  natural.h:38  Natural::compare(Natural const&, Natural const&)
+    0.75%    0.002 s  natural.h:113  operator>(Natural const&, Natural const&)
+    0.75%    0.002 s  dag_potential.h:35  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)
+    0.75%    0.002 s  dag_potential.h:62  bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)
+    0.75%    0.002 s  main.cpp:210  MinHeap<__int128>::update(unsigned long)
+
+Call paths (outermost first):
+   21.27%  main > bool certified_dag_potential<Graph>
+   11.19%  main > Graph::Graph
+   11.19%  main > potential_dijkstra
+    8.58%  main > potential_dijkstra > MinHeap<__int128>::pop > MinHeap<__int128>::less
+    6.34%  main > Graph::Graph > Input::length
+    5.22%  main > Graph::Graph > Input::natural
+    4.48%  main > Graph::Graph > Input::natural > Natural::append_digit > Natural::append_digit
+    4.10%  main
+    3.36%  main > Graph::Graph > std::vector<StoredRaw, std::allocator<StoredRaw> >::push_back > StoredRaw& std::vector<StoredRaw, std::allocator<StoredRaw> >::emplace_back<StoredRaw> > void std::allocator_traits<std::allocator<StoredRaw> >::construct<StoredRaw, StoredRaw> > _ZSt12construct_atI9StoredRawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_
+    3.36%  main > potential_dijkstra > MinHeap<__int128>::pop
+    1.87%  Arc* std::__uninitialized_default_n_a<Arc*, unsigned long, Arc> > Arc* std::__uninitialized_default_n<Arc*, unsigned long> > Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long> > Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long> > Arc* std::fill_n<Arc*, unsigned long, Arc> > Arc* std::__fill_n_a<Arc*, unsigned long, Arc> > void std::__fill_a<Arc*, Arc> > void std::__fill_a1<Arc*, Arc>
+    1.87%  main > potential_dijkstra > MinHeap<__int128>::update
+    1.49%  main > Graph::Graph > operator>(Natural const&, Natural const&) > Natural::compare
+    1.49%  main > Output::distances > Output::integer
+    1.12%  main > Graph::Graph > Input::natural > Natural::Natural > std::vector<unsigned long, std::allocator<unsigned long> >::vector > std::_Vector_base<unsigned long, std::allocator<unsigned long> >::_Vector_base > _ZNSt12_Vector_baseImSaImEE12_Vector_implC4EvQ26is_default_constructible_vIN9__gnu_cxx14__alloc_traitsIT0_NS5_10value_typeEE6rebindIT_E5otherEE > std::_Vector_base<unsigned long, std::allocator<unsigned long> >::_Vector_impl_data::_Vector_impl_data
+    1.12%  main > Graph::Graph > Input::natural > Natural::append_digit
+    1.12%  main > bool certified_dag_potential<Graph> > long const& std::max<long>
+    1.12%  main > potential_dijkstra > MinHeap<__int128>::update > MinHeap<__int128>::less > std::vector<__int128, std::allocator<__int128> >::operator[]
+    1.12%  main > potential_dijkstra > MinHeap<__int128>::update > MinHeap<__int128>::less
+    0.75%  main > Graph::Graph > std::vector<StoredRaw, std::allocator<StoredRaw> >::push_back > StoredRaw& std::vector<StoredRaw, std::allocator<StoredRaw> >::emplace_back<StoredRaw>

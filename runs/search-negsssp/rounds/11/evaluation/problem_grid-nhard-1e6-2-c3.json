@@ -1,0 +1,45 @@
+{
+  "status": "done",
+  "id": "grid-nhard-1e6-2-c3",
+  "started": "2026-11-01T03:32:52+01:00",
+  "ended": "2026-11-01T03:32:52+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 125825,
+        "m": 1004864,
+        "reachable": 125825
+      },
+      "seconds": 0.104115,
+      "user_seconds": 0.082253,
+      "sys_seconds": 0.019058,
+      "cpu_seconds": 0.101311,
+      "max_rss_mb": 46.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/11/evaluation/problem_grid-nhard-1e6-2-c3/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.101311,
+      "speedup": 2.2011430150724007
+    }
+  }
+}

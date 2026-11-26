@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "propose",
+  "step": "proposal",
+  "kind": "ask",
+  "round": 10,
+  "visit": 1,
+  "started": "2026-11-01T02:16:11+01:00",
+  "ended": "2026-11-01T02:40:40+01:00",
+  "outputs": {
+    "text": "Round 10 is ready: fanout-forest contraction and iterative Tarjan SCCs, with the guaranteed fallback retained.\n\n- **5,228 checker accepts**, including controls; sanitizer and SCC oracles passed.\n- Local results: **1.63× faster on branching controls**, mixed essentially flat, chains ~5% slower.\n\n[Source](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/main.cpp) · [Rationale](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md) · [Tests](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/tests/round10/README.md)",
+    "attempts": 1,
+    "failed_attempts": [],
+    "workspace": "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace",
+    "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/proposal",
+    "calls": 1,
+    "session": "01a19370-6b90-7cd0-8479-b2f7d0f31f28",
+    "model": "gpt-6.1-sol",
+    "effort": "max"
+  },
+  "warnings": 0,
+  "set": {
+    "harness_to_evaluate": "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src"
+  }
+}

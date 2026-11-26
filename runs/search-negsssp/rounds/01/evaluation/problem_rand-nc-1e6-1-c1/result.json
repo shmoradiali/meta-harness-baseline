@@ -1,0 +1,55 @@
+{
+  "id": "rand-nc-1e6-1-c1",
+  "problem": "rand-nc-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.28383,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.286721,
+  "cpu_seconds": 0.28383,
+  "max_rss_mb": 47.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "negative-cycle",
+    "reason": "",
+    "n": 200000,
+    "m": 1000000,
+    "reachable": 200000,
+    "cycle_nodes": 3,
+    "cycle_length": -619
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 258,
+    "seconds": 0.258,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.562
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1202
+      },
+      {
+        "function": "main",
+        "share": 0.0736
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.0659
+      },
+      {
+        "function": "Input::space()",
+        "share": 0.062
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/01/evaluation/problem_rand-nc-1e6-1-c1/solver-001"
+}

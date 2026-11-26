@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.636805,
+  "user_seconds": 0.602078,
+  "sys_seconds": 0.031004,
+  "cpu_seconds": 0.633082,
+  "max_rss_mb": 44.8,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/planted-long-1e6-1.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 6422,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 616,
+    "seconds": 0.616,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.5032
+      },
+      {
+        "function": "operator()",
+        "share": 0.1558
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.0779
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.0568
+      },
+      {
+        "function": "main",
+        "share": 0.0568
+      }
+    ]
+  }
+}

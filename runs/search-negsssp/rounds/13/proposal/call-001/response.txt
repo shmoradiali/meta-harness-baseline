@@ -1,0 +1,5 @@
+Round 13 is ready: [source](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/feedback.h), [rationale](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md), [results](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/tests/round13/final-summary.json).
+
+- Built successfully; 5,530 correctness outputs checker-accepted.
+- Added exact DFS-feedback portal solving; guaranteed fallback preserved.
+- Local mixed16 CPU was ~2.6% slower, retained as a documented experiment.

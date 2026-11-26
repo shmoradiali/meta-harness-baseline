@@ -1,0 +1,5 @@
+Built and tested [solver](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/solver).
+
+- Integrated reachability/DAG traversal; guaranteed fallback unchanged.
+- All 3,000 differential cases, 249 fixtures, sanitizer and forced-path checks passed.
+- Modest local gains and rejected experiments documented in [rationale.md](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md).

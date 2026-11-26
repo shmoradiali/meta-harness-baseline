@@ -1,0 +1,38 @@
+{
+  "status": "done",
+  "id": "aug-rd-1e6-2-c1",
+  "started": "2026-10-31T21:03:22+01:00",
+  "ended": "2026-10-31T21:08:22+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "limit",
+      "correct": null,
+      "verdict": null,
+      "seconds": 300.022672,
+      "user_seconds": 299.439906,
+      "sys_seconds": 0.194975,
+      "cpu_seconds": 299.634881,
+      "max_rss_mb": 225.6,
+      "exit_code": null,
+      "signal": 9,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": "the program ran past its time limit (300 s)",
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/01/evaluation/problem_aug-rd-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "LIMIT_EXCEEDED",
+      "correct": false,
+      "score": 0,
+      "seconds": 300,
+      "speedup": null
+    }
+  }
+}

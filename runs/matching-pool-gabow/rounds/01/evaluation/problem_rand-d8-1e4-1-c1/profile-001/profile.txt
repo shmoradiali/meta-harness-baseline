@@ -1,0 +1,50 @@
+Where solver's time went (gperftools: 6 samples, 0.006 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   16.67%    0.001 s  std::vector<int, std::allocator<int> >::operator[](unsigned long)   stl_vector.h:1254
+   16.67%    0.001 s  leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)   leda_shim.h:176
+   16.67%    0.001 s  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)   GabowBeautified.h:616
+   16.67%    0.001 s  leda::cell_pool<24ul, 8ul>::put(void*)   leda_shim.h:67
+   16.67%    0.001 s  leda::graph::opposite(leda::edge, leda::node) const   leda_shim.h:188
+   16.67%    0.001 s  G_card_matching::find_aug_path(leda::node, leda::node)   GabowBeautified.h:236
+
+Total time by function (the function and everything it called):
+  100.00%    0.006 s  (anonymous namespace)::work(void*)   main.cpp:91
+  100.00%    0.006 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.006 s  __clone   ??:?
+   83.33%    0.005 s  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)   GabowBeautified.h:616
+   16.67%    0.001 s  std::vector<int, std::allocator<int> >::operator[](unsigned long)   stl_vector.h:1254
+   16.67%    0.001 s  leda::node_partition::root(int)   leda_shim.h:274
+   16.67%    0.001 s  leda::node_partition::operator()(leda::node)   leda_shim.h:250
+   16.67%    0.001 s  G_card_matching::scan_edge(leda::edge const&, leda::node const&)   GabowBeautified.h:196
+   16.67%    0.001 s  G_card_matching::phase_1()   GabowBeautified.h:109
+   16.67%    0.001 s  leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)   leda_shim.h:176
+   16.67%    0.001 s  leda::cell_pool<24ul, 8ul>::put(void*)   leda_shim.h:67
+   16.67%    0.001 s  leda::pool_allocator<std::_List_node<leda::node> >::deallocate(std::_List_node<leda::node>*, unsigned long)   leda_shim.h:87
+   16.67%    0.001 s  std::allocator_traits<leda::pool_allocator<std::_List_node<leda::node> > >::deallocate(leda::pool_allocator<std::_List_node<leda::node> >&, std::_List_node<leda::node>*, unsigned long)   alloc_traits.h:441
+   16.67%    0.001 s  std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_put_node(std::_List_node<leda::node>*)   stl_list.h:820
+   16.67%    0.001 s  std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_destroy_node(std::_List_node<leda::node>*)   stl_list.h:855
+   16.67%    0.001 s  std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()   list.tcc:76
+   16.67%    0.001 s  std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::clear()   stl_list.h:2084
+   16.67%    0.001 s  leda::list<leda::node>::clear()   leda_shim.h:108
+   16.67%    0.001 s  leda::graph::opposite(leda::edge, leda::node) const   leda_shim.h:188
+   16.67%    0.001 s  leda::graph::opposite(leda::node, leda::edge) const   leda_shim.h:190
+   16.67%    0.001 s  G_card_matching::find_apHG(leda::node)   GabowBeautified.h:342
+   16.67%    0.001 s  G_card_matching::phase_2()   GabowBeautified.h:319
+   16.67%    0.001 s  G_card_matching::find_aug_path(leda::node, leda::node)   GabowBeautified.h:236
+
+Self time by source line:
+   16.67%    0.001 s  stl_vector.h:1254  std::vector<int, std::allocator<int> >::operator[](unsigned long)
+   16.67%    0.001 s  leda_shim.h:176  leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)
+   16.67%    0.001 s  GabowBeautified.h:559  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)
+   16.67%    0.001 s  leda_shim.h:67  leda::cell_pool<24ul, 8ul>::put(void*)
+   16.67%    0.001 s  leda_shim.h:188  leda::graph::opposite(leda::edge, leda::node) const
+   16.67%    0.001 s  GabowBeautified.h:236  G_card_matching::find_aug_path(leda::node, leda::node)
+
+Call paths (outermost first):
+   16.67%  pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1 > G_card_matching::scan_edge > leda::node_partition::operator > leda::node_partition::root > std::vector<int, std::allocator<int> >::operator[]
+   16.67%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::graph::graph
+   16.67%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve
+   16.67%  leda::list<leda::node>::clear > std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::clear > std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear > std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_destroy_node > std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_put_node > std::allocator_traits<leda::pool_allocator<std::_List_node<leda::node> > >::deallocate > leda::pool_allocator<std::_List_node<leda::node> >::deallocate > leda::cell_pool<24ul, 8ul>::put
+   16.67%  pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_2 > G_card_matching::find_apHG > G_card_matching::find_apHG > leda::graph::opposite > leda::graph::opposite
+   16.67%  G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path

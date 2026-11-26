@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "tri-three-1e5-1-c1",
+  "started": "2026-11-25T18:10:21+01:00",
+  "ended": "2026-11-25T18:10:21+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 25000 edges",
+        "size": 25000,
+        "n": 50001,
+        "m": 99999
+      },
+      "seconds": 0.040746,
+      "user_seconds": 0.019692,
+      "sys_seconds": 0.018707,
+      "cpu_seconds": 0.038399,
+      "max_rss_mb": 20.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_tri-three-1e5-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.046213,
+      "user_seconds": 0.014984,
+      "sys_seconds": 0.027971,
+      "cpu_seconds": 0.042955,
+      "max_rss_mb": 28.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_tri-three-1e5-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 27,
+        "seconds": 0.027,
+        "top": [
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.5185
+          },
+          {
+            "function": "main",
+            "share": 0.1111
+          },
+          {
+            "function": "mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const",
+            "share": 0.0741
+          },
+          {
+            "function": "void std::__new_allocator<int>::construct<int, int>(int*, int&&)",
+            "share": 0.037
+          },
+          {
+            "function": "__strtof128_nan",
+            "share": 0.037
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.038399,
+      "speedup": null
+    }
+  }
+}

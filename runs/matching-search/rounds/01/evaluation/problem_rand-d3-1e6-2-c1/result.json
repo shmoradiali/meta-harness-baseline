@@ -1,0 +1,52 @@
+{
+  "id": "rand-d3-1e6-2-c1",
+  "problem": "rand-d3-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.075188,
+  "speedup": 38.88918444432622,
+  "base_seconds": 2.924,
+  "wall_seconds": 0.07695,
+  "cpu_seconds": 0.075188,
+  "max_rss_mb": 75.0,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 309106 edges",
+    "size": 309106,
+    "n": 666667,
+    "m": 1000000
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 83,
+    "seconds": 0.083,
+    "top": [
+      {
+        "function": "run(int, char**)",
+        "share": 0.5181
+      },
+      {
+        "function": "ks_init",
+        "share": 0.1687
+      },
+      {
+        "function": "ks_alive",
+        "share": 0.0964
+      },
+      {
+        "function": "parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]",
+        "share": 0.0482
+      },
+      {
+        "function": "ks_dec",
+        "share": 0.0361
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_rand-d3-1e6-2-c1/solver-001"
+}

@@ -1,0 +1,852 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 137,
+  "self": [
+    {
+      "function": "mcm::Matcher::findAp()",
+      "samples": 22,
+      "share": 0.1606,
+      "seconds": 0.022,
+      "where": "matching.cpp:570"
+    },
+    {
+      "function": "mcm::Matcher::scanForBridges(int)",
+      "samples": 18,
+      "share": 0.1314,
+      "seconds": 0.018,
+      "where": "matching.cpp:223"
+    },
+    {
+      "function": "mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::makeSet(int) const",
+      "samples": 11,
+      "share": 0.0803,
+      "seconds": 0.011,
+      "where": "blossom_sets.hpp:59"
+    },
+    {
+      "function": "mcm::Matcher::growthSteps()",
+      "samples": 11,
+      "share": 0.0803,
+      "seconds": 0.011,
+      "where": "matching.cpp:302"
+    },
+    {
+      "function": "main",
+      "samples": 10,
+      "share": 0.073,
+      "seconds": 0.01,
+      "where": "main.cpp:115"
+    },
+    {
+      "function": "__nss_database_lookup",
+      "samples": 10,
+      "share": 0.073,
+      "seconds": 0.01,
+      "where": "??:?"
+    },
+    {
+      "function": "mcm::Matcher::cleanup()",
+      "samples": 8,
+      "share": 0.0584,
+      "seconds": 0.008,
+      "where": "matching.cpp:809"
+    },
+    {
+      "function": "mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const",
+      "samples": 6,
+      "share": 0.0438,
+      "seconds": 0.006,
+      "where": "blossom_sets.hpp:69"
+    },
+    {
+      "function": "mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find(int) const",
+      "samples": 5,
+      "share": 0.0365,
+      "seconds": 0.005,
+      "where": "blossom_sets.hpp:69"
+    },
+    {
+      "function": "mcm::Matcher::singleSearch(int)",
+      "samples": 4,
+      "share": 0.0292,
+      "seconds": 0.004,
+      "where": "matching.cpp:947"
+    },
+    {
+      "function": "std::vector<mcm::Matcher::BridgeEvent, mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::size() const",
+      "samples": 4,
+      "share": 0.0292,
+      "seconds": 0.004,
+      "where": "stl_vector.h:1109"
+    },
+    {
+      "function": "void std::__new_allocator<int>::construct<int, int const&>(int*, int const&)",
+      "samples": 3,
+      "share": 0.0219,
+      "seconds": 0.003,
+      "where": "new_allocator.h:203"
+    },
+    {
+      "function": "mcm::Matcher::bridgeSteps()",
+      "samples": 3,
+      "share": 0.0219,
+      "seconds": 0.003,
+      "where": "matching.cpp:319"
+    },
+    {
+      "function": "mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::makeSet(int) const",
+      "samples": 3,
+      "share": 0.0219,
+      "seconds": 0.003,
+      "where": "blossom_sets.hpp:58"
+    },
+    {
+      "function": "mcm::Matcher::scheduleGrowth(int)",
+      "samples": 2,
+      "share": 0.0146,
+      "seconds": 0.002,
+      "where": "matching.cpp:199"
+    },
+    {
+      "function": "mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::base(int) const",
+      "samples": 2,
+      "share": 0.0146,
+      "seconds": 0.002,
+      "where": "blossom_sets.hpp:79"
+    },
+    {
+      "function": "mcm::ColdRecord* std::__uninitialized_default_n_a<mcm::ColdRecord*, unsigned long, mcm::HugePageAllocator<mcm::ColdRecord> >(mcm::ColdRecord*, unsigned long, mcm::HugePageAllocator<mcm::ColdRecord>&)",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001,
+      "where": "stl_uninitialized.h:1039"
+    },
+    {
+      "function": "void std::_Construct<mcm::ColdRecord>(mcm::ColdRecord*)",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001,
+      "where": "stl_construct.h:133"
+    },
+    {
+      "function": "void std::_Construct<int, int const&>(int*, int const&)",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001,
+      "where": "stl_construct.h:133"
+    },
+    {
+      "function": "contains",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001,
+      "where": "matching.cpp:496"
+    },
+    {
+      "function": "void std::_Construct<int>(int*)",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001,
+      "where": "stl_construct.h:133"
+    },
+    {
+      "function": "mcm::Matcher::addPath(int, int, int)",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001,
+      "where": "matching.cpp:733"
+    },
+    {
+      "function": "__strtof128_nan",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "snprintf",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "_IO_vfprintf",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "mcm::Matcher::part2()",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001,
+      "where": "matching.cpp:461"
+    },
+    {
+      "function": "__munmap",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__default_morecore",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "mcm::Matcher::formBlossom(int, int, int, int, int)",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001,
+      "where": "matching.cpp:411"
+    },
+    {
+      "function": "void std::__new_allocator<std::pair<int, int> >::construct<std::pair<int, int>, std::pair<int, int> >(std::pair<int, int>*, std::pair<int, int>&&)",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001,
+      "where": "new_allocator.h:203"
+    },
+    {
+      "function": "mcm::Matcher::Matcher(int, unsigned int const*, int const*)",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001,
+      "where": "matching.cpp:33"
+    }
+  ],
+  "total": [
+    {
+      "function": "main",
+      "samples": 137,
+      "share": 1.0,
+      "seconds": 0.137,
+      "where": "main.cpp:115"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 137,
+      "share": 1.0,
+      "seconds": 0.137,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 137,
+      "share": 1.0,
+      "seconds": 0.137,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 137,
+      "share": 1.0,
+      "seconds": 0.137,
+      "where": "??:?"
+    },
+    {
+      "function": "mcm::Matcher::run(long long)",
+      "samples": 107,
+      "share": 0.781,
+      "seconds": 0.107,
+      "where": "matching.cpp:171"
+    },
+    {
+      "function": "mcm::Matcher::part1()",
+      "samples": 49,
+      "share": 0.3577,
+      "seconds": 0.049,
+      "where": "matching.cpp:260"
+    },
+    {
+      "function": "mcm::Matcher::part3()",
+      "samples": 30,
+      "share": 0.219,
+      "seconds": 0.03,
+      "where": "matching.cpp:516"
+    },
+    {
+      "function": "mcm::Matcher::findAp()",
+      "samples": 29,
+      "share": 0.2117,
+      "seconds": 0.029,
+      "where": "matching.cpp:570"
+    },
+    {
+      "function": "mcm::Matcher::growthSteps()",
+      "samples": 27,
+      "share": 0.1971,
+      "seconds": 0.027,
+      "where": "matching.cpp:302"
+    },
+    {
+      "function": "mcm::Matcher::becomeEven(int)",
+      "samples": 23,
+      "share": 0.1679,
+      "seconds": 0.023,
+      "where": "matching.cpp:248"
+    },
+    {
+      "function": "mcm::Matcher::scanForBridges(int)",
+      "samples": 22,
+      "share": 0.1606,
+      "seconds": 0.022,
+      "where": "matching.cpp:223"
+    },
+    {
+      "function": "mcm::Matcher::bridgeSteps()",
+      "samples": 19,
+      "share": 0.1387,
+      "seconds": 0.019,
+      "where": "matching.cpp:319"
+    },
+    {
+      "function": "mcm::Matcher::cleanup()",
+      "samples": 18,
+      "share": 0.1314,
+      "seconds": 0.018,
+      "where": "matching.cpp:809"
+    },
+    {
+      "function": "mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::makeSet(int) const",
+      "samples": 11,
+      "share": 0.0803,
+      "seconds": 0.011,
+      "where": "blossom_sets.hpp:59"
+    },
+    {
+      "function": "mcm::Matcher::formBlossom(int, int, int, int, int)",
+      "samples": 11,
+      "share": 0.0803,
+      "seconds": 0.011,
+      "where": "matching.cpp:411"
+    },
+    {
+      "function": "__nss_database_lookup",
+      "samples": 10,
+      "share": 0.073,
+      "seconds": 0.01,
+      "where": "??:?"
+    },
+    {
+      "function": "mcm::Matcher::singleSearch(int)",
+      "samples": 7,
+      "share": 0.0511,
+      "seconds": 0.007,
+      "where": "matching.cpp:947"
+    },
+    {
+      "function": "mcm::Matcher::finishWithSingleSearches()",
+      "samples": 7,
+      "share": 0.0511,
+      "seconds": 0.007,
+      "where": "matching.cpp:900"
+    },
+    {
+      "function": "mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const",
+      "samples": 6,
+      "share": 0.0438,
+      "seconds": 0.006,
+      "where": "blossom_sets.hpp:69"
+    },
+    {
+      "function": "__gnu_cxx::__enable_if<std::__is_byte<char>::__value&&(std::__are_same<char, char>::__value||std::__memcpyable_integer<char>::__width), void>::__type std::__fill_a1<char, char>(char*, char*, char const&)",
+      "samples": 6,
+      "share": 0.0438,
+      "seconds": 0.006,
+      "where": "stl_algobase.h:949"
+    },
+    {
+      "function": "void std::__fill_a<char*, char>(char*, char*, char const&)",
+      "samples": 6,
+      "share": 0.0438,
+      "seconds": 0.006,
+      "where": "stl_algobase.h:977"
+    },
+    {
+      "function": "char* std::__fill_n_a<char*, unsigned long, char>(char*, unsigned long, char const&, std::random_access_iterator_tag)",
+      "samples": 6,
+      "share": 0.0438,
+      "seconds": 0.006,
+      "where": "stl_algobase.h:1154"
+    },
+    {
+      "function": "char* std::fill_n<char*, unsigned long, char>(char*, unsigned long, char const&)",
+      "samples": 6,
+      "share": 0.0438,
+      "seconds": 0.006,
+      "where": "stl_algobase.h:1184"
+    },
+    {
+      "function": "char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long>(char*, unsigned long)",
+      "samples": 6,
+      "share": 0.0438,
+      "seconds": 0.006,
+      "where": "stl_uninitialized.h:947"
+    },
+    {
+      "function": "char* std::__uninitialized_default_n<char*, unsigned long>(char*, unsigned long)",
+      "samples": 6,
+      "share": 0.0438,
+      "seconds": 0.006,
+      "where": "stl_uninitialized.h:998"
+    },
+    {
+      "function": "char* std::__uninitialized_default_n_a<char*, unsigned long, char>(char*, unsigned long, std::allocator<char>&)",
+      "samples": 6,
+      "share": 0.0438,
+      "seconds": 0.006,
+      "where": "stl_uninitialized.h:1053"
+    },
+    {
+      "function": "std::vector<char, std::allocator<char> >::_M_default_append(unsigned long)",
+      "samples": 6,
+      "share": 0.0438,
+      "seconds": 0.006,
+      "where": "vector.tcc:862"
+    },
+    {
+      "function": "std::vector<char, std::allocator<char> >::resize(unsigned long)",
+      "samples": 6,
+      "share": 0.0438,
+      "seconds": 0.006,
+      "where": "stl_vector.h:1136"
+    },
+    {
+      "function": "readFile",
+      "samples": 6,
+      "share": 0.0438,
+      "seconds": 0.006,
+      "where": "main.cpp:49"
+    },
+    {
+      "function": "mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find(int) const",
+      "samples": 5,
+      "share": 0.0365,
+      "seconds": 0.005,
+      "where": "blossom_sets.hpp:69"
+    },
+    {
+      "function": "mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::base(int) const",
+      "samples": 5,
+      "share": 0.0365,
+      "seconds": 0.005,
+      "where": "blossom_sets.hpp:79"
+    },
+    {
+      "function": "std::vector<int, std::allocator<int> >::push_back(int const&)",
+      "samples": 4,
+      "share": 0.0292,
+      "seconds": 0.004,
+      "where": "stl_vector.h:1411"
+    },
+    {
+      "function": "mcm::Matcher::Matcher(int, unsigned int const*, int const*)",
+      "samples": 4,
+      "share": 0.0292,
+      "seconds": 0.004,
+      "where": "matching.cpp:33"
+    },
+    {
+      "function": "snprintf",
+      "samples": 4,
+      "share": 0.0292,
+      "seconds": 0.004,
+      "where": "??:?"
+    },
+    {
+      "function": "std::vector<mcm::Matcher::BridgeEvent, mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::size() const",
+      "samples": 4,
+      "share": 0.0292,
+      "seconds": 0.004,
+      "where": "stl_vector.h:1109"
+    },
+    {
+      "function": "void std::__new_allocator<int>::construct<int, int const&>(int*, int const&)",
+      "samples": 3,
+      "share": 0.0219,
+      "seconds": 0.003,
+      "where": "new_allocator.h:203"
+    },
+    {
+      "function": "void std::allocator_traits<std::allocator<int> >::construct<int, int const&>(std::allocator<int>&, int*, int const&)",
+      "samples": 3,
+      "share": 0.0219,
+      "seconds": 0.003,
+      "where": "alloc_traits.h:714"
+    },
+    {
+      "function": "mcm::Matcher::part2()",
+      "samples": 3,
+      "share": 0.0219,
+      "seconds": 0.003,
+      "where": "matching.cpp:461"
+    },
+    {
+      "function": "mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::makeSet(int) const",
+      "samples": 3,
+      "share": 0.0219,
+      "seconds": 0.003,
+      "where": "blossom_sets.hpp:58"
+    },
+    {
+      "function": "_IO_vfprintf",
+      "samples": 3,
+      "share": 0.0219,
+      "seconds": 0.003,
+      "where": "??:?"
+    }
+  ],
+  "lines": [
+    {
+      "line": "blossom_sets.hpp:59  mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::makeSet(int) const",
+      "samples": 10,
+      "share": 0.073,
+      "seconds": 0.01
+    },
+    {
+      "line": "??:?  __nss_database_lookup",
+      "samples": 10,
+      "share": 0.073,
+      "seconds": 0.01
+    },
+    {
+      "line": "matching.cpp:570  mcm::Matcher::findAp()",
+      "samples": 7,
+      "share": 0.0511,
+      "seconds": 0.007
+    },
+    {
+      "line": "matching.cpp:223  mcm::Matcher::scanForBridges(int)",
+      "samples": 6,
+      "share": 0.0438,
+      "seconds": 0.006
+    },
+    {
+      "line": "blossom_sets.hpp:69  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const",
+      "samples": 5,
+      "share": 0.0365,
+      "seconds": 0.005
+    },
+    {
+      "line": "matching.cpp:215  mcm::Matcher::scanForBridges(int)",
+      "samples": 5,
+      "share": 0.0365,
+      "seconds": 0.005
+    },
+    {
+      "line": "matching.cpp:563  mcm::Matcher::findAp()",
+      "samples": 4,
+      "share": 0.0292,
+      "seconds": 0.004
+    },
+    {
+      "line": "stl_vector.h:1109  std::vector<mcm::Matcher::BridgeEvent, mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::size() const",
+      "samples": 4,
+      "share": 0.0292,
+      "seconds": 0.004
+    },
+    {
+      "line": "matching.cpp:222  mcm::Matcher::scanForBridges(int)",
+      "samples": 4,
+      "share": 0.0292,
+      "seconds": 0.004
+    },
+    {
+      "line": "matching.cpp:813  mcm::Matcher::cleanup()",
+      "samples": 4,
+      "share": 0.0292,
+      "seconds": 0.004
+    },
+    {
+      "line": "new_allocator.h:203  void std::__new_allocator<int>::construct<int, int const&>(int*, int const&)",
+      "samples": 3,
+      "share": 0.0219,
+      "seconds": 0.003
+    },
+    {
+      "line": "blossom_sets.hpp:69  mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find(int) const",
+      "samples": 3,
+      "share": 0.0219,
+      "seconds": 0.003
+    },
+    {
+      "line": "matching.cpp:295  mcm::Matcher::growthSteps()",
+      "samples": 3,
+      "share": 0.0219,
+      "seconds": 0.003
+    },
+    {
+      "line": "main.cpp:432  main",
+      "samples": 3,
+      "share": 0.0219,
+      "seconds": 0.003
+    },
+    {
+      "line": "matching.cpp:294  mcm::Matcher::growthSteps()",
+      "samples": 2,
+      "share": 0.0146,
+      "seconds": 0.002
+    },
+    {
+      "line": "matching.cpp:561  mcm::Matcher::findAp()",
+      "samples": 2,
+      "share": 0.0146,
+      "seconds": 0.002
+    },
+    {
+      "line": "matching.cpp:496  mcm::Matcher::findAp()",
+      "samples": 2,
+      "share": 0.0146,
+      "seconds": 0.002
+    },
+    {
+      "line": "matching.cpp:319  mcm::Matcher::bridgeSteps()",
+      "samples": 2,
+      "share": 0.0146,
+      "seconds": 0.002
+    },
+    {
+      "line": "blossom_sets.hpp:58  mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::makeSet(int) const",
+      "samples": 2,
+      "share": 0.0146,
+      "seconds": 0.002
+    },
+    {
+      "line": "matching.cpp:296  mcm::Matcher::growthSteps()",
+      "samples": 2,
+      "share": 0.0146,
+      "seconds": 0.002
+    },
+    {
+      "line": "blossom_sets.hpp:79  mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::base(int) const",
+      "samples": 2,
+      "share": 0.0146,
+      "seconds": 0.002
+    },
+    {
+      "line": "matching.cpp:801  mcm::Matcher::cleanup()",
+      "samples": 2,
+      "share": 0.0146,
+      "seconds": 0.002
+    },
+    {
+      "line": "main.cpp:115  main",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "main.cpp:365  main",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "main.cpp:230  main",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "stl_uninitialized.h:1039  mcm::ColdRecord* std::__uninitialized_default_n_a<mcm::ColdRecord*, unsigned long, mcm::HugePageAllocator<mcm::ColdRecord> >(mcm::ColdRecord*, unsigned long, mcm::HugePageAllocator<mcm::ColdRecord>&)",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "stl_construct.h:133  void std::_Construct<mcm::ColdRecord>(mcm::ColdRecord*)",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "matching.cpp:634  mcm::Matcher::findAp()",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "stl_construct.h:133  void std::_Construct<int, int const&>(int*, int const&)",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "matching.cpp:812  mcm::Matcher::cleanup()",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "matching.cpp:565  mcm::Matcher::findAp()",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "matching.cpp:540  mcm::Matcher::findAp()",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "matching.cpp:302  mcm::Matcher::growthSteps()",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "matching.cpp:199  mcm::Matcher::scheduleGrowth(int)",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "matching.cpp:196  mcm::Matcher::scheduleGrowth(int)",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "blossom_sets.hpp:58  mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::makeSet(int) const",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "matching.cpp:300  mcm::Matcher::growthSteps()",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "matching.cpp:496  contains",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "matching.cpp:567  mcm::Matcher::findAp()",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    },
+    {
+      "line": "matching.cpp:291  mcm::Matcher::growthSteps()",
+      "samples": 1,
+      "share": 0.0073,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "main > mcm::Matcher::run > mcm::Matcher::part3 > mcm::Matcher::findAp",
+      "samples": 20,
+      "share": 0.146
+    },
+    {
+      "path": "main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::growthSteps > mcm::Matcher::becomeEven > mcm::Matcher::scanForBridges",
+      "samples": 13,
+      "share": 0.0949
+    },
+    {
+      "path": "main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::growthSteps",
+      "samples": 11,
+      "share": 0.0803
+    },
+    {
+      "path": "main > mcm::Matcher::run > mcm::Matcher::cleanup > mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::makeSet",
+      "samples": 9,
+      "share": 0.0657
+    },
+    {
+      "path": "main > mcm::Matcher::run > mcm::Matcher::cleanup",
+      "samples": 8,
+      "share": 0.0584
+    },
+    {
+      "path": "main",
+      "samples": 7,
+      "share": 0.0511
+    },
+    {
+      "path": "char* std::__uninitialized_default_n<char*, unsigned long> > char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long> > char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long> > char* std::fill_n<char*, unsigned long, char> > char* std::__fill_n_a<char*, unsigned long, char> > void std::__fill_a<char*, char> > __gnu_cxx::__enable_if<std::__is_byte<char>::__value&&(std::__are_same<char, char>::__value||std::__memcpyable_integer<char>::__width), void>::__type std::__fill_a1<char, char> > __nss_database_lookup",
+      "samples": 6,
+      "share": 0.0438
+    },
+    {
+      "path": "main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::bridgeSteps > mcm::Matcher::formBlossom > mcm::Matcher::becomeEven > mcm::Matcher::scanForBridges",
+      "samples": 5,
+      "share": 0.0365
+    },
+    {
+      "path": "main > mcm::Matcher::run > mcm::Matcher::part3 > mcm::Matcher::findAp > mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find",
+      "samples": 4,
+      "share": 0.0292
+    },
+    {
+      "path": "main > mcm::Matcher::run > mcm::Matcher::finishWithSingleSearches > mcm::Matcher::singleSearch",
+      "samples": 4,
+      "share": 0.0292
+    },
+    {
+      "path": "main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::bridgeSteps",
+      "samples": 3,
+      "share": 0.0219
+    },
+    {
+      "path": "main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::bridgeSteps > mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::base > mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find",
+      "samples": 3,
+      "share": 0.0219
+    },
+    {
+      "path": "main > main",
+      "samples": 2,
+      "share": 0.0146
+    },
+    {
+      "path": "main > mcm::Matcher::run > mcm::Matcher::part2 > mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::makeSet",
+      "samples": 2,
+      "share": 0.0146
+    },
+    {
+      "path": "main > mcm::Matcher::run > mcm::Matcher::part3 > mcm::Matcher::findAp > mcm::Matcher::findAp",
+      "samples": 2,
+      "share": 0.0146
+    },
+    {
+      "path": "main > mcm::Matcher::run > mcm::Matcher::finishWithSingleSearches > mcm::Matcher::singleSearch > mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::makeSet",
+      "samples": 2,
+      "share": 0.0146
+    },
+    {
+      "path": "main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::bridgeSteps > mcm::Matcher::formBlossom > mcm::Matcher::becomeEven > mcm::Matcher::scanForBridges > std::vector<mcm::Matcher::BridgeEvent, mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::size",
+      "samples": 2,
+      "share": 0.0146
+    },
+    {
+      "path": "main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::growthSteps > mcm::Matcher::becomeEven > mcm::Matcher::scanForBridges > std::vector<mcm::Matcher::BridgeEvent, mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::size",
+      "samples": 2,
+      "share": 0.0146
+    },
+    {
+      "path": "main > localOrder > std::vector<int, std::allocator<int> >::push_back > void std::allocator_traits<std::allocator<int> >::construct<int, int const&> > void std::__new_allocator<int>::construct<int, int const&>",
+      "samples": 1,
+      "share": 0.0073
+    },
+    {
+      "path": "main > mcm::Matcher::Matcher > std::vector<mcm::ColdRecord, mcm::HugePageAllocator<mcm::ColdRecord> >::resize > std::vector<mcm::ColdRecord, mcm::HugePageAllocator<mcm::ColdRecord> >::_M_default_append > mcm::ColdRecord* std::__uninitialized_default_n_a<mcm::ColdRecord*, unsigned long, mcm::HugePageAllocator<mcm::ColdRecord> >",
+      "samples": 1,
+      "share": 0.0073
+    }
+  ],
+  "seconds": 0.137,
+  "sample_seconds": 0.001
+}

@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "rand-pot-1e6-2-c1",
+  "started": "2026-11-01T01:02:03+01:00",
+  "ended": "2026-11-01T01:02:04+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 250000,
+        "m": 1000000,
+        "reachable": 250000
+      },
+      "seconds": 0.219498,
+      "user_seconds": 0.19904,
+      "sys_seconds": 0.017089,
+      "cpu_seconds": 0.216129,
+      "max_rss_mb": 46.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/evaluation/problem_rand-pot-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.213947,
+      "user_seconds": 0.182498,
+      "sys_seconds": 0.025928,
+      "cpu_seconds": 0.208426,
+      "max_rss_mb": 54.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/evaluation/problem_rand-pot-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 191,
+        "seconds": 0.191,
+        "top": [
+          {
+            "function": "bounded_topological",
+            "share": 0.1832
+          },
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.178
+          },
+          {
+            "function": "Input::integer()",
+            "share": 0.1099
+          },
+          {
+            "function": "Input::space()",
+            "share": 0.0995
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.0628
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.216129,
+      "speedup": 0.9808956687903984
+    }
+  }
+}

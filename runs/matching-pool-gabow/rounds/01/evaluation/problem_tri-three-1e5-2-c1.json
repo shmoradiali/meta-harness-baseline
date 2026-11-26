@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "tri-three-1e5-2-c1",
+  "started": "2026-11-25T18:31:04+01:00",
+  "ended": "2026-11-25T18:31:05+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 25000 edges",
+        "size": 25000,
+        "n": 50001,
+        "m": 99999
+      },
+      "seconds": 0.397722,
+      "user_seconds": 0.378299,
+      "sys_seconds": 0.017013,
+      "cpu_seconds": 0.395312,
+      "max_rss_mb": 19.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_tri-three-1e5-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.411268,
+      "user_seconds": 0.385062,
+      "sys_seconds": 0.02206,
+      "cpu_seconds": 0.407122,
+      "max_rss_mb": 27.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_tri-three-1e5-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 389,
+        "seconds": 0.389,
+        "top": [
+          {
+            "function": "G_card_matching::phase_1()",
+            "share": 0.1234
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.108
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.0591
+          },
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+            "share": 0.0437
+          },
+          {
+            "function": "std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+            "share": 0.0437
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.395312,
+      "speedup": null
+    }
+  }
+}

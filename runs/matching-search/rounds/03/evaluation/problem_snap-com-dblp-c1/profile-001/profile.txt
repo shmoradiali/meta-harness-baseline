@@ -1,0 +1,111 @@
+Where solver's time went (gperftools: 87 samples, 0.087 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   20.69%    0.018 s  run(int, char**)   solver.cpp:451
+   19.54%    0.017 s  forest_run(Core&)   core.h:724
+   18.39%    0.016 s  ks_init(Core&)   core.h:163
+    9.20%    0.008 s  forest_revive   core.h:679
+    6.90%    0.006 s  forest_scan   core.h:640
+    4.60%    0.004 s  ks_rescue   core.h:233
+    3.45%    0.003 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    3.45%    0.003 s  parse_avx2(char const*, unsigned long, Parsed&)   solver.cpp:410
+    2.30%    0.002 s  forest_grow   core.h:621
+    2.30%    0.002 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:513
+    2.30%    0.002 s  forest_shrink(Core&, unsigned int, unsigned int, unsigned int)   core.h:519
+    1.15%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+    1.15%    0.001 s  _lzcnt_u64(unsigned long long)   lzcntintrin.h:66
+    1.15%    0.001 s  _tzcnt_u64(unsigned long long)   bmiintrin.h:192
+    1.15%    0.001 s  uf_find   core.h:468
+    1.15%    0.001 s  forest_lca   core.h:489
+    1.15%    0.001 s  put_u32   solver.cpp:488
+
+Total time by function (the function and everything it called):
+  100.00%    0.087 s  run(int, char**)   solver.cpp:451
+  100.00%    0.087 s  __libc_init_first   ??:?
+  100.00%    0.087 s  __libc_start_main   ??:?
+  100.00%    0.087 s  _start   ??:?
+   42.53%    0.037 s  forest_run(Core&)   core.h:724
+   24.14%    0.021 s  forest_scan   core.h:640
+   22.99%    0.020 s  ks_init(Core&)   core.h:163
+   10.34%    0.009 s  parse_avx2(char const*, unsigned long, Parsed&)   solver.cpp:410
+    9.20%    0.008 s  forest_revive   core.h:679
+    4.60%    0.004 s  ks_rescue   core.h:233
+    4.60%    0.004 s  forest_augment   core.h:610
+    3.45%    0.003 s  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))   emmintrin.h:749
+    3.45%    0.003 s  ks_dec   core.h:169
+    3.45%    0.003 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:513
+    2.30%    0.002 s  forest_grow   core.h:621
+    2.30%    0.002 s  forest_shrink(Core&, unsigned int, unsigned int, unsigned int)   core.h:519
+    2.30%    0.002 s  sys3   solver.cpp:39
+    2.30%    0.002 s  load_input   solver.cpp:187
+    1.15%    0.001 s  _mm_madd_epi16(long long __vector(2), long long __vector(2))   emmintrin.h:1157
+    1.15%    0.001 s  _lzcnt_u64(unsigned long long)   lzcntintrin.h:66
+    1.15%    0.001 s  ks_dec1   core.h:182
+    1.15%    0.001 s  _tzcnt_u64(unsigned long long)   bmiintrin.h:192
+    1.15%    0.001 s  uf_find   core.h:468
+    1.15%    0.001 s  forest_lca   core.h:489
+    1.15%    0.001 s  put_u32   solver.cpp:488
+
+Self time by source line:
+    5.75%    0.005 s  core.h:640  forest_scan
+    4.60%    0.004 s  solver.cpp:849  run(int, char**)
+    4.60%    0.004 s  core.h:579  forest_run(Core&)
+    4.60%    0.004 s  core.h:679  forest_revive
+    4.60%    0.004 s  core.h:680  forest_revive
+    3.45%    0.003 s  emmintrin.h:749  _mm_storel_epi64(long long __vector(2)*, long long __vector(2))
+    3.45%    0.003 s  solver.cpp:851  run(int, char**)
+    3.45%    0.003 s  core.h:163  ks_init(Core&)
+    3.45%    0.003 s  solver.cpp:752  run(int, char**)
+    2.30%    0.002 s  core.h:233  ks_rescue
+    2.30%    0.002 s  core.h:465  forest_run(Core&)
+    2.30%    0.002 s  core.h:621  forest_grow
+    2.30%    0.002 s  core.h:678  forest_run(Core&)
+    2.30%    0.002 s  core.h:217  ks_init(Core&)
+    2.30%    0.002 s  core.h:706  forest_run(Core&)
+    2.30%    0.002 s  core.h:519  forest_shrink(Core&, unsigned int, unsigned int, unsigned int)
+    2.30%    0.002 s  solver.cpp:29  run(int, char**)
+    1.15%    0.001 s  emmintrin.h:1157  _mm_madd_epi16(long long __vector(2), long long __vector(2))
+    1.15%    0.001 s  solver.cpp:403  parse_avx2(char const*, unsigned long, Parsed&)
+    1.15%    0.001 s  solver.cpp:384  parse_avx2(char const*, unsigned long, Parsed&)
+    1.15%    0.001 s  solver.cpp:759  run(int, char**)
+    1.15%    0.001 s  solver.cpp:760  run(int, char**)
+    1.15%    0.001 s  solver.cpp:853  run(int, char**)
+    1.15%    0.001 s  solver.cpp:846  run(int, char**)
+    1.15%    0.001 s  lzcntintrin.h:66  _lzcnt_u64(unsigned long long)
+    1.15%    0.001 s  core.h:294  ks_init(Core&)
+    1.15%    0.001 s  core.h:182  ks_init(Core&)
+    1.15%    0.001 s  core.h:188  ks_init(Core&)
+    1.15%    0.001 s  core.h:310  ks_init(Core&)
+    1.15%    0.001 s  core.h:402  ks_init(Core&)
+    1.15%    0.001 s  core.h:390  ks_init(Core&)
+    1.15%    0.001 s  core.h:389  ks_init(Core&)
+    1.15%    0.001 s  core.h:353  ks_init(Core&)
+    1.15%    0.001 s  solver.cpp:371  parse_avx2(char const*, unsigned long, Parsed&)
+    1.15%    0.001 s  core.h:170  ks_init(Core&)
+    1.15%    0.001 s  core.h:175  ks_init(Core&)
+    1.15%    0.001 s  core.h:219  ks_rescue
+    1.15%    0.001 s  bmiintrin.h:192  _tzcnt_u64(unsigned long long)
+    1.15%    0.001 s  core.h:217  ks_rescue
+    1.15%    0.001 s  core.h:435  ks_init(Core&)
+
+Call paths (outermost first):
+   18.39%  run
+    9.20%  run > forest_run > forest_revive
+    8.05%  run > ks_init
+    6.90%  run > forest_run > forest_scan
+    5.75%  run > ks_init > ks_init
+    5.75%  run > forest_run > forest_scan > forest_run
+    5.75%  run > forest_run
+    4.60%  run > ks_init > ks_rescue
+    4.60%  run > forest_run > forest_scan > forest_augment > forest_run
+    3.45%  run > run > parse_avx2 > _mm_storel_epi64
+    3.45%  run > run > parse_avx2
+    3.45%  run > ks_init > ks_dec > ks_init
+    3.45%  run > forest_run > forest_run
+    2.30%  run > forest_run > forest_scan > forest_grow
+    2.30%  run > forest_run > forest_scan > forest_shrink
+    2.30%  run > load_input > sys3 > run
+    1.15%  run > run > parse_avx2 > _mm_madd_epi16
+    1.15%  run > run > parse_avx2 > _lzcnt_u64
+    1.15%  run > ks_init > ks_dec1 > ks_init
+    1.15%  run > run > parse_avx2 > _tzcnt_u64

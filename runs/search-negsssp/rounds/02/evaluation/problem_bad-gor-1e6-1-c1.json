@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "bad-gor-1e6-1-c1",
+  "started": "2026-10-31T22:20:56+01:00",
+  "ended": "2026-10-31T22:20:56+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 666667,
+        "m": 999998,
+        "reachable": 666667
+      },
+      "seconds": 0.168443,
+      "user_seconds": 0.130057,
+      "sys_seconds": 0.036015,
+      "cpu_seconds": 0.166072,
+      "max_rss_mb": 51.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_bad-gor-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.157134,
+      "user_seconds": 0.114676,
+      "sys_seconds": 0.037893,
+      "cpu_seconds": 0.152569,
+      "max_rss_mb": 60.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_bad-gor-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 143,
+        "seconds": 0.143,
+        "top": [
+          {
+            "function": "Natural::append_digit(unsigned int)",
+            "share": 0.1608
+          },
+          {
+            "function": "Output::integer(__int128)",
+            "share": 0.1608
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.1259
+          },
+          {
+            "function": "Input::natural()",
+            "share": 0.0769
+          },
+          {
+            "function": "Input::length()",
+            "share": 0.049
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.166072,
+      "speedup": 0.5539765884676526
+    }
+  }
+}

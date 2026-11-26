@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "propose",
+  "step": "proposal",
+  "kind": "ask",
+  "round": 9,
+  "visit": 1,
+  "started": "2026-11-01T01:34:22+01:00",
+  "ended": "2026-11-01T02:05:39+01:00",
+  "outputs": {
+    "text": "Implemented Round 9 with chain contraction, certified DAG streaming and broader SIMD parsing. Guaranteed fallback retained.\n\n- 4,385 checker accepts, including paired controls; sanitizer/oracle tests passed.\n- Local speedups over R8: **1.036× mixed**, **1.837× chain-heavy**.\n\n[Source](src/main.cpp) · [Rationale](rationale.md) · [Test records](tests/round9/README.md)",
+    "attempts": 1,
+    "failed_attempts": [],
+    "workspace": "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace",
+    "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/09/proposal",
+    "calls": 1,
+    "session": "01a19370-6b90-7cd0-8479-b2f7d0f31f28",
+    "model": "gpt-6.1-sol",
+    "effort": "max"
+  },
+  "warnings": 0,
+  "set": {
+    "harness_to_evaluate": "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src"
+  }
+}

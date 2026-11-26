@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.040217,
+  "user_seconds": 0.013602,
+  "sys_seconds": 0.021972,
+  "cpu_seconds": 0.035574,
+  "max_rss_mb": 28.1,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/tri-one-1e4-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 36407,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 19,
+    "seconds": 0.019,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.5789
+      },
+      {
+        "function": "_IO_vfprintf",
+        "share": 0.0526
+      },
+      {
+        "function": "mcm::Matcher::scanForBridges(int)",
+        "share": 0.0526
+      },
+      {
+        "function": "mcm::Matcher::part3()",
+        "share": 0.0526
+      },
+      {
+        "function": "__munmap",
+        "share": 0.0526
+      }
+    ]
+  }
+}

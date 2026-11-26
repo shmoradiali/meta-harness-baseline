@@ -1,0 +1,52 @@
+{
+  "id": "tri-three-1e6-2-c1",
+  "problem": "tri-three-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-fable/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 9.474086,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 12.663746,
+  "cpu_seconds": 9.474086,
+  "max_rss_mb": 93.8,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 250000 edges",
+    "size": 250000,
+    "n": 500001,
+    "m": 999999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 9593,
+    "seconds": 9.593,
+    "top": [
+      {
+        "function": "mcm::Matcher::scanForBridges(int)",
+        "share": 0.2603
+      },
+      {
+        "function": "mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find(int) const",
+        "share": 0.1799
+      },
+      {
+        "function": "mcm::Matcher::growthSteps()",
+        "share": 0.1236
+      },
+      {
+        "function": "mcm::Matcher::findAp()",
+        "share": 0.1162
+      },
+      {
+        "function": "mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::link(int, int) const",
+        "share": 0.0398
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-fable/rounds/01/evaluation/problem_tri-three-1e6-2-c1/solver-001"
+}

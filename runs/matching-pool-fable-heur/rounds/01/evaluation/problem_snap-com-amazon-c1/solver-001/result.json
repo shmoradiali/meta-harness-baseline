@@ -1,0 +1,28 @@
+{
+  "status": "ok",
+  "seconds": 3.007495,
+  "user_seconds": 2.969921,
+  "sys_seconds": 0.034999,
+  "cpu_seconds": 3.00492,
+  "max_rss_mb": 56.6,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    3
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-com-amazon.edge",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 1970759,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 148485 edges",
+    "size": 148485,
+    "n": 334863,
+    "m": 925872
+  },
+  "correct": true
+}

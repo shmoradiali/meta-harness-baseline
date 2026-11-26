@@ -1,0 +1,53 @@
+{
+  "id": "bad-gor-1e6-1-c1",
+  "problem": "bad-gor-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/12/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.073813,
+  "speedup": 1.2463929118177015,
+  "base_seconds": 0.092,
+  "wall_seconds": 0.076443,
+  "cpu_seconds": 0.073813,
+  "max_rss_mb": 33.4,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 666667,
+    "m": 999998,
+    "reachable": 666667
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 60,
+    "seconds": 0.06,
+    "top": [
+      {
+        "function": "arc_tokens",
+        "share": 0.2
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1667
+      },
+      {
+        "function": "Output::integer(long)",
+        "share": 0.1167
+      },
+      {
+        "function": "_mm_cvtsi128_si32(long long __vector(2))",
+        "share": 0.0833
+      },
+      {
+        "function": "_ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_",
+        "share": 0.0667
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/12/evaluation/problem_bad-gor-1e6-1-c1/solver-001"
+}

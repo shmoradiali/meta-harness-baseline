@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "check",
+  "step": "guarantee",
+  "kind": "ask",
+  "round": 10,
+  "visit": 1,
+  "started": "2026-11-01T02:40:42+01:00",
+  "ended": "2026-11-01T02:53:59+01:00",
+  "outputs": {
+    "text": "<verdict>accept</verdict>",
+    "attempts": 1,
+    "failed_attempts": [],
+    "workspace": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/guarantee/workspace",
+    "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/guarantee",
+    "calls": 1,
+    "session": "01a194c4-1f89-7821-8ddc-c527c859d6b8",
+    "model": "gpt-6.1-sol",
+    "effort": "max"
+  },
+  "warnings": 0,
+  "set": {
+    "feedback": ""
+  }
+}

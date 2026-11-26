@@ -1,0 +1,52 @@
+{
+  "id": "chains-short-1e5-2-c1",
+  "problem": "chains-short-1e5-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.040317,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.042638,
+  "cpu_seconds": 0.040317,
+  "max_rss_mb": 20.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 13527 edges",
+    "size": 13527,
+    "n": 27055,
+    "m": 100075
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 29,
+    "seconds": 0.029,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.4138
+      },
+      {
+        "function": "main",
+        "share": 0.2069
+      },
+      {
+        "function": "mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const",
+        "share": 0.069
+      },
+      {
+        "function": "parse_printf_format",
+        "share": 0.0345
+      },
+      {
+        "function": "parse",
+        "share": 0.0345
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_chains-short-1e5-2-c1/solver-001"
+}

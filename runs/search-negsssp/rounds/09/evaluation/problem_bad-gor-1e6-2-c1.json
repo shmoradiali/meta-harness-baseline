@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "bad-gor-1e6-2-c1",
+  "started": "2026-11-01T02:16:02+01:00",
+  "ended": "2026-11-01T02:16:03+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 666667,
+        "m": 999998,
+        "reachable": 666667
+      },
+      "seconds": 0.176263,
+      "user_seconds": 0.149568,
+      "sys_seconds": 0.024091,
+      "cpu_seconds": 0.173659,
+      "max_rss_mb": 37.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/09/evaluation/problem_bad-gor-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.182925,
+      "user_seconds": 0.138703,
+      "sys_seconds": 0.038916,
+      "cpu_seconds": 0.177619,
+      "max_rss_mb": 46.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/09/evaluation/problem_bad-gor-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 162,
+        "seconds": 0.162,
+        "top": [
+          {
+            "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+            "share": 0.3519
+          },
+          {
+            "function": "arc_tokens",
+            "share": 0.0988
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.0926
+          },
+          {
+            "function": "main",
+            "share": 0.0741
+          },
+          {
+            "function": "decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)::{lambda(unsigned int)#1}::operator()(unsigned int) const",
+            "share": 0.0617
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.173659,
+      "speedup": 1.5778047783299456
+    }
+  }
+}

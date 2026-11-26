@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-long-1e6-2-c1",
+  "started": "2026-11-25T18:19:39+01:00",
+  "ended": "2026-11-25T18:20:45+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 174676 edges",
+        "size": 174676,
+        "n": 349352,
+        "m": 1000013
+      },
+      "seconds": 31.217422,
+      "user_seconds": 29.999544,
+      "sys_seconds": 0.096975,
+      "cpu_seconds": 30.096519,
+      "max_rss_mb": 127.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_chains-long-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 32.34898,
+      "user_seconds": 31.446833,
+      "sys_seconds": 0.117988,
+      "cpu_seconds": 31.564821,
+      "max_rss_mb": 137.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_chains-long-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 31538,
+        "seconds": 31.538,
+        "top": [
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.1454
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.1371
+          },
+          {
+            "function": "leda::graph::target(leda::edge) const",
+            "share": 0.1215
+          },
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::get()",
+            "share": 0.0702
+          },
+          {
+            "function": "G_card_matching::phase_1()",
+            "share": 0.0621
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 30.096519,
+      "speedup": null
+    }
+  }
+}

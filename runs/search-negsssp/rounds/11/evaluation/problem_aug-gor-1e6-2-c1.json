@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "aug-gor-1e6-2-c1",
+  "started": "2026-11-01T03:32:47+01:00",
+  "ended": "2026-11-01T03:32:48+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 111111,
+        "m": 999984,
+        "reachable": 111111
+      },
+      "seconds": 0.150519,
+      "user_seconds": 0.128082,
+      "sys_seconds": 0.019012,
+      "cpu_seconds": 0.147094,
+      "max_rss_mb": 34.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/11/evaluation/problem_aug-gor-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.149718,
+      "user_seconds": 0.113906,
+      "sys_seconds": 0.030974,
+      "cpu_seconds": 0.14488,
+      "max_rss_mb": 42.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/11/evaluation/problem_aug-gor-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 129,
+        "seconds": 0.129,
+        "top": [
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.2558
+          },
+          {
+            "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+            "share": 0.1473
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.1163
+          },
+          {
+            "function": "potential_dijkstra(Graph const&, std::vector<long, std::allocator<long> > const&, std::vector<long, std::allocator<long> >&)",
+            "share": 0.093
+          },
+          {
+            "function": "arc_tokens",
+            "share": 0.0775
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.147094,
+      "speedup": 9.422546126966429
+    }
+  }
+}

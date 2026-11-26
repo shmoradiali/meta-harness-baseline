@@ -1,0 +1,89 @@
+Where solver's time went (gperftools: 28 samples, 0.028 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   46.43%    0.013 s  __nss_database_lookup   ??:?
+   17.86%    0.005 s  main   main.cpp:134
+    7.14%    0.002 s  void std::_Construct<mcm::Matcher::BridgeEvent, mcm::Matcher::BridgeEvent const&>(mcm::Matcher::BridgeEvent*, mcm::Matcher::BridgeEvent const&)   stl_construct.h:133
+    3.57%    0.001 s  int& std::vector<int, std::allocator<int> >::emplace_back<int>(int&&)   vector.tcc:123
+    3.57%    0.001 s  __munmap   ??:?
+    3.57%    0.001 s  mcm::Matcher::scanForBridges(int)   matching.cpp:202
+    3.57%    0.001 s  [libc.so.6]   ??:0
+    3.57%    0.001 s  __strtof128_nan   ??:?
+    3.57%    0.001 s  mcm::Matcher::liftInBlossom(int)   matching.cpp:655
+    3.57%    0.001 s  mcm::Matcher::findAp()   matching.cpp:619
+    3.57%    0.001 s  void std::__new_allocator<int>::construct<int, int const&>(int*, int const&)   new_allocator.h:203
+
+Total time by function (the function and everything it called):
+  100.00%    0.028 s  main   main.cpp:134
+  100.00%    0.028 s  __libc_init_first   ??:?
+  100.00%    0.028 s  __libc_start_main   ??:?
+  100.00%    0.028 s  _start   ??:?
+   46.43%    0.013 s  __nss_database_lookup   ??:?
+   46.43%    0.013 s  __gnu_cxx::__enable_if<std::__is_byte<char>::__value&&(std::__are_same<char, char>::__value||std::__memcpyable_integer<char>::__width), void>::__type std::__fill_a1<char, char>(char*, char*, char const&)   stl_algobase.h:949
+   46.43%    0.013 s  void std::__fill_a<char*, char>(char*, char*, char const&)   stl_algobase.h:977
+   46.43%    0.013 s  char* std::__fill_n_a<char*, unsigned long, char>(char*, unsigned long, char const&, std::random_access_iterator_tag)   stl_algobase.h:1154
+   46.43%    0.013 s  char* std::fill_n<char*, unsigned long, char>(char*, unsigned long, char const&)   stl_algobase.h:1184
+   46.43%    0.013 s  char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long>(char*, unsigned long)   stl_uninitialized.h:947
+   46.43%    0.013 s  char* std::__uninitialized_default_n<char*, unsigned long>(char*, unsigned long)   stl_uninitialized.h:998
+   46.43%    0.013 s  char* std::__uninitialized_default_n_a<char*, unsigned long, char>(char*, unsigned long, std::allocator<char>&)   stl_uninitialized.h:1053
+   46.43%    0.013 s  std::vector<char, std::allocator<char> >::_M_default_append(unsigned long)   vector.tcc:862
+   46.43%    0.013 s  std::vector<char, std::allocator<char> >::resize(unsigned long)   stl_vector.h:1136
+   46.43%    0.013 s  readFile   main.cpp:45
+   21.43%    0.006 s  mcm::Matcher::run(long long)   matching.cpp:140
+   14.29%    0.004 s  mcm::Matcher::part1()   matching.cpp:250
+   10.71%    0.003 s  parse   main.cpp:114
+   10.71%    0.003 s  mcm::Matcher::scanForBridges(int)   matching.cpp:202
+    7.14%    0.002 s  _IO_vfprintf   ??:?
+    7.14%    0.002 s  vscanf   ??:?
+    7.14%    0.002 s  snprintf   ??:?
+    7.14%    0.002 s  mcm::Matcher::findAp()   matching.cpp:619
+    7.14%    0.002 s  mcm::Matcher::part3()   matching.cpp:507
+    7.14%    0.002 s  void std::_Construct<mcm::Matcher::BridgeEvent, mcm::Matcher::BridgeEvent const&>(mcm::Matcher::BridgeEvent*, mcm::Matcher::BridgeEvent const&)   stl_construct.h:133
+    7.14%    0.002 s  std::enable_if<__can_construct<mcm::HugePageAllocator<mcm::Matcher::BridgeEvent>, mcm::Matcher::BridgeEvent, mcm::Matcher::BridgeEvent const&>, void>::type std::allocator_traits<mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::construct<mcm::Matcher::BridgeEvent, mcm::Matcher::BridgeEvent const&>(mcm::HugePageAllocator<mcm::Matcher::BridgeEvent>&, mcm::Matcher::BridgeEvent*, mcm::Matcher::BridgeEvent const&)   alloc_traits.h:467
+    7.14%    0.002 s  std::vector<mcm::Matcher::BridgeEvent, mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::push_back(mcm::Matcher::BridgeEvent const&)   stl_vector.h:1411
+    3.57%    0.001 s  int& std::vector<int, std::allocator<int> >::emplace_back<int>(int&&)   vector.tcc:123
+    3.57%    0.001 s  std::vector<int, std::allocator<int> >::push_back(int&&)   stl_vector.h:1424
+    3.57%    0.001 s  parseNumber   main.cpp:80
+    3.57%    0.001 s  __munmap   ??:?
+    3.57%    0.001 s  __libc_free   ??:?
+    3.57%    0.001 s  std::__new_allocator<char>::deallocate(char*, unsigned long)   new_allocator.h:183
+    3.57%    0.001 s  std::allocator_traits<std::allocator<char> >::deallocate(std::allocator<char>&, char*, unsigned long)   alloc_traits.h:689
+    3.57%    0.001 s  std::_Vector_base<char, std::allocator<char> >::_M_deallocate(char*, unsigned long)   stl_vector.h:398
+    3.57%    0.001 s  std::_Vector_base<char, std::allocator<char> >::~_Vector_base()   stl_vector.h:378
+    3.57%    0.001 s  std::vector<char, std::allocator<char> >::~vector()   stl_vector.h:795
+    3.57%    0.001 s  mcm::Matcher::becomeEven(int)   matching.cpp:228
+    3.57%    0.001 s  mcm::Matcher::growthSteps()   matching.cpp:287
+    3.57%    0.001 s  [libc.so.6]   ??:0
+
+Self time by source line:
+   46.43%    0.013 s  ??:?  __nss_database_lookup
+    7.14%    0.002 s  stl_construct.h:133  void std::_Construct<mcm::Matcher::BridgeEvent, mcm::Matcher::BridgeEvent const&>(mcm::Matcher::BridgeEvent*, mcm::Matcher::BridgeEvent const&)
+    3.57%    0.001 s  main.cpp:134  main
+    3.57%    0.001 s  main.cpp:335  main
+    3.57%    0.001 s  main.cpp:343  main
+    3.57%    0.001 s  vector.tcc:123  int& std::vector<int, std::allocator<int> >::emplace_back<int>(int&&)
+    3.57%    0.001 s  main.cpp:84  main
+    3.57%    0.001 s  main.cpp:81  main
+    3.57%    0.001 s  ??:?  __munmap
+    3.57%    0.001 s  matching.cpp:202  mcm::Matcher::scanForBridges(int)
+    3.57%    0.001 s  ??:0  [libc.so.6]
+    3.57%    0.001 s  ??:?  __strtof128_nan
+    3.57%    0.001 s  matching.cpp:655  mcm::Matcher::liftInBlossom(int)
+    3.57%    0.001 s  matching.cpp:610  mcm::Matcher::findAp()
+    3.57%    0.001 s  new_allocator.h:203  void std::__new_allocator<int>::construct<int, int const&>(int*, int const&)
+
+Call paths (outermost first):
+   46.43%  char* std::__uninitialized_default_n<char*, unsigned long> > char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long> > char* std::__uninitialized_default_n_1<true>::__uninit_default_n<char*, unsigned long> > char* std::fill_n<char*, unsigned long, char> > char* std::__fill_n_a<char*, unsigned long, char> > void std::__fill_a<char*, char> > __gnu_cxx::__enable_if<std::__is_byte<char>::__value&&(std::__are_same<char, char>::__value||std::__memcpyable_integer<char>::__width), void>::__type std::__fill_a1<char, char> > __nss_database_lookup
+    7.14%  main
+    7.14%  main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::scanForBridges > std::vector<mcm::Matcher::BridgeEvent, mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::push_back > std::enable_if<__can_construct<mcm::HugePageAllocator<mcm::Matcher::BridgeEvent>, mcm::Matcher::BridgeEvent, mcm::Matcher::BridgeEvent const&>, void>::type std::allocator_traits<mcm::HugePageAllocator<mcm::Matcher::BridgeEvent> >::construct<mcm::Matcher::BridgeEvent, mcm::Matcher::BridgeEvent const&> > void std::_Construct<mcm::Matcher::BridgeEvent, mcm::Matcher::BridgeEvent const&>
+    3.57%  main > main
+    3.57%  main > parse > std::vector<int, std::allocator<int> >::push_back > int& std::vector<int, std::allocator<int> >::emplace_back<int>
+    3.57%  main > parse > parseNumber > main
+    3.57%  main > parse > main
+    3.57%  main > std::vector<char, std::allocator<char> >::~vector > std::_Vector_base<char, std::allocator<char> >::~_Vector_base > std::_Vector_base<char, std::allocator<char> >::_M_deallocate > std::allocator_traits<std::allocator<char> >::deallocate > std::__new_allocator<char>::deallocate > __libc_free > __munmap
+    3.57%  main > mcm::Matcher::run > mcm::Matcher::part1 > mcm::Matcher::growthSteps > mcm::Matcher::becomeEven > mcm::Matcher::scanForBridges
+    3.57%  main > snprintf > vscanf > _IO_vfprintf > [libc.so.6]
+    3.57%  main > snprintf > vscanf > _IO_vfprintf > __strtof128_nan
+    3.57%  main > mcm::Matcher::run > mcm::Matcher::part3 > mcm::Matcher::findAp > mcm::Matcher::addPath > mcm::Matcher::addEdgeOfH > mcm::Matcher::liftInBlossom
+    3.57%  main > mcm::Matcher::run > mcm::Matcher::part3 > mcm::Matcher::findAp
+    3.57%  main > mcm::Matcher::run > mcm::Matcher::part1 > std::vector<int, std::allocator<int> >::push_back > void std::allocator_traits<std::allocator<int> >::construct<int, int const&> > void std::__new_allocator<int>::construct<int, int const&>

@@ -1,0 +1,10 @@
+{
+  "correct": true,
+  "answer": "negative-cycle",
+  "reason": "",
+  "n": 250000,
+  "m": 1000000,
+  "reachable": 250000,
+  "cycle_nodes": 976,
+  "cycle_length": -1
+}

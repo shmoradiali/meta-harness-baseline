@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-long-1e6-2-c1",
+  "started": "2026-11-26T18:03:52+01:00",
+  "ended": "2026-11-26T18:03:53+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 174676 edges",
+        "size": 174676,
+        "n": 349352,
+        "m": 1000013
+      },
+      "seconds": 0.125414,
+      "user_seconds": 0.075089,
+      "sys_seconds": 0.010477,
+      "cpu_seconds": 0.085566,
+      "max_rss_mb": 36.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/evaluation/problem_chains-long-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.156594,
+      "user_seconds": 0.074205,
+      "sys_seconds": 0.013214,
+      "cpu_seconds": 0.087419,
+      "max_rss_mb": 48.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/evaluation/problem_chains-long-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 76,
+        "seconds": 0.076,
+        "top": [
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.4474
+          },
+          {
+            "function": "run(int, char**)",
+            "share": 0.3289
+          },
+          {
+            "function": "ks_alive",
+            "share": 0.0789
+          },
+          {
+            "function": "parse_avx2(char const*, unsigned long, Parsed&)",
+            "share": 0.0395
+          },
+          {
+            "function": "write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)",
+            "share": 0.0395
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.085566,
+      "speedup": 32.41941892807891
+    }
+  }
+}

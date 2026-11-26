@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.219951,
+  "user_seconds": 0.194385,
+  "sys_seconds": 0.021041,
+  "cpu_seconds": 0.215426,
+  "max_rss_mb": 54.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/grid-nhard-1e6-2.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1221644,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 200,
+    "seconds": 0.2,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.4
+      },
+      {
+        "function": "Input::space()",
+        "share": 0.15
+      },
+      {
+        "function": "main",
+        "share": 0.065
+      },
+      {
+        "function": "operator()",
+        "share": 0.06
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.055
+      }
+    ]
+  }
+}

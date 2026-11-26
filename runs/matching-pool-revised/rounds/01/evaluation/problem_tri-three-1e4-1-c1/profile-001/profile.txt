@@ -1,0 +1,54 @@
+Where solver's time went (gperftools: 4 samples, 0.004 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   25.00%    0.001 s  (anonymous namespace)::work(void*)   main.cpp:77
+   25.00%    0.001 s  __default_morecore   ??:?
+   25.00%    0.001 s  __mmap   ??:?
+   25.00%    0.001 s  leda::cell_pool<24ul, 8ul>::put(void*)   leda_shim.h:67
+
+Total time by function (the function and everything it called):
+  100.00%    0.004 s  (anonymous namespace)::work(void*)   main.cpp:77
+  100.00%    0.004 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.004 s  __clone   ??:?
+   50.00%    0.002 s  __default_morecore   ??:?
+   50.00%    0.002 s  malloc   ??:?
+   50.00%    0.002 s  operator new(unsigned long)   new_op.cc:50
+   25.00%    0.001 s  std::__new_allocator<double>::allocate(unsigned long, void const*)   new_allocator.h:162
+   25.00%    0.001 s  std::allocator<double>::allocate(unsigned long)   allocator.h:206
+   25.00%    0.001 s  std::allocator_traits<std::allocator<double> >::allocate(std::allocator<double>&, unsigned long)   alloc_traits.h:638
+   25.00%    0.001 s  std::_Vector_base<double, std::allocator<double> >::_M_allocate(unsigned long)   stl_vector.h:389
+   25.00%    0.001 s  std::_Vector_base<double, std::allocator<double> >::_M_create_storage(unsigned long)   stl_vector.h:407
+   25.00%    0.001 s  std::_Vector_base<double, std::allocator<double> >::_Vector_base(unsigned long, std::allocator<double> const&)   stl_vector.h:341
+   25.00%    0.001 s  std::vector<double, std::allocator<double> >::vector(unsigned long, std::allocator<double> const&)   stl_vector.h:577
+   25.00%    0.001 s  leda::node_array<double>::node_array(leda::graph const&)   leda_shim.h:215
+   25.00%    0.001 s  G_card_matching_GR::G_card_matching_GR(leda::graph const&)   GabowRevised.h:486
+   25.00%    0.001 s  __mmap   ??:?
+   25.00%    0.001 s  timer_settime   ??:?
+   25.00%    0.001 s  std::__new_allocator<char>::allocate(unsigned long, void const*)   new_allocator.h:162
+   25.00%    0.001 s  std::allocator<char>::allocate(unsigned long)   allocator.h:206
+   25.00%    0.001 s  std::allocator_traits<std::allocator<char> >::allocate(std::allocator<char>&, unsigned long)   alloc_traits.h:638
+   25.00%    0.001 s  std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_S_allocate(std::allocator<char>&, unsigned long)   basic_string.h:141
+   25.00%    0.001 s  std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::_M_create(unsigned long&, unsigned long)   basic_string.tcc:164
+   25.00%    0.001 s  std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >::reserve(unsigned long)   basic_string.tcc:378
+   25.00%    0.001 s  leda::cell_pool<24ul, 8ul>::put(void*)   leda_shim.h:67
+   25.00%    0.001 s  leda::pool_allocator<std::_List_node<leda::node> >::deallocate(std::_List_node<leda::node>*, unsigned long)   leda_shim.h:87
+   25.00%    0.001 s  std::allocator_traits<leda::pool_allocator<std::_List_node<leda::node> > >::deallocate(leda::pool_allocator<std::_List_node<leda::node> >&, std::_List_node<leda::node>*, unsigned long)   alloc_traits.h:441
+   25.00%    0.001 s  std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_put_node(std::_List_node<leda::node>*)   stl_list.h:820
+   25.00%    0.001 s  std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_destroy_node(std::_List_node<leda::node>*)   stl_list.h:855
+   25.00%    0.001 s  std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear()   list.tcc:76
+   25.00%    0.001 s  std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::~_List_base()   stl_list.h:899
+   25.00%    0.001 s  std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::~list()   stl_list.h:1290
+   25.00%    0.001 s  leda::list<leda::node>::~list()   leda_shim.h:96
+   25.00%    0.001 s  G_card_matching_GR::solve(leda::node_array<int>&, int&, double, bool)   GabowRevised.h:570
+
+Self time by source line:
+   25.00%    0.001 s  main.cpp:77  (anonymous namespace)::work(void*)
+   25.00%    0.001 s  ??:?  __default_morecore
+   25.00%    0.001 s  ??:?  __mmap
+   25.00%    0.001 s  leda_shim.h:67  leda::cell_pool<24ul, 8ul>::put(void*)
+
+Call paths (outermost first):
+   25.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*)
+   25.00%  std::_Vector_base<double, std::allocator<double> >::_M_create_storage > std::_Vector_base<double, std::allocator<double> >::_M_allocate > std::allocator_traits<std::allocator<double> >::allocate > std::allocator<double>::allocate > std::__new_allocator<double>::allocate > operator new > malloc > __default_morecore
+   25.00%  std::allocator_traits<std::allocator<char> >::allocate > std::allocator<char>::allocate > std::__new_allocator<char>::allocate > operator new > malloc > __default_morecore > timer_settime > __mmap
+   25.00%  std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::~list > std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::~_List_base > std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_clear > std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_destroy_node > std::__cxx11::_List_base<leda::node, leda::pool_allocator<leda::node> >::_M_put_node > std::allocator_traits<leda::pool_allocator<std::_List_node<leda::node> > >::deallocate > leda::pool_allocator<std::_List_node<leda::node> >::deallocate > leda::cell_pool<24ul, 8ul>::put

@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.046213,
+  "user_seconds": 0.014984,
+  "sys_seconds": 0.027971,
+  "cpu_seconds": 0.042955,
+  "max_rss_mb": 28.7,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/tri-three-1e5-1.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 288909,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 27,
+    "seconds": 0.027,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.5185
+      },
+      {
+        "function": "main",
+        "share": 0.1111
+      },
+      {
+        "function": "mcm::BlossomSets<mcm::HotRecord, &mcm::HotRecord::dParent, &mcm::HotRecord::dBase>::find(int) const",
+        "share": 0.0741
+      },
+      {
+        "function": "void std::__new_allocator<int>::construct<int, int>(int*, int&&)",
+        "share": 0.037
+      },
+      {
+        "function": "__strtof128_nan",
+        "share": 0.037
+      }
+    ]
+  }
+}

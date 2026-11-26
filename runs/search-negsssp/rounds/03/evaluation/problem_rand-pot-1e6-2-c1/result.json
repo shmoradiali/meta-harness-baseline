@@ -1,0 +1,53 @@
+{
+  "id": "rand-pot-1e6-2-c1",
+  "problem": "rand-pot-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/03/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.401926,
+  "speedup": 0.5274602787577812,
+  "base_seconds": 0.212,
+  "wall_seconds": 0.406157,
+  "cpu_seconds": 0.401926,
+  "max_rss_mb": 46.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 250000,
+    "m": 1000000,
+    "reachable": 250000
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 357,
+    "seconds": 0.357,
+    "top": [
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.2241
+      },
+      {
+        "function": "bounded_topological",
+        "share": 0.1989
+      },
+      {
+        "function": "bool bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.1176
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.112
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.0672
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/03/evaluation/problem_rand-pot-1e6-2-c1/solver-001"
+}

@@ -1,0 +1,5 @@
+Built and tested [solver](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/solver); completed [rationale.md](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md).
+
+- **1.11–1.12× local CPU speedup** over round 4.
+- Passed 3,000 differential cases, 249 fixtures, 213 parser-boundary checks and 236 direct-kernel UBSan tests.
+- Guaranteed fallback unchanged; slower experiments documented.

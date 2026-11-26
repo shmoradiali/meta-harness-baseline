@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.210011,
+  "user_seconds": 0.177797,
+  "sys_seconds": 0.027968,
+  "cpu_seconds": 0.205765,
+  "max_rss_mb": 54.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/grid-nhard-1e6-1.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1221740,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 189,
+    "seconds": 0.189,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.3598
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.1217
+      },
+      {
+        "function": "main",
+        "share": 0.0952
+      },
+      {
+        "function": "Input::space()",
+        "share": 0.0794
+      },
+      {
+        "function": "operator()",
+        "share": 0.0635
+      }
+    ]
+  }
+}

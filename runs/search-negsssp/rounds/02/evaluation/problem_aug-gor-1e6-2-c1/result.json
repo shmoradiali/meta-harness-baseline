@@ -1,0 +1,53 @@
+{
+  "id": "aug-gor-1e6-2-c1",
+  "problem": "aug-gor-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.271649,
+  "speedup": 5.102172288504652,
+  "base_seconds": 1.386,
+  "wall_seconds": 0.275208,
+  "cpu_seconds": 0.271649,
+  "max_rss_mb": 45.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 111111,
+    "m": 999984,
+    "reachable": 111111
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 256,
+    "seconds": 0.256,
+    "top": [
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+        "share": 0.2305
+      },
+      {
+        "function": "Natural::append_digit(unsigned int)",
+        "share": 0.125
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1211
+      },
+      {
+        "function": "potential_dijkstra",
+        "share": 0.0898
+      },
+      {
+        "function": "main",
+        "share": 0.0742
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_aug-gor-1e6-2-c1/solver-001"
+}

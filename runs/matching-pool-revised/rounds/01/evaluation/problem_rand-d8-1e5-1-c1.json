@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "rand-d8-1e5-1-c1",
+  "started": "2026-11-25T18:13:23+01:00",
+  "ended": "2026-11-25T18:13:24+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 12496 edges",
+        "size": 12496,
+        "n": 25000,
+        "m": 100000
+      },
+      "seconds": 0.052172,
+      "user_seconds": 0.03446,
+      "sys_seconds": 0.006892,
+      "cpu_seconds": 0.041352,
+      "max_rss_mb": 12.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_rand-d8-1e5-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.059038,
+      "user_seconds": 0.035362,
+      "sys_seconds": 0.011113,
+      "cpu_seconds": 0.046475,
+      "max_rss_mb": 21.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_rand-d8-1e5-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 39,
+        "seconds": 0.039,
+        "top": [
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.1538
+          },
+          {
+            "function": "G_card_matching_GR::find_aug_path(leda::node, leda::node, leda::list<leda::node>&)",
+            "share": 0.1282
+          },
+          {
+            "function": "leda::graph::opposite(leda::edge, leda::node) const",
+            "share": 0.0769
+          },
+          {
+            "function": "G_card_matching_GR::solve(leda::node_array<int>&, int&, double, bool)",
+            "share": 0.0769
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.0769
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.041352,
+      "speedup": null
+    }
+  }
+}

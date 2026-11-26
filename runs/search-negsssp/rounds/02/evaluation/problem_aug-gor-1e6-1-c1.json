@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "aug-gor-1e6-1-c1",
+  "started": "2026-10-31T22:20:52+01:00",
+  "ended": "2026-10-31T22:20:53+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 111111,
+        "m": 999984,
+        "reachable": 111111
+      },
+      "seconds": 0.248556,
+      "user_seconds": 0.226683,
+      "sys_seconds": 0.019972,
+      "cpu_seconds": 0.246655,
+      "max_rss_mb": 45.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_aug-gor-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.255154,
+      "user_seconds": 0.228991,
+      "sys_seconds": 0.0231,
+      "cpu_seconds": 0.252091,
+      "max_rss_mb": 54.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_aug-gor-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 241,
+        "seconds": 0.241,
+        "top": [
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+            "share": 0.2033
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.1328
+          },
+          {
+            "function": "potential_dijkstra",
+            "share": 0.1037
+          },
+          {
+            "function": "Natural::append_digit(unsigned int)",
+            "share": 0.0996
+          },
+          {
+            "function": "main",
+            "share": 0.0788
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.246655,
+      "speedup": 5.50566580851797
+    }
+  }
+}

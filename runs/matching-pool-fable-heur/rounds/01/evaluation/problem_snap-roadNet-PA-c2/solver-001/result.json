@@ -1,0 +1,28 @@
+{
+  "status": "ok",
+  "seconds": 7.179991,
+  "user_seconds": 6.749233,
+  "sys_seconds": 0.076991,
+  "cpu_seconds": 6.826224,
+  "max_rss_mb": 129.2,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-roadNet-PA.edge",
+  "profiled": false,
+  "error": null,
+  "output_bytes": 7379316,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 528802 edges",
+    "size": 528802,
+    "n": 1088092,
+    "m": 1541898
+  },
+  "correct": true
+}

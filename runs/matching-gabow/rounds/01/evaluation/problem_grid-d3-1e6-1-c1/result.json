@@ -1,0 +1,52 @@
+{
+  "id": "grid-d3-1e6-1-c1",
+  "problem": "grid-d3-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 81.809151,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 84.536197,
+  "cpu_seconds": 81.809151,
+  "max_rss_mb": 172.4,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 330720 edges",
+    "size": 330720,
+    "n": 665856,
+    "m": 998433
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 86206,
+    "seconds": 86.206,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1104
+      },
+      {
+        "function": "G_card_matching::phase_1()",
+        "share": 0.0872
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.0798
+      },
+      {
+        "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long)",
+        "share": 0.0771
+      },
+      {
+        "function": "leda::graph::out_begin(leda::node) const",
+        "share": 0.0649
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/evaluation/problem_grid-d3-1e6-1-c1/solver-001"
+}

@@ -1,0 +1,26 @@
+{
+  "id": "bad-gor-1e6-1-c3",
+  "problem": "bad-gor-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.164769,
+  "speedup": 0.5583574580169813,
+  "base_seconds": 0.092,
+  "wall_seconds": 0.167519,
+  "cpu_seconds": 0.164769,
+  "max_rss_mb": 51.7,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 666667,
+    "m": 999998,
+    "reachable": 666667
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_bad-gor-1e6-1-c3/solver-001"
+}

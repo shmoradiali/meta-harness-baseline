@@ -1,0 +1,80 @@
+{
+  "status": "done",
+  "id": "hardcard-1e4-2-c1",
+  "started": "2026-11-25T18:08:17+01:00",
+  "ended": "2026-11-25T18:08:17+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 105 edges",
+        "size": 105,
+        "n": 210,
+        "m": 9800
+      },
+      "seconds": 0.026791,
+      "user_seconds": 0.005872,
+      "sys_seconds": 0.018595,
+      "cpu_seconds": 0.024467,
+      "max_rss_mb": 19.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/evaluation/problem_hardcard-1e4-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.021027,
+      "user_seconds": 0.003325,
+      "sys_seconds": 0.012193,
+      "cpu_seconds": 0.015518,
+      "max_rss_mb": 28.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/evaluation/problem_hardcard-1e4-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 8,
+        "seconds": 0.008,
+        "top": [
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.75
+          },
+          {
+            "function": "__munmap",
+            "share": 0.125
+          },
+          {
+            "function": "main",
+            "share": 0.125
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.024467,
+      "speedup": null
+    }
+  }
+}

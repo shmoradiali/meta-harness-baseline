@@ -1,0 +1,100 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 2,
+  "self": [
+    {
+      "function": "run(int, char**)",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "core.h:134"
+    }
+  ],
+  "total": [
+    {
+      "function": "run(int, char**)",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "core.h:134"
+    },
+    {
+      "function": "run",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "solver.cpp:734"
+    },
+    {
+      "function": "__libc_init_first",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "__libc_start_main",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "_start",
+      "samples": 2,
+      "share": 1.0,
+      "seconds": 0.002,
+      "where": "??:?"
+    },
+    {
+      "function": "ks_init",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "core.h:200"
+    },
+    {
+      "function": "forest_scan",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "core.h:525"
+    },
+    {
+      "function": "forest_run",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "core.h:605"
+    }
+  ],
+  "lines": [
+    {
+      "line": "core.h:134  run(int, char**)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001
+    },
+    {
+      "line": "core.h:511  run(int, char**)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "run > ks_init > run",
+      "samples": 1,
+      "share": 0.5
+    },
+    {
+      "path": "run > forest_run > forest_scan > run",
+      "samples": 1,
+      "share": 0.5
+    }
+  ],
+  "seconds": 0.002,
+  "sample_seconds": 0.001
+}

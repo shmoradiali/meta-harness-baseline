@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "chains-short-1e5-2-c1",
+  "started": "2026-11-25T18:11:40+01:00",
+  "ended": "2026-11-25T18:11:41+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 13527 edges",
+        "size": 13527,
+        "n": 27055,
+        "m": 100075
+      },
+      "seconds": 0.056247,
+      "user_seconds": 0.029126,
+      "sys_seconds": 0.004314,
+      "cpu_seconds": 0.03344,
+      "max_rss_mb": 12.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_chains-short-1e5-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.039409,
+      "user_seconds": 0.025317,
+      "sys_seconds": 0.011139,
+      "cpu_seconds": 0.036456,
+      "max_rss_mb": 20.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_chains-short-1e5-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 28,
+        "seconds": 0.028,
+        "top": [
+          {
+            "function": "G_card_matching_GR::phase_1()",
+            "share": 0.1786
+          },
+          {
+            "function": "G_card_matching_GR::find_aug_path(leda::node, leda::node, leda::list<leda::node>&)",
+            "share": 0.1429
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.0714
+          },
+          {
+            "function": "leda::node_partition::root(int)",
+            "share": 0.0714
+          },
+          {
+            "function": "(anonymous namespace)::number(char const*&, char const*)",
+            "share": 0.0714
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.03344,
+      "speedup": null
+    }
+  }
+}

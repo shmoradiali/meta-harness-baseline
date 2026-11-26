@@ -1,0 +1,53 @@
+{
+  "id": "planted-zero-1e6-2-c1",
+  "problem": "planted-zero-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/03/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 1.04566,
+  "speedup": 0.7832373811755254,
+  "base_seconds": 0.819,
+  "wall_seconds": 1.048431,
+  "cpu_seconds": 1.04566,
+  "max_rss_mb": 36.0,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 250000,
+    "m": 1000000,
+    "reachable": 250000
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 996,
+    "seconds": 0.996,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.491
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.0994
+      },
+      {
+        "function": "std::vector<long, std::allocator<long> >::operator[](unsigned long)",
+        "share": 0.0944
+      },
+      {
+        "function": "std::vector<Arc, std::allocator<Arc> >::operator[](unsigned long) const",
+        "share": 0.0853
+      },
+      {
+        "function": "bool bounded_tree_repair<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, unsigned long, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.0562
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/03/evaluation/problem_planted-zero-1e6-2-c1/solver-001"
+}

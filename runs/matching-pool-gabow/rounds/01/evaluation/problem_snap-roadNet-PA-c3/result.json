@@ -1,0 +1,19 @@
+{
+  "id": "snap-roadNet-PA-c3",
+  "problem": "snap-roadNet-PA",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/harness",
+  "category": "LIMIT_EXCEEDED",
+  "correct": false,
+  "score": 0,
+  "seconds": 300,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 300.019501,
+  "cpu_seconds": 291.25189,
+  "max_rss_mb": 247.0,
+  "status": "limit",
+  "error": "the program ran past its time limit (300 s)",
+  "verdict": null,
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_snap-roadNet-PA-c3/solver-001"
+}

@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "rand-pot-1e6-2-c1",
+  "started": "2026-10-31T23:56:10+01:00",
+  "ended": "2026-10-31T23:56:11+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 250000,
+        "m": 1000000,
+        "reachable": 250000
+      },
+      "seconds": 0.248145,
+      "user_seconds": 0.216695,
+      "sys_seconds": 0.02809,
+      "cpu_seconds": 0.244785,
+      "max_rss_mb": 46.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/05/evaluation/problem_rand-pot-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.247123,
+      "user_seconds": 0.211853,
+      "sys_seconds": 0.029979,
+      "cpu_seconds": 0.241832,
+      "max_rss_mb": 54.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/05/evaluation/problem_rand-pot-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 225,
+        "seconds": 0.225,
+        "top": [
+          {
+            "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+            "share": 0.2311
+          },
+          {
+            "function": "bounded_topological",
+            "share": 0.2267
+          },
+          {
+            "function": "Input::space()",
+            "share": 0.1067
+          },
+          {
+            "function": "main",
+            "share": 0.1067
+          },
+          {
+            "function": "Input::integer()",
+            "share": 0.0933
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.244785,
+      "speedup": 0.866066139673591
+    }
+  }
+}

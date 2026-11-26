@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "rand-d8-1e6-2-c1",
+  "started": "2026-11-26T14:30:58+01:00",
+  "ended": "2026-11-26T14:30:59+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 124955 edges",
+        "size": 124955,
+        "n": 250000,
+        "m": 1000000
+      },
+      "seconds": 0.052456,
+      "user_seconds": 0.04097,
+      "sys_seconds": 0.007169,
+      "cpu_seconds": 0.048139,
+      "max_rss_mb": 48.5,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_rand-d8-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.077558,
+      "user_seconds": 0.052593,
+      "sys_seconds": 0.019216,
+      "cpu_seconds": 0.071809,
+      "max_rss_mb": 60.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/evaluation/problem_rand-d8-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 54,
+        "seconds": 0.054,
+        "top": [
+          {
+            "function": "run(int, char**)",
+            "share": 0.5741
+          },
+          {
+            "function": "ks_init",
+            "share": 0.1481
+          },
+          {
+            "function": "parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]",
+            "share": 0.1111
+          },
+          {
+            "function": "ks_alive",
+            "share": 0.0556
+          },
+          {
+            "function": "__blsr_u64(unsigned long long)",
+            "share": 0.037
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.048139,
+      "speedup": 4.279274600635659
+    }
+  }
+}

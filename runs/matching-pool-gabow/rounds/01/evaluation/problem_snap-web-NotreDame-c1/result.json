@@ -1,0 +1,52 @@
+{
+  "id": "snap-web-NotreDame-c1",
+  "problem": "snap-web-NotreDame",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 4.897309,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 4.900352,
+  "cpu_seconds": 4.897309,
+  "max_rss_mb": 100.9,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 66160 edges",
+    "size": 66160,
+    "n": 325729,
+    "m": 1090108
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 5071,
+    "seconds": 5.071,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1053
+      },
+      {
+        "function": "std::vector<leda::list<leda::node>, std::allocator<leda::list<leda::node> > >::operator[](unsigned long)",
+        "share": 0.081
+      },
+      {
+        "function": "G_card_matching::phase_1()",
+        "share": 0.0781
+      },
+      {
+        "function": "std::vector<int, std::allocator<int> >::operator[](unsigned long) const",
+        "share": 0.0643
+      },
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::get()",
+        "share": 0.0629
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_snap-web-NotreDame-c1/solver-001"
+}

@@ -1,0 +1,149 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 2,
+  "self": [
+    {
+      "function": "void std::__fill_a1<LABEL*, LABEL>(LABEL*, LABEL*, LABEL const&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "stl_algobase.h:922"
+    },
+    {
+      "function": "leda::graph::opposite(leda::edge, leda::node) const",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "leda_shim.h:188"
+    }
+  ],
+  "total": [
+    {
+      "function": "void std::__fill_a1<LABEL*, LABEL>(LABEL*, LABEL*, LABEL const&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "stl_algobase.h:922"
+    },
+    {
+      "function": "void std::__fill_a<LABEL*, LABEL>(LABEL*, LABEL*, LABEL const&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "stl_algobase.h:977"
+    },
+    {
+      "function": "LABEL* std::__fill_n_a<LABEL*, unsigned long, LABEL>(LABEL*, unsigned long, LABEL const&, std::random_access_iterator_tag)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "stl_algobase.h:1154"
+    },
+    {
+      "function": "LABEL* std::fill_n<LABEL*, unsigned long, LABEL>(LABEL*, unsigned long, LABEL const&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "stl_algobase.h:1184"
+    },
+    {
+      "function": "std::vector<LABEL, std::allocator<LABEL> >::_M_fill_assign(unsigned long, LABEL const&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "vector.tcc:296"
+    },
+    {
+      "function": "std::vector<LABEL, std::allocator<LABEL> >::assign(unsigned long, LABEL const&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "stl_vector.h:866"
+    },
+    {
+      "function": "leda::node_array<LABEL>::init(leda::graph const&, LABEL const&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "leda_shim.h:217"
+    },
+    {
+      "function": "G_card_matching_GR::phase_2()",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "GabowRevised.h:330"
+    },
+    {
+      "function": "G_card_matching_GR::solve(leda::node_array<int>&, int&, double, bool)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "GabowRevised.h:606"
+    },
+    {
+      "function": "(anonymous namespace)::work(void*)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "main.cpp:91"
+    },
+    {
+      "function": "pthread_condattr_setpshared",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "__clone",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "leda::graph::opposite(leda::edge, leda::node) const",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "leda_shim.h:188"
+    },
+    {
+      "function": "G_card_matching_GR::find_aug_path(leda::node, leda::node, leda::list<leda::node>&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001,
+      "where": "GabowRevised.h:266"
+    }
+  ],
+  "lines": [
+    {
+      "line": "stl_algobase.h:922  void std::__fill_a1<LABEL*, LABEL>(LABEL*, LABEL*, LABEL const&)",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001
+    },
+    {
+      "line": "leda_shim.h:188  leda::graph::opposite(leda::edge, leda::node) const",
+      "samples": 1,
+      "share": 0.5,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "G_card_matching_GR::phase_2 > leda::node_array<LABEL>::init > std::vector<LABEL, std::allocator<LABEL> >::assign > std::vector<LABEL, std::allocator<LABEL> >::_M_fill_assign > LABEL* std::fill_n<LABEL*, unsigned long, LABEL> > LABEL* std::__fill_n_a<LABEL*, unsigned long, LABEL> > void std::__fill_a<LABEL*, LABEL> > void std::__fill_a1<LABEL*, LABEL>",
+      "samples": 1,
+      "share": 0.5
+    },
+    {
+      "path": "G_card_matching_GR::find_aug_path > G_card_matching_GR::find_aug_path > G_card_matching_GR::find_aug_path > G_card_matching_GR::find_aug_path > G_card_matching_GR::find_aug_path > G_card_matching_GR::find_aug_path > G_card_matching_GR::find_aug_path > leda::graph::opposite",
+      "samples": 1,
+      "share": 0.5
+    }
+  ],
+  "seconds": 0.002,
+  "sample_seconds": 0.001
+}

@@ -1,0 +1,41 @@
+Where solver's time went (gperftools: 6 samples, 0.006 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   16.67%    0.001 s  run(int, char**)   solver.cpp:846
+   16.67%    0.001 s  _tzcnt_u64(unsigned long long)   bmiintrin.h:192
+   16.67%    0.001 s  ks_init(Core&)   core.h:290
+   16.67%    0.001 s  forest_run(Core&)   core.h:468
+   16.67%    0.001 s  forest_shrink(Core&, unsigned int, unsigned int, unsigned int)   core.h:507
+   16.67%    0.001 s  populate(void*, unsigned long) [clone .part.0]   solver.cpp:143
+
+Total time by function (the function and everything it called):
+  100.00%    0.006 s  run(int, char**)   solver.cpp:846
+  100.00%    0.006 s  __libc_init_first   ??:?
+  100.00%    0.006 s  __libc_start_main   ??:?
+  100.00%    0.006 s  _start   ??:?
+   33.33%    0.002 s  forest_run(Core&)   core.h:468
+   33.33%    0.002 s  forest_run   core.h:724
+   16.67%    0.001 s  _tzcnt_u64(unsigned long long)   bmiintrin.h:192
+   16.67%    0.001 s  parse_avx2   solver.cpp:400
+   16.67%    0.001 s  ks_init(Core&)   core.h:290
+   16.67%    0.001 s  forest_scan   core.h:646
+   16.67%    0.001 s  forest_shrink(Core&, unsigned int, unsigned int, unsigned int)   core.h:507
+   16.67%    0.001 s  populate(void*, unsigned long) [clone .part.0]   solver.cpp:143
+   16.67%    0.001 s  write_output(char const*, unsigned int const*, unsigned int, unsigned int*, unsigned int const*)   solver.cpp:520
+   16.67%    0.001 s  write_output   solver.cpp:520
+
+Self time by source line:
+   16.67%    0.001 s  solver.cpp:846  run(int, char**)
+   16.67%    0.001 s  bmiintrin.h:192  _tzcnt_u64(unsigned long long)
+   16.67%    0.001 s  core.h:290  ks_init(Core&)
+   16.67%    0.001 s  core.h:468  forest_run(Core&)
+   16.67%    0.001 s  core.h:507  forest_shrink(Core&, unsigned int, unsigned int, unsigned int)
+   16.67%    0.001 s  solver.cpp:143  populate(void*, unsigned long) [clone .part.0]
+
+Call paths (outermost first):
+   16.67%  run
+   16.67%  run > run > parse_avx2 > _tzcnt_u64
+   16.67%  run > ks_init
+   16.67%  run > forest_run > forest_scan > forest_run
+   16.67%  run > forest_run > forest_run > forest_shrink
+   16.67%  run > write_output > write_output > populate

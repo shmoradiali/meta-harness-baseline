@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "snap-loc-gowalla-c3",
+  "started": "2026-11-25T18:25:52+01:00",
+  "ended": "2026-11-25T18:26:01+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 81404 edges",
+        "size": 81404,
+        "n": 196591,
+        "m": 950327
+      },
+      "seconds": 8.903053,
+      "user_seconds": 8.289687,
+      "sys_seconds": 0.055977,
+      "cpu_seconds": 8.345664,
+      "max_rss_mb": 79.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_snap-loc-gowalla-c3/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 8.345664,
+      "speedup": null
+    }
+  }
+}

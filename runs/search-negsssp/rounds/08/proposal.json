@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "propose",
+  "step": "proposal",
+  "kind": "ask",
+  "round": 8,
+  "visit": 1,
+  "started": "2026-11-01T01:02:07+01:00",
+  "ended": "2026-11-01T01:25:50+01:00",
+  "outputs": {
+    "text": "Completed [Round 8 solver](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/main.cpp) and [rationale](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md).\n\n- Added path-based SCC decomposition, direct component correction and ordered-to-warm-GR solving; guaranteed fallback unchanged.\n- All tests passed, including 3,000 differential cases and 652 sanitizer runs.\n- Local gains over Round 7: **1.085× mixed**, **1.254× SCC**; fresh mixed suite neutral.",
+    "attempts": 1,
+    "failed_attempts": [],
+    "workspace": "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace",
+    "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/08/proposal",
+    "calls": 1,
+    "session": "01a19370-6b90-7cd0-8479-b2f7d0f31f28",
+    "model": "gpt-6.1-sol",
+    "effort": "max"
+  },
+  "warnings": 0,
+  "set": {
+    "harness_to_evaluate": "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src"
+  }
+}

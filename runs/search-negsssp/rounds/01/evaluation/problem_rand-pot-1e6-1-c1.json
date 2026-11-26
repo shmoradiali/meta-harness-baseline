@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "rand-pot-1e6-1-c1",
+  "started": "2026-10-31T21:08:40+01:00",
+  "ended": "2026-10-31T21:08:41+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 250000,
+        "m": 1000000,
+        "reachable": 250000
+      },
+      "seconds": 0.24481,
+      "user_seconds": 0.216714,
+      "sys_seconds": 0.023968,
+      "cpu_seconds": 0.240682,
+      "max_rss_mb": 48.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/01/evaluation/problem_rand-pot-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.253532,
+      "user_seconds": 0.215067,
+      "sys_seconds": 0.03201,
+      "cpu_seconds": 0.247077,
+      "max_rss_mb": 56.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        5
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/01/evaluation/problem_rand-pot-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 229,
+        "seconds": 0.229,
+        "top": [
+          {
+            "function": "bounded_topological",
+            "share": 0.3974
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.1441
+          },
+          {
+            "function": "Input::integer()",
+            "share": 0.131
+          },
+          {
+            "function": "main",
+            "share": 0.1266
+          },
+          {
+            "function": "Input::space()",
+            "share": 0.0524
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.240682,
+      "speedup": null
+    }
+  }
+}

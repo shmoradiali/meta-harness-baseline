@@ -1,0 +1,39 @@
+Where solver's time went (gperftools: 5 samples, 0.005 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   20.00%    0.001 s  G_card_matching::phase_1()   GabowBeautified.h:157
+   20.00%    0.001 s  void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)   stl_construct.h:133
+   20.00%    0.001 s  std::vector<int, std::allocator<int> >::operator[](unsigned long)   stl_vector.h:1254
+   20.00%    0.001 s  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)   GabowBeautified.h:616
+   20.00%    0.001 s  std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const   stl_vector.h:1273
+
+Total time by function (the function and everything it called):
+  100.00%    0.005 s  (anonymous namespace)::work(void*)   main.cpp:91
+  100.00%    0.005 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.005 s  __clone   ??:?
+   80.00%    0.004 s  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)   GabowBeautified.h:616
+   40.00%    0.002 s  G_card_matching::phase_1()   GabowBeautified.h:157
+   20.00%    0.001 s  void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)   stl_construct.h:133
+   20.00%    0.001 s  void std::allocator_traits<leda::pool_allocator<std::_List_node<leda::node> > >::construct<leda::node, leda::node const&>(leda::pool_allocator<std::_List_node<leda::node> >&, leda::node*, leda::node const&)   alloc_traits.h:467
+   20.00%    0.001 s  std::_List_node<leda::node>* std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::_M_create_node<leda::node const&>(leda::node const&)   stl_list.h:1106
+   20.00%    0.001 s  void std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::_M_insert<leda::node const&>(std::_List_iterator<leda::node>, leda::node const&)   stl_list.h:2472
+   20.00%    0.001 s  std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::push_front(leda::node const&)   stl_list.h:1707
+   20.00%    0.001 s  leda::list<leda::node>::push(leda::node const&)   leda_shim.h:101
+   20.00%    0.001 s  std::vector<int, std::allocator<int> >::operator[](unsigned long)   stl_vector.h:1254
+   20.00%    0.001 s  leda::graph::graph(int, std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >)   leda_shim.h:178
+   20.00%    0.001 s  std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const   stl_vector.h:1273
+   20.00%    0.001 s  leda::graph::source(leda::edge) const   leda_shim.h:184
+
+Self time by source line:
+   20.00%    0.001 s  GabowBeautified.h:157  G_card_matching::phase_1()
+   20.00%    0.001 s  stl_construct.h:133  void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)
+   20.00%    0.001 s  stl_vector.h:1254  std::vector<int, std::allocator<int> >::operator[](unsigned long)
+   20.00%    0.001 s  GabowBeautified.h:562  G_card_matching::solve(leda::node_array<int>&, int&, double, bool)
+   20.00%    0.001 s  stl_vector.h:1273  std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const
+
+Call paths (outermost first):
+   20.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > G_card_matching::phase_1
+   20.00%  G_card_matching::solve > G_card_matching::phase_1 > leda::list<leda::node>::push > std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::push_front > void std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::_M_insert<leda::node const&> > std::_List_node<leda::node>* std::__cxx11::list<leda::node, leda::pool_allocator<leda::node> >::_M_create_node<leda::node const&> > void std::allocator_traits<leda::pool_allocator<std::_List_node<leda::node> > >::construct<leda::node, leda::node const&> > void std::_Construct<leda::node, leda::node const&>
+   20.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > leda::graph::graph > std::vector<int, std::allocator<int> >::operator[]
+   20.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve
+   20.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > leda::graph::source > std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[]

@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 1.342939,
+  "user_seconds": 1.292849,
+  "sys_seconds": 0.044959,
+  "cpu_seconds": 1.337808,
+  "max_rss_mb": 56.2,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/planted-long-1e6-2.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 6439,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 1318,
+    "seconds": 1.318,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.6237
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned long, std::allocator<unsigned long> > const&, std::vector<__int128, std::allocator<__int128> >&, std::vector<unsigned long, std::allocator<unsigned long> >&)",
+        "share": 0.1646
+      },
+      {
+        "function": "main",
+        "share": 0.0311
+      },
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.0288
+      },
+      {
+        "function": "Natural::append_digit(unsigned int)",
+        "share": 0.0228
+      }
+    ]
+  }
+}

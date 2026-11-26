@@ -1,0 +1,10 @@
+{
+  "backend": "codex",
+  "id": "01a19370-6b90-7cd0-8479-b2f7d0f31f28",
+  "created": "2026-11-01T04:44:49+01:00",
+  "call": "call-001",
+  "model": "gpt-6.1-sol",
+  "workspace": "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace",
+  "flow": "search",
+  "step": "proposal"
+}

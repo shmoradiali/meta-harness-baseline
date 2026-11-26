@@ -1,0 +1,53 @@
+{
+  "id": "acyc-neg-1e6-2-c1",
+  "problem": "acyc-neg-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/09/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.064732,
+  "speedup": 1.3440029660755113,
+  "base_seconds": 0.087,
+  "wall_seconds": 0.069176,
+  "cpu_seconds": 0.064732,
+  "max_rss_mb": 46.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 62500,
+    "m": 1000000,
+    "reachable": 62500
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 66,
+    "seconds": 0.066,
+    "top": [
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.2273
+      },
+      {
+        "function": "_ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_",
+        "share": 0.1667
+      },
+      {
+        "function": "_mm256_loadu_si256(long long __vector(4) const*)",
+        "share": 0.0909
+      },
+      {
+        "function": "arc_tokens",
+        "share": 0.0758
+      },
+      {
+        "function": "_mm_sub_epi8(long long __vector(2), long long __vector(2))",
+        "share": 0.0758
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/09/evaluation/problem_acyc-neg-1e6-2-c1/solver-001"
+}

@@ -1,0 +1,26 @@
+{
+  "id": "bad-bfct-1e6-2-c3",
+  "problem": "bad-bfct-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.558746,
+  "speedup": 0.8411693327558497,
+  "base_seconds": 0.47,
+  "wall_seconds": 0.561934,
+  "cpu_seconds": 0.558746,
+  "max_rss_mb": 56.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 799999,
+    "m": 999997,
+    "reachable": 799999
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/evaluation/problem_bad-bfct-1e6-2-c3/solver-001"
+}

@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.02343,
+  "user_seconds": 0.009539,
+  "sys_seconds": 0.008479,
+  "cpu_seconds": 0.018018,
+  "max_rss_mb": 28.1,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    2
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/rand-d3-1e4-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 29889,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 10,
+    "seconds": 0.01,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.5
+      },
+      {
+        "function": "__munmap",
+        "share": 0.1
+      },
+      {
+        "function": "mcm::Matcher::growthSteps()",
+        "share": 0.1
+      },
+      {
+        "function": "mcm::BlossomSets<mcm::ColdRecord, &mcm::ColdRecord::setParent, &mcm::ColdRecord::setBase>::find(int) const",
+        "share": 0.1
+      },
+      {
+        "function": "mcm::Matcher::part1()",
+        "share": 0.1
+      }
+    ]
+  }
+}

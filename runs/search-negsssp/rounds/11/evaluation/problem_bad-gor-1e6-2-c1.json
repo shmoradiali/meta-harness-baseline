@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "bad-gor-1e6-2-c1",
+  "started": "2026-11-01T03:32:51+01:00",
+  "ended": "2026-11-01T03:32:52+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 666667,
+        "m": 999998,
+        "reachable": 666667
+      },
+      "seconds": 0.171485,
+      "user_seconds": 0.138783,
+      "sys_seconds": 0.03017,
+      "cpu_seconds": 0.168953,
+      "max_rss_mb": 39.1,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/11/evaluation/problem_bad-gor-1e6-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.179729,
+      "user_seconds": 0.141052,
+      "sys_seconds": 0.035012,
+      "cpu_seconds": 0.176064,
+      "max_rss_mb": 47.8,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/11/evaluation/problem_bad-gor-1e6-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 159,
+        "seconds": 0.159,
+        "top": [
+          {
+            "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+            "share": 0.3836
+          },
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.1132
+          },
+          {
+            "function": "main",
+            "share": 0.0818
+          },
+          {
+            "function": "arc_tokens",
+            "share": 0.0629
+          },
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.044
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.168953,
+      "speedup": 1.6217527951560495
+    }
+  }
+}

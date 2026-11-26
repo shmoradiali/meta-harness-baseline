@@ -1,0 +1,47 @@
+{
+  "status": "done",
+  "id": "planted-long-1e6-2-c3",
+  "started": "2026-10-31T23:56:05+01:00",
+  "ended": "2026-10-31T23:56:06+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "negative-cycle",
+        "reason": "",
+        "n": 250000,
+        "m": 1000000,
+        "reachable": 250000,
+        "cycle_nodes": 976,
+        "cycle_length": -1
+      },
+      "seconds": 0.681131,
+      "user_seconds": 0.663412,
+      "sys_seconds": 0.015009,
+      "cpu_seconds": 0.678421,
+      "max_rss_mb": 36.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/05/evaluation/problem_planted-long-1e6-2-c3/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.678421,
+      "speedup": 1.0686579572271493
+    }
+  }
+}

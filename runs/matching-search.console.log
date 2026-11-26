@@ -1,0 +1,5 @@
+Warning: The proposer call /home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/proposal/call-002 ended with these findings of its CLI: killed_tasks (1); see /home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/proposal/call-002/warnings.json
+  building /home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/harness in /home/jyonggang/meta-harness-code/runs/matching-search/rounds/01/build/build-001/program
+  building /home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/harness in /home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/build/build-001/program
+Warning: Claude Code refused 1 action of the proposer: 1 Bash command. The session went on; see /home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/proposal/call-001/warnings.json
+  building /home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/harness in /home/jyonggang/meta-harness-code/runs/matching-search/rounds/03/build/build-001/program

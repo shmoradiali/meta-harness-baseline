@@ -1,0 +1,9 @@
+{
+  "state": "running",
+  "flow": "search",
+  "round": 13,
+  "node": "check",
+  "step": "guarantee",
+  "since": "2026-11-01T04:44:51+01:00",
+  "pid": 1808549
+}

@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "snap-roadNet-PA-c2",
+  "started": "2026-11-25T18:10:05+01:00",
+  "ended": "2026-11-25T18:10:13+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 528802 edges",
+        "size": 528802,
+        "n": 1088092,
+        "m": 1541898
+      },
+      "seconds": 7.179991,
+      "user_seconds": 6.749233,
+      "sys_seconds": 0.076991,
+      "cpu_seconds": 6.826224,
+      "max_rss_mb": 129.2,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_snap-roadNet-PA-c2/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 6.826224,
+      "speedup": null
+    }
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "status": "done",
+  "id": "tri-three-1e5-1-c1",
+  "started": "2026-11-26T16:32:43+01:00",
+  "ended": "2026-11-26T16:32:43+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 25000 edges",
+        "size": 25000,
+        "n": 50001,
+        "m": 99999
+      },
+      "seconds": 0.013784,
+      "user_seconds": 0.004886,
+      "sys_seconds": 0.00684,
+      "cpu_seconds": 0.011726,
+      "max_rss_mb": 7.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/evaluation/problem_tri-three-1e5-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.016564,
+      "user_seconds": 0.003113,
+      "sys_seconds": 0.007264,
+      "cpu_seconds": 0.010377,
+      "max_rss_mb": 18.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        3
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/evaluation/problem_tri-three-1e5-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 2,
+        "seconds": 0.002,
+        "top": [
+          {
+            "function": "ks_init(Core&)",
+            "share": 0.5
+          },
+          {
+            "function": "forest_run(Core&)",
+            "share": 0.5
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.011726,
+      "speedup": 2.728978338734436
+    }
+  }
+}

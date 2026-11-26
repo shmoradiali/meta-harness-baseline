@@ -1,0 +1,84 @@
+{
+  "status": "done",
+  "id": "tri-three-1e4-1-c1",
+  "started": "2026-11-25T18:16:12+01:00",
+  "ended": "2026-11-25T18:16:12+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 2500 edges",
+        "size": 2500,
+        "n": 5001,
+        "m": 9999
+      },
+      "seconds": 0.013947,
+      "user_seconds": 0.00393,
+      "sys_seconds": 0.006878,
+      "cpu_seconds": 0.010808,
+      "max_rss_mb": 7.6,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_tri-three-1e4-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.025831,
+      "user_seconds": 0.005966,
+      "sys_seconds": 0.014917,
+      "cpu_seconds": 0.020883,
+      "max_rss_mb": 13.7,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_tri-three-1e4-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 4,
+        "seconds": 0.004,
+        "top": [
+          {
+            "function": "(anonymous namespace)::work(void*)",
+            "share": 0.25
+          },
+          {
+            "function": "__default_morecore",
+            "share": 0.25
+          },
+          {
+            "function": "__mmap",
+            "share": 0.25
+          },
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+            "share": 0.25
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.010808,
+      "speedup": null
+    }
+  }
+}

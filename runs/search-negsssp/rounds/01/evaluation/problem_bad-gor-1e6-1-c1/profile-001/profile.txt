@@ -1,0 +1,113 @@
+Where solver's time went (gperftools: 81 samples, 0.081 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   25.93%    0.021 s  Input::integer()   main.cpp:42
+   13.58%    0.011 s  __nss_database_lookup   ??:?
+   12.35%    0.010 s  main   main.cpp:310
+    9.88%    0.008 s  Graph::Graph(char const*)   main.cpp:73
+    7.41%    0.006 s  Input::space()   main.cpp:37
+    7.41%    0.006 s  Output::integer(long)   main.cpp:101
+    4.94%    0.004 s  _ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_   stl_construct.h:110
+    3.70%    0.003 s  Input::line_end()   main.cpp:45
+    3.70%    0.003 s  __munmap   ??:?
+    2.47%    0.002 s  void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)   stl_algobase.h:922
+    2.47%    0.002 s  void std::_Construct<long, long const&>(long*, long const&)   stl_construct.h:133
+    2.47%    0.002 s  __write   ??:?
+    1.23%    0.001 s  std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long)   stl_vector.h:1254
+    1.23%    0.001 s  _ZSt12construct_atIiJRKiEQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S2_pispcl7declvalIT0_EEEEEPS2_S5_DpOS4_   stl_construct.h:110
+    1.23%    0.001 s  Output::distances(std::vector<long, std::allocator<long> > const&)   main.cpp:106
+
+Total time by function (the function and everything it called):
+  100.00%    0.081 s  main   main.cpp:310
+  100.00%    0.081 s  __libc_init_first   ??:?
+  100.00%    0.081 s  __libc_start_main   ??:?
+  100.00%    0.081 s  _start   ??:?
+   66.67%    0.054 s  Graph::Graph(char const*)   main.cpp:73
+   33.33%    0.027 s  Input::integer()   main.cpp:42
+   13.58%    0.011 s  __nss_database_lookup   ??:?
+   11.11%    0.009 s  Output::distances(std::vector<long, std::allocator<long> > const&)   main.cpp:106
+    9.88%    0.008 s  Output::integer(long)   main.cpp:101
+    9.88%    0.008 s  void std::_Construct<unsigned long, unsigned long const&>(unsigned long*, unsigned long const&)   stl_construct.h:133
+    9.88%    0.008 s  unsigned long* std::__do_uninit_fill_n<unsigned long*, unsigned long, unsigned long>(unsigned long*, unsigned long, unsigned long const&)   stl_uninitialized.h:492
+    9.88%    0.008 s  unsigned long* std::uninitialized_fill_n<unsigned long*, unsigned long, unsigned long>(unsigned long*, unsigned long, unsigned long const&)   stl_uninitialized.h:595
+    9.88%    0.008 s  unsigned long* std::__uninitialized_fill_n_a<unsigned long*, unsigned long, unsigned long, unsigned long>(unsigned long*, unsigned long, unsigned long const&, std::allocator<unsigned long>&)   stl_uninitialized.h:778
+    9.88%    0.008 s  std::vector<unsigned long, std::allocator<unsigned long> >::_M_fill_initialize(unsigned long, unsigned long const&)   stl_vector.h:1990
+    9.88%    0.008 s  std::vector<unsigned long, std::allocator<unsigned long> >::vector(unsigned long, unsigned long const&, std::allocator<unsigned long> const&)   stl_vector.h:592
+    7.41%    0.006 s  Input::space()   main.cpp:37
+    7.41%    0.006 s  std::vector<unsigned long, std::allocator<unsigned long> >::_M_fill_assign(unsigned long, unsigned long const&)   vector.tcc:282
+    7.41%    0.006 s  std::vector<unsigned long, std::allocator<unsigned long> >::assign(unsigned long, unsigned long const&)   stl_vector.h:866
+    4.94%    0.004 s  _ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_   stl_construct.h:110
+    4.94%    0.004 s  void std::allocator_traits<std::allocator<Raw> >::construct<Raw, Raw>(std::allocator<Raw>&, Raw*, Raw&&)   alloc_traits.h:716
+    4.94%    0.004 s  Raw& std::vector<Raw, std::allocator<Raw> >::emplace_back<Raw>(Raw&&)   vector.tcc:121
+    4.94%    0.004 s  std::vector<Raw, std::allocator<Raw> >::push_back(Raw&&)   stl_vector.h:1424
+    3.70%    0.003 s  Input::line_end()   main.cpp:45
+    3.70%    0.003 s  __munmap   ??:?
+    3.70%    0.003 s  unsigned long* std::uninitialized_copy<__gnu_cxx::__normal_iterator<unsigned long const*, std::vector<unsigned long, std::allocator<unsigned long> > >, unsigned long*>(__gnu_cxx::__normal_iterator<unsigned long const*, std::vector<unsigned long, std::allocator<unsigned long> > >, __gnu_cxx::__normal_iterator<unsigned long const*, std::vector<unsigned long, std::allocator<unsigned long> > >, unsigned long*)   stl_uninitialized.h:294
+    3.70%    0.003 s  unsigned long* std::__uninitialized_copy_a<__gnu_cxx::__normal_iterator<unsigned long const*, std::vector<unsigned long, std::allocator<unsigned long> > >, __gnu_cxx::__normal_iterator<unsigned long const*, std::vector<unsigned long, std::allocator<unsigned long> > >, unsigned long*, unsigned long>(__gnu_cxx::__normal_iterator<unsigned long const*, std::vector<unsigned long, std::allocator<unsigned long> > >, __gnu_cxx::__normal_iterator<unsigned long const*, std::vector<unsigned long, std::allocator<unsigned long> > >, unsigned long*, std::allocator<unsigned long>&)   stl_uninitialized.h:659
+    3.70%    0.003 s  std::vector<unsigned long, std::allocator<unsigned long> >::vector(std::vector<unsigned long, std::allocator<unsigned long> > const&)   stl_vector.h:626
+    2.47%    0.002 s  void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)   stl_algobase.h:922
+    2.47%    0.002 s  void std::__fill_a<Arc*, Arc>(Arc*, Arc*, Arc const&)   stl_algobase.h:977
+    2.47%    0.002 s  Arc* std::__fill_n_a<Arc*, unsigned long, Arc>(Arc*, unsigned long, Arc const&, std::random_access_iterator_tag)   stl_algobase.h:1154
+    2.47%    0.002 s  Arc* std::fill_n<Arc*, unsigned long, Arc>(Arc*, unsigned long, Arc const&)   stl_algobase.h:1184
+    2.47%    0.002 s  Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long>(Arc*, unsigned long)   stl_uninitialized.h:947
+    2.47%    0.002 s  Arc* std::__uninitialized_default_n<Arc*, unsigned long>(Arc*, unsigned long)   stl_uninitialized.h:998
+    2.47%    0.002 s  Arc* std::__uninitialized_default_n_a<Arc*, unsigned long, Arc>(Arc*, unsigned long, std::allocator<Arc>&)   stl_uninitialized.h:1053
+    2.47%    0.002 s  std::vector<Arc, std::allocator<Arc> >::_M_default_append(unsigned long)   vector.tcc:862
+    2.47%    0.002 s  std::vector<Arc, std::allocator<Arc> >::resize(unsigned long)   stl_vector.h:1136
+    2.47%    0.002 s  void std::_Construct<long, long const&>(long*, long const&)   stl_construct.h:133
+    2.47%    0.002 s  long* std::__do_uninit_fill_n<long*, unsigned long, long>(long*, unsigned long, long const&)   stl_uninitialized.h:492
+    2.47%    0.002 s  long* std::uninitialized_fill_n<long*, unsigned long, long>(long*, unsigned long, long const&)   stl_uninitialized.h:595
+    2.47%    0.002 s  long* std::__uninitialized_fill_n_a<long*, unsigned long, long, long>(long*, unsigned long, long const&, std::allocator<long>&)   stl_uninitialized.h:778
+
+Self time by source line:
+   20.99%    0.017 s  main.cpp:42  Input::integer()
+   13.58%    0.011 s  ??:?  __nss_database_lookup
+    7.41%    0.006 s  main.cpp:37  Input::space()
+    6.17%    0.005 s  main.cpp:101  Output::integer(long)
+    4.94%    0.004 s  stl_construct.h:110  _ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_
+    3.70%    0.003 s  main.cpp:85  Graph::Graph(char const*)
+    3.70%    0.003 s  main.cpp:323  main
+    3.70%    0.003 s  main.cpp:45  Input::line_end()
+    3.70%    0.003 s  ??:?  __munmap
+    2.47%    0.002 s  main.cpp:75  Graph::Graph(char const*)
+    2.47%    0.002 s  stl_construct.h:133  void std::_Construct<long, long const&>(long*, long const&)
+    2.47%    0.002 s  main.cpp:77  Graph::Graph(char const*)
+    2.47%    0.002 s  main.cpp:346  main
+    2.47%    0.002 s  ??:?  __write
+    1.23%    0.001 s  main.cpp:39  Input::integer()
+    1.23%    0.001 s  main.cpp:44  Input::integer()
+    1.23%    0.001 s  main.cpp:43  Input::integer()
+    1.23%    0.001 s  main.cpp:41  Input::integer()
+    1.23%    0.001 s  main.cpp:82  Graph::Graph(char const*)
+    1.23%    0.001 s  stl_algobase.h:922  void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)
+    1.23%    0.001 s  stl_algobase.h:923  void std::__fill_a1<Arc*, Arc>(Arc*, Arc*, Arc const&)
+    1.23%    0.001 s  main.cpp:334  main
+    1.23%    0.001 s  main.cpp:337  main
+    1.23%    0.001 s  stl_vector.h:1254  std::vector<unsigned long, std::allocator<unsigned long> >::operator[](unsigned long)
+    1.23%    0.001 s  main.cpp:338  main
+    1.23%    0.001 s  stl_construct.h:110  _ZSt12construct_atIiJRKiEQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S2_pispcl7declvalIT0_EEEEEPS2_S5_DpOS4_
+    1.23%    0.001 s  main.cpp:106  Output::distances(std::vector<long, std::allocator<long> > const&)
+    1.23%    0.001 s  main.cpp:103  Output::integer(long)
+    1.23%    0.001 s  main.cpp:342  main
+    1.23%    0.001 s  main.cpp:325  main
+
+Call paths (outermost first):
+   25.93%  main > Graph::Graph > Input::integer
+   12.35%  main
+    9.88%  main > Graph::Graph
+    7.41%  main > Graph::Graph > Input::integer > Input::space
+    7.41%  main > Output::distances > Output::integer
+    7.41%  std::vector<unsigned long, std::allocator<unsigned long> >::_M_fill_assign > std::vector<unsigned long, std::allocator<unsigned long> >::vector > std::vector<unsigned long, std::allocator<unsigned long> >::_M_fill_initialize > unsigned long* std::__uninitialized_fill_n_a<unsigned long*, unsigned long, unsigned long, unsigned long> > unsigned long* std::uninitialized_fill_n<unsigned long*, unsigned long, unsigned long> > unsigned long* std::__do_uninit_fill_n<unsigned long*, unsigned long, unsigned long> > void std::_Construct<unsigned long, unsigned long const&> > __nss_database_lookup
+    4.94%  main > Graph::Graph > std::vector<Raw, std::allocator<Raw> >::push_back > Raw& std::vector<Raw, std::allocator<Raw> >::emplace_back<Raw> > void std::allocator_traits<std::allocator<Raw> >::construct<Raw, Raw> > _ZSt12construct_atI3RawJS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S1_pispcl7declvalIT0_EEEEEPS1_S4_DpOS3_
+    3.70%  main > Graph::Graph > Input::line_end
+    3.70%  main > Graph::Graph > std::vector<unsigned long, std::allocator<unsigned long> >::vector > unsigned long* std::__uninitialized_copy_a<__gnu_cxx::__normal_iterator<unsigned long const*, std::vector<unsigned long, std::allocator<unsigned long> > >, __gnu_cxx::__normal_iterator<unsigned long const*, std::vector<unsigned long, std::allocator<unsigned long> > >, unsigned long*, unsigned long> > unsigned long* std::uninitialized_copy<__gnu_cxx::__normal_iterator<unsigned long const*, std::vector<unsigned long, std::allocator<unsigned long> > >, unsigned long*> > __nss_database_lookup
+    2.47%  Arc* std::__uninitialized_default_n_a<Arc*, unsigned long, Arc> > Arc* std::__uninitialized_default_n<Arc*, unsigned long> > Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long> > Arc* std::__uninitialized_default_n_1<true>::__uninit_default_n<Arc*, unsigned long> > Arc* std::fill_n<Arc*, unsigned long, Arc> > Arc* std::__fill_n_a<Arc*, unsigned long, Arc> > void std::__fill_a<Arc*, Arc> > void std::__fill_a1<Arc*, Arc>
+    2.47%  std::vector<long, std::allocator<long> >::_M_fill_assign > std::vector<long, std::allocator<long> >::_M_fill_assign > std::vector<long, std::allocator<long> >::vector > std::vector<long, std::allocator<long> >::_M_fill_initialize > long* std::__uninitialized_fill_n_a<long*, unsigned long, long, long> > long* std::uninitialized_fill_n<long*, unsigned long, long> > long* std::__do_uninit_fill_n<long*, unsigned long, long> > void std::_Construct<long, long const&>
+    2.47%  main > std::vector<unsigned long, std::allocator<unsigned long> >::vector > std::vector<unsigned long, std::allocator<unsigned long> >::_M_fill_initialize > unsigned long* std::__uninitialized_fill_n_a<unsigned long*, unsigned long, unsigned long, unsigned long> > unsigned long* std::uninitialized_fill_n<unsigned long*, unsigned long, unsigned long> > unsigned long* std::__do_uninit_fill_n<unsigned long*, unsigned long, unsigned long> > void std::_Construct<unsigned long, unsigned long const&> > __nss_database_lookup
+    2.47%  main > Output::distances > Output::integer > Output::flush > _IO_fwrite > _IO_file_xsputn > _IO_file_write > __write
+    1.23%  main > std::vector<unsigned long, std::allocator<unsigned long> >::operator[]
+    1.23%  main > std::vector<int, std::allocator<int> >::push_back > void std::allocator_traits<std::allocator<int> >::construct<int, int const&> > _ZSt12construct_atIiJRKiEQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S2_pispcl7declvalIT0_EEEEEPS2_S5_DpOS4_
+    1.23%  main > Output::distances
+    1.23%  main > Graph::Graph > Input::~Input > __munmap
+    1.23%  main > __libc_free > __munmap
+    1.23%  std::vector<Arc, std::allocator<Arc> >::~vector > std::_Vector_base<Arc, std::allocator<Arc> >::~_Vector_base > std::_Vector_base<Arc, std::allocator<Arc> >::_M_deallocate > std::allocator_traits<std::allocator<Arc> >::deallocate > std::allocator<Arc>::deallocate > std::__new_allocator<Arc>::deallocate > __libc_free > __munmap

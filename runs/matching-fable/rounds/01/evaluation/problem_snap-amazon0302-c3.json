@@ -1,0 +1,44 @@
+{
+  "status": "done",
+  "id": "snap-amazon0302-c3",
+  "started": "2026-11-25T15:15:27+01:00",
+  "ended": "2026-11-25T15:15:28+01:00",
+  "skipped": [
+    "profile"
+  ],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 130822 edges",
+        "size": 130822,
+        "n": 262111,
+        "m": 899792
+      },
+      "seconds": 0.478743,
+      "user_seconds": 0.332254,
+      "sys_seconds": 0.033923,
+      "cpu_seconds": 0.366177,
+      "max_rss_mb": 56.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-fable/rounds/01/evaluation/problem_snap-amazon0302-c3/solver-001",
+      "profile": null
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.366177,
+      "speedup": null
+    }
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "id": "chains-long-1e6-1-c1",
+  "problem": "chains-long-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 23.106042,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 23.697996,
+  "cpu_seconds": 23.106042,
+  "max_rss_mb": 127.6,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 174676 edges",
+    "size": 174676,
+    "n": 349352,
+    "m": 1000013
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 24757,
+    "seconds": 24.757,
+    "top": [
+      {
+        "function": "leda::cell_pool<24ul, 8ul>::get()",
+        "share": 0.2308
+      },
+      {
+        "function": "std::__cxx11::_List_base<leda::edge, leda::pool_allocator<leda::edge> >::_M_dec_size(unsigned long)",
+        "share": 0.1755
+      },
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.0913
+      },
+      {
+        "function": "leda::graph::target(leda::edge) const",
+        "share": 0.0382
+      },
+      {
+        "function": "G_card_matching::phase_1()",
+        "share": 0.0378
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/evaluation/problem_chains-long-1e6-1-c1/solver-001"
+}

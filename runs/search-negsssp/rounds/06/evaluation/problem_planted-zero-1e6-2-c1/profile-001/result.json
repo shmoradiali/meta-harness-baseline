@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.76158,
+  "user_seconds": 0.730712,
+  "sys_seconds": 0.025989,
+  "cpu_seconds": 0.756701,
+  "max_rss_mb": 44.8,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train/planted-zero-1e6-2.sp",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 1871303,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 740,
+    "seconds": 0.74,
+    "top": [
+      {
+        "function": "bounded_topological",
+        "share": 0.5257
+      },
+      {
+        "function": "operator()",
+        "share": 0.1716
+      },
+      {
+        "function": "bool certified_dag_potential<Graph>(Graph const&, std::vector<unsigned int, std::allocator<unsigned int> > const&, std::vector<long, std::allocator<long> >&, std::vector<unsigned int, std::allocator<unsigned int> >&)",
+        "share": 0.077
+      },
+      {
+        "function": "Input::integer()",
+        "share": 0.0514
+      },
+      {
+        "function": "main",
+        "share": 0.0338
+      }
+    ]
+  }
+}

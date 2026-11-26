@@ -1,0 +1,52 @@
+{
+  "id": "snap-com-dblp-c1",
+  "problem": "snap-com-dblp",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.082341,
+  "speedup": 20.451536901422134,
+  "base_seconds": 1.684,
+  "wall_seconds": 0.08441,
+  "cpu_seconds": 0.082341,
+  "max_rss_mb": 59.2,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 138074 edges",
+    "size": 138074,
+    "n": 317080,
+    "m": 1049866
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 67,
+    "seconds": 0.067,
+    "top": [
+      {
+        "function": "run(int, char**)",
+        "share": 0.2537
+      },
+      {
+        "function": "ks_init(Core&)",
+        "share": 0.2388
+      },
+      {
+        "function": "forest_run(Core&)",
+        "share": 0.1791
+      },
+      {
+        "function": "parse_avx2(char const*, unsigned long, Parsed&) [clone .constprop.0]",
+        "share": 0.1045
+      },
+      {
+        "function": "forest_revive",
+        "share": 0.0448
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-search/rounds/02/evaluation/problem_snap-com-dblp-c1/solver-001"
+}

@@ -1,0 +1,25 @@
+{
+  "id": "rand-d3-1e6-2-c3",
+  "problem": "rand-d3-1e6-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 40.346909,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 42.096423,
+  "cpu_seconds": 40.346909,
+  "max_rss_mb": 173.7,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 309106 edges",
+    "size": 309106,
+    "n": 666667,
+    "m": 1000000
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-gabow/rounds/01/evaluation/problem_rand-d3-1e6-2-c3/solver-001"
+}

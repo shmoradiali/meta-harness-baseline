@@ -1,0 +1,88 @@
+{
+  "status": "done",
+  "id": "snap-amazon0302-c1",
+  "started": "2026-11-25T18:13:28+01:00",
+  "ended": "2026-11-25T18:13:33+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 130822 edges",
+        "size": 130822,
+        "n": 262111,
+        "m": 899792
+      },
+      "seconds": 2.270729,
+      "user_seconds": 2.213432,
+      "sys_seconds": 0.05401,
+      "cpu_seconds": 2.267442,
+      "max_rss_mb": 78.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_snap-amazon0302-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 2.46683,
+      "user_seconds": 2.41238,
+      "sys_seconds": 0.049966,
+      "cpu_seconds": 2.462346,
+      "max_rss_mb": 86.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-revised/rounds/01/evaluation/problem_snap-amazon0302-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 2448,
+        "seconds": 2.448,
+        "top": [
+          {
+            "function": "void std::_Construct<leda::node, leda::node const&>(leda::node*, leda::node const&)",
+            "share": 0.1458
+          },
+          {
+            "function": "std::_List_const_iterator<leda::node>::operator++()",
+            "share": 0.1185
+          },
+          {
+            "function": "leda::cell_pool<24ul, 8ul>::put(void*)",
+            "share": 0.1136
+          },
+          {
+            "function": "G_card_matching_GR::phase_1()",
+            "share": 0.0874
+          },
+          {
+            "function": "leda::node_array<leda::list<leda::node> >::operator[](leda::node)",
+            "share": 0.0776
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 2.267442,
+      "speedup": null
+    }
+  }
+}

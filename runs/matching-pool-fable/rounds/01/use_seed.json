@@ -1,0 +1,27 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "seed",
+  "step": "use_seed",
+  "kind": "copy",
+  "round": 1,
+  "visit": 1,
+  "started": "2026-11-25T18:07:52+01:00",
+  "ended": "2026-11-25T18:07:52+01:00",
+  "outputs": {
+    "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/use_seed",
+    "from": "/home/jyonggang/meta-harness-code/seeds/matching-fable/src",
+    "files": {
+      "blossom_sets.hpp": "fb92278b6cbae147f43a0f14a3ec4f6b5e4870c1403598d9cb8ffb06c5a4dcd1",
+      "build.sh": "87c4dce2b24474e8fb52b99af39005f8ce6e96bd5c6a6727e1b47771627a9cd9",
+      "huge_pages.hpp": "7b11e8c675907f7a4803ea21b93d107366f39e6f999881d827c47a99bece2215",
+      "main.cpp": "3d5ebe1d5cc3878a976791f634ed7a650a609417b3d899a26e000091871ea349",
+      "matching.cpp": "96a335d40f1cd832e7ebb6e61ca324a52a7a71b5d8bce31a3247f99c41221f40",
+      "matching.hpp": "013efc62bb0ca2a869a14d42bfa159575bfe1cd17f9bf1302afaa809879007f7"
+    }
+  },
+  "warnings": 0,
+  "set": {
+    "harness_to_evaluate": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable/rounds/01/use_seed"
+  }
+}

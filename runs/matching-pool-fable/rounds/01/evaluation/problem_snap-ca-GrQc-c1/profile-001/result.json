@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.023282,
+  "user_seconds": 0.004676,
+  "sys_seconds": 0.013093,
+  "cpu_seconds": 0.017769,
+  "max_rss_mb": 27.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    5
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/snap-ca-GrQc.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 22216,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 10,
+    "seconds": 0.01,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.6
+      },
+      {
+        "function": "mcm::Matcher::growthSteps()",
+        "share": 0.1
+      },
+      {
+        "function": "mcm::Matcher::findAp()",
+        "share": 0.1
+      },
+      {
+        "function": "void std::_Construct<mcm::HotRecord>(mcm::HotRecord*)",
+        "share": 0.1
+      },
+      {
+        "function": "__munmap",
+        "share": 0.1
+      }
+    ]
+  }
+}

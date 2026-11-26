@@ -1,0 +1,1 @@
+n 672 m 100352 rule1 224 kernel 224 k2 0 k3 0 k4 224 greedy 336 stranded 0 rescued 0 looks 0 roots 0 aug 0 blossoms 0 scans 0 killed 0 grafts 0 rounds 0 | kticks: map 191 parse 1446 count 411 fill 1245 greedy 805 forest 1 write 112 total 4214

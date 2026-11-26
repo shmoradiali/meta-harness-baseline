@@ -1,0 +1,52 @@
+{
+  "id": "snap-email-Enron-c1",
+  "problem": "snap-email-Enron",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.290841,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.360002,
+  "cpu_seconds": 0.290841,
+  "max_rss_mb": 19.7,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 12198 edges",
+    "size": 12198,
+    "n": 36692,
+    "m": 183831
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 270,
+    "seconds": 0.27,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1556
+      },
+      {
+        "function": "G_card_matching::phase_1()",
+        "share": 0.1407
+      },
+      {
+        "function": "G_card_matching::d(leda::node const&)",
+        "share": 0.0667
+      },
+      {
+        "function": "G_card_matching::solve(leda::node_array<int>&, int&, double, bool)",
+        "share": 0.0444
+      },
+      {
+        "function": "leda::graph::opposite(leda::edge, leda::node) const",
+        "share": 0.0333
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_snap-email-Enron-c1/solver-001"
+}

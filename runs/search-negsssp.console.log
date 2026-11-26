@@ -1,0 +1,38 @@
+  building /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/01/harness in /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/01/build/build-001/program
+Paused after round 1, as planned. Continue goes on with round 2. (/home/jyonggang/meta-harness-code/runs/search-negsssp)
+To continue: run.py search --config /home/jyonggang/meta-harness-code/workflows/workflow.yaml (or Continue in the web UI).
+=== restart 2026-10-31T21:14:28+01:00 with patched runner (neutral input copy, no-link reads, items without card text, non-blank reject reasons)
+Note: the workflow file changed since the copy 20261031-202939 (private/workflow/):
+  steps.guarantee.valid: changed (133 -> 175 bytes)
+  steps.evaluation.items: changed (98 -> 110 bytes)
+Finished steps keep what they ran with; the steps still to run use the file as it is now.
+Pausing: the work in progress is being saved, so that Continue goes on from here. To stop at once instead: Ctrl+C again in a terminal, or Force stop in the web UI.
+Paused (stopped: you paused the run (Ctrl+C, Pause, SIGTERM or a closed terminal)). Continue goes on from the records. (/home/jyonggang/meta-harness-code/runs/search-negsssp)
+To continue: run.py search --config /home/jyonggang/meta-harness-code/workflows/workflow.yaml (or Continue in the web UI).
+=== restart 2026-10-31T22:04:04+01:00: guarantee bound n,m <= 2^31-1 (user via session 1e), checker may build/test (toolchain, check, statement), proposal keeps src
+Note: the workflow file changed since the copy 20261031-211428 (private/workflow/):
+  steps.proposal.keep: ["rationale.md"] -> ["rationale.md", "src"]
+  steps.guarantee.reads: ["proposal.workspace + \"/src\""] -> ["proposal.workspace + \"/src\"", "folders.toolchain", "folders.checker", "fo...
+  steps.guarantee.values.toolchain: added (folders.toolchain)
+  steps.guarantee.values.checker: added (folders.checker)
+  steps.guarantee.values.statement: added (folders.problems + "/README.md")
+  texts.guarantee: changed (1,175 -> 1,222 bytes)
+  texts.checker_prompt: changed (1,048 -> 1,451 bytes)
+Finished steps keep what they ran with; the steps still to run use the file as it is now.
+  building /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/harness in /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/02/build/build-001/program
+  building /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/03/harness in /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/03/build/build-001/program
+  building /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/04/harness in /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/04/build/build-001/program
+  building /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/05/harness in /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/05/build/build-001/program
+  building /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/06/harness in /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/06/build/build-001/program
+Paused after round 6, as planned. Continue goes on with round 7. (/home/jyonggang/meta-harness-code/runs/search-negsssp)
+To continue: run.py search --config /home/jyonggang/meta-harness-code/workflows/workflow.yaml (or Continue in the web UI).
+=== restart 2026-11-01T00:27:04+01:00: proposer prompt says the submitted program may itself be the experiment (diversity assessment after round 6)
+Note: the workflow file changed since the copy 20261031-220405 (private/workflow/):
+  texts.proposer_prompt: changed (6,364 -> 6,444 bytes)
+Finished steps keep what they ran with; the steps still to run use the file as it is now.
+  building /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/harness in /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/build/build-001/program
+  building /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/08/harness in /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/08/build/build-001/program
+  building /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/09/harness in /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/09/build/build-001/program
+  building /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/harness in /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/build/build-001/program
+  building /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/11/harness in /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/11/build/build-001/program
+  building /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/12/harness in /home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/12/build/build-001/program

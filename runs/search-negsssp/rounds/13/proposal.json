@@ -1,0 +1,26 @@
+{
+  "status": "done",
+  "flow": "search",
+  "node": "propose",
+  "step": "proposal",
+  "kind": "ask",
+  "round": 13,
+  "visit": 1,
+  "started": "2026-11-01T04:18:04+01:00",
+  "ended": "2026-11-01T04:44:49+01:00",
+  "outputs": {
+    "text": "Round 13 is ready: [source](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/feedback.h), [rationale](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md), [results](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/tests/round13/final-summary.json).\n\n- Built successfully; 5,530 correctness outputs checker-accepted.\n- Added exact DFS-feedback portal solving; guaranteed fallback preserved.\n- Local mixed16 CPU was ~2.6% slower, retained as a documented experiment.",
+    "attempts": 1,
+    "failed_attempts": [],
+    "workspace": "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace",
+    "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/13/proposal",
+    "calls": 1,
+    "session": "01a19370-6b90-7cd0-8479-b2f7d0f31f28",
+    "model": "gpt-6.1-sol",
+    "effort": "max"
+  },
+  "warnings": 0,
+  "set": {
+    "harness_to_evaluate": "/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src"
+  }
+}

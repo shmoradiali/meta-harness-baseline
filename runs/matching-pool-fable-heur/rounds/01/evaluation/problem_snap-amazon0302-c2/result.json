@@ -1,0 +1,25 @@
+{
+  "id": "snap-amazon0302-c2",
+  "problem": "snap-amazon0302",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.275901,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.279089,
+  "cpu_seconds": 0.275901,
+  "max_rss_mb": 46.8,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 130822 edges",
+    "size": 130822,
+    "n": 262111,
+    "m": 899792
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_snap-amazon0302-c2/solver-001"
+}

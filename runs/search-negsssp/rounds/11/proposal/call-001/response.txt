@@ -1,0 +1,6 @@
+Completed Round 11: exact zero-reduced SCC contraction and CSR allocation optimization.
+
+- 4,874 regression outputs accepted; sanitizer checks clean.
+- Local zero-core controls improved 1.78×; performance tradeoffs documented.
+
+[Source](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/src/main.cpp) · [Rationale](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/rationale.md) · [Test results](/home/jyonggang/meta-harness-code/runs/search-negsssp/workspace/tests/round11/final-summary.json)

@@ -1,0 +1,26 @@
+{
+  "id": "grid-nhard-1e6-1-c3",
+  "problem": "grid-nhard-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.124153,
+  "speedup": 1.6995159198730598,
+  "base_seconds": 0.211,
+  "wall_seconds": 0.126861,
+  "cpu_seconds": 0.124153,
+  "max_rss_mb": 46.3,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 125825,
+    "m": 1004864,
+    "reachable": 125825
+  },
+  "profile": null,
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/07/evaluation/problem_grid-nhard-1e6-1-c3/solver-001"
+}

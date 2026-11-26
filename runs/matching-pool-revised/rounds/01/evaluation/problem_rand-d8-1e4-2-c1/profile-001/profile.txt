@@ -1,0 +1,22 @@
+Where solver's time went (gperftools: 2 samples, 0.002 s of CPU time).
+
+Self time by function (where the CPU was; inlined functions apart):
+   50.00%    0.001 s  G_card_matching_GR::solve(leda::node_array<int>&, int&, double, bool)   GabowRevised.h:554
+   50.00%    0.001 s  std::vector<leda::list<leda::node>, std::allocator<leda::list<leda::node> > >::operator[](unsigned long)   stl_vector.h:1254
+
+Total time by function (the function and everything it called):
+  100.00%    0.002 s  G_card_matching_GR::solve(leda::node_array<int>&, int&, double, bool)   GabowRevised.h:554
+  100.00%    0.002 s  (anonymous namespace)::work(void*)   main.cpp:91
+  100.00%    0.002 s  pthread_condattr_setpshared   ??:?
+  100.00%    0.002 s  __clone   ??:?
+   50.00%    0.001 s  std::vector<leda::list<leda::node>, std::allocator<leda::list<leda::node> > >::operator[](unsigned long)   stl_vector.h:1254
+   50.00%    0.001 s  leda::node_array<leda::list<leda::node> >::operator[](leda::node)   leda_shim.h:218
+   50.00%    0.001 s  G_card_matching_GR::phase_1()   GabowRevised.h:160
+
+Self time by source line:
+   50.00%    0.001 s  GabowRevised.h:554  G_card_matching_GR::solve(leda::node_array<int>&, int&, double, bool)
+   50.00%    0.001 s  stl_vector.h:1254  std::vector<leda::list<leda::node>, std::allocator<leda::list<leda::node> > >::operator[](unsigned long)
+
+Call paths (outermost first):
+   50.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching_GR::solve
+   50.00%  __clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching_GR::solve > G_card_matching_GR::phase_1 > leda::node_array<leda::list<leda::node> >::operator[] > std::vector<leda::list<leda::node>, std::allocator<leda::list<leda::node> > >::operator[]

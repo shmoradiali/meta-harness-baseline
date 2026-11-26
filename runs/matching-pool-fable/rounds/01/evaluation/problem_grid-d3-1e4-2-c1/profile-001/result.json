@@ -1,0 +1,48 @@
+{
+  "status": "ok",
+  "seconds": 0.03861,
+  "user_seconds": 0.011324,
+  "sys_seconds": 0.023678,
+  "cpu_seconds": 0.035002,
+  "max_rss_mb": 27.9,
+  "exit_code": 0,
+  "signal": null,
+  "processes": 1,
+  "cores": [
+    4
+  ],
+  "cpus_exceeded": false,
+  "timeout_seconds": 300,
+  "input": "/home/jyonggang/meta-harness-code/train-matching-58/grid-d3-1e4-2.edge",
+  "profiled": true,
+  "error": null,
+  "output_bytes": 32256,
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 18,
+    "seconds": 0.018,
+    "top": [
+      {
+        "function": "__nss_database_lookup",
+        "share": 0.6667
+      },
+      {
+        "function": "main",
+        "share": 0.1111
+      },
+      {
+        "function": "mcm::Matcher::scanForBridges(int)",
+        "share": 0.0556
+      },
+      {
+        "function": "__munmap",
+        "share": 0.0556
+      },
+      {
+        "function": "mcm::Matcher::scheduleGrowth(int)",
+        "share": 0.0556
+      }
+    ]
+  }
+}

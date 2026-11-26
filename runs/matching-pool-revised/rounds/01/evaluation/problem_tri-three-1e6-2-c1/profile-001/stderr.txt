@@ -1,0 +1,2 @@
+solver: 250000 edges, 88 iterations
+PROFILE: interrupts/evictions/bytes = 58673/27655/2728040

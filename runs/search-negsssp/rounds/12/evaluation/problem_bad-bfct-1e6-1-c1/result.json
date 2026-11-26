@@ -1,0 +1,53 @@
+{
+  "id": "bad-bfct-1e6-1-c1",
+  "problem": "bad-bfct-1e6-1",
+  "harness": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/12/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.079984,
+  "speedup": 1.237747549509902,
+  "base_seconds": 0.099,
+  "wall_seconds": 0.082315,
+  "cpu_seconds": 0.079984,
+  "max_rss_mb": 46.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "answer": "distances",
+    "reason": "",
+    "n": 799999,
+    "m": 999997,
+    "reachable": 799999
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 87,
+    "seconds": 0.087,
+    "top": [
+      {
+        "function": "Graph::Graph(char const*)",
+        "share": 0.1264
+      },
+      {
+        "function": "arc_tokens",
+        "share": 0.1034
+      },
+      {
+        "function": "_ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_",
+        "share": 0.092
+      },
+      {
+        "function": "Output::integer(long)",
+        "share": 0.069
+      },
+      {
+        "function": "FullSCCData decompose_full_scc<Graph>(Graph const&, std::vector<long, std::allocator<long> >&)",
+        "share": 0.0575
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/12/evaluation/problem_bad-bfct-1e6-1-c1/solver-001"
+}

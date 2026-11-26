@@ -1,0 +1,241 @@
+{
+  "ok": true,
+  "tool": "gperftools",
+  "samples": 4,
+  "self": [
+    {
+      "function": "std::vector<leda::node, std::allocator<leda::node> >::operator[](unsigned long)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "unsigned int std::__detail::__to_chars_len<unsigned int>(unsigned int, int)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "charconv.h:71"
+    },
+    {
+      "function": "leda::node_partition::union_blocks(leda::node, leda::node)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "leda_shim.h:258"
+    },
+    {
+      "function": "__default_morecore",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "??:?"
+    }
+  ],
+  "total": [
+    {
+      "function": "(anonymous namespace)::work(void*)",
+      "samples": 3,
+      "share": 0.75,
+      "seconds": 0.003,
+      "where": "main.cpp:91"
+    },
+    {
+      "function": "pthread_condattr_setpshared",
+      "samples": 3,
+      "share": 0.75,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "__clone",
+      "samples": 3,
+      "share": 0.75,
+      "seconds": 0.003,
+      "where": "??:?"
+    },
+    {
+      "function": "std::vector<leda::node, std::allocator<leda::node> >::operator[](unsigned long)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "stl_vector.h:1254"
+    },
+    {
+      "function": "leda::node_array<leda::node>::operator[](leda::node)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "leda_shim.h:218"
+    },
+    {
+      "function": "G_card_matching::solve(leda::node_array<int>&, int&, double, bool)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:563"
+    },
+    {
+      "function": "unsigned int std::__detail::__to_chars_len<unsigned int>(unsigned int, int)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "charconv.h:71"
+    },
+    {
+      "function": "std::__cxx11::to_string(int)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "basic_string.h:4592"
+    },
+    {
+      "function": "leda::node_partition::union_blocks(leda::node, leda::node)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "leda_shim.h:258"
+    },
+    {
+      "function": "G_card_matching::find_aug_path(leda::node, leda::node)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:269"
+    },
+    {
+      "function": "__default_morecore",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "malloc",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "??:?"
+    },
+    {
+      "function": "operator new(unsigned long)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "new_op.cc:50"
+    },
+    {
+      "function": "std::__new_allocator<int>::allocate(unsigned long, void const*)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "new_allocator.h:162"
+    },
+    {
+      "function": "std::allocator<int>::allocate(unsigned long)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "allocator.h:206"
+    },
+    {
+      "function": "std::allocator_traits<std::allocator<int> >::allocate(std::allocator<int>&, unsigned long)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "alloc_traits.h:638"
+    },
+    {
+      "function": "std::_Vector_base<int, std::allocator<int> >::_M_allocate(unsigned long)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "stl_vector.h:389"
+    },
+    {
+      "function": "std::_Vector_base<int, std::allocator<int> >::_M_create_storage(unsigned long)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "stl_vector.h:407"
+    },
+    {
+      "function": "std::_Vector_base<int, std::allocator<int> >::_Vector_base(unsigned long, std::allocator<int> const&)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "stl_vector.h:341"
+    },
+    {
+      "function": "std::vector<int, std::allocator<int> >::vector(unsigned long, int const&, std::allocator<int> const&)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "stl_vector.h:591"
+    },
+    {
+      "function": "leda::node_partition::node_partition(leda::graph const&)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "leda_shim.h:247"
+    },
+    {
+      "function": "G_card_matching::G_card_matching(leda::graph const&)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001,
+      "where": "GabowBeautified.h:487"
+    }
+  ],
+  "lines": [
+    {
+      "line": "stl_vector.h:1254  std::vector<leda::node, std::allocator<leda::node> >::operator[](unsigned long)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001
+    },
+    {
+      "line": "charconv.h:71  unsigned int std::__detail::__to_chars_len<unsigned int>(unsigned int, int)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001
+    },
+    {
+      "line": "leda_shim.h:258  leda::node_partition::union_blocks(leda::node, leda::node)",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001
+    },
+    {
+      "line": "??:?  __default_morecore",
+      "samples": 1,
+      "share": 0.25,
+      "seconds": 0.001
+    }
+  ],
+  "paths": [
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > G_card_matching::solve > leda::node_array<leda::node>::operator[] > std::vector<leda::node, std::allocator<leda::node> >::operator[]",
+      "samples": 1,
+      "share": 0.25
+    },
+    {
+      "path": "__clone > pthread_condattr_setpshared > (anonymous namespace)::work(void*) > std::__cxx11::to_string > unsigned int std::__detail::__to_chars_len<unsigned int>",
+      "samples": 1,
+      "share": 0.25
+    },
+    {
+      "path": "G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > G_card_matching::find_aug_path > leda::node_partition::union_blocks",
+      "samples": 1,
+      "share": 0.25
+    },
+    {
+      "path": "std::_Vector_base<int, std::allocator<int> >::_M_create_storage > std::_Vector_base<int, std::allocator<int> >::_M_allocate > std::allocator_traits<std::allocator<int> >::allocate > std::allocator<int>::allocate > std::__new_allocator<int>::allocate > operator new > malloc > __default_morecore",
+      "samples": 1,
+      "share": 0.25
+    }
+  ],
+  "seconds": 0.004,
+  "sample_seconds": 0.001
+}

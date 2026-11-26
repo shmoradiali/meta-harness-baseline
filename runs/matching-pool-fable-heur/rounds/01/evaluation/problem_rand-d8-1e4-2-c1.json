@@ -1,0 +1,76 @@
+{
+  "status": "done",
+  "id": "rand-d8-1e4-2-c1",
+  "started": "2026-11-25T18:09:55+01:00",
+  "ended": "2026-11-25T18:09:56+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "reason": "a maximum matching of 1250 edges",
+        "size": 1250,
+        "n": 2500,
+        "m": 10000
+      },
+      "seconds": 0.016271,
+      "user_seconds": 0.00417,
+      "sys_seconds": 0.006255,
+      "cpu_seconds": 0.010425,
+      "max_rss_mb": 19.3,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_rand-d8-1e4-2-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.023659,
+      "user_seconds": 0.002184,
+      "sys_seconds": 0.013105,
+      "cpu_seconds": 0.015289,
+      "max_rss_mb": 27.9,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/matching-pool-fable-heur/rounds/01/evaluation/problem_rand-d8-1e4-2-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 8,
+        "seconds": 0.008,
+        "top": [
+          {
+            "function": "__nss_database_lookup",
+            "share": 0.875
+          },
+          {
+            "function": "__munmap",
+            "share": 0.125
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.010425,
+      "speedup": null
+    }
+  }
+}

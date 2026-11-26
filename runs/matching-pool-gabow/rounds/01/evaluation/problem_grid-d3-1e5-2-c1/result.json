@@ -1,0 +1,52 @@
+{
+  "id": "grid-d3-1e5-2-c1",
+  "problem": "grid-d3-1e5-2",
+  "harness": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/harness",
+  "category": "PASS",
+  "correct": true,
+  "score": 1,
+  "seconds": 0.609861,
+  "speedup": null,
+  "base_seconds": null,
+  "wall_seconds": 0.612461,
+  "cpu_seconds": 0.609861,
+  "max_rss_mb": 19.1,
+  "status": "ok",
+  "error": null,
+  "verdict": {
+    "correct": true,
+    "reason": "a maximum matching of 33054 edges",
+    "size": 33054,
+    "n": 66564,
+    "m": 99207
+  },
+  "profile": {
+    "ok": true,
+    "tool": "gperftools",
+    "samples": 604,
+    "seconds": 0.604,
+    "top": [
+      {
+        "function": "leda::node_partition::root(int)",
+        "share": 0.1109
+      },
+      {
+        "function": "G_card_matching::phase_1()",
+        "share": 0.0993
+      },
+      {
+        "function": "std::vector<leda::list<leda::node>, std::allocator<leda::list<leda::node> > >::operator[](unsigned long)",
+        "share": 0.0497
+      },
+      {
+        "function": "std::vector<std::pair<int, int>, std::allocator<std::pair<int, int> > >::operator[](unsigned long) const",
+        "share": 0.048
+      },
+      {
+        "function": "std::_List_const_iterator<leda::node>::operator++()",
+        "share": 0.048
+      }
+    ]
+  },
+  "solver_dir": "/home/jyonggang/meta-harness-code/runs/matching-pool-gabow/rounds/01/evaluation/problem_grid-d3-1e5-2-c1/solver-001"
+}

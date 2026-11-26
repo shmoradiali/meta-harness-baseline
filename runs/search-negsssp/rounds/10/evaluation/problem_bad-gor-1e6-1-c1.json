@@ -1,0 +1,89 @@
+{
+  "status": "done",
+  "id": "bad-gor-1e6-1-c1",
+  "started": "2026-11-01T02:54:22+01:00",
+  "ended": "2026-11-01T02:54:23+01:00",
+  "skipped": [],
+  "private": [],
+  "outputs": {
+    "solver": {
+      "status": "ok",
+      "correct": true,
+      "verdict": {
+        "correct": true,
+        "answer": "distances",
+        "reason": "",
+        "n": 666667,
+        "m": 999998,
+        "reachable": 666667
+      },
+      "seconds": 0.07845,
+      "user_seconds": 0.05664,
+      "sys_seconds": 0.019217,
+      "cpu_seconds": 0.075857,
+      "max_rss_mb": 33.4,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        4
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/evaluation/problem_bad-gor-1e6-1-c1/solver-001",
+      "profile": null
+    },
+    "profile": {
+      "status": "ok",
+      "correct": null,
+      "verdict": null,
+      "seconds": 0.06663,
+      "user_seconds": 0.038414,
+      "sys_seconds": 0.021228,
+      "cpu_seconds": 0.059642,
+      "max_rss_mb": 42.0,
+      "exit_code": 0,
+      "signal": null,
+      "cpus_exceeded": false,
+      "cores": [
+        2
+      ],
+      "error": null,
+      "folder": "/home/jyonggang/meta-harness-code/runs/search-negsssp/rounds/10/evaluation/problem_bad-gor-1e6-1-c1/profile-001",
+      "profile": {
+        "ok": true,
+        "tool": "gperftools",
+        "samples": 52,
+        "seconds": 0.052,
+        "top": [
+          {
+            "function": "Graph::Graph(char const*)",
+            "share": 0.1731
+          },
+          {
+            "function": "arc_tokens",
+            "share": 0.1346
+          },
+          {
+            "function": "Output::integer(long)",
+            "share": 0.1346
+          },
+          {
+            "function": "_ZSt12construct_atI3RawJRKS0_EQaant20is_unbounded_array_vIT_ErqXgsnwcvPvLi0E_S3_pispcl7declvalIT0_EEEEEPS3_S6_DpOS5_",
+            "share": 0.0962
+          },
+          {
+            "function": "_mm256_loadu_si256(long long __vector(4) const*)",
+            "share": 0.0577
+          }
+        ]
+      }
+    },
+    "result": {
+      "category": "PASS",
+      "correct": true,
+      "score": 1,
+      "seconds": 0.075857,
+      "speedup": 1.212808310373466
+    }
+  }
+}
