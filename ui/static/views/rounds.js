@@ -592,7 +592,7 @@ function problemInfo(problem) {
 // An instance's name in its row: a link that opens its card (instance.js: its size, where it comes from), read from the
 // problems the page has.
 function instanceLink(id, info, about) {
-  return button({ label: id, kind: 'link', small: true, tip: `${about ? `${about} ` : ''}Click for its card: its size and where it comes from.`,
+  return button({ label: id, kind: 'link', small: true, tip: `${about ? `${about} ` : ''}Open ${id}'s card: what it is, its size and where it comes from.`,
     onClick: (event) => { if (event) event.stopPropagation(); openInstance(id, { statement: info ? info.statement : null }); } });
 }
 
@@ -601,9 +601,8 @@ function instanceLink(id, info, about) {
 // The problem asked for is selected with its tries; a try asked for is selected alone.
 function problemRows(cells, group, rounds, focusItem) {
   const info = problemInfo(group.problem);
-  const statement = info ? fmt.short(info.statement || info.first_line || '', 400) : null;
-  // The tooltip of its name: what the scoring reference says of the problem, then its statement.
-  const about = [problemReference(data.reference, group.problem), statement].filter(Boolean).join(' ') || null;
+  // The tooltip of its name: what the scoring reference says of the problem (its card opens on a click: instanceLink).
+  const about = problemReference(data.reference, group.problem) || null;
   const answered = info && (info.answers || []).length
     ? [' ', h('span', { class: 'badge info', tip: `A reference answer exists: answers/${info.answers.join(', answers/')} (the shipped workflow gives it to the judge's step only).` }, 'ans')] : null;
   const firstShas = Object.fromEntries(group.ids.map((id) => [id, firstShaOf(cells, id, rounds)]));
@@ -629,7 +628,7 @@ function problemRows(cells, group, rounds, focusItem) {
     rounds.map((round) => groupCell(cells, group, round, firstShas, partial)));
   if (!shown) return head;
   return [head, group.ids.map((id) => h('tr', { class: 'try' + (chosen(id) ? ' selected' : ''), 'data-item': id },
-    h('th', { scope: 'row', class: 'item try', tip: `${id}: a ${runs ? 'run' : 'try'} of ${group.problem}${statement ? `. ${statement}` : ''}` }, h('span', { class: 'mono small' }, tryLabel(group.problem, id))),
+    h('th', { scope: 'row', class: 'item try', tip: `${id}: a ${runs ? 'run' : 'try'} of ${group.problem}.` }, h('span', { class: 'mono small' }, tryLabel(group.problem, id))),
     rounds.map((round) => bodyCell(cells, id, round, firstShas[id]))))];
 }
 
