@@ -7,6 +7,9 @@ output, and records where the time goes; in the next round the proposer reads th
 writes another program. The current task is **single-source shortest paths with negative arc
 lengths**: the distances from a source to every node, or a negative cycle the source reaches.
 
+Before you run experiments, read `EXPERIMENT-NOTES.md`: what distorts measurements on a real
+machine, and how to write an experiment with this repository. Add what you learn to it.
+
 It is the `code` branch of the meta-harness repository, made from the `matharena` branch's
 checkout of 2026-10-29: the runner, the workflow file's format, the records and the web UI are
 the same. What differs is what a round evaluates:
@@ -68,8 +71,8 @@ graphs.
    the system's `/usr` and `/etc`, the toolchain and the program read-only; the input read-only as
    `/input/graph.sp`, so that its name says nothing; a fresh working folder on the local disk; no
    environment variable of the runner's), pinned to a core of its own by `launch_timed.py`, which
-   times it from the fork until the last process it started has ended and sums the CPU time of all
-   of them. The checker program (`datasets/negsssp/bin/check`, trusted, outside the sandbox) checks
+   first keeps the core busy until it runs at speed (the warm-up, below), then times it from the
+   fork until the last process it started has ended and sums the CPU time of all of them. The checker program (`datasets/negsssp/bin/check`, trusted, outside the sandbox) checks
    the output, of which only the first 4 KB is kept. Step `profile` runs each instance once more,
    profiled (rep 1, when its timed run ended normally), and step `result` scores the run.
 
@@ -78,6 +81,20 @@ every core but 0 and 1). Pinning reserves nothing: other work on the machine sti
 cores and the L3 cache, and runs at once slow each other (6 at once made a run about 1.7 times
 slower than alone), so keep the parallelism fixed across the rounds you compare, and keep other
 heavy work, such as a harness search, off the machine while a round is evaluated.
+
+The warm-up (since 2026-11-27). An idle core runs at a low clock, and once it is busy the processor
+takes tens to hundreds of milliseconds to raise it. On stiefel the clock goes from 1 GHz to 3.7 GHz
+in 40-340 ms, and a program that needs 1.3 ms took 3.5 ms. So before the fork, the launcher keeps
+the run's core busy, untimed, and reads its clock (`scaling_cur_freq`, bound read-only into the
+sandbox) every 5 ms, for `runner.program.warmup_seconds` (1) at most:
+- with `runner.program.warmup_mhz: auto` (the default), until the clock is above the core's base
+  clock and has stopped rising;
+- with a number of MHz, until the clock reaches it;
+- with 0, there is no warm-up.
+
+On stiefel it takes about 50 ms. A run's `result.json` records it (`warmup`: the seconds, and the
+clock reached). What it cannot remove are turbo's variations and the runs' effect on each other
+(`EXPERIMENT-NOTES.md`).
 
 ## The guarantee check
 
@@ -240,6 +257,7 @@ Results: the runs' records are in git, apart from graphs, scratch folders and bu
 | `evaluation.parallel` | 4 | runs at once (timing fidelity, above) |
 | `flows.search.variables.k` | 3 | timed runs per instance per round |
 | `flows.search.variables.rounds` | 200 | the proposer is never told it |
+| `runner.program.warmup_mhz`, `warmup_seconds` | auto, 1 | the warm-up of a run's core before it starts, untimed (above) |
 | `runner.program.max_output_gib` | 4 | the largest file a program may write (a guard for the local disk) |
 | `run_program` `limits.memory_gib` | none | no memory limit (stiefel has 503 GB) |
 | network | off | for builds and runs (the proposer keeps its network and web search) |

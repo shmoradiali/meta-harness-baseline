@@ -214,9 +214,10 @@ KIND_KEYS = {
             "lost_prompt": None, "incomplete_prompt": None, "environment_prompt": None},
     "compute": {"compute": REQUIRED, "outputs": None},
     # The code search's program steps (program.py): a build of the candidate, and one run of it.
-    "build": {"program": REQUIRED, "timeout_seconds": 0, "produces": "solver"},
+    "build": {"program": REQUIRED, "timeout_seconds": 0, "produces": "solver", "env": {},
+              "reads": []},
     "run_program": {"program": REQUIRED, "executable": "solver", "input": REQUIRED, "limits": {},
-                    "cpus": 1, "check": None, "profile": False},
+                    "cpus": 1, "check": None, "profile": False, "env": {}, "timing_report": None},
     "choose": {"candidates": REQUIRED, "order": REQUIRED, "copy": None},
     "trash": {"folder": REQUIRED, "keep": [], "to": None},
 }
@@ -343,9 +344,12 @@ RUNNER_KEYS = {
     # every core but the first two); the profiler of a profiled run (auto: perf when the kernel
     # allows it, else gperftools; perf, gperftools or none); its samples per second of CPU time;
     # where a run's working folder is made (a local disk); how much of an output is kept; the
-    # largest file a program may write (GiB; 0: no limit).
+    # largest file a program may write (GiB; 0: no limit); the clock a run's core must reach
+    # before the run starts (auto: until it has risen above the core's base clock and stopped
+    # rising; a number of MHz; 0: no warm-up) and the longest the warm-up may take (seconds).
     "program": {"tool_roots": [], "cpus": "auto", "profiler": "auto", "profile_frequency": 1000,
-                "scratch": "/tmp", "keep_output_bytes": 4096, "max_output_gib": 0},
+                "scratch": "/tmp", "keep_output_bytes": 4096, "max_output_gib": 0,
+                "warmup_mhz": "auto", "warmup_seconds": 1},
     "repository_readable": [],
     "never_readable": [],
 }
@@ -361,7 +365,7 @@ OUTPUTS = {
     "build": ("status", "folder", "seconds", "error", "log"),
     "run_program": ("status", "correct", "verdict", "seconds", "user_seconds", "sys_seconds",
                     "cpu_seconds", "max_rss_mb", "exit_code", "signal", "cpus_exceeded", "cores",
-                    "error", "folder", "profile"),
+                    "processes", "report", "report_error", "error", "folder", "profile"),
     "ask": ("text", "attempts", "failed_attempts", "workspace", "folder", "calls", "session",
             "model", "effort"),
     "choose": ("round", "folder", "files", "ranking"),

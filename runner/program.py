@@ -2,11 +2,19 @@
 instance, timed, checked and profiled (README.md, "A round"). Two step kinds:
 
     build        program: F (the frozen candidate folder), timeout_seconds: F (0: none),
-                 produces: the file the build must make (default solver)
+                 produces: the file the build must make (default solver), env: {NAME: F} (more
+                 environment variables for build.sh), reads: [F] (more folders it may read)
     run_program  program: F (the build's folder), executable: (default solver), input: F (the
                  instance file), limits: {timeout_seconds, memory_gib} (0: none), cpus: F (cores,
                  default 1), check: F (the checker program; none: no check), profile: F (true: a
-                 profiled run instead of a timed one)
+                 profiled run instead of a timed one), env: {NAME: F} (more environment
+                 variables for the program), timing_report: NAME (below)
+
+timing_report names an environment variable that the run gets, set to a file the program may
+write: a report of its own timing (one JSON object, at most 64 KiB), such as a driver that times
+only the algorithm's part of the run writes. The run's outputs give it as report (none
+without one) and report_error (why there is none, or none). The workflow's formulas decide what
+it counts for.
 
 Both run in a bubblewrap sandbox: no network, the system's /usr and /etc and the tool roots
 (runner.program.tool_roots) read-only, the program folder read-only for a run (writable for a
@@ -16,8 +24,9 @@ folder on a local disk (runner.program.scratch) and nothing else of the host. Wh
 where its output, logs and profile belong is read only when it is a regular file (never through
 a link the program made, nor from a FIFO). launch_timed.py runs the program inside it: it pins
 it to its cores (a pool of the machine's cores, runner.program.cpus, one run per core at a
-time), times it from the fork to the end of the last process it started, and sums the CPU time
-of all of them. A run that used more CPU time than its cores give (cpus_exceeded) broke the
+time), first keeps the cores busy until they run at speed (runner.program.warmup_mhz, untimed),
+times it from the fork to the end of the last process it started, and sums the CPU time of all
+of them. A run that used more CPU time than its cores give (cpus_exceeded) broke the
 rules.
 
 The program is run as `<program>/<executable> /input/graph.sp <output>`; the checker (trusted,
@@ -55,6 +64,7 @@ FINAL = ("ok", "limit", "crash", "failed")  # a try with one of these in result.
 LOG_TAIL_BYTES = 20_000
 CHECK_TIMEOUT_SECONDS = 1800
 PROFILE_ROWS = 40
+REPORT_MAX_BYTES = 64 * 1024
 
 
 # --- Settings ---------------------------------------------------------------------------------------
@@ -131,6 +141,33 @@ class CorePool:
 CORES = CorePool()
 
 
+def warmup_settings(config):
+    """The warm-up of a run's core before it starts (launch_timed.py): runner.program.warmup_mhz
+    (auto, the default: until the clock has risen above the core's base clock and stopped rising;
+    a number: until it reaches that many MHz; 0: none) and warmup_seconds (default 1, the longest
+    it may take)."""
+    mhz = config.get("warmup_mhz", "auto")
+    if mhz != "auto":
+        mhz = number(mhz, "warmup_mhz")
+    seconds = number(config.get("warmup_seconds", 1), "warmup_seconds")
+    return {"mhz": mhz, "max_seconds": seconds} if mhz and seconds else None
+
+
+def base_clock_khz(core):
+    """A core's base (non-turbo) clock in kHz, from cpufreq (base_frequency, which intel_pstate
+    gives; else the middle of cpuinfo_min_freq and cpuinfo_max_freq); 0 if there is none."""
+    folder = Path(f"/sys/devices/system/cpu/cpu{core}/cpufreq")
+    try:
+        return int((folder / "base_frequency").read_text())
+    except (OSError, ValueError):
+        pass
+    try:
+        return (int((folder / "cpuinfo_min_freq").read_text())
+                + int((folder / "cpuinfo_max_freq").read_text())) // 2
+    except (OSError, ValueError):
+        return 0
+
+
 # --- The sandbox ----------------------------------------------------------------------------------
 
 def bwrap():
@@ -170,14 +207,22 @@ def sandbox_words(read, write, network=False, mounts=()):
 
 
 def launch(argv, cwd, env, read, write, *, cpus, timeout, memory_bytes, file_bytes, stdout,
-           stderr, network=False, cancel=None, mounts=()):
+           stderr, network=False, cancel=None, mounts=(), warmup=None):
     """`argv` in the sandbox under launch_timed.py: its report (launch_timed.py), or a report with
-    "stopped" when a pause or a cancel stopped it."""
+    "stopped" when a pause or a cancel stopped it. `warmup` ({mhz, max_seconds}; none: no
+    warm-up) has the launcher bring `cpus` up to speed first; their cpufreq files are bound
+    read-only into the sandbox for it."""
     reader, writer = os.pipe()
     request = {"argv": [str(word) for word in argv], "cwd": str(cwd), "env": env,
                "cpus": cpus, "timeout": timeout, "memory_bytes": memory_bytes,
                "file_bytes": file_bytes, "stdout": str(stdout), "stderr": str(stderr),
                "report_fd": writer}
+    if warmup and cpus:
+        files = [Path(f"/sys/devices/system/cpu/cpu{core}/cpufreq/scaling_cur_freq") for core in cpus]
+        files = [path for path in files if path.is_file()]
+        request["warmup"] = {**warmup, "files": [str(path) for path in files],
+                             "floor_khz": max(base_clock_khz(core) for core in cpus)}
+        read = [*read, *files]
     python = os.path.realpath(sys.executable)
     words = [*sandbox_words([*read, LAUNCHER, Path(python).parent], write, network, mounts),
              "--", python, "-I", "-S", str(LAUNCHER), json.dumps(request)]
@@ -300,6 +345,17 @@ def interrupted(report):
     raise steps.Blocked(f"the run was stopped ({report.get('stopped')}); Continue runs it again")
 
 
+def extra_env(step, scope):
+    """A step's env: {NAME: formula}, each value a string."""
+    found = {}
+    for name, value in (step.get("env") or {}).items():
+        value = formula(value, scope)
+        if not isinstance(name, str) or not name or "=" in name or value is None:
+            raise steps.Blocked(f"env: {name!r} is not a variable name with a value")
+        found[name] = str(value)
+    return found
+
+
 def number(value, what, default=0):
     if value is None:
         return default
@@ -322,6 +378,12 @@ def build_step(step, context):
         raise steps.Blocked(f"{source} has no build.sh")
     timeout = number(formula(step.get("timeout_seconds", 0), scope), "timeout_seconds")
     produces = step.get("produces") or "solver"
+    more_reads = []
+    for entry in step.get("reads") or []:
+        path = steps.as_path(workflow, formula(entry, scope), f"reads: {entry}")
+        if not path.exists():
+            raise steps.Blocked(f"reads: {path} does not exist")
+        more_reads.append(path.resolve())
     folder, record = current_try(context.place.folder, steps.own_name(step, context))
     if record is None:
         program = folder / "program"
@@ -334,11 +396,12 @@ def build_step(step, context):
         home.mkdir(parents=True)
         logs.mkdir()
         env = {"PATH": program_path(workflow), "HOME": str(home), "TMPDIR": "/tmp",
-               "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
+               "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", **extra_env(step, scope)}
         runtime.note(f"  building {source} in {program}")
         try:
-            report = launch(["/bin/sh", "build.sh"], program, env, tool_roots(workflow),
-                            [program, home, logs], cpus=None, timeout=timeout, memory_bytes=0,
+            report = launch(["/bin/sh", "build.sh"], program, env,
+                            [*tool_roots(workflow), *more_reads], [program, home, logs], cpus=None,
+                            timeout=timeout, memory_bytes=0,
                             file_bytes=0, stdout=logs / "stdout.txt", stderr=logs / "stderr.txt",
                             cancel=context.cancel_event)
             if report.get("stopped"):
@@ -373,7 +436,8 @@ def run_program_step(step, context):
     another code or a signal; failed: the build had failed, nothing ran), correct (the checker's
     verdict: true, false, or none when nothing was checked), verdict (the checker's report),
     seconds (wall-clock), user_seconds, sys_seconds, cpu_seconds, max_rss_mb, exit_code, signal,
-    cpus_exceeded, cores, error, folder, profile (a profiled run's summary, else none)."""
+    cpus_exceeded, cores, processes (how many ended), report and report_error (timing_report),
+    error, folder, profile (a profiled run's summary, else none)."""
     workflow = context.workflow
     scope = context.scope(step)
     program = steps.as_path(workflow, formula(step.get("program"), scope), f"program: {step.get('program')}")
@@ -390,6 +454,10 @@ def run_program_step(step, context):
     checker = formula(step.get("check"), scope) if step.get("check") is not None else None
     checker = steps.as_path(workflow, checker, "check") if checker else None
     profiling = bool(formula(step.get("profile", False), scope))
+    more_env = extra_env(step, scope)
+    reporting = step.get("timing_report")
+    if reporting is not None and (not isinstance(reporting, str) or not reporting or "=" in reporting):
+        raise steps.Blocked(f"timing_report: {reporting!r} is not a variable name")
     config = settings(workflow)
     folder, record = current_try(context.place.folder, steps.own_name(step, context))
     if record is None:
@@ -397,7 +465,7 @@ def run_program_step(step, context):
             record = {"status": "failed", "error": f"there is no built program ({executable})"}
         else:
             record = execute(context, config, folder, executable, source, timeout, memory, cpus,
-                             checker, profiling)
+                             checker, profiling, more_env, reporting)
         runtime.write_json(folder / "result.json", record)
     return {
         "status": record["status"],
@@ -412,13 +480,17 @@ def run_program_step(step, context):
         "signal": record.get("signal"),
         "cpus_exceeded": record.get("cpus_exceeded", False),
         "cores": record.get("cores"),
+        "processes": record.get("processes"),
+        "report": record.get("report"),
+        "report_error": record.get("report_error"),
         "error": record.get("error"),
         "folder": str(folder),
         "profile": record.get("profile"),
     }
 
 
-def execute(context, config, folder, executable, source, timeout, memory, cpus, checker, profiling):
+def execute(context, config, folder, executable, source, timeout, memory, cpus, checker, profiling,
+            more_env=None, reporting=None):
     """Run the program once (launch), then check its output or read its profile: result.json's
     record."""
     workflow = context.workflow
@@ -429,7 +501,9 @@ def execute(context, config, folder, executable, source, timeout, memory, cpus, 
     logs.mkdir()
     output = work / "output.txt"
     env = {"PATH": program_path(workflow), "HOME": str(work), "TMPDIR": "/tmp",
-           "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
+           "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", **(more_env or {})}
+    if reporting:
+        env[reporting] = str(logs / "timing.json")
     # The instance under a neutral name: a program cannot tell which one it is by its path. It is
     # mounted from a copy in the scratch folder, because /proc/self/mountinfo shows where a mount
     # comes from (the instance's own path otherwise). The copy also leaves it in the page cache.
@@ -462,7 +536,7 @@ def execute(context, config, folder, executable, source, timeout, memory, cpus, 
                             memory_bytes=int(memory * 2**30),
                             file_bytes=int(number(config.get("max_output_gib"), "max_output_gib") * 2**30),
                             stdout=logs / "stdout.txt", stderr=logs / "stderr.txt",
-                            cancel=context.cancel_event)
+                            cancel=context.cancel_event, warmup=warmup_settings(config))
         finally:
             CORES.give(cores)
         if report.get("stopped"):
@@ -488,12 +562,16 @@ def execute(context, config, folder, executable, source, timeout, memory, cpus, 
             "profiled": profiling,
             "error": None,
         }
+        if "warmup_seconds" in report:
+            record["warmup"] = {"seconds": report["warmup_seconds"], "mhz": report["warmup_mhz"]}
         if record["status"] == "limit":
             record["error"] = f"the program ran past its time limit ({timeout:g} s)"
         elif record["status"] == "crash":
             record["error"] = (f"the program exited with {report['exit_code']}"
                                if report["exit_code"] is not None
                                else f"the program was killed by signal {report['signal']}")
+        if reporting:
+            record["report"], record["report_error"] = timing_report(logs / "timing.json")
         regular = is_regular(output)
         record["output_bytes"] = os.lstat(output).st_size if regular else None
         keep = int(config.get("keep_output_bytes") or 0)
@@ -515,6 +593,25 @@ def execute(context, config, folder, executable, source, timeout, memory, cpus, 
         return record
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
+
+
+def timing_report(path):
+    """(the program's timing report, none) or (none, why there is none): timing_report's file,
+    a regular file of one JSON object."""
+    stream = open_regular(path)
+    if stream is None:
+        return None, "the program wrote no timing report"
+    with stream:
+        data = stream.read(REPORT_MAX_BYTES + 1)
+    if len(data) > REPORT_MAX_BYTES:
+        return None, f"the timing report is larger than {REPORT_MAX_BYTES} bytes"
+    try:
+        found = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None, "the timing report is not JSON"
+    if not isinstance(found, dict):
+        return None, "the timing report is not a JSON object"
+    return found, None
 
 
 def check(checker, source, output):

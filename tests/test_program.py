@@ -141,8 +141,38 @@ class LaunchTests(unittest.TestCase):
         report = program.launch(["/bin/sh", "-c", script], self.work, {"PATH": "/usr/bin:/bin"},
                                 [], [self.work, self.logs], cpus=[self.core], timeout=timeout,
                                 memory_bytes=0, file_bytes=more.get("file_bytes", 0),
-                                stdout=self.logs / "out", stderr=self.logs / "err")
+                                stdout=self.logs / "out", stderr=self.logs / "err",
+                                warmup=more.get("warmup"))
         return report, (self.logs / "out").read_text(), (self.logs / "err").read_text()
+
+    def test_the_warm_up_is_not_timed(self):
+        # A target no core reaches: the warm-up spins its whole half second, none of it timed.
+        report, _, _ = self.launch("true", warmup={"mhz": 10 ** 6, "max_seconds": 0.5})
+        self.assertEqual(report["exit_code"], 0)
+        self.assertGreaterEqual(report["warmup_seconds"], 0.5)
+        self.assertLess(report["user_seconds"] + report["sys_seconds"], 0.2)
+        self.assertLess(report["wall_seconds"], 0.3)
+        self.assertEqual(report["processes"], 1)  # the warm-up's helpers are not the program's
+        cpufreq = Path(f"/sys/devices/system/cpu/cpu{self.core}/cpufreq/scaling_cur_freq")
+        if cpufreq.is_file():
+            self.assertGreater(report["warmup_mhz"], 0)
+            # A target every busy core reaches: the warm-up ends early.
+            report, _, _ = self.launch("true", warmup={"mhz": 100, "max_seconds": 5})
+            self.assertLess(report["warmup_seconds"], 1)
+        report, _, _ = self.launch("true")
+        self.assertNotIn("warmup_seconds", report)
+
+    def test_the_automatic_warm_up_waits_for_the_clock_to_stop_rising(self):
+        report, _, _ = self.launch("true", warmup={"mhz": "auto", "max_seconds": 2})
+        self.assertEqual(report["exit_code"], 0)
+        cpufreq = Path(f"/sys/devices/system/cpu/cpu{self.core}/cpufreq/scaling_cur_freq")
+        if not cpufreq.is_file():
+            self.assertEqual(report["warmup_seconds"], 0)  # nothing to read: no warm-up
+            return
+        self.assertLess(report["warmup_seconds"], 1.5)
+        base = program.base_clock_khz(self.core)
+        if base:
+            self.assertGreater(report["warmup_mhz"] * 1000, base)
 
     def test_the_time_covers_work_left_to_a_background_process(self):
         report, _, _ = self.launch("(sleep 0.6; echo late > late.txt) & echo started")
@@ -198,7 +228,7 @@ class ExecuteTests(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.folder, ignore_errors=True)
 
-    def execute(self, body):
+    def execute(self, body, more_env=None, reporting=None):
         """Run a shell script as the program (`$2` is its output), checked: (record, try folder)."""
         base = Path(tempfile.mkdtemp(dir=self.folder))
         (base / "program").mkdir()
@@ -208,8 +238,24 @@ class ExecuteTests(unittest.TestCase):
         solver.chmod(0o755)
         context = types.SimpleNamespace(workflow=self.workflow, cancel_event=threading.Event())
         record = program.execute(context, program.settings(self.workflow), base / "try", solver,
-                                 self.instance, 60, 0, 1, self.check, False)
+                                 self.instance, 60, 0, 1, self.check, False, more_env, reporting)
         return record, base / "try"
+
+    def test_the_timing_report_and_env_reach_the_record(self):
+        answer = "printf 'distances\\n0\\n-1\\n1\\ninf\\n' > \"$2\"\n"
+        record, _ = self.execute(answer + 'printf \'{"solve_cpu_seconds": 0.25, "who": "%s"}\' '
+                                 '"$WHO" > "$MCM_TIMING"\n', {"WHO": "the step"}, "MCM_TIMING")
+        self.assertTrue(record["correct"], record)
+        self.assertEqual(record["report"], {"solve_cpu_seconds": 0.25, "who": "the step"})
+        self.assertIsNone(record["report_error"])
+        for body, why in (("", "wrote no timing report"), ('echo nope > "$MCM_TIMING"\n', "not JSON"),
+                          ('echo [1] > "$MCM_TIMING"\n', "not a JSON object"),
+                          (f'ln -s {self.secret} "$MCM_TIMING"\n', "wrote no timing report")):
+            record, _ = self.execute(answer + body, reporting="MCM_TIMING")
+            self.assertIsNone(record["report"], body)
+            self.assertIn(why, record["report_error"], body)
+        record, _ = self.execute(answer)
+        self.assertNotIn("report", record)
 
     def test_the_mounts_do_not_name_the_instance(self):
         record, folder = self.execute("cat /proc/self/mountinfo >&2\n"

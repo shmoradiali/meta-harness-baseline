@@ -26,6 +26,7 @@ node_modules/
 # --- Top level -----------------------------------------------------------------------------------
 !/.gitignore
 !/README.md
+!/EXPERIMENT-NOTES.md
 !/pyproject.toml
 !/requirements.txt
 
