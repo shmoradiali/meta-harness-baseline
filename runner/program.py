@@ -24,7 +24,8 @@ folder on a local disk (runner.program.scratch) and nothing else of the host. Wh
 where its output, logs and profile belong is read only when it is a regular file (never through
 a link the program made, nor from a FIFO). launch_timed.py runs the program inside it: it pins
 it to its cores (a pool of the machine's cores, runner.program.cpus, one run per core at a
-time), first keeps the cores busy until they run at speed (runner.program.warmup_mhz, untimed),
+time), holds it while the rest of the machine is busy (runner.program.machine_watch, machine.py),
+first keeps the cores busy until they run at speed (runner.program.warmup_mhz, untimed),
 times it from the fork to the end of the last process it started, and sums the CPU time of all
 of them. A run that used more CPU time than its cores give (cpus_exceeded) broke the
 rules.
@@ -53,6 +54,7 @@ from collections import Counter
 from pathlib import Path
 
 import engine
+import machine
 import runtime
 import steps
 from workflow import formula
@@ -527,20 +529,44 @@ def execute(context, config, folder, executable, source, timeout, memory, cpus, 
     try:
         neutral.parent.mkdir()
         shutil.copyfile(source, neutral)
-        cores = CORES.take(cpus, context.cancel_event)
-        if cores is None:
-            interrupted({"stopped": "paused" if runtime.INTERRUPT.is_set() else "cancelled"})
-        try:
-            report = launch(argv, work, env, [*tool_roots(workflow), executable.parent],
-                            [work, logs], cpus=cores, timeout=timeout, mounts=[(neutral, inside)],
-                            memory_bytes=int(memory * 2**30),
-                            file_bytes=int(number(config.get("max_output_gib"), "max_output_gib") * 2**30),
-                            stdout=logs / "stdout.txt", stderr=logs / "stderr.txt",
-                            cancel=context.cancel_event, warmup=warmup_settings(config))
-        finally:
-            CORES.give(cores)
-        if report.get("stopped"):
-            interrupted(report)
+        watch = machine.settings(config)
+        limit = float(number(watch["hold_above_cores"], "machine_watch.hold_above_cores"))
+        held, reruns = 0.0, 0
+        while True:
+            # The machine watch (machine.py): wait while everything else keeps the machine busy;
+            # a run during which it did is run again.
+            waited = machine.WATCH.hold(config, context.cancel_event)
+            if waited is None:
+                interrupted({"stopped": "paused" if runtime.INTERRUPT.is_set() else "cancelled"})
+            held += waited
+            cores = CORES.take(cpus, context.cancel_event)
+            if cores is None:
+                interrupted({"stopped": "paused" if runtime.INTERRUPT.is_set() else "cancelled"})
+            try:
+                report = launch(argv, work, env, [*tool_roots(workflow), executable.parent],
+                                [work, logs], cpus=cores, timeout=timeout, mounts=[(neutral, inside)],
+                                memory_bytes=int(memory * 2**30),
+                                file_bytes=int(number(config.get("max_output_gib"), "max_output_gib") * 2**30),
+                                stdout=logs / "stdout.txt", stderr=logs / "stderr.txt",
+                                cancel=context.cancel_event, warmup=warmup_settings(config))
+            finally:
+                CORES.give(cores)
+            if report.get("stopped"):
+                interrupted(report)
+            others = (machine.WATCH.others(*report["monotonic"])
+                      if limit and machine.WATCH.error is None and report.get("monotonic") else None)
+            # (a profiled run is not timed for the score: it is kept as it is)
+            if (others is not None and others > limit and not report["timed_out"]
+                    and not profiling and reruns < int(watch["reruns"])):
+                reruns += 1
+                runtime.note(f"  Machine watch: everything else kept {others:.1f} cores busy during "
+                             f"{folder} (more than {limit:g}): it runs again ({reruns} of "
+                             f"{int(watch['reruns'])})")
+                for place in (work, logs):
+                    shutil.rmtree(place, ignore_errors=True)
+                    place.mkdir()
+                continue
+            break
         steps.write_text(folder / "stdout.txt", tail(logs / "stdout.txt"))
         steps.write_text(folder / "stderr.txt", tail(logs / "stderr.txt"))
         cpu = report["user_seconds"] + report["sys_seconds"]
@@ -564,6 +590,11 @@ def execute(context, config, folder, executable, source, timeout, memory, cpus, 
         }
         if "warmup_seconds" in report:
             record["warmup"] = {"seconds": report["warmup_seconds"], "mhz": report["warmup_mhz"]}
+        if limit:
+            # everything else's busy cores during the run (none: not measured), the runs again
+            # because of it, and the seconds held before the run started
+            record["machine"] = {"other_cores": None if others is None else round(others, 2),
+                                 "reruns": reruns, "held_seconds": round(held, 1)}
         if record["status"] == "limit":
             record["error"] = f"the program ran past its time limit ({timeout:g} s)"
         elif record["status"] == "crash":

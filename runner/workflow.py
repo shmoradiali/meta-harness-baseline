@@ -199,8 +199,8 @@ STEP_KEYS = {"kind": REQUIRED, "id": None, "title": None, "if": None, "let": {},
              "save": {}, "private": False}
 KIND_KEYS = {
     "copy": {"from": REQUIRED, "only": None},
-    "for_each": {"items": REQUIRED, "as": "item", "parallel": 1, "do": REQUIRED, "summary": {},
-                 "index": {}},
+    "for_each": {"items": REQUIRED, "as": "item", "parallel": 1, "lockstep": False, "do": REQUIRED,
+                 "summary": {}, "index": {}},
     "run_harness": {"harness": REQUIRED, "problem": REQUIRED, "models": REQUIRED,
                     "api": "auto", "network": False, "tell_limits": False,
                     "limits": REQUIRED, "goal_session": None, "continue_prompt": None,
@@ -349,7 +349,11 @@ RUNNER_KEYS = {
     # rising; a number of MHz; 0: no warm-up) and the longest the warm-up may take (seconds).
     "program": {"tool_roots": [], "cpus": "auto", "profiler": "auto", "profile_frequency": 1000,
                 "scratch": "/tmp", "keep_output_bytes": 4096, "max_output_gib": 0,
-                "warmup_mhz": "auto", "warmup_seconds": 1},
+                "warmup_mhz": "auto", "warmup_seconds": 1,
+                # machine.py: hold timed runs while everything else on the machine keeps more
+                # than hold_above_cores busy (0: no watch)
+                "machine_watch": {"hold_above_cores": 0, "window_seconds": 30,
+                                  "calm_seconds": 60, "reruns": 3}},
     "repository_readable": [],
     "never_readable": [],
 }
@@ -1729,12 +1733,17 @@ def check_for_each(workflow, warn, where, step):
         place = f"{where}.summary.{key}"
         kinds = [word for word in AGGREGATES if isinstance(rule, dict) and word in rule]
         extra = [word for word in (rule if isinstance(rule, dict) else {})
-                 if word not in AGGREGATES and word not in ("where", "by", "per")]
+                 if word not in AGGREGATES and word not in ("where", "by", "per", "digits")]
+        digits = rule.get("digits") if isinstance(rule, dict) else None
         if len(kinds) != 1 or extra:
             warn(f"{place} must be one of {{count: F}}, {{sum: F}}, {{mean: F}}, {{geomean: F}}, "
-                 "{max: F}, {min: F}, {distinct: F}, with an optional where: F and an optional by: G "
+                 "{max: F}, {min: F}, {distinct: F}, with an optional where: F, an optional by: G "
                  "(one figure per value of G) or per: G (mean or geomean only: the mean of the "
-                 "groups' means)", place)
+                 "groups' means) and an optional digits: N (the decimals a sum, mean or geomean "
+                 "is rounded to)", place)
+        elif digits is not None and (isinstance(digits, bool) or not isinstance(digits, int)
+                                     or not 0 <= digits <= 15):
+            warn(f"{place}.digits must be a whole number from 0 to 15", place)
         elif isinstance(rule, dict) and "by" in rule and "per" in rule:
             warn(f"{place}: by and per exclude each other", place)
         elif isinstance(rule, dict) and "per" in rule and kinds not in (["mean"], ["geomean"]):
@@ -2728,26 +2737,49 @@ def first(items, count):
     return items[:count]
 
 
-def repeat(items, count, tag="r"):
-    """repeat(list, k[, tag]): each item (a mapping with an id, such as a problem of
+def repeat(items, count, tag="r", order="each"):
+    """repeat(list, k[, tag[, order]]): each item (a mapping with an id, such as a problem of
     problems_in) k times over, as copies whose id is <id>-<tag><n> (n = 1..k, tag "r" unless
     given), with base = the item's first id and rep = n. k = 0 gives an empty list. Each copy is
-    an item of its own in a for_each: its own folder, its own run."""
+    an item of its own in a for_each: its own folder, its own run. order "each" (the default):
+    an item's k copies one after another; "passes": every item's copy 1, then every item's copy
+    2, and so on (in a for_each, an item's copies then run far apart in time)."""
     if not isinstance(items, list):
         raise FormulaError(f"repeat() needs a list, not {kind_of(items)}")
     if isinstance(count, bool) or not isinstance(count, int) or count < 0:
         raise FormulaError("repeat() needs a whole number >= 0 as its second value")
     if not isinstance(tag, str) or not tag or not all(c.isalnum() or c == "_" for c in tag):
         raise FormulaError("repeat()'s third value is a tag of letters, digits and _")
-    copies = []
+    if order not in ("each", "passes"):
+        raise FormulaError('repeat()\'s fourth value is "each" or "passes"')
     for item in items:
         if not isinstance(item, dict) or not isinstance(item.get("id"), str):
             raise FormulaError("repeat() needs items that have an id (like problems_in(...)'s)")
-        base = item.get("base", item["id"])
-        for number in range(1, count + 1):
-            copies.append({**item, "id": f"{item['id']}-{tag}{number}", "base": base,
-                           "rep": number})
-    return copies
+
+    def copy(item, number):
+        return {**item, "id": f"{item['id']}-{tag}{number}", "base": item.get("base", item["id"]),
+                "rep": number}
+
+    if order == "passes":
+        return [copy(item, number) for number in range(1, count + 1) for item in items]
+    return [copy(item, number) for item in items for number in range(1, count + 1)]
+
+
+def shuffle(items, seed):
+    """shuffle(list, seed): the list in a pseudo-random order fixed by the whole number seed: the
+    same list and seed give the same order on every machine and in every round (e.g. so that a
+    lockstep for_each groups the same mixed items each time)."""
+    if not isinstance(items, list):
+        raise FormulaError(f"shuffle() needs a list, not {kind_of(items)}")
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise FormulaError("shuffle() needs a whole number as its seed")
+    keyed = []
+    for position, item in enumerate(items):
+        name = item.get("id") if isinstance(item, dict) else None
+        label = name if isinstance(name, str) else json.dumps(item, sort_keys=True, default=str)
+        digest = hashlib.sha256(f"{seed}\0{label}\0{position if name is None else ''}".encode()).hexdigest()
+        keyed.append((digest, position, item))
+    return [item for _, _, item in sorted(keyed)]
 
 
 def assign(items, *pairs):
@@ -2789,6 +2821,16 @@ def get(mapping, key, default=None):
     if not isinstance(key, str):
         raise FormulaError(f"get() needs a text as its key, not {kind_of(key)}")
     return mapping.get(key, default)
+
+
+def text_of(value, width=0):
+    """text(n[, width]): the whole number n as decimal text, padded with zeros to `width`
+    digits: text(7, 2) = "07", e.g. for a round's folder name."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise FormulaError(f"text() needs a whole number, not {kind_of(value)}")
+    if isinstance(width, bool) or not isinstance(width, int) or not 0 <= width <= 20:
+        raise FormulaError("text() needs a whole number from 0 to 20 as its second value")
+    return f"{value:0{width}d}"
 
 
 def round_number(value, digits=None):
@@ -2984,9 +3026,11 @@ FUNCTIONS: Dict[str, Callable] = {
     "problems_in": problems_in,
     "today": today,
     "repeat": repeat,
+    "shuffle": shuffle,
     "assign": assign,
     "get": get,
     "round": round_number,
+    "text": text_of,
     "read_text": read_text,
     "read_json": read_json,
     "points_in": points_in,

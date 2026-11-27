@@ -741,10 +741,11 @@ class Waits:
             self.run_dir = Path(run_dir) if run_dir else None
             self.write()
 
-    def begin(self, who, directory, reason, kind, plan):
+    def begin(self, who, directory, reason, kind, plan, quiet=False):
         """A call starts waiting; returns its key. `who` names the call in plain words, as the
         records and the console show it: the model's name for an ask session ("judge"),
-        "base model" for a harness's llm() call."""
+        "base model" for a harness's llm() call. quiet: no console line (the caller writes its
+        own, as machine.py's hold does)."""
         with self.lock:
             self.serial += 1
             key = self.serial
@@ -763,6 +764,8 @@ class Waits:
             retry = (
                 f" Create {self.run_dir / RETRY_NOW} to try again at once." if self.run_dir else ""
             )
+        if quiet:
+            return key
         # As much of the reason as waiting.json keeps: a goal session's ends with "(HTTP <status>)".
         policy = (
             "and retries continue until the call succeeds or is stopped"
@@ -782,12 +785,13 @@ class Waits:
                 self.calls[key].update(fields)
                 self.write()
 
-    def end(self, key, outcome):
-        """A call's wait is over (outcome: "succeeded", "failed: ...", "cancelled")."""
+    def end(self, key, outcome, quiet=False):
+        """A call's wait is over (outcome: "succeeded", "failed: ...", "cancelled"); quiet: no
+        console line."""
         with self.lock:
             entry = self.calls.pop(key, None)
             self.write()
-        if entry is not None:
+        if entry is not None and not quiet:
             waited = time.time() - entry["since"]
             who = entry["role"]
             note(
@@ -855,6 +859,7 @@ def waiting_reason(calls):
 WAITS = Waits()
 KIND_WORDS = {
     "provider_unavailable": "the provider or the connection is unavailable",
+    "machine_busy": "the machine is busy with other work (machine.py)",
     "unknown": "a transient failure",
 }
 

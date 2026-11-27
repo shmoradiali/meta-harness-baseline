@@ -96,6 +96,29 @@ On stiefel it takes about 50 ms. A run's `result.json` records it (`warmup`: the
 clock reached). What it cannot remove are turbo's variations and the runs' effect on each other
 (`EXPERIMENT-NOTES.md`).
 
+The machine watch (since 2026-11-27, `runner/machine.py`; off unless a workflow sets it). On a
+shared machine, other users' work slows the timed runs. With
+`runner.program.machine_watch.hold_above_cores: N`:
+- The runner measures, once a second, how many cores everything else on the machine keeps busy:
+  the machine's CPU time less the runner's own, from cgroup v2 accounting, which needs no
+  privilege. Start the runner in a cgroup of its own for this
+  (`systemd-run --user --scope -- .venv/bin/python -B runner/run.py ...`), or its login session's
+  other work counts as its own.
+- Before a run starts, it waits while that figure (over the last `window_seconds`, 30) is above N,
+  until it has stayed at or below N for `calm_seconds` (60). The console says when a hold starts
+  and ends, and the web UI shows it as a waiting call.
+- A timed run during which the figure was above N is run again, at most `reruns` (3) times. A
+  run's `result.json` records the figure (`machine`: `other_cores`, `reruns`, `held_seconds`).
+- `python3 runner/machine.py [SECONDS]` prints the figure, to choose N.
+
+Fixed groups (since 2026-11-27). A `for_each` with `lockstep: true` runs its items in fixed groups
+of `parallel`: the next group starts when the one before it has ended, so an item always runs
+beside the same items. With the items in a fixed order (`shuffle(list, seed)`) and an instance's
+repeated runs in separate passes (`repeat(list, k, "c", "passes")`), runs at once slow each other
+in the same way in every round, and an instance's runs lie minutes apart. A summary line's
+`digits: N` rounds a sum, mean or geomean to N decimals (the default 3 or 4 keeps too little of
+times of milliseconds), and `text(n, width)` writes a number as text (`text(7, 2)` is "07").
+
 ## The guarantee check
 
 A program must meet a guarantee (`prompts/guarantee.md`, `texts.guarantee`, the user's choice of
@@ -258,6 +281,8 @@ Results: the runs' records are in git, apart from graphs, scratch folders and bu
 | `flows.search.variables.k` | 3 | timed runs per instance per round |
 | `flows.search.variables.rounds` | 200 | the proposer is never told it |
 | `runner.program.warmup_mhz`, `warmup_seconds` | auto, 1 | the warm-up of a run's core before it starts, untimed (above) |
+| `runner.program.machine_watch` | off | hold timed runs while the rest of the machine keeps more than `hold_above_cores` busy, and run disturbed runs again (above) |
+| `for_each` `lockstep` | false | run the items in fixed groups of `parallel` (above) |
 | `runner.program.max_output_gib` | 4 | the largest file a program may write (a guard for the local disk) |
 | `run_program` `limits.memory_gib` | none | no memory limit (stiefel has 503 GB) |
 | network | off | for builds and runs (the proposer keeps its network and web search) |
@@ -297,7 +322,9 @@ MH_UI_STATE=<scratch folder> PYTHONPATH=runner .venv/bin/python -B -m unittest d
 
 `tests/test_program.py`: the launcher (what it times, the time limit, the core, no network, no
 secrets, the file limit), the checker on small graphs, a plain Bellman–Ford on small graphs and
-instances, a gperftools profile read and symbolized, `geomean`. `tests/test_shipped_workflow.py`:
+instances, a gperftools profile read and symbolized, `geomean`, the warm-up (untimed), the
+timing report, lockstep groups, the machine watch and the formulas `repeat` (passes), `shuffle`
+and `text`. `tests/test_shipped_workflow.py`:
 a clean `run.py check`, the proposer's prompt (the round but never how many, the rules, the
 guarantee, the exploration) and what it may read, the checker's prompt, the reading of its verdict
 and the loop, the result and summary formulas, the cards and graphs of data/ and train/ against

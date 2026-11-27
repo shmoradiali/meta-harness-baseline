@@ -45,6 +45,13 @@ memory bandwidth, and other users' processes still run.
   once gives steadier times for large inputs.
 - CPU time (user and system) is disturbed less than wall-clock time by other processes on the
   same core, which is why the runner scores CPU time.
+- Watch what the other users do. `python3 runner/machine.py` prints how many cores everything else
+  on the machine keeps busy. With `runner.program.machine_watch.hold_above_cores: N`, the runner
+  waits while that is above N and runs a disturbed run again (README.md, "The machine watch"). On
+  stiefel (2026-11-27), other users kept 1 to 2.5 cores busy, and the limit was 4. Your own other
+  work on the machine counts too: tests that ran beside an evaluation caused 19 holds and 48 runs
+  again in 100 minutes. Start the runner in a cgroup of its own (`systemd-run --user --scope`),
+  so that it can tell its own runs from everything else.
 
 ### Time what you mean to compare
 A whole process's time includes starting it, loading libraries, reading and parsing the input,
@@ -57,6 +64,9 @@ function.
   algorithm. On graphs of 10^6 edges it was 25%.
 - When you change how runs are timed, time the baselines again the same way. A speedup over a
   baseline timed another way means nothing.
+- Check that the summaries keep enough digits. The runner rounds a summary's sums and means to 3
+  decimals and a geomean to 4, which is too little for times of milliseconds: give such a summary
+  line `digits: 9`.
 
 ### Judge by the aggregate, and know your noise
 - Measure your noise before you trust a difference: run the same program several times, in the
@@ -69,6 +79,13 @@ function.
 - Drift over hours, as other users come and go, is larger than drift within an hour. When you
   compare results taken far apart, run the reference again next to the new program.
 - The median or the minimum of 3 runs was no steadier than their geometric mean.
+- Spread an instance's repeated runs over time: run every instance once, then every instance a
+  second time, and so on (`repeat(..., "passes")`). On stiefel, running an instance's 3 runs at
+  the same moment made the 58-instance figure vary 3-4 times as much (1.3-2.2% instead of
+  0.35-0.6%), because runs at the same moment share the same clock and the same neighbours.
+- To keep runs' neighbours the same from round to round, a `for_each` with `lockstep: true` runs
+  its items in fixed groups of `parallel`; with a fixed order (`shuffle(list, seed)`), every round
+  groups the same items.
 
 ### Check the machine before a long experiment
 - `uptime` and `who`: how loaded and shared it is.
@@ -99,3 +116,17 @@ it.
 - 2026-11-27, stiefel, maximum cardinality matching: the sections above on the warm-up, turbo, runs
   at once, timing only the algorithm, and the noise come from this experiment (the measurements
   are summarised in each section).
+- 2026-11-27, stiefel, the same experiment, after the evaluation was changed (only the algorithm
+  timed, warm cores, fixed groups of 4, an instance's 3 runs in separate passes, the machine
+  watch at 4 cores):
+  - The same program evaluated three times scored 3.456, 3.413 and 3.430 ms (58 graphs, 3 runs
+    each): within 0.7% of their mean. One graph's 3-run mean varied by 1.9% typically, and by
+    18% at worst.
+  - By day, another user's job kept 1.5 to 2 cores busy and used 8 to 11 cores for a few seconds
+    every 15 seconds or so. The watch ran again the runs that fell into such a burst (0 to 6 of a
+    round's 174), and now and then held the evaluation for a minute.
+  - Programs written for the earlier timing (the whole process) were evaluated again without
+    writing them anew: each was changed only where it read the input and wrote the output, and
+    checked to give the same answer as before on every instance. Under the earlier timing, seven
+    rounds had improved the time by 19%; with only the algorithm timed it was 16%, most of it in
+    two of the rounds. The rest of the earlier gains were faster reading and writing.

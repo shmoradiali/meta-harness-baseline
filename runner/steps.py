@@ -13,7 +13,8 @@ outputs (a dict that the step's marker keeps) or raises:
 The kinds:
   copy         copy a folder into the step's records
   for_each     run a list of inner steps for every item of a list, `parallel` at a time (at
-               most, with runner.adaptive_parallel: throttle.py)
+               most, with runner.adaptive_parallel: throttle.py); lockstep: in fixed groups of
+               `parallel`, one group after another
   run_harness  run a standalone CLI harness under fixed policy, or a legacy callback harness
   ask          one session of a model with a prompt from the YAML's texts
   compute      named values from formulas
@@ -444,7 +445,10 @@ def item_entries(items, as_name, context):
 
 def run_items(step, context, entries, as_name):
     """Run the items without a marker in a pool of `parallel` threads, in list order. Returns one
-    (state, why) per entry: done, failed or interrupted. A pause starts no new item; the running
+    (state, why) per entry: done, failed or interrupted. With lockstep, the items run in fixed
+    groups: items 1..parallel of the list, then the next `parallel`, and so on; a group starts
+    when the one before it has ended, so an item always runs beside the same items (a resumed
+    group runs only its unfinished items). A pause starts no new item; the running
     ones get runner.retries.pause_grace_seconds to save themselves, then they are cancelled.
     runner.adaptive_parallel (make_throttle): `parallel` is the ceiling, and an item starts only
     when the step's throttle gives it a slot (throttle.py)."""
@@ -464,10 +468,20 @@ def run_items(step, context, entries, as_name):
     limiter = make_throttle(step, context, workers)
     pool = ThreadPoolExecutor(max_workers=workers)
     pending, waiting, asked = {}, deque(todo), None
+    lockstep = bool(formula(step.get("lockstep", False), context.scope(step)))
+    # with lockstep: the groups' size (the step's parallel, whatever is left to run) and the
+    # group running
+    size = max(1, int(parallel)) if parallel else max(1, len(entries))
+    group = None
     try:
         while True:
             while not runtime.INTERRUPT.is_set() and len(pending) < workers and waiting:
                 index = waiting[0]
+                if lockstep:
+                    if not pending:
+                        group = index // size
+                    elif index // size != group:
+                        break
                 # A slot of the throttle, by the item's folder name (run_harness gives it back
                 # while a stopped run waits to start again).
                 if limiter is not None and not limiter.try_take(entries[index][1]):
@@ -703,7 +717,9 @@ def aggregate(summary, items):
     left out, and so is an item whose G is none; a sum of nothing is 0, a mean, max or min of
     nothing is none; sums and means are rounded to 3 decimals (per: once, at the end). geomean is
     the geometric mean of values above 0 (with per: of the groups' geometric means), rounded to 4
-    decimals. The import of a v1 run uses this same function."""
+    decimals. digits: N rounds a sum, mean or geomean to N decimals instead (e.g. 9 for times of
+    milliseconds, of which 3 or 4 decimals keep too little). The import of a v1 run uses this
+    same function."""
     result = {}
     for name, rule in summary.items():
         how = next((key for key in ("count", "sum", "mean", "geomean", "max", "min", "distinct")
@@ -716,6 +732,7 @@ def aggregate(summary, items):
         if "per" in rule and how not in ("mean", "geomean"):
             raise FormulaError(f"summary {name}: per goes with mean or geomean only")
         group = rule.get("by", rule.get("per"))
+        digits = rule.get("digits")
         groups = {}  # the group's name (a text) -> its values; None: no by or per
         for names in items:
             if "where" in rule and not formula(rule["where"], names):
@@ -736,37 +753,39 @@ def aggregate(summary, items):
             else:
                 values.append(value)
         if group is None:
-            result[name] = summed(how, groups.get(None, []), True)
+            result[name] = summed(how, groups.get(None, []), True, digits)
         elif "per" in rule and how == "geomean":
             means = [summed(how, values, False) for values in groups.values() if values]
-            result[name] = summed(how, means, True) if means else None
+            result[name] = summed(how, means, True, digits) if means else None
         elif "per" in rule:
             means = [summed(how, values, False) for values in groups.values() if values]
-            result[name] = round(sum(means) / len(means), 3) if means else None
+            result[name] = (round(sum(means) / len(means), 3 if digits is None else digits)
+                            if means else None)
         else:
-            result[name] = {key: summed(how, groups[key], True) for key in sorted(groups)}
+            result[name] = {key: summed(how, groups[key], True, digits) for key in sorted(groups)}
     return result
 
 
-def summed(how, values, rounded):
-    """One summary figure of a list of values (aggregate): sums and means rounded to 3 decimals
-    when `rounded`."""
+def summed(how, values, rounded, digits=None):
+    """One summary figure of a list of values (aggregate): when `rounded`, sums and means rounded
+    to 3 decimals and a geomean to 4, or all three to `digits` decimals when given."""
     if how == "count":
         return len(values)
     if how == "sum":
-        return (round(sum(values), 3) if rounded else sum(values)) if values else 0
+        return (round(sum(values), 3 if digits is None else digits) if rounded
+                else sum(values)) if values else 0
     if how == "mean":
         if not values:
             return None
         mean = sum(values) / len(values)
-        return round(mean, 3) if rounded else mean
+        return round(mean, 3 if digits is None else digits) if rounded else mean
     if how == "geomean":
         if not values:
             return None
         if any(value <= 0 for value in values):
             raise FormulaError("geomean needs values above 0")
         mean = math.exp(sum(math.log(value) for value in values) / len(values))
-        return round(mean, 4) if rounded else mean
+        return round(mean, 4 if digits is None else digits) if rounded else mean
     if how == "distinct":
         return len({json.dumps(float(value) if isinstance(value, int)
                                and not isinstance(value, bool) else value,

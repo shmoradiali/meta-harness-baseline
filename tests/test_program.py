@@ -11,10 +11,12 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import types
 import unittest
 from pathlib import Path
 
+import machine
 import program
 import runtime
 import steps
@@ -361,3 +363,126 @@ class SummaryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LockstepTests(unittest.TestCase):
+    """for_each's lockstep: fixed groups of `parallel` items, one group after another."""
+
+    def test_a_group_starts_when_the_one_before_it_has_ended(self):
+        folder = Path(tempfile.mkdtemp(prefix="mhc-lockstep-"))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        loaded, _ = workflow.load(REPOSITORY / "workflows" / "workflow.yaml")
+        context = types.SimpleNamespace(place=types.SimpleNamespace(folder=folder),
+                                        workflow=loaded, scope=lambda step: {})
+        spans, lock = {}, threading.Lock()
+        durations = [0.3, 0.1, 0.2, 0.05, 0.3, 0.1, 0.2]
+
+        def fake_run_item(step, context, entry, as_name, cancel, limiter=None):
+            index = entry[0]
+            start = time.monotonic()
+            time.sleep(durations[index])
+            with lock:
+                spans[index] = (start, time.monotonic())
+            return ("done", None)
+
+        entries = [(index, f"item-{index}", f"item {index}") for index in range(len(durations))]
+        original = steps.run_item
+        steps.run_item = fake_run_item
+        try:
+            steps.run_items({"parallel": 3, "lockstep": True}, context, entries, "item")
+        finally:
+            steps.run_item = original
+        groups = [[0, 1, 2], [3, 4, 5], [6]]
+        for before, after in zip(groups, groups[1:]):
+            self.assertGreaterEqual(min(spans[i][0] for i in after),
+                                    max(spans[i][1] for i in before))
+        # the items of a group run at the same time
+        self.assertLess(max(spans[i][0] for i in groups[0]), min(spans[i][1] for i in groups[0]))
+
+
+class MachineWatchTests(unittest.TestCase):
+    """machine.py: everything else's busy cores from cgroup samples, and the hold."""
+
+    def watch(self):
+        found = machine.Watch()
+        found.started, found.own, found.error = True, Path("/nonexistent"), None
+        return found
+
+    def test_everything_else_is_the_machine_less_the_runner(self):
+        found = self.watch()
+        # 10 s in which the machine used 30 core-seconds and the runner 4: 2.6 cores
+        found.samples.extend([(100.0, 0, 0), (105.0, 15_000_000, 2_000_000),
+                              (110.0, 30_000_000, 4_000_000)])
+        self.assertAlmostEqual(found.others(100.0, 110.0), 2.6)
+        self.assertAlmostEqual(found.others(101.0, 104.0), 2.6)  # the samples around the span
+        self.assertIsNone(machine.Watch().others(0, 1))
+
+    def test_the_sampler_starts_and_measures_this_machine(self):
+        found = machine.Watch()
+        if not found.start():
+            self.skipTest(found.error)
+        start = time.monotonic()
+        time.sleep(2.2)
+        busy = found.others(start, time.monotonic())
+        self.assertIsNotNone(busy)
+        self.assertGreaterEqual(busy, 0)
+        self.assertLess(busy, os.cpu_count() + 1)
+
+    def test_no_limit_no_hold_and_a_busy_machine_holds_until_it_is_calm(self):
+        found = self.watch()
+        self.assertEqual(found.hold({}), 0.0)
+        now = time.monotonic()
+        # 6 cores busy over the last 40 s, against a limit of 2: a hold, which ends once the
+        # machine has been calm (1 core) for calm_seconds
+        found.samples.extend([(now - 40, 0, 0), (now, 240_000_000, 0)])
+        stop = threading.Event()
+
+        def calm():
+            machine_usec, at = 240_000_000, now
+            while not stop.is_set():
+                time.sleep(0.25)
+                at, machine_usec = time.monotonic(), machine_usec + 250_000
+                with found.lock:
+                    found.samples.append((at, machine_usec, 0))
+
+        feeder = threading.Thread(target=calm, daemon=True)
+        feeder.start()
+        try:
+            held = found.hold({"machine_watch": {"hold_above_cores": 2, "window_seconds": 30,
+                                                 "calm_seconds": 1}})
+        finally:
+            stop.set()
+            feeder.join()
+        self.assertGreaterEqual(held, 1)
+
+
+class PassFormulaTests(unittest.TestCase):
+    """repeat()'s passes and shuffle(): a fixed order of an evaluation's runs."""
+
+    def test_passes_and_a_fixed_shuffle(self):
+        items = [{"id": name} for name in "abcdef"]
+        each = workflow.formula('repeat(it, 2, "c")', {"it": items})
+        self.assertEqual([item["id"] for item in each][:3], ["a-c1", "a-c2", "b-c1"])
+        passes = workflow.formula('repeat(it, 2, "c", "passes")', {"it": items})
+        self.assertEqual([item["id"] for item in passes][:7],
+                         ["a-c1", "b-c1", "c-c1", "d-c1", "e-c1", "f-c1", "a-c2"])
+        self.assertEqual([item["rep"] for item in passes], [1] * 6 + [2] * 6)
+        once = workflow.formula("shuffle(it, 1)", {"it": items})
+        self.assertEqual(once, workflow.formula("shuffle(it, 1)", {"it": list(reversed(items))}))
+        self.assertEqual(sorted(item["id"] for item in once), list("abcdef"))
+        self.assertNotEqual(once, workflow.formula("shuffle(it, 2)", {"it": items}))
+        self.assertEqual(workflow.formula("text(7, 2)", {}), "07")
+
+    def test_a_summary_line_keeps_the_digits_it_is_given(self):
+        items = [{"t": 0.000123456789, "g": "a"}, {"t": 0.000987654321, "g": "a"},
+                 {"t": 0.0005, "g": "b"}]
+        found = steps.aggregate({
+            "coarse": {"geomean": "t", "per": "g"},
+            "fine": {"geomean": "t", "per": "g", "digits": 9},
+            "by": {"mean": "t", "by": "g", "digits": 9},
+            "total": {"sum": "t", "digits": 6},
+        }, items)
+        self.assertEqual(found["coarse"], 0.0004)
+        self.assertEqual(found["fine"], 0.000417845)
+        self.assertEqual(found["by"], {"a": 0.000555556, "b": 0.0005})
+        self.assertEqual(found["total"], 0.001611)
